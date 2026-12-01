@@ -24,12 +24,12 @@ export type CartDraft = {
   lines: CartLine[];
   pending?: { fingerprint: string; key: string };
 };
-export const emptyCart = (): CartDraft => ({
+export const emptyCart = (type?: 'consume' | 'return' | 'picklist'): CartDraft => ({
   hec: '',
   wo: '',
   note: '',
   sourceRef: '',
-  onbehalf: false,
+  onbehalf: type === 'consume',
   requesterName: '',
   requesterNik: '',
   reservationNo: '',
@@ -43,6 +43,7 @@ export const cartLineKey = (line: Pick<CartLine, 'material'>) => line.material.i
 export const cartKey = (userId: string, type: string) => `r22-cart:${userId}:${type}`;
 const memory = new Map<string, CartDraft>();
 export function readCart(key: string): CartDraft {
+  const defaultType = key.endsWith(':consume') ? 'consume' : undefined;
   try {
     const value = JSON.parse(sessionStorage.getItem(key) || 'null');
     if (
@@ -56,7 +57,7 @@ export function readCart(key: string): CartDraft {
     ) {
       const { workArea: _discardWorkArea, ...rest } = value as Record<string, unknown>;
       const draft: CartDraft = {
-        ...emptyCart(),
+        ...emptyCart(defaultType),
         ...rest,
         lines: (value.lines as Array<CartLine & { borrowedFromArea?: unknown }>).map(
           ({ borrowedFromArea: _discardBorrow, mode, sapUnit, packSize, r22Unit, ...line }) => ({
@@ -72,7 +73,7 @@ export function readCart(key: string): CartDraft {
       return draft;
     }
   } catch {}
-  return memory.get(key) || emptyCart();
+  return memory.get(key) || emptyCart(defaultType);
 }
 export function writeCart(key: string, draft: CartDraft) {
   memory.set(key, draft);

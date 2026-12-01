@@ -24,6 +24,7 @@ import {
 } from '@plant/contracts';
 import { parseCatalog } from '@plant/consumables-core/import';
 import { createDocument, saveInventory, postMovement } from '@plant/consumables-core';
+import { emptyCart, readCart, cartKey } from '../../packages/ui/src/r22-cart';
 
 test('material references reject malformed IDs before accessing persistence', async () => {
   const actor: Identity = {
@@ -284,4 +285,13 @@ test('formatNextLocalMmid picks highest existing R22-LOC sequence and pads four 
   assert.equal(formatNextLocalMmid(['450000001234', 'R22-LOC-0001', 'R22-LOC-0021']), 'R22-LOC-0022');
   assert.equal(formatNextLocalMmid(['r22-loc-0009', 'R22-LOC-INVALID']), 'R22-LOC-0010');
   assert.equal(formatNextLocalMmid(['R22-LOC-9999']), 'R22-LOC-10000');
+});
+
+test('R22 consume cart defaults onbehalf to active while return and picklist stay false', () => {
+  assert.equal(emptyCart('consume').onbehalf, true);
+  assert.equal(emptyCart('return').onbehalf, false);
+  assert.equal(emptyCart('picklist').onbehalf, false);
+  assert.equal(emptyCart().onbehalf, false);
+  assert.equal(readCart(cartKey('u1', 'consume')).onbehalf, true);
+  assert.equal(readCart(cartKey('u1', 'return')).onbehalf, false);
 });

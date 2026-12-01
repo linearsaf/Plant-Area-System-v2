@@ -223,12 +223,14 @@
   }
   button:disabled,
   button.primary:disabled,
+  button.secondary:disabled,
   button.accent:disabled,
+  button.danger:disabled,
   .form-stack > button:disabled {
     background: var(--surfaceSunken);
     color: var(--textSecondary);
-    border-color: transparent;
-    opacity: 0.6;
+    border-color: var(--border);
+    opacity: 0.65;
     cursor: not-allowed;
   }
   .icon-button {
