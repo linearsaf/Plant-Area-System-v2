@@ -24,7 +24,7 @@ const descriptions: Record<string, string> = {
   return: 'Kembalikan material ke R22 dan catat HAC/SAC asalnya.',
   picklist: 'Terima material dari Picklist SAP ke satuan terkecil R22.',
   history: 'Telusuri dokumen dan pergerakan stok R22.',
-  manage: 'Kelola master material, area kerja, dan konfirmasi saldo awal R22.',
+  manage: 'Kelola master material, daftar stok, dan konfirmasi saldo awal R22.',
   audit: 'Telusuri perubahan material dan stok beserta pencatatnya.',
 };
 export default async function Page({ params }: { params: Promise<{ section: string }> }) {

@@ -31,6 +31,7 @@
     "consumables:import": "tsx scripts/import-consumables.ts",
     "consumables:reconcile": "tsx scripts/reconcile-consumables.ts",
     "consumables:import-naming": "tsx scripts/import-consumables-naming.ts",
+    "consumables:import-r22": "tsx scripts/import-consumables-r22.ts",
     "consumables:preflight": "tsx scripts/preflight-consumables-r22.ts",
     "db:generate:drawings": "drizzle-kit generate --config packages/drawings-core/drizzle.config.ts",
     "drawings:provision": "tsx scripts/provision-drawings.ts",

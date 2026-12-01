@@ -78,7 +78,7 @@ test.beforeAll(async () => {
     .set({ id: materialId })
     .where(eq(s.materials.id, generatedMaterialId));
   materials.push(materialId);
-  await save('/consumables/api/inventory', { materialId, rack: 'RMP' });
+  await save('/consumables/api/inventory', { materialId });
 });
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -92,15 +92,6 @@ test.afterAll(async () => {
         await tx.delete(s.audit).where(inArray(s.audit.actorId, ids));
       }
       if (materials.length) {
-        const materialLoans = await tx
-          .select({ id: s.loans.id })
-          .from(s.loans)
-          .where(inArray(s.loans.materialId, materials));
-        const loanIds = materialLoans.map((l) => l.id);
-        if (loanIds.length) {
-          await tx.delete(s.loanRepayments).where(inArray(s.loanRepayments.loanId, loanIds));
-          await tx.delete(s.loans).where(inArray(s.loans.id, loanIds));
-        }
         await tx.delete(s.movements).where(inArray(s.movements.materialId, materials));
         await tx.delete(s.inventory).where(inArray(s.inventory.materialId, materials));
         await tx.delete(s.materials).where(inArray(s.materials.id, materials));
@@ -129,7 +120,7 @@ test('single R22 stock: opening, persistent Consume/Return carts, print, correct
   await login(page);
   await expect(page.getByRole('region', { name: 'Ringkasan Consumable Room', exact: true })).toBeVisible();
   await page.goto('/consumables/manage');
-  await expect(page.getByRole('button', { name: 'Stok, rak & saldo awal', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Stok & saldo awal', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -152,9 +143,6 @@ test('single R22 stock: opening, persistent Consume/Return carts, print, correct
     { userId },
   );
   await page.goto('/consumables/consume');
-  await page.getByRole('combobox', { name: 'Area Kerja', exact: true }).click();
-  await page.getByRole('option', { name: 'RMP', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByLabel('HAC/SAC / Lokasi fungsional').fill('tq.452-bu1');
   await page.getByRole('combobox', { name: /Cari material/ }).fill(mmid);
   const modal = page.getByRole('dialog', { name: 'Tambah jumlah material' });
@@ -327,8 +315,6 @@ test('20-line SAP picklist, retry and K3 auto enrollment use the single room', a
   expect(d.stock.quantity).toBe('12.000000');
   expect(d.stock.rack).toBe('');
   expect(d.stock.initialized).toBe(true);
-  expect(d.stocks).toHaveLength(1);
-  expect(d.stocks[0].rack).toBe('');
 });
 test('gateway, four roles, role-only grant, rejected location fields, revocation and disabled apps', async ({
   request,
@@ -455,9 +441,6 @@ test('Simpan order accepts a persisted non-UUID material alongside a new UUID ma
     await dialog.getByRole('button', { name: 'Tambah ke keranjang' }).click();
     await expect(dialog).toBeHidden();
   }
-  await page.getByRole('combobox', { name: 'Area Kerja', exact: true }).click();
-  await page.getByRole('option', { name: 'RMP', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByLabel('HAC/SAC / Lokasi fungsional').fill('361-CV1');
   await page.getByLabel('Nomor WO (opsional)').fill('32141');
   await page.getByLabel('Keterangan / deskripsi pekerjaan (opsional)').fill('Ganti bearing');

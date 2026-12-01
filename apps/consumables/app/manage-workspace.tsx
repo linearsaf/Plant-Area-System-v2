@@ -4,7 +4,6 @@ import {
   Button,
   Icon,
   Input,
-  Select,
   Textarea,
   Overlay,
   Toast,
@@ -20,10 +19,12 @@ import {
   localDecimal,
   decimalUnits,
   decimalString,
-  R22_SHARED_AREA,
-  R22_WORK_AREAS,
   validateCountQuantity,
-  workAreaLabel,
+  R22_SAP_UNIT_PRESETS,
+  R22_SAP_UNIT_CHIPS,
+  R22_RETAIL_UNIT_PRESETS,
+  R22_RETAIL_UNIT_CHIPS,
+  standardUnitFactor,
   type Identity,
   type Material,
   type InventoryItem,
@@ -31,7 +32,7 @@ import {
 } from '@plant/contracts';
 
 type ManageTab = 'inventory' | 'materials';
-type StockSubTab = 'rack' | 'balance';
+type StockSubTab = 'balance' | 'status';
 type ListPage =
   | { source: 'inventory'; items: InventoryItem[]; nextCursor: string | null; checked: string }
   | { source: 'materials'; items: Material[]; nextCursor: string | null; checked: string };
@@ -125,7 +126,6 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
   const [tab, setTab] = useState<ManageTab>('inventory'),
     [query, setQuery] = useState(''),
     [availability, setAvailability] = useState(''),
-    [area, setArea] = useState(''),
     [showInactive, setShowInactive] = useState(false);
   const [result, setResult] = useState<ListPage | null>(null),
     [cursor, setCursor] = useState<string | null>(null),
@@ -134,7 +134,6 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
     [error, setError] = useState(''),
     [toast, setToast] = useState<ToastState>(null),
     [refresh, setRefresh] = useState(0);
-  const [areas, setAreas] = useState<string[]>([...R22_WORK_AREAS]);
   const [selectedStock, setSelectedStock] = useState<InventoryItem | null>(null),
     [masterSheet, setMasterSheet] = useState<MasterSheetState>(null),
     [enrollOpen, setEnrollOpen] = useState(false),
@@ -152,29 +151,18 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
   const deepLinkRef = useRef<AbortController | null>(null);
   useEffect(() => () => deepLinkRef.current?.abort(), []);
 
-  useEffect(() => {
-    const c = new AbortController();
-    get<{ items: string[] }>('/areas', c.signal)
-      .then((d) => {
-        if (!c.signal.aborted && d.items.length) setAreas(d.items);
-      })
-      .catch(() => {});
-    return () => c.abort();
-  }, [refresh]);
-
   const load = useCallback(
     async (signal: AbortSignal) => {
       const p = new URLSearchParams({ q: debouncedQuery });
       if (cursor) p.set('cursor', cursor);
       if (source === 'inventory' && availability) p.set('availability', availability);
-      if (source === 'inventory' && area) p.set('area', area);
       if (showInactive) p.set('active', 'all');
       return get<{ items: InventoryItem[] | Material[]; nextCursor: string | null }>(
         '/' + source + '?' + p,
         signal,
       );
     },
-    [source, debouncedQuery, cursor, availability, area, showInactive],
+    [source, debouncedQuery, cursor, availability, showInactive],
   );
 
   useEffect(() => {
@@ -222,7 +210,7 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
   useEffect(() => {
     setCursor(null);
     setBack([]);
-  }, [debouncedQuery, availability, area, showInactive, tab]);
+  }, [debouncedQuery, availability, showInactive, tab]);
 
   const openStockByMaterialId = useCallback(async (materialId: string) => {
     deepLinkRef.current?.abort();
@@ -272,7 +260,6 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
     const p = new URLSearchParams(window.location.search);
     const urlTab = p.get('tab');
     const urlAvail = p.get('availability') || '';
-    const urlArea = (p.get('area') || p.get('rack') || '').trim();
     const urlMat = p.get('material');
     if (['available', 'empty', 'uncounted', 'critical'].includes(urlAvail)) {
       setTab('inventory');
@@ -282,7 +269,6 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
     } else if (urlTab === 'inventory') {
       setTab('inventory');
     }
-    if (urlArea) setArea(urlArea);
     if (urlMat) {
       if (urlTab === 'materials') void openMasterByMaterialId(urlMat);
       else void openStockByMaterialId(urlMat);
@@ -298,7 +284,6 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
     url.searchParams.set('tab', nextTab);
     if (nextTab === 'materials') {
       url.searchParams.delete('availability');
-      url.searchParams.delete('area');
     }
     url.searchParams.delete('material');
     window.history.replaceState(null, '', url.pathname + url.search);
@@ -354,7 +339,7 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
       <div className="stock-tabs r22-manage-tabs" role="group" aria-label="Pengelolaan">
         {(
           [
-            ['inventory', 'Stok, rak & saldo awal'],
+            ['inventory', 'Stok & saldo awal'],
             ['materials', 'Master material'],
           ] as const
         ).map(([value, label]) => (
@@ -437,26 +422,9 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={tab === 'inventory' ? 'MMID, nama, alias, area kerja…' : 'MMID, nama, alias…'}
+              placeholder="MMID, nama, alias…"
             />
           </label>
-          {tab === 'inventory' && (
-            <label>
-              Area Kerja
-              <Select searchable={false} value={area} onChange={(e) => setArea(e.target.value)}>
-                <option value="">Semua area kerja</option>
-                {(area && !areas.includes(area) ? [...areas, area] : areas).map((v) => (
-                  <option key={v} value={v}>
-                    {v === R22_SHARED_AREA
-                      ? `${R22_SHARED_AREA} (Stok bersama)`
-                      : (R22_WORK_AREAS as readonly string[]).includes(v)
-                        ? v
-                        : `${v} (nilai lama)`}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          )}
           <label className="r22-checkbox-row r22-filter-checkbox">
             <input
               type="checkbox"
@@ -468,10 +436,9 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
         </div>
 
         {tab === 'inventory' ? (
-          <div className="stock-table" aria-busy={busy}>
+          <div className="stock-table stock-table-r22" aria-busy={busy}>
             <div className="stock-table-head">
               <span>Material</span>
-              <span>Area Kerja</span>
               <span>Saldo</span>
             </div>
             {(items as InventoryItem[]).map((m) => {
@@ -496,7 +463,6 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
                       </span>
                     )}
                   </span>
-                  <span data-label="Area Kerja">{workAreaLabel(m.rack)}</span>
                   <span data-label="Saldo">
                     {m.initialized ? (
                       <>
@@ -550,10 +516,16 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
                       {[m.commonName ? m.description : '', m.category].filter(Boolean).join(' · ')}
                     </span>
                   )}
-                  {(m.critical || !m.active || !m.conversionReviewed) && (
+                  {(m.critical ||
+                    !m.active ||
+                    !m.conversionReviewed ||
+                    (!m.packSize && m.sapUnit.toUpperCase() !== m.unit.toUpperCase())) && (
                     <span className="r22-inline-badges">
                       {m.critical && <span className="badge orange">Kritis</span>}
                       {!m.conversionReviewed && <span className="badge orange">Perlu tinjauan</span>}
+                      {!m.packSize && m.sapUnit.toUpperCase() !== m.unit.toUpperCase() && (
+                        <span className="badge orange">Perlu konversi</span>
+                      )}
                       {!m.active && <span className="badge neutral">Nonaktif</span>}
                     </span>
                   )}
@@ -727,17 +699,12 @@ function StockActionSheet({
   onEditMaster: () => void;
   onSaved: (message: string) => void;
 }) {
-  const [subTab, setSubTab] = useState<StockSubTab>(item.initialized ? 'rack' : 'balance');
+  const [subTab, setSubTab] = useState<StockSubTab>('balance');
   const tabIds = useId();
-  const tabs: { id: StockSubTab; label: string }[] = item.initialized
-    ? [
-        { id: 'rack', label: 'Area Kerja & status' },
-        { id: 'balance', label: 'Koreksi saldo' },
-      ]
-    : [
-        { id: 'balance', label: 'Konfirmasi saldo awal' },
-        { id: 'rack', label: 'Area Kerja & status' },
-      ];
+  const tabs: { id: StockSubTab; label: string }[] = [
+    { id: 'balance', label: item.initialized ? 'Koreksi saldo' : 'Konfirmasi saldo awal' },
+    { id: 'status', label: 'Status stok' },
+  ];
 
   return (
     <div className="r22-sheet-body">
@@ -761,16 +728,15 @@ function StockActionSheet({
             </strong>
           </div>
           <div>
-            <small>Area Kerja</small>
-            <strong>{workAreaLabel(item.rack)}</strong>
-          </div>
-          <div>
             <small>Status</small>
             <span className={`badge ${item.inventoryActive ? 'success' : 'neutral'}`}>
               {item.inventoryActive ? 'Aktif' : 'Nonaktif'}
             </span>
           </div>
         </div>
+        {(item.packSize || (item.sapUnit && item.sapUnit.toUpperCase() !== item.unit.toUpperCase())) && (
+          <small className="muted">Konversi SAP: {conversionSummary(item)}</small>
+        )}
       </div>
 
       <div className="r22-sheet-tabs" role="tablist" aria-label="Tindakan stok R22">
@@ -798,9 +764,9 @@ function StockActionSheet({
       </div>
 
       <div role="tabpanel" aria-labelledby={`${tabIds}-${subTab}`} className="r22-sheet-tabpanel">
-        {subTab === 'rack' ? (
+        {subTab === 'status' ? (
           <InventoryEditor
-            key={`rack-${item.inventoryId}-${item.inventoryVersion}`}
+            key={`status-${item.inventoryId}-${item.inventoryVersion}`}
             item={item}
             onClose={onClose}
             onSaved={onSaved}
@@ -876,15 +842,14 @@ function StockTransactionForm({
         }
         const body = {
           materialId: item.id,
-          inventoryId: item.inventoryId,
           quantity: localDecimal(amount),
           reason: reason.trim(),
           expectedVersion: item.inventoryVersion,
         };
         const confirmBody =
           kind === 'adjustment'
-            ? `Koreksi ${item.mmid}${item.rack ? ` (${item.rack})` : ''} di R22: ubah saldo dari ${formatQuantity(item.quantity)} ${item.unit} menjadi ${formatQuantity(after!)} ${item.unit} (selisih ${deltaText})?`
-            : `${countLabels[kind]} ${item.mmid}${item.rack ? ` (${item.rack})` : ''} di R22: jumlah fisik ${formatQuantity(after!)} ${item.unit}?`;
+            ? `Koreksi ${item.mmid} di R22: ubah saldo dari ${formatQuantity(item.quantity)} ${item.unit} menjadi ${formatQuantity(after!)} ${item.unit} (selisih ${deltaText})?`
+            : `${countLabels[kind]} ${item.mmid} di R22: jumlah fisik ${formatQuantity(after!)} ${item.unit}?`;
         if (
           !(await confirm(confirmBody, {
             title: `Konfirmasi ${countLabels[kind]}`,
@@ -918,8 +883,8 @@ function StockTransactionForm({
     >
       {kind === 'adjustment' && (
         <p className="read-only">
-          Masukkan <strong>total hasil hitung fisik aktual</strong> di rak (bukan angka tambah/kurang). Saldo
-          sistem akan disesuaikan ke angka tersebut.
+          Masukkan <strong>total hasil hitung fisik aktual</strong> di ruang R22 (bukan angka tambah/kurang).
+          Saldo sistem akan disesuaikan ke angka tersebut.
         </p>
       )}
       {error && (
@@ -976,7 +941,9 @@ function StockTransactionForm({
             setError('');
           }}
           placeholder={
-            kind === 'opening' ? 'Contoh: Hitung fisik awal ruang R22' : 'Contoh: Hasil stock opname rak'
+            kind === 'opening'
+              ? 'Contoh: Hitung fisik awal ruang R22'
+              : 'Contoh: Hasil stock opname ruang R22'
           }
         />
         {showReasonError && (
@@ -1035,56 +1002,6 @@ function StockTransactionForm({
   );
 }
 
-function WorkAreaField({
-  value,
-  onChange,
-  legacyValue = '',
-  disabled = false,
-  showError = false,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  legacyValue?: string;
-  disabled?: boolean;
-  showError?: boolean;
-}) {
-  const errId = useId();
-  const hasLegacy = !!legacyValue && !(R22_WORK_AREAS as readonly string[]).includes(legacyValue);
-
-  return (
-    <div className="r22-field">
-      <label>
-        Area Kerja
-        <Select
-          searchable={false}
-          name="rack"
-          required
-          disabled={disabled}
-          value={value}
-          aria-invalid={showError ? 'true' : 'false'}
-          aria-describedby={showError ? errId : undefined}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          <option value="" disabled>
-            Pilih area kerja
-          </option>
-          {hasLegacy && <option value={legacyValue}>{legacyValue} (nilai lama)</option>}
-          {R22_WORK_AREAS.map((area) => (
-            <option key={area} value={area}>
-              {area === R22_SHARED_AREA ? `${R22_SHARED_AREA} (Stok bersama)` : area}
-            </option>
-          ))}
-        </Select>
-      </label>
-      {showError && (
-        <p id={errId} className="r22-field-error">
-          Pilih Area Kerja terlebih dahulu.
-        </p>
-      )}
-    </div>
-  );
-}
-
 function InventoryEditor({
   item,
   onClose,
@@ -1094,13 +1011,10 @@ function InventoryEditor({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
-  const [rack, setRack] = useState(item.rack || ''),
-    [active, setActive] = useState(item.inventoryActive),
-    [submitted, setSubmitted] = useState(false),
+  const [active, setActive] = useState(item.inventoryActive),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const hasPositiveStock = decimalUnits(item.quantity) > 0n;
-  const showAreaError = submitted && !rack.trim();
 
   return (
     <form
@@ -1108,22 +1022,20 @@ function InventoryEditor({
       className="form-stack r22-manage-form"
       onSubmit={async (e) => {
         e.preventDefault();
-        setSubmitted(true);
         setError('');
-        if (!rack.trim()) return;
         setBusy(true);
         try {
           await send(
             '/inventory/' + item.inventoryId,
             {
               materialId: item.id,
-              rack: rack.trim(),
+              rack: '',
               active,
               version: item.inventoryVersion,
             },
             'PATCH',
           );
-          onSaved(`Area kerja & status ${item.mmid} tersimpan.`);
+          onSaved(`Status stok ${item.mmid} tersimpan.`);
         } catch (err) {
           setError((err as Error).message);
         } finally {
@@ -1136,7 +1048,6 @@ function InventoryEditor({
           {error}
         </p>
       )}
-      <WorkAreaField value={rack} onChange={setRack} legacyValue={item.rack} showError={showAreaError} />
       <div className="r22-field">
         <label className="r22-checkbox-row">
           <input
@@ -1159,7 +1070,7 @@ function InventoryEditor({
           Tutup
         </Button>
         <Button className="primary" busy={busy}>
-          Simpan area kerja / status
+          Simpan status
         </Button>
       </div>
     </form>
@@ -1224,7 +1135,8 @@ function CatalogEnrollSearch({
     setOpen(false);
     setQuery('');
     setItems([]);
-    onSelectNew(m);
+    if (m.inventoryId) onOpenExisting(m);
+    else onSelectNew(m);
   };
 
   return (
@@ -1324,13 +1236,13 @@ function CatalogEnrollSearch({
                     <span className="code-text">{m.mmid}</span> · {m.commonName || m.description}
                   </strong>
                   <span className={`badge ${m.inventoryId ? 'neutral' : 'success'}`}>
-                    {m.inventoryId ? 'Tambah area lain' : 'Belum di R22'}
+                    {m.inventoryId ? 'Sudah di R22' : 'Belum di R22'}
                   </span>
                 </div>
                 <small>{m.description}</small>
                 <span>
                   {m.inventoryId
-                    ? `Sudah ada di ${[m.rack, ...(m.otherAreas || []).map((o) => o.rack)].filter(Boolean).join(', ') || 'R22'} · Klik untuk daftarkan di Area Kerja lain`
+                    ? 'Sudah terdaftar di stok R22 · Klik untuk membuka kelola stok'
                     : `Satuan R22: ${m.unit}`}
                 </span>
               </div>
@@ -1354,7 +1266,6 @@ function EnrollmentSheet({
   onEnrolled: (m: Material, withOpening: boolean) => void;
 }) {
   const [selected, setSelected] = useState<Material | null>(preset),
-    [rack, setRack] = useState(''),
     [withOpening, setWithOpening] = useState(false),
     [amount, setAmount] = useState(''),
     [reason, setReason] = useState(''),
@@ -1368,7 +1279,6 @@ function EnrollmentSheet({
 
   const parsed =
     selected && withOpening ? parseCountInput(amount, selected.decimalAllowed, selected.unit) : null;
-  const showAreaError = submitted && !rack.trim();
   const showQtyError = submitted && withOpening && !!parsed?.error;
   const reasonError = withOpening && !reason.trim() ? 'Isi alasan atau keterangan hitung fisik.' : '';
   const showReasonError = submitted && !!reasonError;
@@ -1386,12 +1296,11 @@ function EnrollmentSheet({
           setError('Pilih master material yang belum terdaftar di R22 terlebih dahulu.');
           return;
         }
-        if (!rack.trim()) return;
         if (withOpening && (parsed?.error || reasonError)) return;
 
         if (withOpening) {
           const ok = await confirm(
-            `Daftarkan ${selected.mmid} ke stok R22 (Area Kerja ${rack.trim()}) dan konfirmasi saldo awal ${formatQuantity(parsed!.value!)} ${selected.unit}?`,
+            `Daftarkan ${selected.mmid} ke stok R22 dan konfirmasi saldo awal ${formatQuantity(parsed!.value!)} ${selected.unit}?`,
             {
               title: 'Konfirmasi pendaftaran & saldo awal',
               confirmLabel: 'Daftarkan & simpan saldo',
@@ -1407,7 +1316,7 @@ function EnrollmentSheet({
           if (!targetInvId) {
             const inv = await send<{ id: string }>('/inventory', {
               materialId: selected.id,
-              rack: rack.trim(),
+              rack: '',
               active: true,
             });
             targetInvId = inv.id;
@@ -1416,7 +1325,6 @@ function EnrollmentSheet({
           if (withOpening) {
             const body = {
               materialId: selected.id,
-              inventoryId: targetInvId,
               quantity: localDecimal(amount),
               reason: reason.trim(),
               expectedVersion: 1,
@@ -1438,10 +1346,7 @@ function EnrollmentSheet({
         }
       }}
     >
-      <p className="muted">
-        Pilih material dari katalog master untuk didaftarkan ke suatu Area Kerja di ruang stok R22. Material
-        yang sama dapat didaftarkan pada beberapa Area Kerja dengan saldo terpisah.
-      </p>
+      <p className="muted">Pilih material dari katalog master untuk didaftarkan ke daftar stok ruang R22.</p>
       {error && (
         <p className="notice error" role="alert">
           {error}
@@ -1473,8 +1378,6 @@ function EnrollmentSheet({
           )}
         </div>
       )}
-
-      <WorkAreaField value={rack} onChange={setRack} disabled={!!enrolledId} showError={showAreaError} />
 
       {selected && (
         <>
@@ -1528,7 +1431,7 @@ function EnrollmentSheet({
                   aria-invalid={showReasonError ? 'true' : 'false'}
                   aria-describedby={showReasonError ? `${id}-open-reason-err` : undefined}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="Contoh: Hitung fisik awal saat pendaftaran rak R22"
+                  placeholder="Contoh: Hitung fisik awal saat pendaftaran R22"
                 />
                 {showReasonError && (
                   <p id={`${id}-open-reason-err`} className="r22-field-error">
@@ -1580,22 +1483,61 @@ function MasterEditorSheet({
     [active, setActive] = useState(material?.active ?? true),
     [reviewed, setReviewed] = useState(material?.conversionReviewed ?? true);
   const [alsoEnroll, setAlsoEnroll] = useState(false),
-    [rack, setRack] = useState(''),
     [createdId, setCreatedId] = useState<string | null>(null);
-  const [submitted, setSubmitted] = useState(false),
+  const [packTouched, setPackTouched] = useState(false),
+    [generatingMmid, setGeneratingMmid] = useState(false),
+    [submitted, setSubmitted] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const showAreaError = submitted && !material && alsoEnroll && !rack.trim();
+  const formId = useId();
+  const autoFilledRef = useRef<string | null>(null);
 
-  let conversionNote = `1 ${sapUnit || 'satuan SAP'} = N ${unit || 'satuan R22'}. Kosong berarti 1 hanya jika kedua satuan sama.`;
+  const sapTrimmed = sapUnit.trim();
+  const unitTrimmed = unit.trim();
+  const requiresPackSize = Boolean(
+    sapTrimmed && unitTrimmed && sapTrimmed.toUpperCase() !== unitTrimmed.toUpperCase(),
+  );
+
+  const applyUnits = (nextSap: string, nextUnit: string) => {
+    setSapUnit(nextSap);
+    setUnit(nextUnit);
+    const currentTrimmed = packSize.trim();
+    const suggested = standardUnitFactor(nextSap, nextUnit);
+    if (suggested && (!currentTrimmed || currentTrimmed === autoFilledRef.current)) {
+      setPackSize(suggested);
+      autoFilledRef.current = suggested;
+    } else if (
+      nextSap.trim() &&
+      nextUnit.trim() &&
+      nextSap.trim().toUpperCase() === nextUnit.trim().toUpperCase() &&
+      currentTrimmed === autoFilledRef.current
+    ) {
+      setPackSize('');
+      autoFilledRef.current = null;
+    }
+  };
+
+  let packError = '';
+  let conversionPreview = '';
   if (packSize.trim()) {
     try {
-      const normalized = decimalString(decimalUnits(localDecimal(packSize)));
-      conversionNote = `1 ${sapUnit || 'satuan SAP'} = ${formatQuantity(normalized)} ${unit || 'satuan R22'}.`;
+      const unitsPerPack = decimalUnits(localDecimal(packSize));
+      if (unitsPerPack <= 0n) throw Error();
+      const normalized = decimalString(unitsPerPack);
+      const twoPacks = decimalString(unitsPerPack * 2n);
+      conversionPreview = `1 ${sapTrimmed || 'SAP'} = ${formatQuantity(normalized)} ${unitTrimmed || 'R22'} · Contoh: 2 ${sapTrimmed || 'SAP'} → ${formatQuantity(twoPacks)} ${unitTrimmed || 'R22'}.`;
     } catch {
-      conversionNote = 'Masukkan angka positif (gunakan koma untuk desimal).';
+      packError = 'Faktor konversi SAP harus berupa angka lebih besar dari nol (gunakan koma untuk desimal).';
     }
+  } else if (requiresPackSize) {
+    packError = 'Faktor konversi wajib diisi saat Satuan SAP berbeda dari Satuan R22.';
+  } else {
+    conversionPreview =
+      sapTrimmed && unitTrimmed
+        ? `1 ${sapTrimmed} = 1 ${unitTrimmed} (satuan sama, tidak perlu konversi).`
+        : 'Isi Satuan SAP dan Satuan R22 untuk menentukan rasio konversi.';
   }
+  const showPackError = (packTouched || submitted) && !!packError;
 
   return (
     <form
@@ -1608,13 +1550,17 @@ function MasterEditorSheet({
         setError('');
         const f = new FormData(e.currentTarget);
         const aliasesValue = String(f.get('aliases') ?? '');
-        if (!mmid.trim() || !description.trim() || !sapUnit.trim() || !unit.trim()) {
+        if (!mmid.trim() || !description.trim() || !sapTrimmed || !unitTrimmed) {
           setError(
             'Lengkapi seluruh kolom wajib (MMID, Nama / deskripsi material, Satuan SAP, dan Satuan R22).',
           );
           return;
         }
-        if (!material && alsoEnroll && !rack.trim()) return;
+        if (requiresPackSize && !packSize.trim()) {
+          setError('Faktor konversi SAP wajib diisi jika Satuan SAP berbeda dari Satuan R22.');
+          document.getElementById(`${formId}-pack-size`)?.focus();
+          return;
+        }
         let normalizedPack: string | null = null;
         if (packSize.trim()) {
           try {
@@ -1623,6 +1569,7 @@ function MasterEditorSheet({
             normalizedPack = localDecimal(packSize);
           } catch {
             setError('Konversi SAP harus berupa angka lebih besar dari nol.');
+            document.getElementById(`${formId}-pack-size`)?.focus();
             return;
           }
         }
@@ -1631,8 +1578,8 @@ function MasterEditorSheet({
           mmid: material?.mmid || mmid.trim(),
           description: description.trim(),
           commonName: material ? material.commonName : '',
-          unit: unit.trim(),
-          sapUnit: sapUnit.trim(),
+          unit: unitTrimmed,
+          sapUnit: sapTrimmed,
           aliases: aliasesValue,
           decimalAllowed,
           category: material ? material.category : '',
@@ -1657,7 +1604,7 @@ function MasterEditorSheet({
           if (!material && alsoEnroll && targetId) {
             await send('/inventory', {
               materialId: targetId,
-              rack: rack.trim(),
+              rack: '',
               active: true,
             });
             onSaved(`Master ${body.mmid} tersimpan dan didaftarkan ke stok R22.`, targetId);
@@ -1676,6 +1623,21 @@ function MasterEditorSheet({
         }
       }}
     >
+      <datalist id={`${formId}-sap-units`}>
+        {R22_SAP_UNIT_PRESETS.map((u) => (
+          <option key={u.code} value={u.code}>
+            {u.label}
+          </option>
+        ))}
+      </datalist>
+      <datalist id={`${formId}-r22-units`}>
+        {R22_RETAIL_UNIT_PRESETS.map((u) => (
+          <option key={u.code} value={u.code}>
+            {u.label}
+          </option>
+        ))}
+      </datalist>
+
       {material && (
         <div className="r22-master-shortcut">
           <div>
@@ -1684,14 +1646,9 @@ function MasterEditorSheet({
             </span>
           </div>
           {material.inStock ? (
-            <div className="r22-manage-actions">
-              <Button type="button" className="secondary small" onClick={() => onOpenStock(material.id)}>
-                Kelola stok
-              </Button>
-              <Button type="button" className="secondary small" onClick={() => onStartEnroll(material)}>
-                + Area Kerja lain
-              </Button>
-            </div>
+            <Button type="button" className="secondary small" onClick={() => onOpenStock(material.id)}>
+              Kelola stok
+            </Button>
           ) : (
             <Button type="button" className="secondary small" onClick={() => onStartEnroll(material)}>
               Daftarkan ke stok R22
@@ -1707,21 +1664,62 @@ function MasterEditorSheet({
       )}
 
       <div className="form-grid">
-        <label className="r22-span-all">
-          <span>MMID</span>
-          <Input
-            name="mmid"
-            required
-            maxLength={80}
-            className="code-text"
-            value={mmid}
-            disabled={!!material || !!createdId}
-            aria-invalid={submitted && !mmid.trim() ? 'true' : 'false'}
-            onChange={(e) => setMmid(e.target.value)}
-            placeholder="Contoh: 10023456"
-          />
-          {material && <small>MMID tidak dapat diubah.</small>}
-        </label>
+        <div className="r22-field r22-span-all">
+          <label htmlFor={`${formId}-mmid`}>MMID</label>
+          {material || createdId ? (
+            <Input
+              id={`${formId}-mmid`}
+              name="mmid"
+              required
+              maxLength={80}
+              className="code-text"
+              value={mmid}
+              disabled
+              aria-invalid={submitted && !mmid.trim() ? 'true' : 'false'}
+              onChange={(e) => setMmid(e.target.value)}
+            />
+          ) : (
+            <div className="r22-mmid-field">
+              <Input
+                id={`${formId}-mmid`}
+                name="mmid"
+                required
+                maxLength={80}
+                className="code-text"
+                value={mmid}
+                disabled={busy}
+                aria-invalid={submitted && !mmid.trim() ? 'true' : 'false'}
+                onChange={(e) => setMmid(e.target.value)}
+                placeholder="MMID SAP 12 digit atau klik Buat kode lokal"
+              />
+              <Button
+                type="button"
+                className="secondary small"
+                busy={generatingMmid}
+                disabled={busy || generatingMmid}
+                onClick={async () => {
+                  setGeneratingMmid(true);
+                  setError('');
+                  try {
+                    const next = await get<{ mmid: string }>('/next-local-mmid');
+                    setMmid(next.mmid);
+                  } catch (err) {
+                    setError((err as Error).message);
+                  } finally {
+                    setGeneratingMmid(false);
+                  }
+                }}
+              >
+                Buat kode lokal
+              </Button>
+            </div>
+          )}
+          <small>
+            {material
+              ? 'MMID tidak dapat diubah.'
+              : 'Isi MMID SAP 12 digit, atau klik "Buat kode lokal" untuk barang non-SAP (format R22-LOC-0001).'}
+          </small>
+        </div>
 
         <label className="r22-span-all">
           <span>Nama / deskripsi material</span>
@@ -1739,49 +1737,112 @@ function MasterEditorSheet({
 
         <AliasInput initial={material?.aliases || ''} />
 
-        <label>
-          <span>Satuan SAP</span>
+        <div className="r22-field">
+          <label htmlFor={`${formId}-sap-unit`}>Satuan SAP (kemasan datang)</label>
           <Input
+            id={`${formId}-sap-unit`}
             name="sapUnit"
+            list={`${formId}-sap-units`}
             required
             maxLength={30}
             disabled={!!createdId}
             value={sapUnit}
-            aria-invalid={submitted && !sapUnit.trim() ? 'true' : 'false'}
-            onChange={(e) => setSapUnit(e.target.value)}
-            placeholder="BOX, SET, PAIL, PCS…"
+            aria-invalid={submitted && !sapTrimmed ? 'true' : 'false'}
+            onChange={(e) => applyUnits(e.target.value, unit)}
+            placeholder="BOX, DUS, LUSIN, PCS…"
           />
-        </label>
+          <div className="r22-unit-presets" role="group" aria-label="Preset satuan SAP">
+            {R22_SAP_UNIT_CHIPS.map((code) => (
+              <button
+                key={code}
+                type="button"
+                className="r22-unit-chip"
+                disabled={!!createdId}
+                aria-pressed={sapTrimmed.toUpperCase() === code}
+                onClick={() => applyUnits(code, unit)}
+              >
+                {code}
+              </button>
+            ))}
+          </div>
+          <small>Satuan kemasan dari warehouse / SAP.</small>
+        </div>
 
-        <label>
-          <span>Satuan R22</span>
+        <div className="r22-field">
+          <label htmlFor={`${formId}-r22-unit`}>Satuan R22 (satuan ecer)</label>
           <Input
+            id={`${formId}-r22-unit`}
             name="unit"
+            list={`${formId}-r22-units`}
             required
             maxLength={30}
             value={unit}
             disabled={!!material?.unitLocked || !!createdId}
-            aria-invalid={submitted && !unit.trim() ? 'true' : 'false'}
-            onChange={(e) => setUnit(e.target.value)}
-            placeholder="PCS, KG, L…"
+            aria-invalid={submitted && !unitTrimmed ? 'true' : 'false'}
+            onChange={(e) => applyUnits(sapUnit, e.target.value)}
+            placeholder="EA, PCS, KALENG, KG…"
           />
+          <div className="r22-unit-presets" role="group" aria-label="Preset satuan R22">
+            {R22_RETAIL_UNIT_CHIPS.map((code) => (
+              <button
+                key={code}
+                type="button"
+                className="r22-unit-chip"
+                disabled={!!material?.unitLocked || !!createdId}
+                aria-pressed={unitTrimmed.toUpperCase() === code}
+                onClick={() => applyUnits(sapUnit, code)}
+              >
+                {code}
+              </button>
+            ))}
+          </div>
           <small>
-            {material?.unitLocked ? 'Terkunci setelah transaksi pertama.' : 'Satuan pakai di ruang R22.'}
+            {material?.unitLocked
+              ? 'Terkunci setelah transaksi pertama.'
+              : 'Satuan ecer saat dipakai di Consume / Return Order.'}
           </small>
-        </label>
+        </div>
 
-        <label className="r22-span-all">
-          Konversi SAP (opsional)
-          <Input
-            name="packSize"
-            inputMode="decimal"
-            disabled={!!createdId}
-            value={packSize}
-            onChange={(e) => setPackSize(e.target.value)}
-            placeholder="Belum diatur"
-          />
-          <small>{conversionNote}</small>
-        </label>
+        <div className={`r22-conversion-card r22-span-all${showPackError ? ' has-error' : ''}`}>
+          <div className="r22-conversion-card-head">
+            <label htmlFor={`${formId}-pack-size`}>Konversi satuan SAP → R22</label>
+            <span className={`badge ${requiresPackSize ? (packError ? 'orange' : 'success') : 'neutral'}`}>
+              {requiresPackSize ? (packError ? 'Wajib diisi' : 'Aktif') : '1:1 (opsional)'}
+            </span>
+          </div>
+          <div className="r22-conversion-equation">
+            <span className="r22-conversion-token">1 {sapTrimmed || 'SAP'}</span>
+            <span className="r22-conversion-eq" aria-hidden="true">
+              =
+            </span>
+            <Input
+              id={`${formId}-pack-size`}
+              name="packSize"
+              required={requiresPackSize}
+              inputMode="decimal"
+              disabled={!!createdId}
+              value={packSize}
+              aria-invalid={showPackError ? 'true' : 'false'}
+              aria-describedby={showPackError ? `${formId}-pack-err` : `${formId}-pack-hint`}
+              onBlur={() => setPackTouched(true)}
+              onChange={(e) => {
+                autoFilledRef.current = null;
+                setPackSize(e.target.value);
+              }}
+              placeholder={requiresPackSize ? 'Isi jumlah per kemasan' : '1 (opsional)'}
+            />
+            <span className="r22-conversion-token">{unitTrimmed || 'R22'}</span>
+          </div>
+          {showPackError ? (
+            <p id={`${formId}-pack-err`} className="r22-field-error">
+              {packError}
+            </p>
+          ) : (
+            <p id={`${formId}-pack-hint`} className="r22-conversion-preview">
+              {conversionPreview}
+            </p>
+          )}
+        </div>
       </div>
 
       <div className="r22-checkbox-group">
@@ -1836,7 +1897,6 @@ function MasterEditorSheet({
             />
             Sekalian daftarkan ke stok R22
           </label>
-          {alsoEnroll && <WorkAreaField value={rack} onChange={setRack} showError={showAreaError} />}
         </div>
       )}
 

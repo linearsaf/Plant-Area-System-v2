@@ -18,16 +18,19 @@ import {
   type CartDraft,
 } from '@plant/ui';
 import {
+  allowsDecimals,
   costCenterLabel,
   decimalUnits,
   decimalString,
   formatQuantity,
-  isSharedWorkArea,
   localDecimal,
   R22_COST_CENTERS,
-  R22_SHARED_AREA,
-  R22_WORK_AREAS,
+  R22_RETAIL_UNIT_CHIPS,
+  R22_RETAIL_UNIT_PRESETS,
+  R22_SAP_UNIT_CHIPS,
+  R22_SAP_UNIT_PRESETS,
   sapToR22,
+  standardUnitFactor,
   validateStockQuantity,
   type Identity,
   type MaterialSearchResult,
@@ -36,11 +39,200 @@ import {
 } from '@plant/contracts';
 import { useCartFeedback } from './use-cart-feedback';
 import { MaterialSearch } from './material-search';
+import { QuickMasterSheet } from './quick-master-sheet';
 import { stockApi, StockApiError } from './r22-api';
+
+const PICKLIST_OVERRIDE_CHIPS = R22_SAP_UNIT_CHIPS.slice(0, 7);
+
+function editableDecimal(value: string | null | undefined): string {
+  if (!value) return '';
+  try {
+    const [whole, fraction = ''] = decimalString(decimalUnits(value)).split('.');
+    const trimmed = fraction.replace(/0+$/, '');
+    return trimmed ? `${whole},${trimmed}` : whole;
+  } catch {
+    return value;
+  }
+}
+
+function evaluateLine(line: CartDraft['lines'][number]): {
+  quantity: string | null;
+  error: string;
+  effectiveSapUnit: string;
+  effectiveR22Unit: string;
+  effectivePackSize: string | null;
+  changesMasterUnit: boolean;
+} {
+  const m = line.material;
+  const qtyText = localDecimal(line.quantity);
+  if (line.mode === 'base') {
+    if (!qtyText)
+      return {
+        quantity: null,
+        error: '',
+        effectiveSapUnit: m.unit,
+        effectiveR22Unit: m.unit,
+        effectivePackSize: null,
+        changesMasterUnit: false,
+      };
+    try {
+      return {
+        quantity: validateStockQuantity(qtyText, m.decimalAllowed),
+        error: '',
+        effectiveSapUnit: m.unit,
+        effectiveR22Unit: m.unit,
+        effectivePackSize: null,
+        changesMasterUnit: false,
+      };
+    } catch (e) {
+      return {
+        quantity: null,
+        error: (e as Error).message,
+        effectiveSapUnit: m.unit,
+        effectiveR22Unit: m.unit,
+        effectivePackSize: null,
+        changesMasterUnit: false,
+      };
+    }
+  }
+
+  if (line.mode === 'custom') {
+    const customUnit = (line.sapUnit ?? '').trim();
+    const effectiveR22Unit = (!m.unitLocked ? (line.r22Unit ?? m.unit) : m.unit).trim();
+    const changesMasterUnit = !m.unitLocked && Boolean(effectiveR22Unit && effectiveR22Unit !== m.unit);
+    const customPackText = localDecimal(line.packSize ?? '');
+    if (!customUnit)
+      return {
+        quantity: null,
+        error: 'Isi satuan kemasan SAP.',
+        effectiveSapUnit: customUnit,
+        effectiveR22Unit: effectiveR22Unit || m.unit,
+        effectivePackSize: null,
+        changesMasterUnit,
+      };
+    if (!effectiveR22Unit)
+      return {
+        quantity: null,
+        error: 'Isi satuan ecer R22.',
+        effectiveSapUnit: customUnit,
+        effectiveR22Unit: m.unit,
+        effectivePackSize: null,
+        changesMasterUnit: false,
+      };
+    if (!customPackText)
+      return {
+        quantity: null,
+        error: 'Isi faktor konversi kemasan.',
+        effectiveSapUnit: customUnit,
+        effectiveR22Unit,
+        effectivePackSize: null,
+        changesMasterUnit,
+      };
+    let normalizedPack = '';
+    try {
+      const unitsPerPack = decimalUnits(customPackText);
+      if (unitsPerPack <= 0n) throw Error('Konversi harus lebih besar dari nol.');
+      normalizedPack = decimalString(unitsPerPack);
+    } catch (e) {
+      return {
+        quantity: null,
+        error: (e as Error).message,
+        effectiveSapUnit: customUnit,
+        effectiveR22Unit,
+        effectivePackSize: null,
+        changesMasterUnit,
+      };
+    }
+    if (!qtyText)
+      return {
+        quantity: null,
+        error: '',
+        effectiveSapUnit: customUnit,
+        effectiveR22Unit,
+        effectivePackSize: normalizedPack,
+        changesMasterUnit,
+      };
+    try {
+      const effectiveDecimalAllowed = changesMasterUnit ? allowsDecimals(effectiveR22Unit) : m.decimalAllowed;
+      return {
+        quantity: sapToR22(qtyText, {
+          unit: effectiveR22Unit,
+          sapUnit: customUnit,
+          packSize: normalizedPack,
+          decimalAllowed: effectiveDecimalAllowed,
+        }),
+        error: '',
+        effectiveSapUnit: customUnit,
+        effectiveR22Unit,
+        effectivePackSize: normalizedPack,
+        changesMasterUnit,
+      };
+    } catch (e) {
+      return {
+        quantity: null,
+        error: (e as Error).message,
+        effectiveSapUnit: customUnit,
+        effectiveR22Unit,
+        effectivePackSize: normalizedPack,
+        changesMasterUnit,
+      };
+    }
+  }
+
+  if (!m.conversionReviewed) {
+    return {
+      quantity: null,
+      error: 'Konversi master belum ditinjau. Pilih Kemasan lain atau Satuan R22.',
+      effectiveSapUnit: m.sapUnit,
+      effectiveR22Unit: m.unit,
+      effectivePackSize: m.packSize,
+      changesMasterUnit: false,
+    };
+  }
+  const masterPack =
+    m.packSize ?? (m.sapUnit.trim().toUpperCase() === m.unit.trim().toUpperCase() ? '1' : null);
+  if (!masterPack) {
+    return {
+      quantity: null,
+      error: 'Konversi SAP belum diatur. Pilih Kemasan lain atau Satuan R22.',
+      effectiveSapUnit: m.sapUnit,
+      effectiveR22Unit: m.unit,
+      effectivePackSize: null,
+      changesMasterUnit: false,
+    };
+  }
+  if (!qtyText)
+    return {
+      quantity: null,
+      error: '',
+      effectiveSapUnit: m.sapUnit,
+      effectiveR22Unit: m.unit,
+      effectivePackSize: masterPack,
+      changesMasterUnit: false,
+    };
+  try {
+    return {
+      quantity: sapToR22(qtyText, m),
+      error: '',
+      effectiveSapUnit: m.sapUnit,
+      effectiveR22Unit: m.unit,
+      effectivePackSize: masterPack,
+      changesMasterUnit: false,
+    };
+  } catch (e) {
+    return {
+      quantity: null,
+      error: (e as Error).message,
+      effectiveSapUnit: m.sapUnit,
+      effectiveR22Unit: m.unit,
+      effectivePackSize: masterPack,
+      changesMasterUnit: false,
+    };
+  }
+}
 export function Picklist({ identity }: { identity: Identity }) {
   const [draft, setDraft] = useState<CartDraft>(emptyCart),
-    [loaded, setLoaded] = useState(''),
-    [areas, setAreas] = useState<string[]>([...R22_WORK_AREAS]);
+    [loaded, setLoaded] = useState('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [message, setMessage] = useState(''),
@@ -49,25 +241,18 @@ export function Picklist({ identity }: { identity: Identity }) {
     [focus, setFocus] = useState(''),
     [touchedWo, setTouchedWo] = useState(false),
     [touchedCostCenter, setTouchedCostCenter] = useState(false),
-    [submitted, setSubmitted] = useState(false);
+    [submitted, setSubmitted] = useState(false),
+    [quickMaster, setQuickMaster] = useState<{ open: boolean; query: string }>({ open: false, query: '' });
   const feedback = useCartFeedback(draft, setDraft, setMessage);
   const confirm = useConfirmation(),
     formId = useId(),
     prefill = useRef(''),
+    autoFilledFactors = useRef<Record<string, string | null>>({}),
     key = cartKey(identity.id, 'picklist');
   const update = (patch: Partial<CartDraft>) => {
     setDraft((v) => ({ ...v, ...patch }));
     setError('');
   };
-  useEffect(() => {
-    const c = new AbortController();
-    stockApi('/areas', { signal: c.signal })
-      .then((d) => {
-        if (!c.signal.aborted && Array.isArray(d.items) && d.items.length) setAreas(d.items);
-      })
-      .catch(() => {});
-    return () => c.abort();
-  }, []);
   useEffect(() => {
     if (!key) return;
     setDraft(readCart(key));
@@ -91,12 +276,28 @@ export function Picklist({ identity }: { identity: Identity }) {
       setError('Maksimal 100 material dalam satu picklist.');
       return;
     }
-    const convertible =
+    const masterConvertible =
       material.conversionReviewed &&
-      (material.packSize || material.sapUnit.toUpperCase() === material.unit.toUpperCase());
+      Boolean(
+        material.packSize || material.sapUnit.trim().toUpperCase() === material.unit.trim().toUpperCase(),
+      );
+    const suggested = !masterConvertible ? standardUnitFactor(material.sapUnit, material.unit) : null;
+    if (suggested) autoFilledFactors.current[material.id] = suggested;
     setDraft((v) => ({
       ...v,
-      lines: [...v.lines, { material, quantity: '', mode: convertible ? 'sap' : 'base' }],
+      lines: [
+        ...v.lines,
+        masterConvertible
+          ? { material, quantity: '', mode: 'sap' }
+          : {
+              material,
+              quantity: '',
+              mode: 'custom',
+              sapUnit: material.sapUnit || '',
+              r22Unit: material.unit || '',
+              packSize: suggested || '',
+            },
+      ],
     }));
     setFocus(material.id);
     feedback.added(cartLineKey({ material }));
@@ -128,15 +329,6 @@ export function Picklist({ identity }: { identity: Identity }) {
       })
       .catch((e) => setError(e.message));
   }, [loaded, key]);
-  const preview = (line: CartDraft['lines'][number]) => {
-    try {
-      return line.mode === 'base'
-        ? validateStockQuantity(localDecimal(line.quantity), line.material.decimalAllowed)
-        : sapToR22(localDecimal(line.quantity), line.material);
-    } catch {
-      return null;
-    }
-  };
   const woError = !draft.wo.trim() ? 'Nomor WO wajib diisi.' : '';
   const costCenterError = !draft.costCenter.trim() ? 'Cost Center wajib diisi.' : '';
   const showWoError = (touchedWo || submitted) && !!woError;
@@ -160,25 +352,33 @@ export function Picklist({ identity }: { identity: Identity }) {
     try {
       if (!draft.lines.length || draft.lines.length > 100) throw Error('Pilih 1–100 material unik.');
       const body = {
-        workArea: draft.workArea.trim(),
         wo: draft.wo.trim(),
         woDescription: draft.note.trim(),
         functionalLocation: draft.functionalLocation.trim(),
         costCenter: draft.costCenter.trim(),
         ...(draft.requiredDate ? { requiredDate: draft.requiredDate } : {}),
         lines: draft.lines.map((l, i) => {
-          if (!preview(l)) throw Error(`Baris ${i + 1}: periksa jumlah dan konversi.`);
+          const evaluated = evaluateLine(l);
+          if (!evaluated.quantity) {
+            throw Error(`Baris ${i + 1}: ${evaluated.error || 'periksa jumlah dan konversi.'}`);
+          }
           if (l.material.inventoryId && (!l.material.initialized || !l.material.inventoryActive))
             throw Error(`Baris ${i + 1}: stok belum dihitung atau nonaktif. Hubungi admin.`);
           return {
             materialId: l.material.id,
-            ...(l.material.inventoryId ? { inventoryId: l.material.inventoryId } : {}),
             ...(l.mode === 'base'
-              ? { quantity: validateStockQuantity(localDecimal(l.quantity), l.material.decimalAllowed) }
-              : {
-                  sapQuantity: decimalString(decimalUnits(localDecimal(l.quantity))),
-                  materialVersion: l.material.version,
-                }),
+              ? { quantity: evaluated.quantity }
+              : l.mode === 'custom'
+                ? {
+                    sapQuantity: decimalString(decimalUnits(localDecimal(l.quantity))),
+                    sapUnit: evaluated.effectiveSapUnit,
+                    packSize: evaluated.effectivePackSize!,
+                    ...(evaluated.changesMasterUnit ? { r22Unit: evaluated.effectiveR22Unit } : {}),
+                  }
+                : {
+                    sapQuantity: decimalString(decimalUnits(localDecimal(l.quantity))),
+                    materialVersion: l.material.version,
+                  }),
           };
         }),
       };
@@ -255,6 +455,20 @@ export function Picklist({ identity }: { identity: Identity }) {
   return (
     <>
       <form noValidate onSubmit={submit} className="r22-picklist">
+        <datalist id={`${formId}-sap-units`}>
+          {R22_SAP_UNIT_PRESETS.map((u) => (
+            <option key={u.code} value={u.code}>
+              {u.label}
+            </option>
+          ))}
+        </datalist>
+        <datalist id={`${formId}-r22-units`}>
+          {R22_RETAIL_UNIT_PRESETS.map((u) => (
+            <option key={u.code} value={u.code}>
+              {u.label}
+            </option>
+          ))}
+        </datalist>
         {error && (
           <p className="notice error" role="alert">
             {error}
@@ -326,24 +540,6 @@ export function Picklist({ identity }: { identity: Identity }) {
                 )}
               </div>
               <div className="r22-field">
-                <label htmlFor={`${formId}-area`}>Area Kerja tujuan (opsional)</label>
-                <Select
-                  id={`${formId}-area`}
-                  searchable={false}
-                  value={draft.workArea}
-                  onChange={(e) => update({ workArea: e.target.value })}
-                >
-                  <option value="">{R22_SHARED_AREA} (Stok bersama)</option>
-                  {areas
-                    .filter((item) => !isSharedWorkArea(item))
-                    .map((item) => (
-                      <option key={item} value={item}>
-                        {(R22_WORK_AREAS as readonly string[]).includes(item) ? item : `${item} (nilai lama)`}
-                      </option>
-                    ))}
-                </Select>
-              </div>
-              <div className="r22-field">
                 <label htmlFor={`${formId}-date`}>Tanggal kebutuhan (opsional)</label>
                 <Input
                   id={`${formId}-date`}
@@ -352,7 +548,7 @@ export function Picklist({ identity }: { identity: Identity }) {
                   onChange={(e) => update({ requiredDate: e.target.value })}
                 />
               </div>
-              <div className="r22-field r22-picklist-floc">
+              <div className="r22-field">
                 <label htmlFor={`${formId}-floc`}>Lokasi fungsional (opsional)</label>
                 <Input
                   id={`${formId}-floc`}
@@ -375,12 +571,26 @@ export function Picklist({ identity }: { identity: Identity }) {
           </fieldset>
         </section>
         <section className="panel">
-          <MaterialSearch catalog workArea={draft.workArea} onSelect={add} />
-          <div className="section-title r22-cart-title">
-            <h2>
-              Material picklist <span className="badge neutral">{draft.lines.length} item</span>
-            </h2>
-            <small>Jumlah SAP dikonversi ke satuan terkecil R22</small>
+          <MaterialSearch
+            catalog
+            onSelect={add}
+            onCreateMaster={(q) => setQuickMaster({ open: true, query: q })}
+          />
+          <div className="section-title r22-cart-title r22-picklist-search-bar">
+            <div>
+              <h2>
+                Material picklist <span className="badge neutral">{draft.lines.length} item</span>
+              </h2>
+              <small>Jumlah SAP dikonversi ke satuan terkecil R22</small>
+            </div>
+            <Button
+              type="button"
+              className="secondary small"
+              disabled={busy}
+              onClick={() => setQuickMaster({ open: true, query: '' })}
+            >
+              + Material master baru
+            </Button>
           </div>
           <div className="r22-picklist-table" role="table" aria-label="Material penerimaan picklist">
             <div className="r22-cart-head" role="row">
@@ -402,13 +612,49 @@ export function Picklist({ identity }: { identity: Identity }) {
               </div>
             )}
             {draft.lines.map((l, i) => {
-              const result = preview(l),
+              const evaluated = evaluateLine(l),
+                result = evaluated.quantity,
                 m = l.material,
+                mode = l.mode || 'sap',
+                isCustom = mode === 'custom',
+                inputUnitLabel =
+                  mode === 'base' ? m.unit : isCustom ? (l.sapUnit || '').trim() || 'SAP' : m.sapUnit,
                 problem = conflicts.find((c) => c.materialId === m.id);
+              const updateCustomUnits = (nextSap: string, nextR22: string) => {
+                const currentPack = (l.packSize || '').trim();
+                const targetR22 = !m.unitLocked ? nextR22 : m.unit;
+                const suggested = standardUnitFactor(nextSap, targetR22);
+                const prevAuto = autoFilledFactors.current[m.id] ?? null;
+                let nextPack = l.packSize || '';
+                if (suggested && (!currentPack || currentPack === prevAuto)) {
+                  nextPack = suggested;
+                  autoFilledFactors.current[m.id] = suggested;
+                } else if (
+                  nextSap.trim() &&
+                  targetR22.trim() &&
+                  nextSap.trim().toUpperCase() === targetR22.trim().toUpperCase() &&
+                  currentPack === prevAuto
+                ) {
+                  nextPack = '';
+                  autoFilledFactors.current[m.id] = null;
+                }
+                update({
+                  lines: draft.lines.map((v, j) =>
+                    i === j
+                      ? {
+                          ...v,
+                          sapUnit: nextSap,
+                          ...(!m.unitLocked ? { r22Unit: nextR22 } : {}),
+                          packSize: nextPack,
+                        }
+                      : v,
+                  ),
+                });
+              };
               return (
                 <div
                   data-cart-material={cartLineKey(l)}
-                  className={`r22-cart-row ${problem ? 'has-error' : ''} ${feedback.highlight === cartLineKey(l) ? 'is-new' : ''}`}
+                  className={`r22-cart-row ${isCustom ? 'has-override' : ''} ${problem ? 'has-error' : ''} ${feedback.highlight === cartLineKey(l) ? 'is-new' : ''}`}
                   role="row"
                   key={cartLineKey(l)}
                 >
@@ -421,13 +667,22 @@ export function Picklist({ identity }: { identity: Identity }) {
                       <span className="code-text">{m.mmid}</span> · {m.description}
                     </small>
                     <div className="r22-picklist-meta">
-                      <small>
-                        {m.packSize
-                          ? `1 ${m.sapUnit} = ${formatQuantity(m.packSize)} ${m.unit}`
-                          : m.sapUnit.toUpperCase() === m.unit.toUpperCase()
-                            ? `1 ${m.sapUnit} = 1 ${m.unit}`
-                            : 'Konversi belum diatur'}
-                      </small>
+                      {isCustom ? (
+                        <small>
+                          <span className="badge neutral">Konversi khusus</span>{' '}
+                          {evaluated.effectivePackSize
+                            ? `1 ${evaluated.effectiveSapUnit} = ${formatQuantity(evaluated.effectivePackSize)} ${evaluated.effectiveR22Unit}`
+                            : `${(l.sapUnit || '').trim() || 'Kemasan'} → ${evaluated.effectiveR22Unit}`}
+                        </small>
+                      ) : (
+                        <small>
+                          {m.packSize
+                            ? `1 ${m.sapUnit} = ${formatQuantity(m.packSize)} ${m.unit}`
+                            : m.sapUnit.toUpperCase() === m.unit.toUpperCase()
+                              ? `1 ${m.sapUnit} = 1 ${m.unit}`
+                              : 'Konversi master belum diatur'}
+                        </small>
+                      )}
                       {!m.inventoryId ? (
                         <span className="badge neutral">Akan didaftarkan ke stok R22</span>
                       ) : !m.initialized ? (
@@ -456,7 +711,7 @@ export function Picklist({ identity }: { identity: Identity }) {
                           data-r22-quantity={m.id}
                           value={l.quantity}
                           disabled={busy}
-                          inputMode={l.mode === 'base' && !m.decimalAllowed ? 'numeric' : 'decimal'}
+                          inputMode={mode === 'base' && !m.decimalAllowed ? 'numeric' : 'decimal'}
                           onChange={(e) =>
                             update({
                               lines: draft.lines.map((v, j) =>
@@ -471,9 +726,7 @@ export function Picklist({ identity }: { identity: Identity }) {
                             }
                           }}
                         />
-                        <span className="r22-picklist-quantity-unit">
-                          {l.mode === 'base' ? m.unit : m.sapUnit}
-                        </span>
+                        <span className="r22-picklist-quantity-unit">{inputUnitLabel}</span>
                       </span>
                     </label>
                   </div>
@@ -485,28 +738,181 @@ export function Picklist({ identity }: { identity: Identity }) {
                       <span className="sr-only">Mode input {m.mmid}</span>
                       <Select
                         searchable={false}
-                        value={l.mode || 'sap'}
+                        value={mode}
                         disabled={busy}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const nextMode = e.target.value as 'base' | 'sap' | 'custom';
                           update({
-                            lines: draft.lines.map((v, j) =>
-                              i === j ? { ...v, mode: e.target.value as 'base' | 'sap', quantity: '' } : v,
-                            ),
-                          })
-                        }
+                            lines: draft.lines.map((v, j) => {
+                              if (i !== j) return v;
+                              if (nextMode === 'custom') {
+                                const seedSapUnit = v.sapUnit || m.sapUnit || '';
+                                const seedR22Unit = !m.unitLocked ? (v.r22Unit ?? m.unit) : m.unit;
+                                const suggested = standardUnitFactor(seedSapUnit, seedR22Unit);
+                                const seedPack = v.packSize || editableDecimal(m.packSize) || suggested || '';
+                                if (!v.packSize && !m.packSize && suggested) {
+                                  autoFilledFactors.current[m.id] = suggested;
+                                }
+                                return {
+                                  ...v,
+                                  mode: 'custom',
+                                  sapUnit: seedSapUnit,
+                                  ...(!m.unitLocked ? { r22Unit: seedR22Unit } : {}),
+                                  packSize: seedPack,
+                                  quantity: v.mode === 'base' ? '' : v.quantity,
+                                };
+                              }
+                              return {
+                                ...v,
+                                mode: nextMode,
+                                quantity: nextMode === 'base' || v.mode === 'base' ? '' : v.quantity,
+                              };
+                            }),
+                          });
+                        }}
                       >
                         <option value="sap">SAP · {m.sapUnit}</option>
+                        <option value="custom">Kemasan lain…</option>
                         <option value="base">R22 · {m.unit}</option>
                       </Select>
                     </label>
                   </div>
+                  {isCustom && (
+                    <div className="r22-picklist-override" role="cell">
+                      <div className="r22-picklist-override-grid">
+                        <div className="r22-field">
+                          <label htmlFor={`${formId}-override-unit-${m.id}`}>
+                            Kemasan SAP (dari warehouse)
+                          </label>
+                          <Input
+                            id={`${formId}-override-unit-${m.id}`}
+                            list={`${formId}-sap-units`}
+                            maxLength={30}
+                            disabled={busy}
+                            value={l.sapUnit || ''}
+                            onChange={(e) =>
+                              updateCustomUnits(
+                                e.target.value,
+                                !m.unitLocked ? (l.r22Unit ?? m.unit) : m.unit,
+                              )
+                            }
+                            placeholder="BOX, DUS, LUSIN, BAL…"
+                          />
+                          <div
+                            className="r22-unit-presets"
+                            role="group"
+                            aria-label={`Preset kemasan ${m.mmid}`}
+                          >
+                            {PICKLIST_OVERRIDE_CHIPS.map((code) => (
+                              <button
+                                key={code}
+                                type="button"
+                                className="r22-unit-chip"
+                                disabled={busy}
+                                aria-pressed={(l.sapUnit || '').trim().toUpperCase() === code}
+                                onClick={() =>
+                                  updateCustomUnits(code, !m.unitLocked ? (l.r22Unit ?? m.unit) : m.unit)
+                                }
+                              >
+                                {code}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="r22-field">
+                          <label htmlFor={`${formId}-override-r22-${m.id}`}>Satuan ecer R22</label>
+                          {!m.unitLocked ? (
+                            <>
+                              <Input
+                                id={`${formId}-override-r22-${m.id}`}
+                                list={`${formId}-r22-units`}
+                                maxLength={30}
+                                disabled={busy}
+                                value={l.r22Unit ?? m.unit}
+                                onChange={(e) => updateCustomUnits(l.sapUnit || '', e.target.value)}
+                                placeholder="EA, PCS, KALENG, KG…"
+                              />
+                              <div
+                                className="r22-unit-presets"
+                                role="group"
+                                aria-label={`Preset satuan R22 ${m.mmid}`}
+                              >
+                                {R22_RETAIL_UNIT_CHIPS.map((code) => (
+                                  <button
+                                    key={code}
+                                    type="button"
+                                    className="r22-unit-chip"
+                                    disabled={busy}
+                                    aria-pressed={(l.r22Unit ?? m.unit).trim().toUpperCase() === code}
+                                    onClick={() => updateCustomUnits(l.sapUnit || '', code)}
+                                  >
+                                    {code}
+                                  </button>
+                                ))}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="r22-locked-unit">
+                                <strong>{m.unit}</strong>
+                                <span className="badge neutral">Terkunci</span>
+                              </div>
+                              <small className="muted">
+                                Sudah ada transaksi; hanya kemasan SAP & isi per kemasan yang dapat diubah.
+                              </small>
+                            </>
+                          )}
+                        </div>
+                        <div className="r22-picklist-override-equation">
+                          <label htmlFor={`${formId}-override-pack-${m.id}`}>Konversi kemasan</label>
+                          <div className="r22-conversion-equation">
+                            <span className="r22-conversion-token">
+                              1 {(l.sapUnit || '').trim() || 'SAP'}
+                            </span>
+                            <span className="r22-conversion-eq" aria-hidden="true">
+                              =
+                            </span>
+                            <Input
+                              id={`${formId}-override-pack-${m.id}`}
+                              inputMode="decimal"
+                              disabled={busy}
+                              value={l.packSize || ''}
+                              onChange={(e) => {
+                                autoFilledFactors.current[m.id] = null;
+                                update({
+                                  lines: draft.lines.map((v, j) =>
+                                    i === j ? { ...v, packSize: e.target.value } : v,
+                                  ),
+                                });
+                              }}
+                              placeholder="Mis. 12 atau 1000"
+                            />
+                            <span className="r22-conversion-token">{evaluated.effectiveR22Unit}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <small className="muted">
+                        {evaluated.changesMasterUnit
+                          ? `Satuan R22 (${evaluated.effectiveR22Unit}) dan konversi ini akan ditetapkan pada master material saat Picklist diterima.`
+                          : 'Berlaku hanya untuk penerimaan picklist ini (tidak mengubah master material).'}
+                      </small>
+                    </div>
+                  )}
                   <div className="r22-conversion-output" role="cell">
                     <span className="r22-picklist-field-label">Jumlah R22</span>
                     <span className="r22-picklist-result">
                       <strong>{result ? formatQuantity(result) : '—'}</strong>
-                      {result && <span>{m.unit}</span>}
+                      {result && <span>{evaluated.effectiveR22Unit}</span>}
                     </span>
-                    {l.quantity && !result && <small className="error-text">Periksa jumlah / konversi</small>}
+                    {result && mode !== 'base' && evaluated.effectivePackSize && (
+                      <small className="muted">
+                        {formatQuantity(decimalString(decimalUnits(localDecimal(l.quantity))))}{' '}
+                        {evaluated.effectiveSapUnit} × {formatQuantity(evaluated.effectivePackSize)}
+                      </small>
+                    )}
+                    {(l.quantity || (isCustom && submitted)) && !result && (
+                      <small className="error-text">{evaluated.error || 'Periksa jumlah / konversi'}</small>
+                    )}
                   </div>
                   <div className="r22-picklist-action" role="cell">
                     <Button
@@ -536,6 +942,15 @@ export function Picklist({ identity }: { identity: Identity }) {
           </Button>
         </section>
       </form>
+      <QuickMasterSheet
+        open={quickMaster.open}
+        initialQuery={quickMaster.query}
+        onClose={() => setQuickMaster({ open: false, query: '' })}
+        onCreated={(mat) => {
+          add(mat);
+          setMessage(`Master ${mat.mmid} ditambahkan ke katalog dan picklist`);
+        }}
+      />
       <Toast message={message} onDismiss={feedback.dismiss} action={feedback.action} />
     </>
   );

@@ -240,13 +240,6 @@ export function StockSummary({ identity }: { identity?: Identity }) {
                   </strong>
                   <small>Saldo nol terkonfirmasi</small>
                 </a>
-                {!!data.activeLoans && data.activeLoans > 0 && (
-                  <a href="/consumables/history?tab=loans">
-                    <span>Pinjaman antar area</span>
-                    <strong className="stock-warning-value">{n(data.activeLoans)}</strong>
-                    <small>Aktif menunggu pelunasan</small>
-                  </a>
-                )}
               </div>
               {identity && canConsume(identity, 'manage') && (
                 <a className="stock-inline-link" href="/consumables/manage?tab=inventory">

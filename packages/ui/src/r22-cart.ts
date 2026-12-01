@@ -3,11 +3,12 @@ import type { MaterialSearchResult } from '@plant/contracts';
 export type CartLine = {
   material: MaterialSearchResult;
   quantity: string;
-  mode?: 'base' | 'sap';
-  borrowedFromArea?: string;
+  mode?: 'base' | 'sap' | 'custom';
+  sapUnit?: string;
+  packSize?: string;
+  r22Unit?: string;
 };
 export type CartDraft = {
-  workArea: string;
   hec: string;
   wo: string;
   note: string;
@@ -24,7 +25,6 @@ export type CartDraft = {
   pending?: { fingerprint: string; key: string };
 };
 export const emptyCart = (): CartDraft => ({
-  workArea: '',
   hec: '',
   wo: '',
   note: '',
@@ -39,8 +39,7 @@ export const emptyCart = (): CartDraft => ({
   requiredDate: '',
   lines: [],
 });
-export const cartLineKey = (line: Pick<CartLine, 'material'>) =>
-  line.material.inventoryId || line.material.id;
+export const cartLineKey = (line: Pick<CartLine, 'material'>) => line.material.id;
 export const cartKey = (userId: string, type: string) => `r22-cart:${userId}:${type}`;
 const memory = new Map<string, CartDraft>();
 export function readCart(key: string): CartDraft {
@@ -55,7 +54,20 @@ export function readCart(key: string): CartDraft {
         (l: CartLine) => typeof l?.material?.id === 'string' && typeof l.quantity === 'string',
       )
     ) {
-      const draft = { ...emptyCart(), ...value };
+      const { workArea: _discardWorkArea, ...rest } = value as Record<string, unknown>;
+      const draft: CartDraft = {
+        ...emptyCart(),
+        ...rest,
+        lines: (value.lines as Array<CartLine & { borrowedFromArea?: unknown }>).map(
+          ({ borrowedFromArea: _discardBorrow, mode, sapUnit, packSize, r22Unit, ...line }) => ({
+            ...line,
+            ...(mode === 'base' || mode === 'sap' || mode === 'custom' ? { mode } : {}),
+            ...(typeof sapUnit === 'string' ? { sapUnit } : {}),
+            ...(typeof packSize === 'string' ? { packSize } : {}),
+            ...(typeof r22Unit === 'string' ? { r22Unit } : {}),
+          }),
+        ),
+      };
       memory.set(key, draft);
       return draft;
     }

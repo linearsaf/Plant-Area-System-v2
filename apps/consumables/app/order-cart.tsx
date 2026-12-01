@@ -6,7 +6,6 @@ import {
   Button,
   Input,
   Overlay,
-  Select,
   Toast,
   useConfirmation,
   cartKey,
@@ -19,17 +18,13 @@ import {
 } from '@plant/ui';
 import {
   canConsume,
-  isSharedWorkArea,
   normalizeHec,
   HEC_PATTERN,
-  R22_SHARED_AREA,
-  R22_WORK_AREAS,
   formatQuantity,
   decimalUnits,
   decimalString,
   localDecimal,
   validateStockQuantity,
-  workAreaLabel,
   type Identity,
   type MaterialSearchResult,
   type StockLineConflict,
@@ -37,20 +32,11 @@ import {
 } from '@plant/contracts';
 import { useCartFeedback } from './use-cart-feedback';
 import { MaterialSearch } from './material-search';
-import { QuantityDialog, type QuantityDialogAddEntry } from './quantity-dialog';
+import { QuantityDialog } from './quantity-dialog';
 import { stockApi, StockApiError } from './r22-api';
 
 function formatInputQuantity(canonical: string) {
   return canonical.replace(/\.?0+$/, '').replace('.', ',');
-}
-
-function areaOptionLabel(area: string) {
-  if (area === R22_SHARED_AREA) return `${R22_SHARED_AREA} (Stok bersama)`;
-  return (R22_WORK_AREAS as readonly string[]).includes(area) ? area : `${area} (nilai lama)`;
-}
-
-function workAreaStorageKey(userId: string) {
-  return `r22-work-area:${userId}`;
 }
 
 type LineCheck = {
@@ -137,7 +123,6 @@ function focusField(elementId: string) {
 }
 
 type PendingOrderConfirm = {
-  workArea: string;
   hec: string;
   wo: string;
   note: string;
@@ -145,15 +130,13 @@ type PendingOrderConfirm = {
   requesterName: string;
   requesterNik: string;
   onbehalf: boolean;
-  borrowCount: number;
   body: {
-    workArea: string;
     hec: string;
     wo: string;
     note: string;
     sourceRef?: string;
     requester?: { name: string; nik: string };
-    lines: { materialId: string; inventoryId?: string; quantity: string }[];
+    lines: { materialId: string; quantity: string }[];
   };
   lines: {
     lineKey: string;
@@ -161,14 +144,12 @@ type PendingOrderConfirm = {
     quantity: string;
     projected: string;
     projectedZero: boolean;
-    borrowedFromArea: string;
   }[];
 };
 
 export function OrderCart({ identity, type }: { identity: Identity; type: 'consume' | 'return' }) {
   const [draft, setDraft] = useState<CartDraft>(emptyCart),
-    [loaded, setLoaded] = useState(''),
-    [areas, setAreas] = useState<string[]>([...R22_WORK_AREAS]);
+    [loaded, setLoaded] = useState('');
   const [error, setError] = useState(''),
     [errorKind, setErrorKind] = useState<'validation' | 'server' | ''>(''),
     [busy, setBusy] = useState(false),
@@ -178,7 +159,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
     [pendingConfirm, setPendingConfirm] = useState<PendingOrderConfirm | null>(null);
   const [selected, setSelected] = useState<MaterialSearchResult | null>(null),
     [suggestions, setSuggestions] = useState<string[]>([]),
-    [touchedWorkArea, setTouchedWorkArea] = useState(false),
     [touchedHec, setTouchedHec] = useState(false),
     [touchedRequester, setTouchedRequester] = useState(false),
     [touchedLines, setTouchedLines] = useState<Record<string, boolean>>({}),
@@ -192,38 +172,17 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
   const canOnbehalf = canConsume(identity, 'onbehalf');
 
   useEffect(() => {
-    const c = new AbortController();
-    stockApi('/areas', { signal: c.signal })
-      .then((d) => {
-        if (!c.signal.aborted && Array.isArray(d.items) && d.items.length) setAreas(d.items);
-      })
-      .catch(() => {});
-    return () => c.abort();
-  }, []);
-
-  useEffect(() => {
     if (!storageKey) {
       setLoaded('');
       return;
     }
-    const saved = readCart(storageKey);
-    let initialWorkArea = saved.workArea || '';
-    if (!initialWorkArea) {
-      try {
-        initialWorkArea = localStorage.getItem(workAreaStorageKey(identity.id)) || '';
-      } catch {}
-    }
-    if (type === 'consume' && isSharedWorkArea(initialWorkArea)) {
-      initialWorkArea = '';
-    }
-    setDraft({ ...saved, workArea: initialWorkArea });
+    setDraft(readCart(storageKey));
     setLoaded(storageKey);
     setConflicts([]);
     setSuccess(null);
     setPendingConfirm(null);
     setError('');
     setErrorKind('');
-    setTouchedWorkArea(false);
     setTouchedHec(false);
     setTouchedRequester(false);
     setTouchedLines({});
@@ -238,27 +197,12 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
     if (loaded !== storageKey || prefill.current === storageKey) return;
     const p = new URLSearchParams(window.location.search);
     const id = p.get('material');
-    const targetInvId = p.get('inventory');
     if (!id) return;
     prefill.current = storageKey;
     stockApi('/materials/' + encodeURIComponent(id))
       .then((d) => {
-        const list = (d.stocks || (d.stock ? [d.stock] : [])) as MaterialSearchResult[];
-        const chosen = (targetInvId && list.find((s) => s.inventoryId === targetInvId)) || d.stock || list[0];
-        if (chosen) {
-          const otherAreas = list
-            .filter((s) => s.inventoryId !== chosen.inventoryId && s.inventoryId)
-            .map((s) => ({
-              inventoryId: s.inventoryId!,
-              rack: s.rack,
-              quantity: s.quantity,
-              initialized: s.initialized,
-              inventoryActive: s.inventoryActive,
-            }));
-          setSelected({ ...chosen, otherAreas });
-          if (chosen.rack && (type === 'return' || !isSharedWorkArea(chosen.rack))) {
-            setDraft((prev) => (prev.workArea ? prev : { ...prev, workArea: chosen.rack }));
-          }
+        if (d.stock) {
+          setSelected(d.stock);
         } else {
           setError('Material belum terdaftar di stok R22.');
           setErrorKind('server');
@@ -285,100 +229,39 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
 
   const update = (patch: Partial<CartDraft>) => {
     setDraft((v) => ({ ...v, ...patch }));
-    if (patch.workArea !== undefined) {
-      try {
-        if (patch.workArea && !isSharedWorkArea(patch.workArea)) {
-          localStorage.setItem(workAreaStorageKey(identity.id), patch.workArea);
-        } else if (!patch.workArea) {
-          localStorage.removeItem(workAreaStorageKey(identity.id));
-        }
-      } catch {}
-    }
     setError('');
     setErrorKind('');
   };
 
-  const addEntries = (entries: QuantityDialogAddEntry[]) => {
-    if (!entries.length) return;
-    let lastKey = '';
+  const add = (m: MaterialSearchResult, q: string) => {
+    const entryKey = m.id;
     setDraft((v) => {
-      let nextLines = [...v.lines];
-      for (const entry of entries) {
-        const entryKey = entry.material.inventoryId || entry.material.id;
-        lastKey = entryKey;
-        const existing = nextLines.find((l) => cartLineKey(l) === entryKey);
-        if (!existing && nextLines.length >= 50) {
-          throw Error('Maksimal 50 baris stok dalam satu order.');
-        }
-        let prevUnits = 0n;
-        if (existing) {
-          try {
-            prevUnits = decimalUnits(localDecimal(existing.quantity));
-          } catch {
-            prevUnits = 0n;
-          }
-        }
-        const nextQuantity = formatInputQuantity(decimalString(prevUnits + decimalUnits(entry.quantity)));
-        nextLines = existing
-          ? nextLines.map((l) =>
-              cartLineKey(l) === entryKey
-                ? {
-                    material: entry.material,
-                    quantity: nextQuantity,
-                    borrowedFromArea: entry.borrowedFromArea ?? l.borrowedFromArea,
-                  }
-                : l,
-            )
-          : [
-              ...nextLines,
-              {
-                material: entry.material,
-                quantity: nextQuantity,
-                borrowedFromArea: entry.borrowedFromArea,
-              },
-            ];
+      const existing = v.lines.find((l) => cartLineKey(l) === entryKey);
+      if (!existing && v.lines.length >= 50) {
+        throw Error('Maksimal 50 baris stok dalam satu order.');
       }
-      const nextWorkArea =
-        v.workArea ||
-        (!entries[0].borrowedFromArea &&
-        entries[0].material.rack &&
-        (type === 'return' || !isSharedWorkArea(entries[0].material.rack))
-          ? entries[0].material.rack
-          : '');
-      return { ...v, workArea: nextWorkArea, lines: nextLines };
+      let prevUnits = 0n;
+      if (existing) {
+        try {
+          prevUnits = decimalUnits(localDecimal(existing.quantity));
+        } catch {
+          prevUnits = 0n;
+        }
+      }
+      const nextQuantity = formatInputQuantity(decimalString(prevUnits + decimalUnits(q)));
+      const nextLines = existing
+        ? v.lines.map((l) => (cartLineKey(l) === entryKey ? { material: m, quantity: nextQuantity } : l))
+        : [...v.lines, { material: m, quantity: nextQuantity }];
+      return { ...v, lines: nextLines };
     });
-    const entryKeys = new Set(entries.map((e) => e.material.inventoryId || e.material.id));
-    setConflicts((prev) => prev.filter((c) => !entryKeys.has(c.inventoryId || c.materialId)));
+    setConflicts((prev) => prev.filter((c) => c.materialId !== entryKey));
     setError('');
     setErrorKind('');
-    if (lastKey) feedback.added(lastKey);
-    const label = entries[0].material.commonName || entries[0].material.description;
-    const borrowed = entries.find((e) => e.borrowedFromArea)?.borrowedFromArea;
-    setMessage(
-      entries.length > 1 && borrowed
-        ? `${label} ditambahkan (stok sendiri + pinjam dari ${borrowed})`
-        : borrowed
-          ? `${label} ditambahkan (pinjam dari ${borrowed})`
-          : `${label} ditambahkan`,
-    );
+    feedback.added(entryKey);
+    setMessage(`${m.commonName || m.description} ditambahkan`);
   };
-
-  const add = (m: MaterialSearchResult, q: string, meta?: { borrowedFromArea?: string }) => {
-    addEntries([{ material: m, quantity: q, borrowedFromArea: meta?.borrowedFromArea }]);
-  };
-
-  const alreadyByInventory = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const l of draft.lines) {
-      if (l.material.inventoryId) map[l.material.inventoryId] = l.quantity;
-    }
-    return map;
-  }, [draft.lines]);
 
   const title = type === 'consume' ? 'Consume Order' : 'Return Order';
-  const workAreaError =
-    type === 'consume' && !draft.workArea.trim() ? 'Pilih Area Kerja peminta terlebih dahulu.' : '';
-  const showWorkAreaError = (touchedWorkArea || submitted) && !!workAreaError;
 
   const normalizedHec = normalizeHec(draft.hec);
   const hecError = !draft.hec.trim()
@@ -399,22 +282,8 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
   const invalidLineCount = lineChecks.filter((c) => !c.valid).length;
   const conflictCount = conflicts.length;
 
-  const lineBorrowArea = (line: CartDraft['lines'][number]) => {
-    if (type !== 'consume' || !draft.workArea) return '';
-    if (isSharedWorkArea(line.material.rack)) return '';
-    if (line.material.rack && line.material.rack !== draft.workArea) return line.material.rack;
-    return '';
-  };
-  const borrowLineCount = draft.lines.filter((l) => !!lineBorrowArea(l)).length;
-
-  const allAreaOptions = useMemo(() => {
-    const base = type === 'consume' ? areas.filter((a) => !isSharedWorkArea(a)) : [...areas];
-    if (draft.workArea && !base.includes(draft.workArea)) base.push(draft.workArea);
-    return base;
-  }, [areas, draft.workArea, type]);
-
   let readiness: { text: string; tone: 'ready' | 'warn' | 'muted' } = {
-    text: borrowLineCount > 0 ? `Siap disimpan (${borrowLineCount} pinjam)` : 'Siap disimpan',
+    text: 'Siap disimpan',
     tone: 'ready',
   };
   if (!draft.lines.length) {
@@ -422,8 +291,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
   } else if (invalidLineCount > 0 || conflictCount > 0) {
     const count = Math.max(invalidLineCount, conflictCount);
     readiness = { text: `${count} item perlu diperbaiki`, tone: 'warn' };
-  } else if (workAreaError) {
-    readiness = { text: 'Pilih Area Kerja peminta', tone: 'warn' };
   } else if (hecError) {
     readiness = { text: 'Isi HAC/SAC (format XXX-XXX)', tone: 'warn' };
   } else if (requesterError) {
@@ -434,12 +301,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
     e.preventDefault();
     if (busy || loaded !== storageKey) return;
     setSubmitted(true);
-    if (workAreaError) {
-      setError(workAreaError);
-      setErrorKind('validation');
-      focusField(`${formId}-area`);
-      return;
-    }
     if (hecError) {
       setError(hecError);
       setErrorKind('validation');
@@ -469,7 +330,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
     setError('');
     setErrorKind('');
     const body = {
-      workArea: draft.workArea.trim(),
       hec: normalizedHec,
       wo: draft.wo.trim(),
       note: draft.note.trim(),
@@ -479,7 +339,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
         : {}),
       lines: draft.lines.map((l, i) => ({
         materialId: l.material.id,
-        ...(l.material.inventoryId ? { inventoryId: l.material.inventoryId } : {}),
         quantity: lineChecks[i].canonical!,
       })),
     };
@@ -489,10 +348,8 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
       quantity: lineChecks[i].canonical!,
       projected: lineChecks[i].projected!,
       projectedZero: lineChecks[i].projectedZero,
-      borrowedFromArea: lineBorrowArea(l),
     }));
     setPendingConfirm({
-      workArea: draft.workArea.trim(),
       hec: normalizedHec,
       wo: draft.wo.trim(),
       note: draft.note.trim(),
@@ -500,7 +357,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
       requesterName: self,
       requesterNik: canOnbehalf && draft.onbehalf ? draft.requesterNik.trim() : '',
       onbehalf: canOnbehalf && draft.onbehalf,
-      borrowCount: confirmLines.filter((l) => !!l.borrowedFromArea).length,
       body,
       lines: confirmLines,
     });
@@ -527,8 +383,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
       feedback.clear();
       setSuccess(result);
       removeCart(storageKey);
-      setDraft({ ...emptyCart(), workArea: pendingConfirm.workArea });
-      setTouchedWorkArea(false);
+      setDraft(emptyCart());
       setTouchedHec(false);
       setTouchedRequester(false);
       setTouchedLines({});
@@ -540,16 +395,12 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
         setDraft((v) => ({
           ...v,
           lines: v.lines.map((l) => {
-            const c = (e as StockApiError).lines.find((item) =>
-              item.inventoryId
-                ? item.inventoryId === l.material.inventoryId
-                : item.materialId === l.material.id,
-            );
+            const c = (e as StockApiError).lines.find((item) => item.materialId === l.material.id);
             return c ? { ...l, material: { ...l.material, quantity: c.available } } : l;
           }),
         }));
         const firstConflict = e.lines[0];
-        focusField(`${formId}-qty-${firstConflict.inventoryId || firstConflict.materialId}`);
+        focusField(`${formId}-qty-${firstConflict.materialId}`);
       }
       setError((e as Error).message);
       setErrorKind('server');
@@ -565,30 +416,17 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
         <h2>{title} tersimpan</h2>
         <p className="display-lg">{success.document.number}</p>
         <p>
-          {success.lines.length} item · HAC/SAC {success.document.hec}
-          {success.document.workArea ? ` · Area Kerja ${success.document.workArea}` : ''} ·{' '}
-          {success.document.requesterName}
+          {success.lines.length} item · HAC/SAC {success.document.hec} · {success.document.requesterName}
         </p>
-        {!!success.loans?.length && (
-          <div className="notice r22-loan-success-note">
-            <strong>{success.loans.length} pinjaman antar Area Kerja tercatat:</strong>{' '}
-            {success.loans.map((ln) => `${ln.number} (${ln.lenderArea})`).join(', ')}
-          </div>
-        )}
         <div className="form-actions">
           <a className="button primary" href={`/consumables/documents/${success.document.id}`}>
             Lihat / Cetak bukti
           </a>
-          {!!success.loans?.length && (
-            <a className="button secondary" href="/consumables/history?tab=loans">
-              Lihat daftar pinjaman
-            </a>
-          )}
           <Button
             className="secondary"
             onClick={() => {
               setSuccess(null);
-              setDraft((prev) => ({ ...emptyCart(), workArea: prev.workArea }));
+              setDraft(emptyCart());
               setError('');
               setErrorKind('');
             }}
@@ -627,42 +465,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
               <span className="badge neutral">{type === 'consume' ? 'Stok keluar' : 'Stok masuk'}</span>
             </div>
             <fieldset disabled={busy || loaded !== storageKey} className="r22-fieldset">
-              <div className="form-grid r22-order-grid r22-order-grid-3">
-                <div className="r22-field">
-                  <label htmlFor={`${formId}-area`}>
-                    <span>{type === 'consume' ? 'Area Kerja' : 'Area Kerja tujuan'}</span>
-                  </label>
-                  <small id={`${formId}-area-hint`} className="r22-field-hint">
-                    {type === 'consume' ? 'Pinjam bila stok kosong' : 'Area penerima stok'}
-                  </small>
-                  <Select
-                    id={`${formId}-area`}
-                    searchable={false}
-                    required={type === 'consume'}
-                    value={draft.workArea}
-                    aria-invalid={showWorkAreaError ? 'true' : 'false'}
-                    aria-describedby={
-                      showWorkAreaError ? `${formId}-area-hint ${formId}-area-err` : `${formId}-area-hint`
-                    }
-                    onBlur={() => setTouchedWorkArea(true)}
-                    onChange={(e) => {
-                      setTouchedWorkArea(true);
-                      update({ workArea: e.target.value });
-                    }}
-                  >
-                    <option value="">Pilih Area Kerja</option>
-                    {allAreaOptions.map((item) => (
-                      <option key={item} value={item}>
-                        {areaOptionLabel(item)}
-                      </option>
-                    ))}
-                  </Select>
-                  {showWorkAreaError && (
-                    <p id={`${formId}-area-err`} className="r22-field-error">
-                      {workAreaError}
-                    </p>
-                  )}
-                </div>
+              <div className="form-grid r22-order-grid">
                 <div className="r22-field">
                   <label htmlFor={`${formId}-hec`}>
                     <span>HAC/SAC / Lokasi fungsional</span>
@@ -794,9 +597,8 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
           <section className="panel">
             <MaterialSearch
               mode={type}
-              workArea={draft.workArea}
               onSelect={(m) => {
-                const candidateKey = m.inventoryId || m.id;
+                const candidateKey = m.id;
                 if (draft.lines.length >= 50 && !draft.lines.some((l) => cartLineKey(l) === candidateKey)) {
                   setError('Maksimal 50 baris stok dalam satu order.');
                   setErrorKind('validation');
@@ -808,7 +610,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
             <div className="section-title r22-cart-title">
               <h2>
                 Keranjang <span className="badge neutral">{draft.lines.length} item</span>
-                {borrowLineCount > 0 && <span className="badge orange">{borrowLineCount} pinjam</span>}
               </h2>
               {!!draft.lines.length && (
                 <Button
@@ -854,9 +655,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
               ) : (
                 draft.lines.map((l, i) => {
                   const rowKey = cartLineKey(l);
-                  const problem = conflicts.find((c) =>
-                    c.inventoryId ? c.inventoryId === l.material.inventoryId : c.materialId === l.material.id,
-                  );
+                  const problem = conflicts.find((c) => c.materialId === l.material.id);
                   const check = lineChecks[i];
                   const showLineError = Boolean(
                     problem || (check.error && (submitted || touchedLines[rowKey] || check.immediateError)),
@@ -869,8 +668,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                   const showDesc = Boolean(
                     l.material.commonName && l.material.commonName !== l.material.description,
                   );
-                  const borrowedFrom = lineBorrowArea(l);
-                  const sharedPool = isSharedWorkArea(l.material.rack);
                   return (
                     <div
                       data-cart-material={rowKey}
@@ -882,23 +679,15 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                         {i + 1}
                       </span>
                       <div className="r22-cart-material" role="cell">
-                        <div className="r22-cart-material-head">
-                          <strong>{titleText}</strong>
-                          {borrowedFrom && <span className="badge orange">Pinjam dari {borrowedFrom}</span>}
-                          {!borrowedFrom && sharedPool && type === 'consume' && (
-                            <span className="badge neutral">Stok bersama</span>
-                          )}
-                        </div>
+                        <strong>{titleText}</strong>
                         <small>
                           <span className="code-text">{l.material.mmid}</span>
                           {showDesc ? ` · ${l.material.description}` : ''}
-                          {` · Area Kerja: ${workAreaLabel(l.material.rack)}`}
                         </small>
                         <small
                           className={`r22-stock-preview-line ${check.projectedZero ? 'r22-qty-zero' : ''}`}
                         >
-                          Stok {workAreaLabel(l.material.rack)}: {formatQuantity(l.material.quantity)}{' '}
-                          {l.material.unit}
+                          Stok R22: {formatQuantity(l.material.quantity)} {l.material.unit}
                           {check.projected !== null && (
                             <>
                               {' '}
@@ -927,9 +716,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                           onBlur={() => setTouchedLines((prev) => ({ ...prev, [rowKey]: true }))}
                           onChange={(e) => {
                             const val = e.target.value;
-                            setConflicts((prev) =>
-                              prev.filter((c) => (c.inventoryId || c.materialId) !== rowKey),
-                            );
+                            setConflicts((prev) => prev.filter((c) => c.materialId !== rowKey));
                             setError('');
                             setErrorKind('');
                             setDraft((v) => ({
@@ -949,9 +736,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                           aria-label={`Hapus ${l.material.mmid}`}
                           disabled={busy}
                           onClick={() => {
-                            setConflicts((prev) =>
-                              prev.filter((c) => (c.inventoryId || c.materialId) !== rowKey),
-                            );
+                            setConflicts((prev) => prev.filter((c) => c.materialId !== rowKey));
                             feedback.remove(i);
                           }}
                         >
@@ -968,12 +753,10 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
 
         <aside className="panel r22-cart-summary">
           <p className="r22-sticky-context">
-            <strong>
-              {draft.lines.length} item{borrowLineCount > 0 ? ` (${borrowLineCount} pinjam)` : ''}
-            </strong>
+            <strong>{draft.lines.length} item</strong>
             <span className={readiness.tone === 'warn' ? 'r22-readiness-warn' : ''}>
               {readiness.tone === 'ready'
-                ? `${draft.workArea ? `${draft.workArea} · ` : ''}HAC/SAC ${normalizedHec}`
+                ? `HAC/SAC ${normalizedHec}`
                 : readiness.tone === 'warn'
                   ? readiness.text
                   : normalizedHec || 'HAC/SAC belum diisi'}
@@ -981,12 +764,8 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
           </p>
           <h2>Ringkasan order</h2>
           <dl>
-            <dt>Area Kerja</dt>
-            <dd>{draft.workArea || 'Belum dipilih'}</dd>
             <dt>Jumlah item</dt>
-            <dd>
-              {draft.lines.length} item{borrowLineCount > 0 ? ` · ${borrowLineCount} pinjam` : ''}
-            </dd>
+            <dd>{draft.lines.length} item</dd>
             <dt>HAC/SAC</dt>
             <dd className="code-text">{normalizedHec || 'Belum diisi'}</dd>
             <dt>Peminta</dt>
@@ -1007,16 +786,8 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
         material={selected}
         onClose={() => setSelected(null)}
         consume={type === 'consume'}
-        workArea={draft.workArea}
-        already={
-          selected
-            ? draft.lines.find((l) => cartLineKey(l) === (selected.inventoryId || selected.id))?.quantity ||
-              '0'
-            : '0'
-        }
-        alreadyByInventory={alreadyByInventory}
+        already={selected ? draft.lines.find((l) => cartLineKey(l) === selected.id)?.quantity || '0' : '0'}
         onAdd={add}
-        onAddMultiple={addEntries}
       />
 
       <Overlay
@@ -1033,10 +804,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
               {pendingConfirm.lines.length} item
             </p>
             <dl className="r22-confirm-meta">
-              <div>
-                <dt>Area Kerja</dt>
-                <dd>{pendingConfirm.workArea || '—'}</dd>
-              </div>
               <div>
                 <dt>Nomor WO</dt>
                 <dd>{pendingConfirm.wo || '—'}</dd>
@@ -1068,18 +835,8 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                 {pendingConfirm.lines.map((line) => (
                   <li key={line.lineKey} className="r22-confirm-line">
                     <div className="r22-confirm-line-info">
-                      <div className="r22-cart-material-head">
-                        <strong>{line.material.commonName || line.material.description}</strong>
-                        {line.borrowedFromArea ? (
-                          <span className="badge orange">Pinjam dari {line.borrowedFromArea}</span>
-                        ) : isSharedWorkArea(line.material.rack) && type === 'consume' ? (
-                          <span className="badge neutral">Stok bersama</span>
-                        ) : null}
-                      </div>
-                      <small>
-                        <span className="code-text">{line.material.mmid}</span> · Area Kerja:{' '}
-                        {workAreaLabel(line.material.rack)}
-                      </small>
+                      <strong>{line.material.commonName || line.material.description}</strong>
+                      <small className="code-text">{line.material.mmid}</small>
                     </div>
                     <div className="r22-confirm-line-qty">
                       <strong>
@@ -1095,12 +852,6 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                 ))}
               </ul>
             </div>
-            {pendingConfirm.borrowCount > 0 && (
-              <p className="notice r22-loan-confirm-note">
-                {pendingConfirm.borrowCount} item pinjaman akan dicatat pada daftar{' '}
-                <strong>Pinjaman antar Area Kerja</strong> untuk {pendingConfirm.workArea} hingga dilunasi.
-              </p>
-            )}
             <p className="fine">
               Order langsung final dan {type === 'consume' ? 'mengurangi' : 'menambahkan'} stok R22 secara
               permanen.

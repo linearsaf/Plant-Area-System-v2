@@ -11,7 +11,7 @@ import {
   listInventory,
   listMaterials,
   listCategories,
-  listWorkAreas,
+  nextLocalMmid,
   listMovements,
   stockDashboard,
   stockPortalSummary,
@@ -221,9 +221,9 @@ test('audit failure rolls back balance, movement and idempotency; same key can r
   assert.equal(retry.replayed, false);
   assert.equal((await state(f)).quantity, '2.000000');
 });
-test('single stock registration is unique per Area Kerja and server pagination retains more than 300 movements', async () => {
+test('single stock registration is unique per material in R22 and server pagination retains more than 300 movements', async () => {
   const f = await fixture();
-  await assert.rejects(saveInventory(actor, { materialId: f.materialId, rack: 'A1' }), conflict);
+  await assert.rejects(saveInventory(actor, { materialId: f.materialId, rack: 'B2' }), conflict);
   const p = await listInventory(actor, new URLSearchParams({ materialId: f.materialId }));
   assert.equal(p.items.length, 1);
   assert.equal(p.nextCursor, null);
@@ -448,14 +448,104 @@ test('opening/adjustment enforce decimalAllowed and listMaterials exposes inStoc
   assert.equal(minimalDetail.material.decimalAllowed, false);
   const cats = await listCategories(actor);
   assert.equal(cats.items.includes(''), false);
-  const byArea = await listInventory(actor, new URLSearchParams({ area: 'B-02', q: 'INT-' + suffix }));
-  assert.equal(byArea.items.length, 1);
-  assert.equal(byArea.items[0]?.id, materialId);
-  const areas = await listWorkAreas(actor);
-  assert.ok(areas.items.includes('RMP'));
-  assert.ok(areas.items.includes('Tool & Utility'));
-  assert.ok(areas.items.includes('B-02'));
-  assert.equal(new Set(areas.items).size, areas.items.length);
+
+  await assert.rejects(
+    saveMaterial(actor, {
+      mmid: 'REQ-CONV-' + suffix,
+      description: 'Cat minyak kaleng',
+      unit: 'KALENG',
+      sapUnit: 'DUS',
+      decimalAllowed: false,
+    }),
+    (e) => e instanceof AppError && e.status === 400 && /Faktor konversi SAP/.test(e.message),
+  );
+  const { id: convertedId } = await saveMaterial(actor, {
+    mmid: 'OK-CONV-' + suffix,
+    description: 'Cat minyak kaleng',
+    unit: 'KALENG',
+    sapUnit: 'DUS',
+    packSize: '12',
+    decimalAllowed: false,
+  });
+  const convertedMat = (await materialDetail(actor, convertedId!)).material;
+  await assert.rejects(
+    saveMaterial(
+      actor,
+      {
+        mmid: convertedMat.mmid,
+        description: convertedMat.description,
+        unit: 'KALENG',
+        sapUnit: 'DUS',
+        packSize: null,
+        decimalAllowed: false,
+        version: convertedMat.version,
+      },
+      convertedId,
+    ),
+    (e) => e instanceof AppError && e.status === 400 && /Faktor konversi SAP/.test(e.message),
+  );
+
+  const storekeeper: Identity = {
+    ...actor,
+    id: randomUUID(),
+    grants: [{ appId: 'consumables', role: 'storekeeper' }],
+  };
+  const operator: Identity = {
+    ...actor,
+    id: randomUUID(),
+    grants: [{ appId: 'consumables', role: 'operator' }],
+  };
+  const viewer: Identity = {
+    ...actor,
+    id: randomUUID(),
+    grants: [{ appId: 'consumables', role: 'viewer' }],
+  };
+  const { id: cashierCreatedId } = await saveMaterial(storekeeper, {
+    mmid: 'CASHIER-' + suffix,
+    description: 'Material baru dari Picklist',
+    unit: 'EA',
+    sapUnit: 'DUS',
+    packSize: '12',
+    decimalAllowed: false,
+  });
+  assert.ok(cashierCreatedId);
+  await assert.rejects(
+    saveMaterial(
+      storekeeper,
+      {
+        mmid: 'CASHIER-' + suffix,
+        description: 'Ubah deskripsi tidak diizinkan untuk storekeeper',
+        unit: 'EA',
+        sapUnit: 'DUS',
+        packSize: '12',
+        version: 1,
+      },
+      cashierCreatedId,
+    ),
+    (e) => e instanceof AppError && e.status === 403,
+  );
+  for (const denied of [operator, viewer]) {
+    await assert.rejects(
+      saveMaterial(denied, {
+        mmid: 'DENIED-' + key(),
+        description: 'Tidak punya izin receive/manage',
+        unit: 'EA',
+        sapUnit: 'EA',
+      }),
+      (e) => e instanceof AppError && e.status === 403,
+    );
+    await assert.rejects(nextLocalMmid(denied), (e) => e instanceof AppError && e.status === 403);
+  }
+  const gen1 = (await nextLocalMmid(storekeeper)).mmid;
+  assert.match(gen1, /^R22-LOC-\d{4,}$/);
+  await saveMaterial(storekeeper, {
+    mmid: gen1,
+    description: 'Material lokal terurut',
+    unit: 'EA',
+    sapUnit: 'EA',
+  });
+  const gen2 = (await nextLocalMmid(actor)).mmid;
+  assert.equal(Number(gen2.replace('R22-LOC-', '')), Number(gen1.replace('R22-LOC-', '')) + 1);
 });
 after(async () => {
   await closeConsumablesDb();

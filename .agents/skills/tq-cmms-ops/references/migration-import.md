@@ -27,6 +27,10 @@ dc run --rm --no-deps migrate exec tsx scripts/reconcile-consumables.ts
 
 Database hasil restore sudah membawa master/saldo; impor ulang tidak dilakukan.
 
+## Impor saldo awal catatan manual R22
+
+Jika pemilik memerintahkan impor data stok awal R22 dari catatan manual (CSV privat di `/srv/tq-cmms-private/r22-manual-import.csv`), ikuti [docs/deployment/R22-MANUAL-DATA-MIGRATION.md](../../../docs/deployment/R22-MANUAL-DATA-MIGRATION.md) (`--dry-run` → konfirmasi angka → `--apply` → replay check → `consumables:reconcile`). Skrip otomatis melewati MMID yang sudah ada di `inventory` agar saldo transaksi live tidak tertimpa.
+
 ## Drawing Database: rekonsiliasi, storage, impor legacy
 
 - Rekonsiliasi read-only: `dc --profile ops run --rm drawings-ops drawings:reconcile --hash`. `missing`, `sizeMismatch`, `hashMismatch` harus kosong; exit 1 = insiden data, laporkan.
