@@ -462,10 +462,10 @@
     "semantic_hash": ""
   },
   "apps/consumables/app/page.tsx": {
-    "mtime": 1794060851.4925394,
-    "seen": 1796124502.3525443,
-    "ast_hash": "22662e044518ecc0a77b13e9725cc610",
-    "semantic_hash": "22662e044518ecc0a77b13e9725cc610"
+    "mtime": 1796146146.2103088,
+    "seen": 1796149550.682079,
+    "ast_hash": "4f29f5443576cf2329e660f77d2cbe61",
+    "semantic_hash": ""
   },
   "apps/consumables/app/picklist.tsx": {
     "mtime": 1796127881.2495563,
@@ -678,9 +678,9 @@
     "semantic_hash": ""
   },
   "apps/drawings/app/page.tsx": {
-    "mtime": 1794732318.998682,
-    "seen": 1796124502.35261,
-    "ast_hash": "3681c6a3b084b437eed58e30a8d6abdb",
+    "mtime": 1796146878.1939492,
+    "seen": 1796149550.6847086,
+    "ast_hash": "cee3c41a9614e3594a80464c1ab0ffff",
     "semantic_hash": ""
   },
   "apps/drawings/app/pdf-upload.tsx": {
@@ -732,9 +732,9 @@
     "semantic_hash": ""
   },
   "apps/drawings/app/summary.tsx": {
-    "mtime": 1795250264.7747877,
-    "seen": 1796124502.352624,
-    "ast_hash": "6875b1c2d673a075911da6232da5973a",
+    "mtime": 1796146959.9615,
+    "seen": 1796149550.6852634,
+    "ast_hash": "dc55792bc13a8b1479b1d0a1ab639bd7",
     "semantic_hash": ""
   },
   "apps/drawings/app/task-list.tsx": {
@@ -966,9 +966,9 @@
     "semantic_hash": ""
   },
   "docs/UI-THEME.md": {
-    "mtime": 1796132689.240925,
-    "seen": 1796132885.2393034,
-    "ast_hash": "79ba51b124da0ceaa2c745a6313b1ed0",
+    "mtime": 1796148604.1429605,
+    "seen": 1796149550.7053409,
+    "ast_hash": "a3883c8ebcbd701afc4f40c5b367d880",
     "semantic_hash": ""
   },
   "docs/VALIDATION.md": {
@@ -1728,10 +1728,10 @@
     "semantic_hash": "d720e1491dcf52a425c58895cc202f22"
   },
   "packages/ui/src/overlay.tsx": {
-    "mtime": 1794593562.9236517,
-    "seen": 1796124502.3528357,
-    "ast_hash": "241db931a1fb391b84a96d8135692de4",
-    "semantic_hash": "241db931a1fb391b84a96d8135692de4"
+    "mtime": 1796149362.3449435,
+    "seen": 1796149550.6964881,
+    "ast_hash": "827594162d0a0b53e3c4e8232f65c4cf",
+    "semantic_hash": ""
   },
   "packages/ui/src/portal-app-card.tsx": {
     "mtime": 1795250264.800756,
@@ -1740,9 +1740,9 @@
     "semantic_hash": ""
   },
   "packages/ui/src/quarterly-chart.tsx": {
-    "mtime": 1794732319.0588825,
-    "seen": 1796124502.3528385,
-    "ast_hash": "7d01c0a17b24c0c913da841ef45b55a6",
+    "mtime": 1796146145.0266037,
+    "seen": 1796149550.6965747,
+    "ast_hash": "6e2d8d07a0e04edf5eaa341e4c6847fe",
     "semantic_hash": ""
   },
   "packages/ui/src/r22-cart.ts": {
@@ -1764,15 +1764,15 @@
     "semantic_hash": "24e892f8b8393f7a975ca4cd38760b59"
   },
   "packages/ui/src/stock-activity.tsx": {
-    "mtime": 1794593562.925155,
-    "seen": 1796124502.3528445,
-    "ast_hash": "c6bb3ed314494463cef8b5f23bd7e440",
-    "semantic_hash": "c6bb3ed314494463cef8b5f23bd7e440"
+    "mtime": 1796146146.9207118,
+    "seen": 1796149550.6968207,
+    "ast_hash": "0ae55839b3f35f65824fa2687b69253b",
+    "semantic_hash": ""
   },
   "packages/ui/src/stock-summary.tsx": {
-    "mtime": 1796124090.1462498,
-    "seen": 1796124502.3528464,
-    "ast_hash": "4d0f7089e82eca4a652f52ce5de9ee69",
+    "mtime": 1796146176.7353017,
+    "seen": 1796149550.6968234,
+    "ast_hash": "a463551c0295ec5810f0e2f6a01e3502",
     "semantic_hash": ""
   },
   "packages/ui/src/theme-script.tsx": {
@@ -1794,9 +1794,9 @@
     "semantic_hash": "e885a634f26bd2f19bb690fe9c3ff64f"
   },
   "packages/ui/src/workspace.tsx": {
-    "mtime": 1795338750.2835348,
-    "seen": 1796124502.352853,
-    "ast_hash": "d915ab131a477e5c481f350e77619afd",
+    "mtime": 1796148572.6873665,
+    "seen": 1796149550.6970766,
+    "ast_hash": "8c2c35a476d2f9aaa08bc39bcb505078",
     "semantic_hash": ""
   },
   "playwright.config.ts": {
@@ -2040,9 +2040,9 @@
     "semantic_hash": ""
   },
   "tests/e2e/theme.spec.ts": {
-    "mtime": 1796141813.8798232,
-    "seen": 1796144258.6684396,
-    "ast_hash": "33dc1a6e3aaf4fd9c775aeceab77b40a",
+    "mtime": 1796149369.0599513,
+    "seen": 1796149550.7007275,
+    "ast_hash": "21d953f54b835460c3f4ac362706c832",
     "semantic_hash": ""
   },
   "tests/e2e/ui-audit.spec.ts": {
