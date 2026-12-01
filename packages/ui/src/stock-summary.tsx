@@ -21,9 +21,77 @@ const series: ChartSeries[] = kinds.map((key, i) => ({
   label: labels[key],
   direction: key === 'consume' ? 'out' : key === 'adjustment' ? 'mixed' : 'in',
   color: colors[i],
-  hatch: key === 'opening' || key === 'adjustment' || key === 'picklist',
+  hatch: key === 'opening',
 }));
 const n = (value: number) => value.toLocaleString('id-ID');
+
+type QuickAction = {
+  label: string;
+  sub: string;
+  href: string;
+  icon: 'receipt' | 'issue' | 'box' | 'clock';
+};
+
+function quickActionsFor(identity?: Identity): QuickAction[] {
+  if (identity && canConsume(identity, 'receive')) {
+    return [
+      {
+        label: 'Penerimaan Picklist',
+        sub: 'Catat barang masuk dari gudang',
+        href: '/consumables/picklist',
+        icon: 'receipt',
+      },
+      {
+        label: 'Consume Order',
+        sub: 'Catat pengambilan material R22',
+        href: '/consumables/consume',
+        icon: 'issue',
+      },
+      {
+        label: 'Cari material',
+        sub: 'Periksa ketersediaan stok R22',
+        href: '/consumables/stock',
+        icon: 'box',
+      },
+    ];
+  }
+  if (identity && canConsume(identity, 'issue')) {
+    return [
+      {
+        label: 'Consume Order',
+        sub: 'Catat pengambilan material R22',
+        href: '/consumables/consume',
+        icon: 'issue',
+      },
+      {
+        label: 'Cari material',
+        sub: 'Periksa ketersediaan stok R22',
+        href: '/consumables/stock',
+        icon: 'box',
+      },
+      {
+        label: 'Riwayat material',
+        sub: 'Telusuri dokumen dan transaksi',
+        href: '/consumables/history',
+        icon: 'clock',
+      },
+    ];
+  }
+  return [
+    {
+      label: 'Cari material',
+      sub: 'Periksa ketersediaan stok R22',
+      href: '/consumables/stock',
+      icon: 'box',
+    },
+    {
+      label: 'Riwayat material',
+      sub: 'Telusuri dokumen dan transaksi',
+      href: '/consumables/history',
+      icon: 'clock',
+    },
+  ];
+}
 
 export function StockSummary({ identity }: { identity?: Identity }) {
   const [year, setYear] = useState(new Date(Date.now() + 7 * 3600000).getUTCFullYear()),
@@ -93,17 +161,36 @@ export function StockSummary({ identity }: { identity?: Identity }) {
   const total = data.series.reduce((sum, q) => sum + kinds.reduce((v, key) => v + q[key], 0), 0);
   const counted = data.operational - data.uncounted,
     percent = data.operational ? (counted / data.operational) * 100 : 0;
-  const action =
-    identity && canConsume(identity, 'receive')
-      ? { label: 'Penerimaan Picklist', href: '/consumables/picklist', icon: 'receipt' as const }
-      : identity && canConsume(identity, 'issue')
-        ? { label: 'Consume Order', href: '/consumables/consume', icon: 'issue' as const }
-        : { label: 'Cari material', href: '/consumables/stock', icon: 'box' as const };
+  const quickActions = quickActionsFor(identity);
   const metrics = [
-    ['Material dikelola', data.operational],
-    ['Tersedia', data.available],
-    ['Stok nol', data.empty],
-  ] as const;
+    {
+      label: 'Material dikelola',
+      value: data.operational,
+      href: '/consumables/stock',
+      note: 'Aktif di ruang R22',
+      warn: false,
+    },
+    {
+      label: 'Tersedia',
+      value: data.available,
+      href: '/consumables/stock?availability=available',
+      note: 'Saldo di atas nol',
+      warn: false,
+    },
+    {
+      label: 'Stok nol',
+      value: data.empty,
+      href: '/consumables/stock?availability=empty',
+      note: 'Saldo nol terkonfirmasi',
+      warn: data.empty > 0,
+    },
+  ];
+  const emptyNote =
+    data.empty === 0
+      ? 'Semua material terkonfirmasi memiliki stok tersedia.'
+      : data.criticalEmpty > 0
+        ? `Termasuk ${n(data.criticalEmpty)} material kritis dengan saldo nol.`
+        : 'Saldo nol terkonfirmasi, perlu penerimaan atau pengadaan.';
   return (
     <section className="stock-summary" aria-label="Ringkasan Consumable Room" aria-busy={busy}>
       {error && (
@@ -141,6 +228,7 @@ export function StockSummary({ identity }: { identity?: Identity }) {
                 <label className="sr-label">
                   Tahun
                   <Select
+                    searchable={false}
                     aria-label="Tahun transaksi stok"
                     value={year}
                     onChange={(e) => setYear(Number(e.target.value))}
@@ -176,13 +264,14 @@ export function StockSummary({ identity }: { identity?: Identity }) {
             </div>
             <div className="kpi-rail">
               <p className="fine">Kondisi saat ini</p>
-              {metrics.map(([label, value]) => (
-                <div className="metric-block" key={label}>
-                  <span>{label}</span>
-                  <strong>
-                    <AnimatedNumber value={value} />
+              {metrics.map((m) => (
+                <a className="metric-block metric-block-link" key={m.label} href={m.href}>
+                  <span>{m.label}</span>
+                  <strong className={m.warn ? 'warning-text' : undefined}>
+                    <AnimatedNumber value={m.value} />
                   </strong>
-                </div>
+                  <small>{m.note}</small>
+                </a>
               ))}
             </div>
           </section>
@@ -209,7 +298,7 @@ export function StockSummary({ identity }: { identity?: Identity }) {
                     : 'Belum ada material operasional'
                 }
               >
-                <i style={{ transform: `scaleX(${percent / 100})` }} />
+                <i className="hatched" style={{ transform: `scaleX(${percent / 100})` }} />
               </div>
               <p className="fine">
                 {data.operational
@@ -233,39 +322,43 @@ export function StockSummary({ identity }: { identity?: Identity }) {
                 <Icon name="info" />
               </div>
               <div className="stock-attention">
-                <a href="/consumables/stock?availability=critical">
-                  <span>Kritis, stok nol</span>
-                  <strong className={data.criticalEmpty ? 'stock-warning-value' : ''}>
-                    {n(data.criticalEmpty)}
-                  </strong>
-                  <small>Saldo nol terkonfirmasi</small>
-                </a>
+                <span className="stock-attention-label">Stok nol</span>
+                <p className="stock-counted stock-attention-metric">
+                  <strong className={data.empty > 0 ? 'stock-warning-value' : ''}>{n(data.empty)}</strong>
+                  <span>material bersaldo nol</span>
+                </p>
+                <p className="fine">{emptyNote}</p>
               </div>
-              {identity && canConsume(identity, 'manage') && (
-                <a className="stock-inline-link" href="/consumables/manage?tab=inventory">
-                  Kelola daftar stok <Icon name="arrow" />
-                </a>
-              )}
+              <a className="stock-inline-link" href="/consumables/stock?availability=empty">
+                Lihat stok nol <Icon name="arrow" />
+              </a>
             </section>
           </div>
         </div>
         <aside className="dashboard-rail stock-rail" aria-label="Aksi dan aktivitas material">
-          <section className="panel stock-action-card">
-            <h2>Aksi cepat</h2>
-            <a className="button primary" href={action.href}>
-              {action.label}
-              <Icon name="arrow" />
-            </a>
-            {action.href !== '/consumables/stock' && (
-              <a href="/consumables/stock">
-                Cari material
-                <Icon name="chevron" />
-              </a>
-            )}
-            <a href="/consumables/history">
-              Riwayat material
-              <Icon name="chevron" />
-            </a>
+          <section className="feature-widget stock-action-card stock-quick-actions">
+            <div className="feature-contours" aria-hidden="true" />
+            <p className="eyebrow">AKSI CEPAT</p>
+            <div className="stock-quick-list">
+              {quickActions.map((item, idx) => (
+                <a
+                  key={item.href}
+                  className={idx === 0 ? 'primary stock-quick-row' : 'stock-quick-row'}
+                  href={item.href}
+                >
+                  <span className="stock-quick-icon" aria-hidden="true">
+                    <Icon name={item.icon} />
+                  </span>
+                  <span className="stock-quick-text">
+                    <span className="stock-quick-label">{item.label}</span>
+                    <span className="stock-quick-sub">{item.sub}</span>
+                  </span>
+                  <span className="stock-quick-arrow" aria-hidden="true">
+                    <Icon name="arrow" />
+                  </span>
+                </a>
+              ))}
+            </div>
           </section>
           <StockActivity items={data.recent} />
         </aside>

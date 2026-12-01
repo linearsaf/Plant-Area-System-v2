@@ -163,6 +163,7 @@
     min-height: 36px;
     padding: var(--space-1) var(--space-3);
     border-radius: var(--radius-pill);
+    corner-shape: round;
     background: var(--surfaceMuted);
     color: var(--textSecondary);
     border: 1px solid var(--border);

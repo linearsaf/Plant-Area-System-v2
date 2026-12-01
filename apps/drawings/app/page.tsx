@@ -1,26 +1,60 @@
 import { pageIdentity } from '@plant/server';
 import { canDraw } from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
-import { DrawingsSummary } from './summary';
+import { DrawingsSummary, type DrawingQuickAction } from './summary';
 export const dynamic = 'force-dynamic';
 export default async function Page() {
   const identity = await pageIdentity('/drawings');
-  const action = canDraw(identity, 'drawing.create')
-    ? { label: 'Create Drawing', href: '/drawings/new' }
-    : canDraw(identity, 'request.create')
-      ? { label: 'Drawing Request baru', href: '/drawings/requests/new' }
-      : canDraw(identity, 'drawing.legacy_upload')
-        ? { label: 'Upload Old Drawing', href: '/drawings/legacy' }
-        : null;
+  const actions: DrawingQuickAction[] = [];
+  if (canDraw(identity, 'drawing.create')) {
+    actions.push({
+      label: 'Create Drawing',
+      sub: 'Buat revisi drawing baru',
+      href: '/drawings/new',
+      icon: 'plus',
+    });
+  }
+  if (canDraw(identity, 'request.create')) {
+    actions.push({
+      label: 'Drawing Request baru',
+      sub: 'Ajukan permintaan gambar teknik',
+      href: '/drawings/requests/new',
+      icon: 'list',
+    });
+  }
+  if (canDraw(identity, 'drawing.legacy_upload')) {
+    actions.push({
+      label: 'Upload Old Drawing',
+      sub: 'Unggah arsip Legacy Ready',
+      href: '/drawings/legacy',
+      icon: 'upload',
+    });
+  }
+  if (actions.length < 2 && canDraw(identity, 'tasks')) {
+    actions.push({
+      label: 'Tugas saya',
+      sub: 'Tindak lanjuti revisi & request',
+      href: '/drawings/tasks',
+      icon: 'clock',
+    });
+  }
+  if (actions.length < 3) {
+    actions.push({
+      label: 'Drawing Library',
+      sub: 'Telusuri Final Drawing berlaku',
+      href: '/drawings/library',
+      icon: 'drawing',
+    });
+  }
   return (
     <Shell identity={identity} active="drawings">
       <Heading
-        eyebrow="Drawing Database"
-        title="Ringkasan"
+        eyebrow="DOCUMENT CONTROL / DRAWING DATABASE"
+        title="Drawing Database"
         description="Final Drawing, revisi yang sedang diproses, dan tugas yang menunggu tindakan Anda."
       />
       {canDraw(identity, 'read') ? (
-        <DrawingsSummary action={action} />
+        <DrawingsSummary actions={actions.slice(0, 3)} />
       ) : (
         <p className="notice error" role="alert">
           Akses aplikasi belum diberikan.

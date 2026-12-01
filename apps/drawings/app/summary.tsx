@@ -1,9 +1,24 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { AnimatedNumber, Button, Icon, QuarterlyChart, Select, type ChartSeries } from '@plant/ui';
+import {
+  AnimatedNumber,
+  Button,
+  Icon,
+  QuarterlyChart,
+  Select,
+  TableSkeleton,
+  type ChartSeries,
+} from '@plant/ui';
 import type { DrawingsDashboard, TaskItem } from '@plant/contracts';
 import { formatWib, getJson } from './client-api';
 import { ToneBadge } from './status-badge';
+
+export type DrawingQuickAction = {
+  label: string;
+  sub: string;
+  href: string;
+  icon: 'plus' | 'list' | 'upload' | 'clock' | 'drawing';
+};
 
 const series: ChartSeries[] = [
   { key: 'released', label: 'Lewat approval', color: 'var(--primary-500)' },
@@ -12,16 +27,19 @@ const series: ChartSeries[] = [
 const n = (v: number) => v.toLocaleString('id-ID');
 
 /** Ringkasan Drawing Database (PRD §9). Viewer hanya melihat angka Final Drawing. */
-export function DrawingsSummary({ action }: { action: { label: string; href: string } | null }) {
+export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) {
   const [year, setYear] = useState<number | null>(null),
     [data, setData] = useState<DrawingsDashboard | null>(null),
+    [busy, setBusy] = useState(true),
     [tasks, setTasks] = useState<TaskItem[]>([]),
+    [tasksLoading, setTasksLoading] = useState(true),
     [active, setActive] = useState(0),
     [error, setError] = useState(''),
     [reload, setReload] = useState(0);
   useEffect(() => {
     const abort = new AbortController();
     setError('');
+    setBusy(true);
     getJson<DrawingsDashboard>('dashboard' + (year ? `?year=${year}` : ''), abort.signal)
       .then((d) => {
         setData(d);
@@ -29,13 +47,22 @@ export function DrawingsSummary({ action }: { action: { label: string; href: str
           d.year === d.currentYear ? Math.floor(new Date(Date.now() + 7 * 3600000).getUTCMonth() / 3) : 3,
         );
       })
-      .catch((e) => !abort.signal.aborted && setError(e.message));
+      .catch((e) => !abort.signal.aborted && setError(e.message))
+      .finally(() => {
+        if (!abort.signal.aborted) setBusy(false);
+      });
     return () => abort.abort();
   }, [year, reload]);
   useEffect(() => {
-    getJson<{ items: TaskItem[] }>('tasks')
+    const abort = new AbortController();
+    setTasksLoading(true);
+    getJson<{ items: TaskItem[] }>('tasks', abort.signal)
       .then((d) => setTasks(d.items))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (!abort.signal.aborted) setTasksLoading(false);
+      });
+    return () => abort.abort();
   }, []);
   if (!data)
     return error ? (
@@ -59,15 +86,40 @@ export function DrawingsSummary({ action }: { action: { label: string; href: str
     );
   const total = data.series.reduce((s, q) => s + q.released + q.legacy, 0);
   const viewer = data.inProgress === null;
-  const metrics: [string, number, string][] = [['Final Drawing', data.final, '/drawings/library']];
-  if (!viewer)
+  const metrics: { label: string; value: number; href: string; note: string; tone?: string }[] = [
+    {
+      label: 'Final Drawing',
+      value: data.final,
+      href: '/drawings/library',
+      note: 'Berlaku & dirilis',
+    },
+  ];
+  if (!viewer) {
     metrics.push(
-      ['Dalam proses', data.inProgress ?? 0, '/drawings/library'],
-      ['Menunggu tindakan', data.waiting ?? 0, '/drawings/tasks'],
-      ['Ditolak', data.rejected ?? 0, '/drawings/tasks'],
+      {
+        label: 'Dalam proses',
+        value: data.inProgress ?? 0,
+        href: '/drawings/library?tab=wip',
+        note: 'Draft & review',
+      },
+      {
+        label: 'Menunggu tindakan',
+        value: data.waiting ?? 0,
+        href: '/drawings/tasks',
+        note: 'Antrean tugas Anda',
+        tone: (data.waiting ?? 0) > 0 ? 'warning-text' : undefined,
+      },
+      {
+        label: 'Ditolak',
+        value: data.rejected ?? 0,
+        href: '/drawings/library?tab=wip',
+        note: 'Perlu revisi',
+        tone: (data.rejected ?? 0) > 0 ? 'negative-text' : undefined,
+      },
     );
+  }
   return (
-    <section aria-label="Ringkasan Drawing Database">
+    <section className="drawings-summary" aria-label="Ringkasan Drawing Database" aria-busy={busy}>
       {error && (
         <p className="notice error" role="alert">
           {error}
@@ -88,8 +140,9 @@ export function DrawingsSummary({ action }: { action: { label: string; href: str
                 <label className="sr-label">
                   Tahun
                   <Select
+                    searchable={false}
                     aria-label="Tahun terbit"
-                    value={data.year}
+                    value={year ?? data.year}
                     onChange={(e) => setYear(Number(e.target.value))}
                   >
                     {Array.from(
@@ -113,15 +166,23 @@ export function DrawingsSummary({ action }: { action: { label: string; href: str
                 unit="drawing"
                 legendLabel="Jenis rilis"
               />
+              <p className="fine">
+                {busy
+                  ? `Memuat tahun ${year ?? data.year}…`
+                  : data.year === data.currentYear
+                    ? 'Tahun berjalan: data sampai saat ini.'
+                    : `Data tahun kalender ${data.year}.`}
+              </p>
             </div>
             <div className={`kpi-rail${viewer ? ' is-compact' : ''}`}>
               <p className="fine">Kondisi saat ini</p>
-              {metrics.map(([label, value, href]) => (
-                <a className="metric-block" key={label} href={href}>
-                  <span>{label}</span>
-                  <strong>
-                    <AnimatedNumber value={value} />
+              {metrics.map((m) => (
+                <a className="metric-block metric-block-link" key={m.label} href={m.href}>
+                  <span>{m.label}</span>
+                  <strong className={m.tone}>
+                    <AnimatedNumber value={m.value} />
                   </strong>
+                  <small>{m.note}</small>
                 </a>
               ))}
             </div>
@@ -129,66 +190,114 @@ export function DrawingsSummary({ action }: { action: { label: string; href: str
           {!viewer && (
             <section className="panel">
               <div className="section-head">
-                <h2>Antrean tugas</h2>
+                <h2>
+                  Antrean tugas
+                  {!tasksLoading && tasks.length > 0 && <span className="count-pill">{n(tasks.length)}</span>}
+                </h2>
                 <a className="stock-inline-link" href="/drawings/tasks">
                   Semua tugas <Icon name="arrow" />
                 </a>
               </div>
-              {!tasks.length ? (
+              {tasksLoading ? (
+                <TableSkeleton rows={3} />
+              ) : !tasks.length ? (
                 <p className="muted">Tidak ada drawing yang menunggu tindakan Anda.</p>
               ) : (
-                <ul className="task-list">
-                  {tasks.slice(0, 5).map((t) => (
-                    <li key={t.key}>
-                      <a href={t.href}>
-                        <span className="revision-row">
-                          <strong className="code-text">{t.number || 'Tanpa nomor'}</strong>
-                          {t.revisionNo && <span>Rev {t.revisionNo}</span>}
-                          <ToneBadge label={t.statusLabel} tone={t.tone} status={t.status} />
-                        </span>
-                        <small className="muted">{t.title || 'Nama drawing belum diisi'}</small>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <ul className="drawings-task-list">
+                    {tasks.slice(0, 5).map((t) => (
+                      <li key={t.key}>
+                        <a className="drawings-task-row" href={t.href}>
+                          <span className="drawings-task-main">
+                            <span className="revision-row">
+                              <strong className="code-text">{t.number || 'Tanpa nomor'}</strong>
+                              {t.revisionNo && <span className="fine">Rev {t.revisionNo}</span>}
+                              <ToneBadge label={t.statusLabel} tone={t.tone} status={t.status} />
+                            </span>
+                            <small className="muted">{t.title || 'Nama drawing belum diisi'}</small>
+                          </span>
+                          <Icon name="chevron" />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                  {tasks.length > 5 && (
+                    <p className="fine drawings-task-foot">Menampilkan 5 dari {n(tasks.length)} tugas.</p>
+                  )}
+                </>
               )}
             </section>
           )}
         </div>
         <aside className="dashboard-rail" aria-label="Aksi dan rilis terbaru">
-          {action && (
-            <section className="panel stock-action-card">
-              <h2>Aksi cepat</h2>
-              <a className="button primary" href={action.href}>
-                {action.label}
-                <Icon name="arrow" />
-              </a>
-              <a href="/drawings/library">
-                Drawing Library
-                <Icon name="chevron" />
-              </a>
+          {actions.length > 0 && (
+            <section className="feature-widget drawings-quick-actions">
+              <div className="feature-contours" aria-hidden="true" />
+              <p className="eyebrow">AKSI CEPAT</p>
+              <div className="drawings-quick-list">
+                {actions.map((item) => (
+                  <a key={item.href} className="drawings-quick-row" href={item.href}>
+                    <span className="drawings-quick-icon" aria-hidden="true">
+                      <Icon name={item.icon} />
+                    </span>
+                    <span className="drawings-quick-text">
+                      <span className="drawings-quick-label">{item.label}</span>
+                      <span className="drawings-quick-sub">{item.sub}</span>
+                    </span>
+                    <span className="drawings-quick-arrow" aria-hidden="true">
+                      <Icon name="arrow" />
+                    </span>
+                  </a>
+                ))}
+              </div>
             </section>
           )}
-          <section className="panel">
-            <h2>Rilis terbaru</h2>
-            {!data.recent.length ? (
-              <p className="muted">Belum ada Final Drawing.</p>
-            ) : (
-              <ul className="timeline-list">
-                {data.recent.map((r) => (
-                  <li key={r.id}>
-                    <a href={`/drawings/library/${r.id}`} className="code-text">
-                      {r.number ?? 'Drawing'} · Rev {r.revisionNo}
-                    </a>
-                    <small className="muted">
-                      {r.title} · {formatWib(r.releasedAt)}
-                      {r.legacy ? ' · Legacy Ready' : ''}
-                    </small>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="fine">{n(data.final)} Final Drawing berlaku.</p>
+          <section className="panel recent-card drawings-recent">
+            <div className="section-head">
+              <h2>Rilis terbaru</h2>
+              <Icon name="clock" />
+            </div>
+            <div
+              className="activity-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="Rilis Final Drawing terbaru"
+            >
+              {!data.recent.length ? (
+                <div className="empty">
+                  <Icon name="clock" />
+                  <p>Belum ada Final Drawing.</p>
+                </div>
+              ) : (
+                data.recent.map((r) => (
+                  <a
+                    key={r.id}
+                    className="activity-row drawings-recent-row"
+                    href={`/drawings/library/${r.id}`}
+                  >
+                    <span className="app-icon" aria-hidden="true">
+                      <Icon name="drawing" />
+                    </span>
+                    <span className="drawings-recent-body">
+                      <span className="drawings-recent-title">
+                        <strong className="code-text">
+                          {r.number ?? 'Drawing'} · Rev {r.revisionNo}
+                        </strong>
+                        {r.legacy && <span className="badge neutral">Legacy</span>}
+                      </span>
+                      <small title={r.title ?? undefined}>{r.title}</small>
+                      <small>{formatWib(r.releasedAt)}</small>
+                    </span>
+                  </a>
+                ))
+              )}
+            </div>
+            <div className="drawings-recent-footer">
+              <span className="fine">{n(data.final)} Final Drawing berlaku</span>
+              <a className="stock-inline-link" href="/drawings/library">
+                Library <Icon name="arrow" />
+              </a>
+            </div>
           </section>
         </aside>
       </div>

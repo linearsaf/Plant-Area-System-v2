@@ -5,7 +5,7 @@
     --focus: var(--brand-lime);
     background: var(--brand-green);
     color: var(--inverse-text);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     padding: var(--space-8);
     display: flex;
     align-items: center;
@@ -45,7 +45,7 @@
     background: var(--surface);
     border: 1px solid var(--border);
     padding: var(--space-5) var(--space-6);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
   }
   .stat > span {
     display: block;
@@ -67,7 +67,7 @@
     display: block;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     padding: var(--space-6);
     position: relative;
     min-width: 0;
@@ -537,7 +537,7 @@
     min-width: 0;
   }
   .feature-widget {
-    border-radius: var(--radius-input);
+    border-radius: var(--radius-card);
     position: relative;
     overflow: hidden;
     padding: var(--space-6);
@@ -916,7 +916,7 @@
   .portal-caption-skeleton {
     height: 32px;
     width: 80%;
-    border-radius: 4px;
+    border-radius: var(--radius-progress);
   }
   .portal-action-skeleton {
     display: block;
@@ -929,14 +929,14 @@
     display: block;
     height: 12px;
     width: 68%;
-    border-radius: 4px;
+    border-radius: var(--radius-progress);
   }
   .portal-metric-value-skeleton {
     display: block;
     height: 24px;
     width: 48%;
     margin-top: var(--space-1);
-    border-radius: 6px;
+    border-radius: var(--radius-bar);
   }
   .portal-card-error {
     display: flex;
@@ -1149,21 +1149,21 @@
     display: block;
     height: 12px;
     width: 60%;
-    border-radius: 4px;
+    border-radius: var(--radius-progress);
   }
   .portal-kpi-value-skeleton {
     display: block;
     height: 28px;
     width: 40%;
     margin-top: var(--space-1);
-    border-radius: 6px;
+    border-radius: var(--radius-bar);
   }
   .portal-kpi-small-skeleton {
     display: block;
     height: 12px;
     width: 75%;
     margin-top: var(--space-1);
-    border-radius: 4px;
+    border-radius: var(--radius-progress);
   }
   .portal-attention-overlay-content {
     display: grid;
