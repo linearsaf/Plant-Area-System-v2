@@ -23,9 +23,6 @@ const labels: Record<Movement['type'], string> = {
   issue: 'Pemakaian',
   return: 'Return Order',
   adjustment: 'Koreksi',
-  loan_out: 'Pelunasan pinjaman (keluar)',
-  loan_in: 'Pelunasan pinjaman (masuk)',
-  loan_return: 'Pengembalian fisik pinjaman',
 };
 
 async function get(path: string, signal?: AbortSignal) {
@@ -225,11 +222,6 @@ export function ConsumablesWorkspace({
                         'stock.receipt': 'Penerimaan',
                         'stock.issue': 'Pemakaian',
                         'stock.adjustment': 'Koreksi',
-                        'stock.loan_out': 'Pelunasan pinjaman (keluar)',
-                        'stock.loan_in': 'Pelunasan pinjaman (masuk)',
-                        'stock.loan_return': 'Pengembalian fisik pinjaman',
-                        'loan.created': 'Pinjaman antar area dicatat',
-                        'loan.repaid': 'Pinjaman antar area dilunasi',
                         'material.saved': 'Master material diperbarui',
                         'location.saved': 'Lokasi diperbarui',
                         'inventory.saved': 'Daftar stok diperbarui',
@@ -287,8 +279,6 @@ export function ConsumablesWorkspace({
             </h2>
             <dl className="stock-detail-grid">
               {[
-                ...(movement.workArea ? [['Area Kerja', movement.workArea]] : []),
-                ...(movement.borrowedFromArea ? [['Pinjam / Area terkait', movement.borrowedFromArea]] : []),
                 ['Perubahan stok', quantity(movement.quantity) + ' ' + movement.unit],
                 ['Saldo sesudah pencatatan', quantity(movement.balanceAfter) + ' ' + movement.unit],
                 [

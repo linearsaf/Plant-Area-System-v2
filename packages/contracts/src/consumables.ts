@@ -75,19 +75,15 @@ export type InventoryItem = Material & {
 export type Movement = {
   id: string;
   materialId: string;
-  inventoryId?: string;
   mmid: string;
   description: string;
   unit: string;
-  type: 'opening' | 'receipt' | 'issue' | 'return' | 'adjustment' | 'loan_out' | 'loan_in' | 'loan_return';
+  type: 'opening' | 'receipt' | 'issue' | 'return' | 'adjustment';
   documentId?: string | null;
   lineNo?: number | null;
   commonName?: string | null;
   sapUnit?: string | null;
   sapQuantity?: string | null;
-  workArea?: string;
-  borrowedFromArea?: string;
-  loanId?: string | null;
   quantity: string;
   balanceAfter: string;
   packs: number | null;
@@ -101,17 +97,6 @@ export type Movement = {
   createdAt: string;
 };
 
-export const R22_SHARED_AREA = 'Umum R22' as const;
-export const R22_WORK_AREAS = ['RMP', 'RMK 1', 'RMK 2', 'FMD', 'Tool & Utility', R22_SHARED_AREA] as const;
-export type R22WorkArea = (typeof R22_WORK_AREAS)[number];
-export function isSharedWorkArea(area: string | null | undefined): boolean {
-  const v = (area || '').trim();
-  return v === '' || v === R22_SHARED_AREA;
-}
-export function workAreaLabel(area: string | null | undefined): string {
-  const v = (area || '').trim();
-  return v === '' ? R22_SHARED_AREA : v;
-}
 export const R22_COST_CENTERS = [
   { code: '10410', description: 'TQ-RME Limestone' },
   { code: '10430', description: 'TQ-RME Clay' },
@@ -168,10 +153,23 @@ export const HEC_PATTERN = /^[A-Z0-9]{3}-[A-Z0-9]{3}$/;
 export function normalizeHec(value: string) {
   return value.trim().toUpperCase().replace(/^TQ\./, '');
 }
+export const R22_LOCAL_MMID_PREFIX = 'R22-LOC-';
+export function formatNextLocalMmid(existingMmids: Iterable<string>): string {
+  let max = 0;
+  for (const raw of existingMmids) {
+    const match = /^R22-LOC-(\d+)$/i.exec(raw.trim());
+    if (!match) continue;
+    const n = Number(match[1]);
+    if (Number.isSafeInteger(n) && n > max) max = n;
+  }
+  return `${R22_LOCAL_MMID_PREFIX}${String(max + 1).padStart(4, '0')}`;
+}
 export const COUNT_UNITS = [
   'EA',
   'PC',
   'PCS',
+  'KALENG',
+  'KLG',
   'SET',
   'BH',
   'BUAH',
@@ -180,11 +178,73 @@ export const COUNT_UNITS = [
   'ROLL',
   'CAN',
   'TBE',
+  'TUBE',
   'BTL',
+  'BOTOL',
   'BOX',
+  'DUS',
+  'LUSIN',
+  'KODI',
+  'GROS',
+  'RIM',
+  'BAL',
   'PAK',
   'PACK',
+  'PAIL',
+  'DRUM',
+  'SAK',
+  'ZAK',
+  'LBR',
+  'LEMBAR',
 ] as const;
+export const R22_SAP_UNIT_PRESETS = [
+  { code: 'BOX', label: 'Box / Kotak' },
+  { code: 'DUS', label: 'Dus / Karton' },
+  { code: 'LUSIN', label: 'Lusin (12)' },
+  { code: 'KODI', label: 'Kodi (20)' },
+  { code: 'GROS', label: 'Gros (144)' },
+  { code: 'RIM', label: 'Rim (500)' },
+  { code: 'BAL', label: 'Bal' },
+  { code: 'PACK', label: 'Pack' },
+  { code: 'PAIL', label: 'Pail' },
+  { code: 'DRUM', label: 'Drum' },
+  { code: 'SAK', label: 'Sak' },
+  { code: 'SET', label: 'Set' },
+  { code: 'ROL', label: 'Roll' },
+  { code: 'EA', label: 'Each (EA)' },
+  { code: 'PCS', label: 'Pieces (PCS)' },
+  { code: 'KALENG', label: 'Kaleng' },
+  { code: 'KG', label: 'Kilogram (KG)' },
+  { code: 'L', label: 'Liter (L)' },
+  { code: 'M', label: 'Meter (M)' },
+] as const;
+export const R22_SAP_UNIT_CHIPS = ['BOX', 'DUS', 'LUSIN', 'KODI', 'GROS', 'RIM', 'BAL', 'EA', 'PCS'] as const;
+export const R22_RETAIL_UNIT_PRESETS = [
+  { code: 'EA', label: 'Each (EA)' },
+  { code: 'PCS', label: 'Pieces (PCS)' },
+  { code: 'KALENG', label: 'Kaleng' },
+  { code: 'BTL', label: 'Botol' },
+  { code: 'TBE', label: 'Tube' },
+  { code: 'SET', label: 'Set' },
+  { code: 'ROL', label: 'Roll' },
+  { code: 'LBR', label: 'Lembar' },
+  { code: 'KG', label: 'Kilogram (KG)' },
+  { code: 'L', label: 'Liter (L)' },
+  { code: 'M', label: 'Meter (M)' },
+] as const;
+export const R22_RETAIL_UNIT_CHIPS = ['EA', 'PCS', 'KALENG', 'KG', 'L', 'M'] as const;
+export const R22_STANDARD_UNIT_FACTORS = {
+  LUSIN: '12',
+  KODI: '20',
+  GROS: '144',
+  RIM: '500',
+} as const;
+export function standardUnitFactor(sapUnit: string, r22Unit: string): string | null {
+  const sap = sapUnit.trim().toUpperCase();
+  const r22 = r22Unit.trim().toUpperCase();
+  if (!sap || !r22 || sap === r22 || allowsDecimals(r22)) return null;
+  return R22_STANDARD_UNIT_FACTORS[sap as keyof typeof R22_STANDARD_UNIT_FACTORS] ?? null;
+}
 export function allowsDecimals(unit: string) {
   return !(COUNT_UNITS as readonly string[]).includes(unit.trim().toUpperCase());
 }
@@ -217,7 +277,8 @@ export function sapToR22(
   const input = decimalUnits(value);
   if (input <= 0n) throw Error('Jumlah SAP harus lebih besar dari nol.');
   const factor =
-    material.packSize ?? (material.sapUnit.toUpperCase() === material.unit.toUpperCase() ? '1' : null);
+    material.packSize ??
+    (material.sapUnit.trim().toUpperCase() === material.unit.trim().toUpperCase() ? '1' : null);
   if (!factor) throw Error('Konversi SAP belum diatur. Gunakan input satuan R22 atau hubungi admin.');
   const product = input * decimalUnits(factor);
   if (product % SCALE !== 0n)
@@ -234,8 +295,6 @@ export type StockDocument = {
   id: string;
   number: string;
   type: StockDocumentType;
-  workArea?: string;
-  borrowCount?: number;
   hec: string;
   wo: string;
   note: string;
@@ -257,25 +316,16 @@ export type StockDocumentLine = Movement & { documentId: string; lineNo: number 
 export type DocumentResult = {
   document: StockDocument;
   lines: StockDocumentLine[];
-  loans?: StockLoan[];
   replayed?: boolean;
   previousDocuments?: StockDocument[];
 };
 export type StockLineConflict = {
   lineNo: number;
   materialId: string;
-  inventoryId?: string;
   mmid: string;
   available: string;
   requested: string;
   error: string;
-};
-export type AreaStockOption = {
-  inventoryId: string;
-  rack: string;
-  quantity: string;
-  initialized: boolean;
-  inventoryActive: boolean;
 };
 export type MaterialSearchResult = Material & {
   inventoryId: string | null;
@@ -283,68 +333,6 @@ export type MaterialSearchResult = Material & {
   quantity: string;
   initialized: boolean;
   inventoryActive: boolean;
-  otherAreas?: AreaStockOption[];
-};
-export type StockLoanStatus = 'open' | 'partial' | 'settled';
-export type LoanRepaymentMethod = 'transfer' | 'physical_return';
-export const stockLoanStatusLabels: Record<StockLoanStatus, string> = {
-  open: 'Belum lunas',
-  partial: 'Sebagian',
-  settled: 'Lunas',
-};
-export const loanRepaymentMethodLabels: Record<LoanRepaymentMethod, string> = {
-  transfer: 'Transfer dari stok area peminjam',
-  physical_return: 'Pengembalian fisik ke area pemberi',
-};
-export type StockLoan = {
-  id: string;
-  number: string;
-  documentId: string;
-  documentNumber?: string;
-  movementId: string;
-  materialId: string;
-  lenderInventoryId: string;
-  borrowerArea: string;
-  lenderArea: string;
-  mmid: string;
-  description: string;
-  commonName: string;
-  unit: string;
-  decimalAllowed?: boolean;
-  hec: string;
-  wo: string;
-  requesterName: string;
-  requesterNik: string;
-  quantity: string;
-  returnedQuantity: string;
-  remainingQuantity: string;
-  status: StockLoanStatus;
-  note: string;
-  actorId: string;
-  actorName: string;
-  createdAt: string;
-  updatedAt: string;
-  settledAt: string | null;
-};
-export type StockLoanRepayment = {
-  id: string;
-  loanId: string;
-  method: LoanRepaymentMethod;
-  quantity: string;
-  borrowerInventoryId: string | null;
-  lenderInventoryId: string;
-  outMovementId: string | null;
-  inMovementId: string;
-  note: string;
-  actorId: string;
-  actorName: string;
-  createdAt: string;
-};
-export type StockLoanDetail = {
-  loan: StockLoan;
-  repayments: StockLoanRepayment[];
-  borrowerStock: InventoryItem | null;
-  lenderStock: InventoryItem | null;
 };
 export function canonicalDocumentPayload(value: Record<string, unknown>): string {
   const canonical = (v: unknown): unknown => {
@@ -366,7 +354,6 @@ export type StockDashboard = {
   empty: number;
   criticalEmpty: number;
   uncounted: number;
-  activeLoans?: number;
   year: number;
   currentYear: number;
   series: {

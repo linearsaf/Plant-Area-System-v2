@@ -15,11 +15,10 @@ import {
   canonicalDocumentPayload,
   allowsDecimals,
   costCenterLabel,
+  formatNextLocalMmid,
+  standardUnitFactor,
   R22_COST_CENTERS,
-  R22_SHARED_AREA,
-  R22_WORK_AREAS,
-  isSharedWorkArea,
-  workAreaLabel,
+  R22_STANDARD_UNIT_FACTORS,
   AppError,
   type Identity,
 } from '@plant/contracts';
@@ -224,25 +223,6 @@ test('catalog mapping preserves master and excludes historical quantity/value', 
   );
 });
 
-test('R22 Umum R22 shared pool helpers distinguish shared stock from specific work areas', () => {
-  assert.equal(R22_SHARED_AREA, 'Umum R22');
-  assert.equal(R22_WORK_AREAS.includes(R22_SHARED_AREA), true);
-  assert.equal(isSharedWorkArea(''), true);
-  assert.equal(isSharedWorkArea('   '), true);
-  assert.equal(isSharedWorkArea(null), true);
-  assert.equal(isSharedWorkArea(undefined), true);
-  assert.equal(isSharedWorkArea('Umum R22'), true);
-  assert.equal(isSharedWorkArea(' Umum R22 '), true);
-  assert.equal(isSharedWorkArea('RMP'), false);
-  assert.equal(isSharedWorkArea('RMK 1'), false);
-  assert.equal(isSharedWorkArea('Rack A-01'), false);
-  assert.equal(workAreaLabel(''), 'Umum R22');
-  assert.equal(workAreaLabel(null), 'Umum R22');
-  assert.equal(workAreaLabel('Umum R22'), 'Umum R22');
-  assert.equal(workAreaLabel('RMP'), 'RMP');
-  assert.equal(workAreaLabel('Rack A-01'), 'Rack A-01');
-});
-
 test('R22 Cost Center master list contains 43 unique codes and formats labels cleanly', () => {
   assert.equal(R22_COST_CENTERS.length, 43);
   const codes = R22_COST_CENTERS.map((c) => c.code);
@@ -257,4 +237,51 @@ test('R22 Cost Center master list contains 43 unique codes and formats labels cl
   assert.equal(costCenterLabel('LEGACY-CC'), 'LEGACY-CC');
   assert.equal(costCenterLabel(''), '');
   assert.equal(costCenterLabel(null), '');
+});
+
+test('warehouse pack count units and standard SAP conversion multipliers behave cleanly', () => {
+  for (const countUnit of [
+    'EA',
+    'PCS',
+    'KALENG',
+    'KLG',
+    'DUS',
+    'LUSIN',
+    'KODI',
+    'GROS',
+    'RIM',
+    'BAL',
+    'LBR',
+  ]) {
+    assert.equal(allowsDecimals(countUnit), false, `${countUnit} should disallow decimals`);
+  }
+  for (const measuredUnit of ['KG', 'L', 'M']) {
+    assert.equal(allowsDecimals(measuredUnit), true, `${measuredUnit} should allow decimals`);
+  }
+  assert.deepEqual(R22_STANDARD_UNIT_FACTORS, { LUSIN: '12', KODI: '20', GROS: '144', RIM: '500' });
+  assert.equal(standardUnitFactor('lusin', 'ea'), '12');
+  assert.equal(standardUnitFactor('LUSIN', 'KALENG'), '12');
+  assert.equal(standardUnitFactor('KODI', 'PCS'), '20');
+  assert.equal(standardUnitFactor('GROS', 'EA'), '144');
+  assert.equal(standardUnitFactor('RIM', 'LBR'), '500');
+  assert.equal(standardUnitFactor('DUS', 'KALENG'), null);
+  assert.equal(standardUnitFactor('LUSIN', 'KG'), null);
+  assert.equal(standardUnitFactor('LUSIN', 'LUSIN'), null);
+
+  const paintOverride = { unit: 'KALENG', sapUnit: 'DUS', packSize: '12', decimalAllowed: false };
+  assert.equal(sapToR22('2', paintOverride), '24.000000');
+  assert.equal(
+    sapToR22('0.5', { unit: 'EA', sapUnit: 'LUSIN', packSize: '12', decimalAllowed: false }),
+    '6.000000',
+  );
+  assert.throws(() =>
+    sapToR22('0.25', { unit: 'EA', sapUnit: 'LUSIN', packSize: '10', decimalAllowed: false }),
+  );
+});
+
+test('formatNextLocalMmid picks highest existing R22-LOC sequence and pads four digits', () => {
+  assert.equal(formatNextLocalMmid([]), 'R22-LOC-0001');
+  assert.equal(formatNextLocalMmid(['450000001234', 'R22-LOC-0001', 'R22-LOC-0021']), 'R22-LOC-0022');
+  assert.equal(formatNextLocalMmid(['r22-loc-0009', 'R22-LOC-INVALID']), 'R22-LOC-0010');
+  assert.equal(formatNextLocalMmid(['R22-LOC-9999']), 'R22-LOC-10000');
 });

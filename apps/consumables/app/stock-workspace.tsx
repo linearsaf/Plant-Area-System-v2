@@ -4,7 +4,6 @@ import {
   Button,
   Icon,
   Input,
-  Select,
   Overlay,
   Toast,
   TableSkeleton,
@@ -20,18 +19,12 @@ import {
   decimalUnits,
   formatDate,
   formatQuantity,
-  R22_SHARED_AREA,
-  R22_WORK_AREAS,
-  workAreaLabel,
   type Identity,
   type Material,
   type InventoryItem,
 } from '@plant/contracts';
 
-type StockTab = 'stock' | 'catalog';
-type ListPage =
-  | { source: 'inventory'; items: InventoryItem[]; nextCursor: string | null; checked: string }
-  | { source: 'materials'; items: Material[]; nextCursor: string | null; checked: string };
+type ListPage = { items: InventoryItem[]; nextCursor: string | null; checked: string };
 type ToastState = { message: string; action?: { label: string; onClick: () => void } } | null;
 
 const api = '/consumables/api';
@@ -51,17 +44,6 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return d as T;
 }
 
-function conversionSummary(m: Pick<Material, 'sapUnit' | 'unit' | 'packSize'>) {
-  if (m.packSize) return `1 ${m.sapUnit || m.unit} = ${formatQuantity(m.packSize)} ${m.unit}`;
-  if ((m.sapUnit || m.unit).toUpperCase() === m.unit.toUpperCase()) return `1 ${m.unit} = 1 ${m.unit}`;
-  return `${m.sapUnit || '—'} → ${m.unit} (belum diatur)`;
-}
-
-function areaOptionLabel(area: string) {
-  if (area === R22_SHARED_AREA) return `${R22_SHARED_AREA} (Stok bersama)`;
-  return (R22_WORK_AREAS as readonly string[]).includes(area) ? area : `${area} (nilai lama)`;
-}
-
 function readCartSummary(userId: string, lineKey: string) {
   if (typeof window === 'undefined' || !userId) return { consume: '', returnQty: '' };
   const consume =
@@ -72,10 +54,8 @@ function readCartSummary(userId: string, lineKey: string) {
 }
 
 export function StockWorkspace({ identity }: { identity: Identity }) {
-  const [tab, setTab] = useState<StockTab>('stock'),
-    [query, setQuery] = useState(''),
+  const [query, setQuery] = useState(''),
     [availability, setAvailability] = useState(''),
-    [area, setArea] = useState(''),
     [showInactive, setShowInactive] = useState(false),
     [urlReady, setUrlReady] = useState(false);
   const [result, setResult] = useState<ListPage | null>(null),
@@ -85,41 +65,26 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
     [error, setError] = useState(''),
     [toast, setToast] = useState<ToastState>(null),
     [refresh, setRefresh] = useState(0);
-  const [areas, setAreas] = useState<string[]>([...R22_WORK_AREAS]);
   const [detail, setDetail] = useState<{
       material: Material;
       stock: InventoryItem | null;
-      stocks: InventoryItem[];
-      activeInventoryId: string;
     } | null>(null),
     [detailLoading, setDetailLoading] = useState(false),
     [cartVersion, setCartVersion] = useState(0);
 
   const admin = canConsume(identity, 'manage');
   const canSeeInactive = admin || canConsume(identity, 'receive');
-  const source: 'inventory' | 'materials' = tab === 'catalog' ? 'materials' : 'inventory';
-  const current = result?.source === source ? result : null;
-  const items = current?.items ?? [];
-  const next = current?.nextCursor ?? null;
-  const checked = current?.checked ?? '';
-  const ready = !!current;
-  const busy = loading || !current;
+  const items = result?.items ?? [];
+  const next = result?.nextCursor ?? null;
+  const checked = result?.checked ?? '';
+  const ready = !!result;
+  const busy = loading || !result;
 
   const debouncedQuery = useDebouncedValue(query);
   const detailRequest = useRef<AbortController | null>(null);
   useEffect(() => () => detailRequest.current?.abort(), []);
 
-  useEffect(() => {
-    const c = new AbortController();
-    get<{ items: string[] }>('/areas', c.signal)
-      .then((d) => {
-        if (!c.signal.aborted && d.items.length) setAreas(d.items);
-      })
-      .catch(() => {});
-    return () => c.abort();
-  }, [refresh]);
-
-  const openMaterial = useCallback(async (id: string, preferInventoryId?: string) => {
+  const openMaterial = useCallback(async (id: string) => {
     detailRequest.current?.abort();
     const c = new AbortController();
     detailRequest.current = c;
@@ -128,20 +93,11 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
       const value = await get<{
         material: Material;
         stock: InventoryItem | null;
-        stocks?: InventoryItem[];
       }>('/materials/' + encodeURIComponent(id), c.signal);
       if (!c.signal.aborted) {
-        const list = value.stocks || (value.stock ? [value.stock] : []);
-        const chosen =
-          (preferInventoryId && list.find((s) => s.inventoryId === preferInventoryId)) ||
-          value.stock ||
-          list[0] ||
-          null;
         setDetail({
           material: value.material,
-          stock: chosen,
-          stocks: list,
-          activeInventoryId: chosen?.inventoryId || '',
+          stock: value.stock || null,
         });
       }
     } catch (e) {
@@ -153,11 +109,8 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
-    if (p.get('tab') === 'catalog') setTab('catalog');
     if (['available', 'empty', 'uncounted', 'critical'].includes(p.get('availability') || ''))
       setAvailability(p.get('availability')!);
-    const initialArea = (p.get('area') || p.get('rack') || '').trim();
-    if (initialArea) setArea(initialArea);
     if (p.get('material')) void openMaterial(p.get('material')!);
     setUrlReady(true);
   }, [openMaterial]);
@@ -165,29 +118,23 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
   useEffect(() => {
     if (!urlReady) return;
     const p = new URLSearchParams();
-    if (tab === 'catalog') p.set('tab', 'catalog');
-    if (tab === 'stock' && availability) p.set('availability', availability);
-    if (tab === 'stock' && area) p.set('area', area);
+    if (availability) p.set('availability', availability);
     const nextSearch = p.toString();
     const target = window.location.pathname + (nextSearch ? '?' + nextSearch : '');
     if (window.location.pathname + window.location.search !== target) {
       window.history.replaceState(null, '', target);
     }
-  }, [urlReady, tab, availability, area]);
+  }, [urlReady, availability]);
 
   const load = useCallback(
     async (signal: AbortSignal) => {
       const p = new URLSearchParams({ q: debouncedQuery });
       if (cursor) p.set('cursor', cursor);
-      if (source === 'inventory' && availability) p.set('availability', availability);
-      if (source === 'inventory' && area) p.set('area', area);
+      if (availability) p.set('availability', availability);
       if (canSeeInactive && showInactive) p.set('active', 'all');
-      return get<{ items: InventoryItem[] | Material[]; nextCursor: string | null }>(
-        '/' + source + '?' + p,
-        signal,
-      );
+      return get<{ items: InventoryItem[]; nextCursor: string | null }>('/inventory?' + p, signal);
     },
-    [source, debouncedQuery, cursor, availability, area, canSeeInactive, showInactive],
+    [debouncedQuery, cursor, availability, canSeeInactive, showInactive],
   );
 
   useEffect(() => {
@@ -197,45 +144,28 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
     load(controller.signal)
       .then((d) => {
         if (controller.signal.aborted) return;
-        const checkedAt = new Date().toISOString();
-        setResult(
-          source === 'inventory'
-            ? {
-                source: 'inventory',
-                items: d.items as InventoryItem[],
-                nextCursor: d.nextCursor,
-                checked: checkedAt,
-              }
-            : {
-                source: 'materials',
-                items: d.items as Material[],
-                nextCursor: d.nextCursor,
-                checked: checkedAt,
-              },
-        );
+        setResult({
+          items: d.items,
+          nextCursor: d.nextCursor,
+          checked: new Date().toISOString(),
+        });
       })
       .catch((e) => {
         if (!controller.signal.aborted) {
           setError((e as Error).message);
-          setResult((old) =>
-            old?.source === source
-              ? old
-              : source === 'inventory'
-                ? { source: 'inventory', items: [], nextCursor: null, checked: '' }
-                : { source: 'materials', items: [], nextCursor: null, checked: '' },
-          );
+          setResult((old) => old ?? { items: [], nextCursor: null, checked: '' });
         }
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [load, refresh, source]);
+  }, [load, refresh]);
 
   useEffect(() => {
     setCursor(null);
     setBack([]);
-  }, [debouncedQuery, availability, area, showInactive, tab]);
+  }, [debouncedQuery, availability, showInactive]);
 
   const visibleChips = admin
     ? ALL_AVAILABILITY_CHIPS
@@ -243,11 +173,9 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
         ([value]) => CORE_AVAILABILITY_VALUES.has(value) || value === availability,
       );
 
-  const areaOptions = area && !areas.includes(area) ? [...areas, area] : areas;
-  const activeStock =
-    detail?.stocks.find((s) => s.inventoryId === detail.activeInventoryId) || detail?.stock || null;
+  const activeStock = detail?.stock || null;
   const cartSummary = activeStock
-    ? readCartSummary(identity.id, activeStock.inventoryId || activeStock.id)
+    ? readCartSummary(identity.id, activeStock.id)
     : { consume: '', returnQty: '' };
   void cartVersion;
 
@@ -293,29 +221,10 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
         </p>
       )}
 
-      <div className="stock-tabs r22-manage-tabs" role="group" aria-label="Tampilan katalog">
-        {(
-          [
-            ['stock', 'Stok R22'],
-            ['catalog', 'Katalog master'],
-          ] as const
-        ).map(([value, label]) => (
-          <Button
-            key={value}
-            type="button"
-            className={tab === value ? 'primary small' : 'secondary small'}
-            aria-pressed={tab === value}
-            onClick={() => setTab(value)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
-
       <section className="panel">
         <div className="section-title r22-manage-toolbar">
           <div>
-            <h2>{tab === 'stock' ? 'Ketersediaan stok R22' : 'Katalog master material'}</h2>
+            <h2>Ketersediaan stok R22</h2>
             <small>{checked ? `Diperbarui ${formatDate(checked)} WIB` : ''}</small>
           </div>
           <Button
@@ -330,47 +239,30 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
           </Button>
         </div>
 
-        {tab === 'stock' && (
-          <div className="r22-manage-chips" role="group" aria-label="Filter kondisi stok">
-            {visibleChips.map(([value, label]) => (
-              <button
-                key={value || 'all'}
-                type="button"
-                className={`r22-filter-chip${availability === value ? ' active' : ''}`}
-                aria-pressed={availability === value}
-                onClick={() => setAvailability(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="r22-manage-chips" role="group" aria-label="Filter kondisi stok">
+          {visibleChips.map(([value, label]) => (
+            <button
+              key={value || 'all'}
+              type="button"
+              className={`r22-filter-chip${availability === value ? ' active' : ''}`}
+              aria-pressed={availability === value}
+              onClick={() => setAvailability(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
-        <div
-          className={`stock-filters r22-manage-filters${tab === 'stock' ? ' r22-stock-filters' : ' r22-catalog-filters'}`}
-        >
+        <div className="stock-filters r22-manage-filters r22-stock-filters">
           <label>
-            {tab === 'stock' ? 'Cari stok R22' : 'Cari katalog master'}
+            Cari stok R22
             <Input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={tab === 'stock' ? 'MMID, nama, alias, area kerja…' : 'MMID, nama, alias…'}
+              placeholder="MMID, nama, alias…"
             />
           </label>
-          {tab === 'stock' && (
-            <label>
-              Area Kerja
-              <Select searchable={false} value={area} onChange={(e) => setArea(e.target.value)}>
-                <option value="">Semua area kerja</option>
-                {areaOptions.map((v) => (
-                  <option key={v} value={v}>
-                    {areaOptionLabel(v)}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          )}
           {canSeeInactive && (
             <label className="r22-checkbox-row r22-filter-checkbox">
               <input
@@ -383,120 +275,61 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
           )}
         </div>
 
-        {tab === 'stock' ? (
-          <div className="stock-table" aria-busy={busy}>
-            <div className="stock-table-head">
-              <span>Material</span>
-              <span>Area Kerja</span>
-              <span>Saldo</span>
-            </div>
-            {(items as InventoryItem[]).map((m) => {
-              const isZero = m.initialized && decimalUnits(m.quantity) === 0n;
-              return (
-                <button
-                  type="button"
-                  className={`stock-table-row${activeStock?.inventoryId === m.inventoryId ? ' selected' : ''}`}
-                  key={m.inventoryId}
-                  onClick={() => void openMaterial(m.id, m.inventoryId)}
-                >
-                  <span>
-                    <strong>{m.commonName || m.description}</strong>
-                    <span className="r22-row-sub">
-                      <span className="code-text">{m.mmid}</span>
-                      {m.commonName ? ` · ${m.description}` : ''}
-                    </span>
-                    {(m.critical || !m.active || !m.inventoryActive) && (
-                      <span className="r22-inline-badges">
-                        {m.critical && <span className="badge orange">Kritis</span>}
-                        {(!m.active || !m.inventoryActive) && <span className="badge neutral">Nonaktif</span>}
-                      </span>
-                    )}
-                  </span>
-                  <span data-label="Area Kerja">{workAreaLabel(m.rack)}</span>
-                  <span data-label="Saldo">
-                    {m.initialized ? (
-                      <>
-                        <strong className={isZero ? 'r22-qty-zero' : undefined}>
-                          {formatQuantity(m.quantity)} <small>{m.unit}</small>
-                        </strong>
-                        {isZero && <small className="r22-qty-zero-label">Stok nol</small>}
-                      </>
-                    ) : (
-                      <>
-                        <span className="badge orange">Belum dihitung</span>
-                        <small>Konfirmasi saldo awal</small>
-                      </>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-            {!items.length &&
-              (!ready ? (
-                <TableSkeleton rows={5} />
-              ) : (
-                <EmptyState
-                  title="Tidak ada material sesuai filter."
-                  description="Coba ubah kata kunci, kondisi stok, atau filter Area Kerja."
-                />
-              ))}
+        <div className="stock-table stock-table-r22" aria-busy={busy}>
+          <div className="stock-table-head">
+            <span>Material</span>
+            <span>Saldo</span>
           </div>
-        ) : (
-          <div className="stock-table stock-table-master" aria-busy={busy}>
-            <div className="stock-table-head">
-              <span>SAP/MMID</span>
-              <span>Nama material</span>
-              <span>Satuan & konversi</span>
-              <span>Status R22</span>
-            </div>
-            {(items as Material[]).map((m) => (
+          {items.map((m) => {
+            const isZero = m.initialized && decimalUnits(m.quantity) === 0n;
+            return (
               <button
                 type="button"
-                className={`stock-table-row${detail?.material.id === m.id ? ' selected' : ''}`}
-                key={m.id}
+                className={`stock-table-row${activeStock?.inventoryId === m.inventoryId ? ' selected' : ''}`}
+                key={m.inventoryId}
                 onClick={() => void openMaterial(m.id)}
               >
-                <span data-label="SAP/MMID">
-                  <strong className="code-text">{m.mmid}</strong>
-                </span>
                 <span>
                   <strong>{m.commonName || m.description}</strong>
-                  {(m.commonName || m.category) && (
-                    <span className="r22-row-sub">
-                      {[m.commonName ? m.description : '', m.category].filter(Boolean).join(' · ')}
-                    </span>
-                  )}
-                  {(m.critical || !m.active) && (
+                  <span className="r22-row-sub">
+                    <span className="code-text">{m.mmid}</span>
+                    {m.commonName ? ` · ${m.description}` : ''}
+                  </span>
+                  {(m.critical || !m.active || !m.inventoryActive) && (
                     <span className="r22-inline-badges">
                       {m.critical && <span className="badge orange">Kritis</span>}
-                      {!m.active && <span className="badge neutral">Nonaktif</span>}
+                      {(!m.active || !m.inventoryActive) && <span className="badge neutral">Nonaktif</span>}
                     </span>
                   )}
                 </span>
-                <span data-label="Satuan">
-                  <strong>{m.unit}</strong>
-                  <small>{conversionSummary(m)}</small>
-                </span>
-                <span data-label="Status R22">
-                  {m.inStock ? (
-                    <span className="badge success">Di R22</span>
+                <span data-label="Saldo">
+                  {m.initialized ? (
+                    <>
+                      <strong className={isZero ? 'r22-qty-zero' : undefined}>
+                        {formatQuantity(m.quantity)} <small>{m.unit}</small>
+                      </strong>
+                      {isZero && <small className="r22-qty-zero-label">Stok nol</small>}
+                    </>
                   ) : (
-                    <span className="badge neutral">Belum di R22</span>
+                    <>
+                      <span className="badge orange">Belum dihitung</span>
+                      <small>Konfirmasi saldo awal</small>
+                    </>
                   )}
                 </span>
               </button>
+            );
+          })}
+          {!items.length &&
+            (!ready ? (
+              <TableSkeleton rows={5} />
+            ) : (
+              <EmptyState
+                title="Tidak ada material sesuai filter."
+                description="Coba ubah kata kunci atau filter kondisi stok."
+              />
             ))}
-            {!items.length &&
-              (!ready ? (
-                <TableSkeleton rows={5} />
-              ) : (
-                <EmptyState
-                  title="Material tidak ditemukan."
-                  description="Coba kata kunci atau filter lain."
-                />
-              ))}
-          </div>
-        )}
+        </div>
 
         {paging}
         <p className="fine">
@@ -542,26 +375,6 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
 
               {activeStock ? (
                 <>
-                  {detail.stocks.length > 1 && (
-                    <div className="r22-area-switcher" role="group" aria-label="Pilih Area Kerja stok">
-                      {detail.stocks.map((st) => (
-                        <button
-                          key={st.inventoryId}
-                          type="button"
-                          className="r22-filter-chip"
-                          aria-pressed={st.inventoryId === activeStock.inventoryId}
-                          onClick={() =>
-                            setDetail((prev) =>
-                              prev ? { ...prev, stock: st, activeInventoryId: st.inventoryId } : prev,
-                            )
-                          }
-                        >
-                          {workAreaLabel(st.rack)} ·{' '}
-                          {st.initialized ? `${formatQuantity(st.quantity)} ${st.unit}` : 'Belum dihitung'}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                   <div className="r22-sheet-stats">
                     <div>
                       <small>Saldo saat ini</small>
@@ -574,10 +387,6 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
                       ) : (
                         <span className="badge orange">Belum dihitung</span>
                       )}
-                    </div>
-                    <div>
-                      <small>Area Kerja</small>
-                      <strong>{workAreaLabel(activeStock.rack)}</strong>
                     </div>
                     <div>
                       <small>Status stok</small>
@@ -629,11 +438,9 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
             <dl className="stock-detail-grid r22-stock-meta">
               {[
                 ['Satuan R22', detail.material.unit],
-                ['Konversi SAP', conversionSummary(detail.material)],
                 ['Material kritis', detail.material.critical ? 'Ya' : 'Tidak'],
                 ['Status master', detail.material.active ? 'Aktif' : 'Nonaktif'],
                 ...(detail.material.category ? [['Kategori', detail.material.category]] : []),
-                ...(detail.material.mrpType ? [['Tipe MRP', detail.material.mrpType]] : []),
                 ...(detail.material.aliases ? [['Alias', detail.material.aliases]] : []),
               ].map(([k, v]) => (
                 <div key={k}>
@@ -669,7 +476,7 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
                       : `/consumables/manage?tab=materials&material=${encodeURIComponent(detail.material.id)}`
                   }
                 >
-                  {detail.stock ? 'Kelola stok & area kerja' : 'Kelola / daftarkan ke R22'}
+                  {detail.stock ? 'Kelola stok' : 'Kelola / daftarkan ke R22'}
                 </a>
               )}
             </div>

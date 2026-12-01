@@ -5,9 +5,7 @@ import {
   canConsume,
   decimalUnits,
   decimalString,
-  isSharedWorkArea,
   localDecimal,
-  workAreaLabel,
   type Identity,
   type InventoryItem,
 } from '@plant/contracts';
@@ -42,10 +40,10 @@ export function AddToOrder({
   } else if (!item.initialized) {
     disabledReason = 'Saldo awal belum dikonfirmasi admin — hubungi admin sebelum digunakan.';
   } else if (zeroStock && canIssue) {
-    disabledReason = 'Stok di Area Kerja ini nol — tidak dapat ditambahkan langsung ke Consume Order.';
+    disabledReason = 'Stok R22 nol — tidak dapat ditambahkan ke Consume Order.';
   }
 
-  const targetKey = item.inventoryId || item.id;
+  const targetKey = item.id;
   const existing = type
     ? readCart(cartKey(identity.id, type)).lines.find((l) => cartLineKey(l) === targetKey)?.quantity || '0'
     : '0';
@@ -88,7 +86,7 @@ export function AddToOrder({
         onAdd={(m, q) => {
           const key = cartKey(identity.id, type!),
             draft = readCart(key),
-            lineKey = m.inventoryId || m.id,
+            lineKey = m.id,
             line = draft.lines.find((l) => cartLineKey(l) === lineKey);
           if (!line && draft.lines.length >= 50) throw Error('Maksimal 50 baris stok per order.');
           const sum = decimalString(decimalUnits(localDecimal(line?.quantity || '0')) + decimalUnits(q))
@@ -96,12 +94,11 @@ export function AddToOrder({
             .replace('.', ',');
           writeCart(key, {
             ...draft,
-            workArea: draft.workArea || (type === 'return' || !isSharedWorkArea(m.rack) ? m.rack || '' : ''),
             lines: line
               ? draft.lines.map((l) => (cartLineKey(l) === lineKey ? { material: m, quantity: sum } : l))
               : [...draft.lines, { material: m, quantity: sum }],
           });
-          const msg = `${m.commonName || m.description} (${workAreaLabel(m.rack)}) ditambahkan ke ${type === 'consume' ? 'Consume Order' : 'Return Order'}.`;
+          const msg = `${m.commonName || m.description} ditambahkan ke ${type === 'consume' ? 'Consume Order' : 'Return Order'}.`;
           const href = `/consumables/${type}`;
           onCartChanged?.();
           if (onAdded) onAdded(msg, href);
