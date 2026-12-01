@@ -279,8 +279,10 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
   await detailSheet.getByRole('button', { name: 'Akun & keamanan', exact: true }).click();
   await detailSheet.getByLabel('Password sementara baru').fill('Cancelled-password-reset-2026');
   await detailSheet.getByRole('button', { name: 'Reset password pengguna', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Reset password pengguna?' })).toBeVisible();
+  const confirmDialog = page.getByRole('dialog', { name: 'Reset password pengguna?' });
+  await expect(confirmDialog).toBeVisible();
   await page.getByRole('button', { name: 'Batal', exact: true }).click();
+  await expect(confirmDialog).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(detailSheet).toBeHidden();
   expect((await page.request.get('/bag-filter/api/dashboard')).status()).toBe(200);
