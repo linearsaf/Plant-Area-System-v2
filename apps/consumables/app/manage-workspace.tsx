@@ -10,7 +10,11 @@ import {
   useConfirmation,
   TableSkeleton,
   EmptyState,
+  YoloBulkBar,
+  YoloConfirmDialog,
   useDebouncedValue,
+  useYoloMode,
+  yoloFetch,
 } from '@plant/ui';
 import { AliasInput } from './alias-input';
 import {
@@ -25,10 +29,12 @@ import {
   R22_RETAIL_UNIT_PRESETS,
   R22_RETAIL_UNIT_CHIPS,
   standardUnitFactor,
+  requiresTypedYoloConfirmation,
   type Identity,
   type Material,
   type InventoryItem,
   type MaterialSearchResult,
+  type YoloImpactPreview,
 } from '@plant/contracts';
 
 type ManageTab = 'inventory' | 'materials';
@@ -123,6 +129,7 @@ function parseCountInput(
 }
 
 export function ManageWorkspace({ identity: _identity }: { identity: Identity }) {
+  const yolo = useYoloMode();
   const [tab, setTab] = useState<ManageTab>('inventory'),
     [query, setQuery] = useState(''),
     [availability, setAvailability] = useState(''),
@@ -138,6 +145,27 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
     [masterSheet, setMasterSheet] = useState<MasterSheetState>(null),
     [enrollOpen, setEnrollOpen] = useState(false),
     [enrollPreset, setEnrollPreset] = useState<Material | null>(null);
+
+  const [yoloSelected, setYoloSelected] = useState<Set<string>>(new Set());
+  const [yoloBusy, setYoloBusy] = useState(false);
+  const [yoloDeleteState, setYoloDeleteState] = useState<{
+    kind: 'inventory' | 'materials';
+    ids: string[];
+    preview: YoloImpactPreview;
+  } | null>(null);
+  const [yoloDeleteError, setYoloDeleteError] = useState('');
+
+  const [overrideItem, setOverrideItem] = useState<InventoryItem | null>(null);
+  const [overrideQty, setOverrideQty] = useState('');
+  const [overrideInit, setOverrideInit] = useState(true);
+  const [overrideReason, setOverrideReason] = useState('');
+  const [overrideRaw, setOverrideRaw] = useState(false);
+  const [overrideBusy, setOverrideBusy] = useState(false);
+  const [overrideError, setOverrideError] = useState('');
+
+  useEffect(() => {
+    setYoloSelected(new Set());
+  }, [tab, yolo.active]);
 
   const source: ManageTab = tab;
   const current = result?.source === source ? result : null;
@@ -236,6 +264,36 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
       if ((e as Error).name !== 'AbortError') setError((e as Error).message);
     }
   }, []);
+
+  const startYoloDelete = async (kind: 'inventory' | 'materials', ids: string[]) => {
+    if (!ids.length) return;
+    setYoloBusy(true);
+    setYoloDeleteError('');
+    try {
+      const endpoint =
+        kind === 'inventory'
+          ? '/consumables/api/yolo/inventory/preview-delete'
+          : '/consumables/api/yolo/materials/preview-delete';
+      const preview = await yoloFetch<YoloImpactPreview>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      setYoloDeleteState({ kind, ids, preview });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setYoloBusy(false);
+    }
+  };
+
+  const openOverrideModal = (item: InventoryItem) => {
+    setOverrideItem(item);
+    setOverrideQty(editableDecimal(item.quantity) || '0');
+    setOverrideInit(true);
+    setOverrideReason('Koreksi paksa developer (YOLO)');
+    setOverrideRaw(false);
+    setOverrideError('');
+  };
 
   const openMasterByMaterialId = useCallback(async (materialId: string) => {
     deepLinkRef.current?.abort();
@@ -435,6 +493,30 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
           </label>
         </div>
 
+        {yolo.active && (
+          <YoloBulkBar
+            selectedCount={yoloSelected.size}
+            totalVisible={items.length}
+            busy={yoloBusy}
+            onSelectAll={() =>
+              setYoloSelected(
+                new Set(
+                  tab === 'inventory'
+                    ? (items as InventoryItem[]).map((m) => m.inventoryId)
+                    : (items as Material[]).map((m) => m.id),
+                ),
+              )
+            }
+            onClear={() => setYoloSelected(new Set())}
+            deleteLabel={
+              tab === 'inventory'
+                ? `Keluarkan dari R22 (${yoloSelected.size})`
+                : `Hapus master (${yoloSelected.size})`
+            }
+            onDelete={() => void startYoloDelete(tab, Array.from(yoloSelected))}
+          />
+        )}
+
         {tab === 'inventory' ? (
           <div className="stock-table stock-table-r22" aria-busy={busy}>
             <div className="stock-table-head">
@@ -443,7 +525,7 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
             </div>
             {(items as InventoryItem[]).map((m) => {
               const isZero = m.initialized && decimalUnits(m.quantity) === 0n;
-              return (
+              const rowButton = (
                 <button
                   type="button"
                   className={`stock-table-row${selectedStock?.inventoryId === m.inventoryId ? ' selected' : ''}`}
@@ -480,6 +562,24 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
                   </span>
                 </button>
               );
+              if (!yolo.active) return rowButton;
+              return (
+                <div key={m.inventoryId} className="yolo-admin-row-wrap">
+                  <input
+                    type="checkbox"
+                    className="yolo-row-checkbox"
+                    aria-label={`Pilih ${m.mmid}`}
+                    checked={yoloSelected.has(m.inventoryId)}
+                    onChange={(e) => {
+                      const nextSet = new Set(yoloSelected);
+                      if (e.target.checked) nextSet.add(m.inventoryId);
+                      else nextSet.delete(m.inventoryId);
+                      setYoloSelected(nextSet);
+                    }}
+                  />
+                  {rowButton}
+                </div>
+              );
             })}
             {!items.length &&
               (!ready ? (
@@ -499,50 +599,70 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
               <span>Satuan & konversi</span>
               <span>Status R22</span>
             </div>
-            {(items as Material[]).map((m) => (
-              <button
-                type="button"
-                className={`stock-table-row${masterSheet?.mode === 'edit' && masterSheet.material.id === m.id ? ' selected' : ''}`}
-                key={m.id}
-                onClick={() => setMasterSheet({ mode: 'edit', material: m })}
-              >
-                <span data-label="SAP/MMID">
-                  <strong className="code-text">{m.mmid}</strong>
-                </span>
-                <span>
-                  <strong>{m.commonName || m.description}</strong>
-                  {(m.commonName || m.category) && (
-                    <span className="r22-row-sub">
-                      {[m.commonName ? m.description : '', m.category].filter(Boolean).join(' · ')}
-                    </span>
-                  )}
-                  {(m.critical ||
-                    !m.active ||
-                    !m.conversionReviewed ||
-                    (!m.packSize && m.sapUnit.toUpperCase() !== m.unit.toUpperCase())) && (
-                    <span className="r22-inline-badges">
-                      {m.critical && <span className="badge orange">Kritis</span>}
-                      {!m.conversionReviewed && <span className="badge orange">Perlu tinjauan</span>}
-                      {!m.packSize && m.sapUnit.toUpperCase() !== m.unit.toUpperCase() && (
-                        <span className="badge orange">Perlu konversi</span>
-                      )}
-                      {!m.active && <span className="badge neutral">Nonaktif</span>}
-                    </span>
-                  )}
-                </span>
-                <span data-label="Satuan">
-                  <strong>{m.unit}</strong>
-                  <small>{conversionSummary(m)}</small>
-                </span>
-                <span data-label="Status R22">
-                  {m.inStock ? (
-                    <span className="badge success">Di R22</span>
-                  ) : (
-                    <span className="badge neutral">Belum di R22</span>
-                  )}
-                </span>
-              </button>
-            ))}
+            {(items as Material[]).map((m) => {
+              const rowButton = (
+                <button
+                  type="button"
+                  className={`stock-table-row${masterSheet?.mode === 'edit' && masterSheet.material.id === m.id ? ' selected' : ''}`}
+                  key={m.id}
+                  onClick={() => setMasterSheet({ mode: 'edit', material: m })}
+                >
+                  <span data-label="SAP/MMID">
+                    <strong className="code-text">{m.mmid}</strong>
+                  </span>
+                  <span>
+                    <strong>{m.commonName || m.description}</strong>
+                    {(m.commonName || m.category) && (
+                      <span className="r22-row-sub">
+                        {[m.commonName ? m.description : '', m.category].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
+                    {(m.critical ||
+                      !m.active ||
+                      !m.conversionReviewed ||
+                      (!m.packSize && m.sapUnit.toUpperCase() !== m.unit.toUpperCase())) && (
+                      <span className="r22-inline-badges">
+                        {m.critical && <span className="badge orange">Kritis</span>}
+                        {!m.conversionReviewed && <span className="badge orange">Perlu tinjauan</span>}
+                        {!m.packSize && m.sapUnit.toUpperCase() !== m.unit.toUpperCase() && (
+                          <span className="badge orange">Perlu konversi</span>
+                        )}
+                        {!m.active && <span className="badge neutral">Nonaktif</span>}
+                      </span>
+                    )}
+                  </span>
+                  <span data-label="Satuan">
+                    <strong>{m.unit}</strong>
+                    <small>{conversionSummary(m)}</small>
+                  </span>
+                  <span data-label="Status R22">
+                    {m.inStock ? (
+                      <span className="badge success">Di R22</span>
+                    ) : (
+                      <span className="badge neutral">Belum di R22</span>
+                    )}
+                  </span>
+                </button>
+              );
+              if (!yolo.active) return rowButton;
+              return (
+                <div key={m.id} className="yolo-admin-row-wrap">
+                  <input
+                    type="checkbox"
+                    className="yolo-row-checkbox"
+                    aria-label={`Pilih ${m.mmid}`}
+                    checked={yoloSelected.has(m.id)}
+                    onChange={(e) => {
+                      const nextSet = new Set(yoloSelected);
+                      if (e.target.checked) nextSet.add(m.id);
+                      else nextSet.delete(m.id);
+                      setYoloSelected(nextSet);
+                    }}
+                  />
+                  {rowButton}
+                </div>
+              );
+            })}
             {!items.length &&
               (!ready ? (
                 <TableSkeleton rows={5} />
@@ -581,6 +701,12 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
             item={selectedStock}
             onClose={() => setSelectedStock(null)}
             onEditMaster={() => void openMasterByMaterialId(selectedStock.id)}
+            onOverrideBalance={() => {
+              const target = selectedStock;
+              setSelectedStock(null);
+              openOverrideModal(target);
+            }}
+            onYoloDelete={() => void startYoloDelete('inventory', [selectedStock.inventoryId])}
             onSaved={(message) => {
               setSelectedStock(null);
               showSaved(message);
@@ -667,6 +793,7 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
               setEnrollPreset(m);
               setEnrollOpen(true);
             }}
+            onYoloDelete={(id) => void startYoloDelete('materials', [id])}
             onSaved={(message, createdForOpeningId) => {
               setMasterSheet(null);
               showSaved(
@@ -683,6 +810,159 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
         )}
       </Overlay>
 
+      <Overlay
+        open={!!overrideItem}
+        onClose={() => !overrideBusy && setOverrideItem(null)}
+        title={overrideItem ? `Override saldo R22 · ${overrideItem.mmid}` : 'Override saldo R22'}
+      >
+        {overrideItem && (
+          <form
+            className="form-stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setOverrideBusy(true);
+              setOverrideError('');
+              try {
+                const normalized = localDecimal(overrideQty.trim());
+                await yoloFetch('/consumables/api/yolo/inventory/override-balance', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    materialId: overrideItem.id,
+                    quantity: normalized,
+                    initialized: overrideInit,
+                    reason: overrideReason.trim(),
+                    mode: overrideRaw ? 'raw' : 'adjustment',
+                  }),
+                });
+                const msg = `Saldo ${overrideItem.mmid} diubah menjadi ${formatQuantity(normalized)} ${overrideItem.unit}.`;
+                setOverrideItem(null);
+                showSaved(msg);
+              } catch (err) {
+                setOverrideError((err as Error).message);
+              } finally {
+                setOverrideBusy(false);
+              }
+            }}
+          >
+            {overrideError && (
+              <p className="notice error" role="alert">
+                {overrideError}
+              </p>
+            )}
+            <p className="fine">
+              Saldo saat ini:{' '}
+              <strong>
+                {formatQuantity(overrideItem.quantity)} {overrideItem.unit}
+              </strong>
+            </p>
+            <label>
+              Saldo target ({overrideItem.unit})
+              <Input
+                required
+                inputMode="decimal"
+                value={overrideQty}
+                disabled={overrideBusy}
+                onChange={(e) => setOverrideQty(e.target.value)}
+              />
+            </label>
+            <label>
+              Alasan koreksi
+              <Input
+                required
+                maxLength={500}
+                value={overrideReason}
+                disabled={overrideBusy}
+                onChange={(e) => setOverrideReason(e.target.value)}
+              />
+            </label>
+            <label className="r22-checkbox-row">
+              <input
+                type="checkbox"
+                checked={overrideInit}
+                disabled={overrideBusy}
+                onChange={(e) => setOverrideInit(e.target.checked)}
+              />
+              Tandai sudah dihitung (initialized)
+            </label>
+            <label className="yolo-force-check">
+              <input
+                type="checkbox"
+                checked={overrideRaw}
+                disabled={overrideBusy}
+                onChange={(e) => setOverrideRaw(e.target.checked)}
+              />
+              <span>
+                <strong>Timpa kolom inventory.quantity langsung (abaikan ledger)</strong>
+                <small>
+                  Default membuat movement adjustment agar reconcile tetap sinkron. Centang jika hanya ingin
+                  menimpa kolom quantity secara mentah.
+                </small>
+              </span>
+            </label>
+            <div className="form-actions">
+              <Button
+                type="button"
+                className="secondary"
+                disabled={overrideBusy}
+                onClick={() => setOverrideItem(null)}
+              >
+                Batal
+              </Button>
+              <Button type="submit" className="danger" busy={overrideBusy}>
+                Terapkan saldo (YOLO)
+              </Button>
+            </div>
+          </form>
+        )}
+      </Overlay>
+
+      <YoloConfirmDialog
+        open={!!yoloDeleteState}
+        onClose={() => !yoloBusy && setYoloDeleteState(null)}
+        onConfirm={async () => {
+          if (!yoloDeleteState) return;
+          setYoloBusy(true);
+          setYoloDeleteError('');
+          try {
+            const endpoint =
+              yoloDeleteState.kind === 'inventory'
+                ? '/consumables/api/yolo/inventory/delete'
+                : '/consumables/api/yolo/materials/delete';
+            const res = await yoloFetch<{ deletedCount: number }>(endpoint, {
+              method: 'POST',
+              body: JSON.stringify({ ids: yoloDeleteState.ids }),
+            });
+            setYoloDeleteState(null);
+            setSelectedStock(null);
+            setMasterSheet(null);
+            setYoloSelected(new Set());
+            showSaved(
+              yoloDeleteState.kind === 'inventory'
+                ? `${res.deletedCount} item dikeluarkan dari stok R22.`
+                : `${res.deletedCount} master material dihapus permanen.`,
+            );
+          } catch (err) {
+            setYoloDeleteError((err as Error).message);
+          } finally {
+            setYoloBusy(false);
+          }
+        }}
+        busy={yoloBusy}
+        error={yoloDeleteError}
+        title={
+          yoloDeleteState?.kind === 'inventory'
+            ? `Keluarkan ${yoloDeleteState.ids.length} item dari R22?`
+            : `Hapus ${yoloDeleteState?.ids.length ?? 0} master material permanen?`
+        }
+        description={yoloDeleteState?.preview.summary}
+        impacts={yoloDeleteState?.preview.impacts}
+        warnings={yoloDeleteState?.preview.warnings}
+        requireTyped={requiresTypedYoloConfirmation({
+          count: yoloDeleteState?.ids.length,
+          heavyCascade: yoloDeleteState?.preview.heavyCascade,
+        })}
+      />
+
       <Toast message={toast?.message || ''} action={toast?.action} onDismiss={() => setToast(null)} />
     </>
   );
@@ -692,13 +972,18 @@ function StockActionSheet({
   item,
   onClose,
   onEditMaster,
+  onOverrideBalance,
+  onYoloDelete,
   onSaved,
 }: {
   item: InventoryItem;
   onClose: () => void;
   onEditMaster: () => void;
+  onOverrideBalance: () => void;
+  onYoloDelete: () => void;
   onSaved: (message: string) => void;
 }) {
+  const yolo = useYoloMode();
   const [subTab, setSubTab] = useState<StockSubTab>('balance');
   const tabIds = useId();
   const tabs: { id: StockSubTab; label: string }[] = [
@@ -781,6 +1066,22 @@ function StockActionSheet({
           />
         )}
       </div>
+      {yolo.active && (
+        <div className="yolo-danger-zone">
+          <div className="yolo-danger-zone-head">
+            <strong>YOLO-MODE Stok R22</strong>
+            <span className="yolo-badge-pill">YOLO</span>
+          </div>
+          <div className="yolo-danger-actions">
+            <Button type="button" className="secondary small" onClick={onOverrideBalance}>
+              Override Saldo (YOLO)
+            </Button>
+            <Button type="button" className="danger small" onClick={onYoloDelete}>
+              Keluarkan dari R22
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1465,14 +1766,18 @@ function MasterEditorSheet({
   onClose,
   onOpenStock,
   onStartEnroll,
+  onYoloDelete,
   onSaved,
 }: {
   material: Material | null;
   onClose: () => void;
   onOpenStock: (materialId: string) => void;
   onStartEnroll: (m: Material) => void;
+  onYoloDelete: (materialId: string) => void;
   onSaved: (message: string, createdForOpeningId?: string) => void;
 }) {
+  const yolo = useYoloMode();
+  const yoloUnlock = !!(material && yolo.active);
   const [mmid, setMmid] = useState(material?.mmid || ''),
     [description, setDescription] = useState(material?.description || ''),
     [unit, setUnit] = useState(material?.unit || ''),
@@ -1674,7 +1979,7 @@ function MasterEditorSheet({
               maxLength={80}
               className="code-text"
               value={mmid}
-              disabled
+              disabled={!yoloUnlock}
               aria-invalid={submitted && !mmid.trim() ? 'true' : 'false'}
               onChange={(e) => setMmid(e.target.value)}
             />
@@ -1716,7 +2021,9 @@ function MasterEditorSheet({
           )}
           <small>
             {material
-              ? 'MMID tidak dapat diubah.'
+              ? yoloUnlock
+                ? 'YOLO-MODE aktif: MMID dapat diubah lewat Simpan paksa (YOLO).'
+                : 'MMID tidak dapat diubah.'
               : 'Isi MMID SAP 12 digit, atau klik "Buat kode lokal" untuk barang non-SAP (format R22-LOC-0001).'}
           </small>
         </div>
@@ -1777,7 +2084,7 @@ function MasterEditorSheet({
             required
             maxLength={30}
             value={unit}
-            disabled={!!material?.unitLocked || !!createdId}
+            disabled={(!!material?.unitLocked && !yoloUnlock) || !!createdId}
             aria-invalid={submitted && !unitTrimmed ? 'true' : 'false'}
             onChange={(e) => applyUnits(sapUnit, e.target.value)}
             placeholder="EA, PCS, KALENG, KG…"
@@ -1788,7 +2095,7 @@ function MasterEditorSheet({
                 key={code}
                 type="button"
                 className="r22-unit-chip"
-                disabled={!!material?.unitLocked || !!createdId}
+                disabled={(!!material?.unitLocked && !yoloUnlock) || !!createdId}
                 aria-pressed={unitTrimmed.toUpperCase() === code}
                 onClick={() => applyUnits(sapUnit, code)}
               >
@@ -1798,7 +2105,9 @@ function MasterEditorSheet({
           </div>
           <small>
             {material?.unitLocked
-              ? 'Terkunci setelah transaksi pertama.'
+              ? yoloUnlock
+                ? 'Terkunci pada mode normal — YOLO-MODE aktif: dapat diubah lewat Simpan paksa.'
+                : 'Terkunci setelah transaksi pertama.'
               : 'Satuan ecer saat dipakai di Consume / Return Order.'}
           </small>
         </div>
@@ -1912,6 +2221,72 @@ function MasterEditorSheet({
               : 'Simpan master material'}
         </Button>
       </div>
+      {yoloUnlock && material && (
+        <div className="yolo-danger-zone">
+          <div className="yolo-danger-zone-head">
+            <strong>YOLO-MODE Master Material</strong>
+            <span className="yolo-badge-pill">YOLO</span>
+          </div>
+          <div className="yolo-danger-actions">
+            <Button
+              type="button"
+              className="secondary small"
+              busy={busy}
+              onClick={async (e) => {
+                const form = e.currentTarget.closest('form');
+                const aliasesValue = form
+                  ? String(new FormData(form).get('aliases') ?? '')
+                  : material.aliases;
+                setError('');
+                let normalizedPack: string | null = null;
+                if (packSize.trim()) {
+                  try {
+                    const p = decimalUnits(localDecimal(packSize));
+                    if (p <= 0n) throw Error();
+                    normalizedPack = localDecimal(packSize);
+                  } catch {
+                    setError('Konversi SAP harus berupa angka lebih besar dari nol.');
+                    return;
+                  }
+                }
+                setBusy(true);
+                try {
+                  await yoloFetch(`/consumables/api/yolo/materials/${material.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                      mmid: mmid.trim(),
+                      description: description.trim(),
+                      aliases: aliasesValue,
+                      unit: unitTrimmed,
+                      sapUnit: sapTrimmed || unitTrimmed,
+                      packSize: normalizedPack,
+                      decimalAllowed,
+                      critical,
+                      active,
+                      conversionReviewed: true,
+                    }),
+                  });
+                  onSaved(`Master ${mmid.trim()} disimpan paksa (YOLO).`);
+                } catch (err) {
+                  setError((err as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Simpan paksa (YOLO)
+            </Button>
+            <Button
+              type="button"
+              className="danger small"
+              disabled={busy}
+              onClick={() => onYoloDelete(material.id)}
+            >
+              Hapus permanen
+            </Button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

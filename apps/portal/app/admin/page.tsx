@@ -1,5 +1,5 @@
 import { pageIdentity } from '@plant/server';
-import { canManageApplicationStatus } from '@plant/contracts';
+import { canManageApplicationStatus, isYoloAdmin } from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
 import { AdminConsole } from './admin-console';
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,11 @@ export default async function Admin() {
       {identity.portalAdmin ? (
         <AdminConsole
           currentUserId={identity.id}
-          canManageApplications={canManageApplicationStatus(identity, process.env.APP_STATUS_ADMIN_EMAILS)}
+          canUseYolo={isYoloAdmin(identity, process.env.YOLO_ADMIN_EMAILS)}
+          canManageApplications={canManageApplicationStatus(identity, {
+            yoloAdminEmails: process.env.YOLO_ADMIN_EMAILS,
+            allowPortalAdmin: process.env.ALLOW_PORTAL_ADMIN_APP_STATUS,
+          })}
         />
       ) : (
         <>

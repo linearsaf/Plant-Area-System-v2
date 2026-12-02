@@ -8,21 +8,29 @@ import {
   Overlay,
   TableSkeleton,
   EmptyState,
+  Toast,
+  YoloBulkBar,
+  YoloConfirmDialog,
   useDebouncedValue,
+  useYoloMode,
+  yoloFetch,
 } from '@plant/ui';
 import {
   costCenterLabel,
   formatDate,
   formatQuantity,
+  requiresTypedYoloConfirmation,
   stockDocumentLabels,
   type Identity,
   type StockDocument,
   type DocumentResult,
+  type YoloImpactPreview,
 } from '@plant/contracts';
 import { stockApi } from './r22-api';
 import { ConsumablesWorkspace } from './workspace';
 
 export function StockHistory({ identity }: { identity: Identity }) {
+  const yolo = useYoloMode();
   const [mode, setMode] = useState<'documents' | 'ledger'>('documents'),
     [query, setQuery] = useState(''),
     [type, setType] = useState(''),
@@ -37,9 +45,18 @@ export function StockHistory({ identity }: { identity: Identity }) {
     [error, setError] = useState(''),
     [reload, setReload] = useState(0),
     [detail, setDetail] = useState<DocumentResult | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [yoloBusy, setYoloBusy] = useState(false);
+  const [deleteState, setDeleteState] = useState<{ ids: string[]; preview: YoloImpactPreview } | null>(null);
+  const [forceClampZero, setForceClampZero] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [toast, setToast] = useState('');
   const debouncedQuery = useDebouncedValue(query);
   const detailRequest = useRef<AbortController | null>(null);
   useEffect(() => () => detailRequest.current?.abort(), []);
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [yolo.active, mode, reload]);
   useEffect(() => {
     const controller = new AbortController();
     const p = new URLSearchParams(window.location.search);
@@ -86,6 +103,23 @@ export function StockHistory({ identity }: { identity: Identity }) {
       c.abort();
     };
   }, [mode, debouncedQuery, type, from, to, cursor, reload]);
+  async function startDeleteDocs(ids: string[]) {
+    if (!ids.length) return;
+    setYoloBusy(true);
+    setDeleteError('');
+    setForceClampZero(false);
+    try {
+      const preview = await yoloFetch<YoloImpactPreview>('/consumables/api/yolo/documents/preview-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      setDeleteState({ ids, preview });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setYoloBusy(false);
+    }
+  }
   async function open(id: string) {
     try {
       detailRequest.current?.abort();
@@ -185,42 +219,72 @@ export function StockHistory({ identity }: { identity: Identity }) {
               </Button>
             </p>
           )}
+          {yolo.active && (
+            <YoloBulkBar
+              selectedCount={selectedIds.size}
+              totalVisible={items.length}
+              busy={yoloBusy}
+              onSelectAll={() => setSelectedIds(new Set(items.map((d) => d.id)))}
+              onClear={() => setSelectedIds(new Set())}
+              onDelete={() => void startDeleteDocs(Array.from(selectedIds))}
+            />
+          )}
           <div className="stock-table r22-documents-list" aria-busy={busy}>
             <div className="stock-table-head">
               <span>Dokumen / peminta</span>
               <span>Konteks pekerjaan</span>
               <span>Item / waktu</span>
             </div>
-            {items.map((d) => (
-              <button
-                type="button"
-                key={d.id}
-                className={`stock-table-row${detail?.document.id === d.id ? ' selected' : ''}`}
-                onClick={() => open(d.id)}
-              >
-                <span>
-                  <strong className="code-text">{d.number}</strong>
-                  <small>
-                    {stockDocumentLabels[d.type]} · {d.requesterName}
-                  </small>
-                </span>
-                <span>
-                  <span className="code-text">
-                    {d.hec || (d.type === 'picklist' && d.costCenter ? d.costCenter : 'R22')}
+            {items.map((d) => {
+              const rowBtn = (
+                <button
+                  type="button"
+                  key={d.id}
+                  className={`stock-table-row${detail?.document.id === d.id ? ' selected' : ''}`}
+                  onClick={() => open(d.id)}
+                >
+                  <span>
+                    <strong className="code-text">{d.number}</strong>
+                    <small>
+                      {stockDocumentLabels[d.type]} · {d.requesterName}
+                    </small>
                   </span>
-                  <small>
-                    WO <span className="code-text">{d.wo || '—'}</span>
-                    {d.reservationNo ? ' · Reservasi ' + d.reservationNo : ''}
-                  </small>
-                </span>
-                <span>
-                  <strong>{d.lineCount} item</strong>
-                  <small>
-                    {formatDate(d.createdAt)} WIB · {d.actorName}
-                  </small>
-                </span>
-              </button>
-            ))}
+                  <span>
+                    <span className="code-text">
+                      {d.hec || (d.type === 'picklist' && d.costCenter ? d.costCenter : 'R22')}
+                    </span>
+                    <small>
+                      WO <span className="code-text">{d.wo || '—'}</span>
+                      {d.reservationNo ? ' · Reservasi ' + d.reservationNo : ''}
+                    </small>
+                  </span>
+                  <span>
+                    <strong>{d.lineCount} item</strong>
+                    <small>
+                      {formatDate(d.createdAt)} WIB · {d.actorName}
+                    </small>
+                  </span>
+                </button>
+              );
+              if (!yolo.active) return rowBtn;
+              return (
+                <div key={d.id} className="yolo-admin-row-wrap">
+                  <input
+                    type="checkbox"
+                    className="yolo-row-checkbox"
+                    aria-label={`Pilih ${d.number}`}
+                    checked={selectedIds.has(d.id)}
+                    onChange={(e) => {
+                      const nextSet = new Set(selectedIds);
+                      if (e.target.checked) nextSet.add(d.id);
+                      else nextSet.delete(d.id);
+                      setSelectedIds(nextSet);
+                    }}
+                  />
+                  {rowBtn}
+                </div>
+              );
+            })}
             {!items.length &&
               (busy ? (
                 <TableSkeleton rows={5} />
@@ -325,10 +389,66 @@ export function StockHistory({ identity }: { identity: Identity }) {
               <a className="button primary" href={`/consumables/documents/${detail.document.id}`}>
                 Lihat / Cetak bukti
               </a>
+              {yolo.active && (
+                <Button
+                  type="button"
+                  className="danger"
+                  busy={yoloBusy}
+                  onClick={() => void startDeleteDocs([detail.document.id])}
+                >
+                  Hapus dokumen (YOLO)
+                </Button>
+              )}
             </div>
           </>
         )}
       </Overlay>
+      <YoloConfirmDialog
+        open={!!deleteState}
+        onClose={() => !yoloBusy && setDeleteState(null)}
+        onConfirm={async () => {
+          if (!deleteState) return;
+          setYoloBusy(true);
+          setDeleteError('');
+          try {
+            const res = await yoloFetch<{ deletedCount: number }>('/consumables/api/yolo/documents/delete', {
+              method: 'POST',
+              body: JSON.stringify({ ids: deleteState.ids, forceClampZero }),
+            });
+            setDeleteState(null);
+            setDetail(null);
+            setSelectedIds(new Set());
+            setReload((v) => v + 1);
+            setToast(`${res.deletedCount} dokumen dihapus & saldo dihitung ulang.`);
+          } catch (e) {
+            setDeleteError((e as Error).message);
+          } finally {
+            setYoloBusy(false);
+          }
+        }}
+        busy={yoloBusy}
+        error={deleteError}
+        title={`Hapus ${deleteState?.ids.length ?? 0} dokumen permanen?`}
+        description={deleteState?.preview.summary}
+        impacts={deleteState?.preview.impacts}
+        warnings={deleteState?.preview.warnings}
+        forceOption={
+          deleteState?.preview.canForceClampZero
+            ? {
+                label: 'Paksa hapus & jepit saldo negatif ke 0',
+                description:
+                  'Jika tidak dicentang, penghapusan ditolak agar reconcile tetap sinkron. Jika dicentang, saldo yang minus dijepit ke 0.',
+                checked: forceClampZero,
+                onChange: setForceClampZero,
+              }
+            : undefined
+        }
+        requireTyped={requiresTypedYoloConfirmation({
+          count: deleteState?.ids.length,
+          heavyCascade: deleteState?.preview.heavyCascade,
+        })}
+      />
+      <Toast message={toast} onDismiss={() => setToast('')} />
     </>
   );
 }

@@ -227,3 +227,9 @@ docker compose --profile ops run --rm drawings-ops drawings:reconcile --hash
 **Pembersihan.** File `staged` lebih dari 24 jam dan file draft yang diganti sebelum pernah submit dibersihkan otomatis (status `orphaned`, objek dihapus). File yang pernah di-submit, file issued, lampiran, dan seluruh audit tidak pernah dihapus. Void dan pembatalan revisi tidak menghapus data.
 
 **Akses.** Grant hanya role (Viewer, Drafter, Draft Leader, Approver L1, Head, Admin) dari **Kelola akses**. Menonaktifkan aplikasi di Katalog aplikasi menutup akses semua pengguna tanpa menghapus grant. Approver yang dinonaktifkan atau kehilangan role muncul sebagai **Approver tidak aktif** pada Tugas saya Draft Leader/Admin.
+
+## YOLO-MODE (`YOLO_ADMIN_EMAILS`) & migrasi Bag Filter `0004`
+
+- **Environment:** `APP_STATUS_ADMIN_EMAILS` diganti menjadi `YOLO_ADMIN_EMAILS` (dipakai kelima layanan via anchor `&app-env` di `compose.yaml`). Bersifat **fail-closed**: jika kosong atau tidak diset, seluruh fitur YOLO-MODE nonaktif; wildcard `*` tidak diterima. Di `.env` produksi VPS, ganti key lama menjadi `YOLO_ADMIN_EMAILS=me@linearsaf.com`.
+- **Toggle status aplikasi (`ALLOW_PORTAL_ADMIN_APP_STATUS=yes|no`):** Variabel terpisah di `.env` (default `no`). Jika `no` (atau kosong), hanya akun `YOLO_ADMIN_EMAILS` yang bisa mengaktifkan/menonaktifkan aplikasi di Katalog aplikasi; jika `yes`, seluruh Admin Portal aktif bisa memakai tombol status aplikasi tersebut **tanpa** mendapatkan akses YOLO-MODE maupun Workbench.
+- **Migrasi Bag Filter `0004_nullable_bag_audit_batch`:** Mengubah `bag_audit.batch_id` menjadi nullable dengan `ON DELETE SET NULL` agar penghapusan batch melalui YOLO-MODE tetap mempertahankan catatan audit `yolo.batch.deleted`. Jalankan `migrate` sebelum menyalakan versi aplikasi terbaru.

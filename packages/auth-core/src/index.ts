@@ -3,9 +3,11 @@ import { and, eq, ne, sql, desc } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import {
   AppError,
+  canManageApplicationStatus,
+  canManageYoloTarget,
   equipmentCodes,
   bagRoles,
-  canManageApplicationStatus,
+  isYoloAdmin,
   type Identity,
   type Grant,
   type BagRole,
@@ -19,8 +21,9 @@ import { getAuth, publicOrigin } from './auth';
 import { getAuthDb } from './database';
 import { user, session, account, grants, applications, audit, loginAttempts } from './schema';
 export { getAuth, publicOrigin } from './auth';
-export { getAuthDb, closeAuthDb } from './database';
+export { getAuthDb, getAuthPool, closeAuthDb } from './database';
 export * as authSchema from './schema';
+export * from './yolo';
 
 function stringField(value: unknown, label: string, min: number, max: number) {
   if (typeof value !== 'string' || value.trim().length < min || value.trim().length > max)
@@ -105,6 +108,7 @@ export async function setAppGrant(actor: Identity, id: string, appId: string, in
   await getAuthDb().transaction(async (tx) => {
     const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
     if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
+    assertCanManageYoloTarget(actor, target.email);
     await tx.delete(grants).where(and(eq(grants.userId, id), eq(grants.appId, appId)));
     if (grant)
       await tx.insert(grants).values({
@@ -133,6 +137,27 @@ export async function identityForCookie(cookie: string, allowPasswordChange = fa
     .from(grants)
     .innerJoin(applications, eq(grants.appId, applications.id))
     .where(and(eq(grants.userId, u.id), eq(applications.status, 'active')));
+  const decodedGrants = list.map(decodeGrant).filter((g): g is Grant => g !== null);
+  const yoloAdmin = isYoloAdmin(
+    { email: u.email, portalAdmin: u.portalAdmin, mustChangePassword: u.mustChangePassword },
+    process.env.YOLO_ADMIN_EMAILS,
+  );
+  let effectiveGrants = decodedGrants;
+  let yoloBypassedApps: string[] | undefined;
+  if (yoloAdmin) {
+    const appRows = await db.select({ id: applications.id, status: applications.status }).from(applications);
+    const activeAppSet = new Set(appRows.filter((a) => a.status === 'active').map((a) => a.id));
+    const grantedAppSet = new Set(decodedGrants.map((g) => g.appId));
+    const bypassed = (['bag-filter', 'consumables', 'drawings'] as const).filter(
+      (appId) => !activeAppSet.has(appId) || !grantedAppSet.has(appId),
+    );
+    if (bypassed.length) yoloBypassedApps = bypassed;
+    effectiveGrants = [
+      { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] },
+      { appId: 'consumables', role: 'admin' },
+      { appId: 'drawings', role: 'admin' },
+    ];
+  }
   return {
     id: u.id,
     sessionExpiresAt: new Date(current.session.expiresAt).toISOString(),
@@ -141,12 +166,23 @@ export async function identityForCookie(cookie: string, allowPasswordChange = fa
     position: u.position,
     portalAdmin: u.portalAdmin,
     mustChangePassword: u.mustChangePassword,
-    grants: list.map(decodeGrant).filter((g): g is Grant => g !== null),
+    grants: effectiveGrants,
+    ...(yoloAdmin ? { yoloAdmin: true } : {}),
+    ...(yoloBypassedApps ? { yoloBypassedApps } : {}),
   };
 }
 export function requireAdmin(actor: Identity) {
   if (!actor.portalAdmin || actor.mustChangePassword)
     throw new AppError(403, 'Akses admin portal diperlukan.');
+}
+function assertCanManageYoloTarget(actor: Identity, targetEmail: string) {
+  if (!canManageYoloTarget(actor, targetEmail, process.env.YOLO_ADMIN_EMAILS)) {
+    throw new AppError(
+      403,
+      'Akun ini dilindungi dan hanya dapat dikelola oleh pengelola sistem YOLO.',
+      'YOLO_PROTECTED_ACCOUNT',
+    );
+  }
 }
 export async function listApplications(actor: Identity) {
   requireAdmin(actor);
@@ -154,7 +190,12 @@ export async function listApplications(actor: Identity) {
 }
 export async function setApplicationStatus(actor: Identity, id: string, status: unknown) {
   requireAdmin(actor);
-  if (!canManageApplicationStatus(actor, process.env.APP_STATUS_ADMIN_EMAILS))
+  if (
+    !canManageApplicationStatus(actor, {
+      yoloAdminEmails: process.env.YOLO_ADMIN_EMAILS,
+      allowPortalAdmin: process.env.ALLOW_PORTAL_ADMIN_APP_STATUS,
+    })
+  )
     throw new AppError(403, 'Hanya pengelola sistem yang ditentukan yang dapat mengubah status aplikasi.');
   if (
     !['bag-filter', 'consumables', 'drawings'].includes(id) ||
@@ -189,6 +230,7 @@ export async function createUser(actor: Identity, input: Record<string, unknown>
   requireAdmin(actor);
   const email = stringField(input.email, 'Email', 3, 254).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError(400, 'Email tidak valid.');
+  assertCanManageYoloTarget(actor, email);
   const name = stringField(input.name, 'Nama', 2, 100),
     password = passwordField(input.password);
   const position = stringField(input.position ?? '', 'Jabatan', 0, 100);
@@ -241,6 +283,7 @@ export async function updateUserAccess(actor: Identity, id: string, input: Recor
       .for('update');
     const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
     if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
+    assertCanManageYoloTarget(actor, target.email);
     if (target.portalAdmin && target.active && (!active || !portalAdmin) && admins.length <= 1)
       throw new AppError(409, 'Admin portal aktif terakhir tidak dapat dinonaktifkan.');
     await tx.update(user).set({ active, portalAdmin, updatedAt: new Date() }).where(eq(user.id, id));
@@ -268,6 +311,7 @@ export async function setGrant(actor: Identity, id: string, input: unknown) {
   await getAuthDb().transaction(async (tx) => {
     const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
     if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
+    assertCanManageYoloTarget(actor, target.email);
     await tx.delete(grants).where(and(eq(grants.userId, id), eq(grants.appId, 'bag-filter')));
     if (grant)
       await tx.insert(grants).values({
@@ -285,6 +329,7 @@ export async function resetPassword(actor: Identity, id: string, password: unkno
   await getAuthDb().transaction(async (tx) => {
     const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
     if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
+    assertCanManageYoloTarget(actor, target.email);
     await tx
       .update(account)
       .set({ password: hash, updatedAt: new Date() })
@@ -327,6 +372,7 @@ export async function updateUserProfile(actor: Identity, id: string, input: Reco
   await getAuthDb().transaction(async (tx) => {
     const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
     if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
+    assertCanManageYoloTarget(actor, target.email);
     await tx.update(user).set({ name, position, updatedAt: new Date() }).where(eq(user.id, id));
     await tx.insert(audit).values(auditEntry(actor, 'user.profile_updated', id, { name, position }));
   });

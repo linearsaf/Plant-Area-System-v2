@@ -8,6 +8,10 @@ let db: ReturnType<typeof create> | undefined;
 function create(p: mysql.Pool) {
   return drizzle(p, { schema, mode: 'default' });
 }
+export function getDrawingsPool() {
+  getDrawingsDb();
+  return pool!;
+}
 export function getDrawingsDb() {
   if (!db) {
     if (!process.env.DRAWINGS_DATABASE_URL) throw Error('DRAWINGS_DATABASE_URL diperlukan.');

@@ -29,6 +29,13 @@
       "when": 1793782800000,
       "tag": "0003_batch_cancellations",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1796000000000,
+      "tag": "0004_nullable_bag_audit_batch",
+      "breakpoints": true
     }
   ]
 }

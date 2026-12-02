@@ -1,7 +1,12 @@
 'use client';
 import { useState } from 'react';
-import { Button, Input, Toast } from '@plant/ui';
-import type { DrawingsMasters, MasterItem } from '@plant/contracts';
+import { Button, Icon, Input, Toast, YoloConfirmDialog, useYoloMode, yoloFetch } from '@plant/ui';
+import {
+  requiresTypedYoloConfirmation,
+  type DrawingsMasters,
+  type MasterItem,
+  type YoloImpactPreview,
+} from '@plant/contracts';
 import { getJson, sendJson } from './client-api';
 
 const kinds = [
@@ -10,11 +15,17 @@ const kinds = [
 
 /** Master Discipline. Nonaktifkan, bukan hapus: data lama tetap menampilkan nilainya. */
 export function MastersManager({ initial }: { initial: DrawingsMasters }) {
+  const yolo = useYoloMode();
   const [masters, setMasters] = useState(initial),
     [names, setNames] = useState({ disciplines: '' }),
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
     [toast, setToast] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{ item: MasterItem; preview: YoloImpactPreview } | null>(
+    null,
+  );
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const reload = async () => setMasters(await getJson<DrawingsMasters>('masters'));
   async function act(id: string, task: () => Promise<unknown>, success: string) {
     setBusy(id);
@@ -99,6 +110,31 @@ export function MastersManager({ initial }: { initial: DrawingsMasters }) {
                     >
                       {m.active ? 'Nonaktifkan' : 'Aktifkan'}
                     </Button>
+                    {yolo.active && (
+                      <Button
+                        type="button"
+                        className="small danger"
+                        disabled={!!busy || deleteBusy}
+                        onClick={async () => {
+                          setBusy(m.id);
+                          setDeleteError('');
+                          try {
+                            const preview = await yoloFetch<YoloImpactPreview>(
+                              '/drawings/api/yolo/disciplines/preview-delete',
+                              { method: 'POST', body: JSON.stringify({ ids: [m.id] }) },
+                            );
+                            setDeleteTarget({ item: m, preview });
+                          } catch (e) {
+                            setError((e as Error).message);
+                          } finally {
+                            setBusy('');
+                          }
+                        }}
+                      >
+                        <Icon name="trash" />
+                        Hapus
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -106,6 +142,39 @@ export function MastersManager({ initial }: { initial: DrawingsMasters }) {
           </section>
         ))}
       </div>
+      <YoloConfirmDialog
+        open={!!deleteTarget}
+        onClose={() => !deleteBusy && setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeleteBusy(true);
+          setDeleteError('');
+          try {
+            await yoloFetch('/drawings/api/yolo/disciplines/delete', {
+              method: 'POST',
+              body: JSON.stringify({ ids: [deleteTarget.item.id] }),
+            });
+            const name = deleteTarget.item.name;
+            setDeleteTarget(null);
+            await reload();
+            setToast(`Discipline ${name} dihapus permanen.`);
+          } catch (e) {
+            setDeleteError((e as Error).message);
+          } finally {
+            setDeleteBusy(false);
+          }
+        }}
+        busy={deleteBusy}
+        error={deleteError}
+        title={`Hapus permanen Discipline "${deleteTarget?.item.name ?? ''}"?`}
+        description={deleteTarget?.preview.summary}
+        impacts={deleteTarget?.preview.impacts}
+        warnings={deleteTarget?.preview.warnings}
+        requireTyped={requiresTypedYoloConfirmation({
+          count: 1,
+          heavyCascade: deleteTarget?.preview.heavyCascade,
+        })}
+      />
       {toast && <Toast message={toast} onDismiss={() => setToast('')} />}
     </>
   );

@@ -499,24 +499,48 @@ test('MySQL transaction, history, retries, pagination and authentication', async
     const loginLogs = await authAudit(actor, { scope: 'login', targetId: userId, limit: 20 });
     assert.ok(loginLogs.length > 0 && loginLogs.every((e) => e.action === 'session.login'));
   });
-  await t.test('application status toggle obeys APP_STATUS_ADMIN_EMAILS allowlist', async () => {
-    const previous = process.env.APP_STATUS_ADMIN_EMAILS;
-    try {
-      delete process.env.APP_STATUS_ADMIN_EMAILS;
-      await assert.rejects(
-        setApplicationStatus(actor, 'bag-filter', 'disabled'),
-        (e: unknown) => e instanceof AppError && e.status === 403,
-      );
-      await setApplicationStatus({ ...actor, email: 'me@linearsaf.com' }, 'bag-filter', 'disabled');
-      await setApplicationStatus({ ...actor, email: 'linearsaf@gmail.com' }, 'bag-filter', 'active');
+  await t.test(
+    'application status toggle obeys fail-closed YOLO_ADMIN_EMAILS & ALLOW_PORTAL_ADMIN_APP_STATUS',
+    async () => {
+      const previous = process.env.YOLO_ADMIN_EMAILS;
+      const previousAllow = process.env.ALLOW_PORTAL_ADMIN_APP_STATUS;
+      try {
+        delete process.env.YOLO_ADMIN_EMAILS;
+        delete process.env.ALLOW_PORTAL_ADMIN_APP_STATUS;
+        await assert.rejects(
+          setApplicationStatus(actor, 'bag-filter', 'disabled'),
+          (e: unknown) => e instanceof AppError && e.status === 403,
+        );
+        await assert.rejects(
+          setApplicationStatus({ ...actor, email: 'me@linearsaf.com' }, 'bag-filter', 'disabled'),
+          (e: unknown) => e instanceof AppError && e.status === 403,
+        );
 
-      process.env.APP_STATUS_ADMIN_EMAILS = '*';
-      await setApplicationStatus(actor, 'bag-filter', 'disabled');
-      await setApplicationStatus(actor, 'bag-filter', 'active');
-    } finally {
-      if (previous === undefined) delete process.env.APP_STATUS_ADMIN_EMAILS;
-      else process.env.APP_STATUS_ADMIN_EMAILS = previous;
-      await setApplicationStatus({ ...actor, email: 'me@linearsaf.com' }, 'bag-filter', 'active');
-    }
-  });
+        process.env.YOLO_ADMIN_EMAILS = '*';
+        await assert.rejects(
+          setApplicationStatus(actor, 'bag-filter', 'disabled'),
+          (e: unknown) => e instanceof AppError && e.status === 403,
+        );
+
+        process.env.YOLO_ADMIN_EMAILS = 'me@linearsaf.com,linearsaf@gmail.com';
+        await setApplicationStatus({ ...actor, email: 'me@linearsaf.com' }, 'bag-filter', 'disabled');
+        await setApplicationStatus({ ...actor, email: 'linearsaf@gmail.com' }, 'bag-filter', 'active');
+
+        // ALLOW_PORTAL_ADMIN_APP_STATUS=yes unlocks status toggle for any active portalAdmin without unlocking YOLO
+        delete process.env.YOLO_ADMIN_EMAILS;
+        process.env.ALLOW_PORTAL_ADMIN_APP_STATUS = 'yes';
+        await setApplicationStatus(actor, 'bag-filter', 'disabled');
+        await setApplicationStatus(actor, 'bag-filter', 'active');
+      } finally {
+        if (previous === undefined) delete process.env.YOLO_ADMIN_EMAILS;
+        else process.env.YOLO_ADMIN_EMAILS = previous;
+        if (previousAllow === undefined) delete process.env.ALLOW_PORTAL_ADMIN_APP_STATUS;
+        else process.env.ALLOW_PORTAL_ADMIN_APP_STATUS = previousAllow;
+        process.env.YOLO_ADMIN_EMAILS ||= 'me@linearsaf.com';
+        await setApplicationStatus({ ...actor, email: 'me@linearsaf.com' }, 'bag-filter', 'active').catch(
+          () => undefined,
+        );
+      }
+    },
+  );
 });

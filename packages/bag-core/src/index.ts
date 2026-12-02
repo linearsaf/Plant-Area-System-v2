@@ -15,9 +15,10 @@ import { getBagDb } from './database';
 import { equipmentTable, coordinates, batches, installations, bagAudit, batchCancellations } from './schema';
 import { cancellationMetadata, type CancellationColumns } from './cancellation';
 export { cancelReplacement } from './cancellation';
-export { getBagDb, closeBagDb } from './database';
+export { getBagDb, getBagPool, closeBagDb } from './database';
 export * as bagSchema from './schema';
 export { dashboard, activity, portalSummary } from './insights';
+export * from './yolo';
 
 export function canonicalReplacement(input: unknown) {
   const parsed = replacementSchema.safeParse(input);
@@ -358,7 +359,7 @@ export async function auditHistory(codes: string[], after: string | null = null)
   );
   const rows = raw as unknown as {
       id: string;
-      batchId: string;
+      batchId: string | null;
       equipmentCode: string;
       actorId: string;
       actorName: string;

@@ -25,8 +25,9 @@ import {
 import { getConsumablesDb } from './database';
 import { listDocuments } from './documents';
 import { materials, locations, inventory, movements, idempotency, audit } from './schema';
-export { getConsumablesDb, closeConsumablesDb } from './database';
+export { getConsumablesDb, getConsumablesPool, closeConsumablesDb } from './database';
 export * as consumablesSchema from './schema';
+export * from './yolo';
 export {
   createDocument,
   documentDetail,

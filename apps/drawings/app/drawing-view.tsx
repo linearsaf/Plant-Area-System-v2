@@ -1,11 +1,29 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Icon, Overlay, Select, Textarea, Toast, useConfirmation } from '@plant/ui';
 import {
+  Button,
+  Icon,
+  Input,
+  Overlay,
+  Select,
+  Textarea,
+  Toast,
+  YoloConfirmDialog,
+  useConfirmation,
+  useYoloMode,
+  yoloFetch,
+} from '@plant/ui';
+import {
+  requiresTypedYoloConfirmation,
   revisionStatusLabels,
+  revisionStatuses,
+  splitHacs,
   type DrawingDetail,
+  type DrawingsMasters,
+  type RevisionStatus,
   type RevisionSummary,
   type TimelineEntry,
+  type YoloImpactPreview,
 } from '@plant/contracts';
 import { formatWib, getJson, newKey, sendJson } from './client-api';
 import { actionLabels } from './action-labels';
@@ -23,17 +41,42 @@ function shown(d: DrawingDetail): RevisionSummary | null {
 
 export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
   const confirm = useConfirmation();
+  const yolo = useYoloMode();
   const primary = shown(drawing);
   const [selected, setSelected] = useState<RevisionSummary | null>(primary),
     [timeline, setTimeline] = useState<TimelineEntry[]>([]),
     [toast, setToast] = useState(''),
     [error, setError] = useState(''),
-    [sheet, setSheet] = useState<'void' | 'owner' | null>(null),
+    [sheet, setSheet] = useState<'void' | 'owner' | 'yolo-edit' | null>(null),
     [reason, setReason] = useState(''),
     [owner, setOwner] = useState(''),
     [people, setPeople] = useState<Person[]>([]),
     [busy, setBusy] = useState(false),
     [key, setKey] = useState(newKey());
+
+  const [masters, setMasters] = useState<DrawingsMasters | null>(null);
+  const [editNumber, setEditNumber] = useState(drawing.number ?? '');
+  const [editTitle, setEditTitle] = useState(drawing.title ?? '');
+  const [editHac, setEditHac] = useState(drawing.hac);
+  const [editOtherHacs, setEditOtherHacs] = useState(drawing.otherHacs.join(', '));
+  const [editDisciplineId, setEditDisciplineId] = useState(drawing.disciplineId ?? '');
+  const [editDescription, setEditDescription] = useState(drawing.description);
+  const [editOwnerId, setEditOwnerId] = useState(drawing.owner.id);
+  const [editWorkStatus, setEditWorkStatus] = useState<RevisionStatus>(
+    (drawing.current?.status ?? drawing.released?.status ?? 'draft') as RevisionStatus,
+  );
+  const [editSource, setEditSource] = useState<'standard' | 'legacy'>(drawing.source);
+  const [editLegacyNote, setEditLegacyNote] = useState(drawing.legacyNote ?? '');
+  const [editUnvoid, setEditUnvoid] = useState(false);
+
+  const [yoloDeleteTarget, setYoloDeleteTarget] = useState<{
+    kind: 'drawing' | 'revision';
+    id: string;
+    label: string;
+    preview: YoloImpactPreview;
+  } | null>(null);
+  const [yoloDeleteBusy, setYoloDeleteBusy] = useState(false);
+  const [yoloDeleteError, setYoloDeleteError] = useState('');
   const p = drawing.permissions;
   const [menu, setMenu] = useState(false);
   // Phone layout only: viewer and data share one column, so tabs switch between them.
@@ -56,11 +99,18 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
       .catch(() => undefined);
   }, [drawing.id, p.timeline]);
   useEffect(() => {
-    if (sheet !== 'owner') return;
+    if (sheet !== 'owner' && sheet !== 'yolo-edit') return;
     getJson<{ people: Person[] }>('people?for=owner')
-      .then((d) => setPeople(d.people.filter((x) => x.id !== drawing.owner.id)))
+      .then((d) =>
+        setPeople(sheet === 'owner' ? d.people.filter((x) => x.id !== drawing.owner.id) : d.people),
+      )
       .catch((e) => setError(e.message));
-  }, [sheet, drawing.owner.id]);
+    if (sheet === 'yolo-edit' && !masters) {
+      getJson<DrawingsMasters>('masters')
+        .then((m) => setMasters(m))
+        .catch(() => undefined);
+    }
+  }, [sheet, drawing.owner.id, masters]);
   const fileUrl = (r: RevisionSummary, intent = 'view') =>
     `/drawings/api/revisions/${r.id}/file?intent=${intent}${intent === 'download' ? '&disposition=attachment' : ''}`;
   const isFinal = selected?.status === 'completed' && !drawing.voided;
@@ -319,10 +369,107 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
                     · {r.pageCount ? `${r.pageCount} halaman` : 'Belum ada file'}
                   </small>
                   {r.changeNote && <small>{r.changeNote}</small>}
+                  {yolo.active && drawing.revisions.length >= 2 && (
+                    <div style={{ marginTop: 4 }}>
+                      <Button
+                        type="button"
+                        className="danger small"
+                        disabled={yoloDeleteBusy}
+                        onClick={async () => {
+                          setYoloDeleteBusy(true);
+                          setYoloDeleteError('');
+                          try {
+                            const preview = await yoloFetch<YoloImpactPreview>(
+                              `/drawings/api/yolo/revisions/${r.id}/preview-delete`,
+                              { method: 'POST', body: JSON.stringify({}) },
+                            );
+                            setYoloDeleteTarget({
+                              kind: 'revision',
+                              id: r.id,
+                              label: `Rev ${r.revisionNo}`,
+                              preview,
+                            });
+                          } catch (e) {
+                            setToast((e as Error).message);
+                          } finally {
+                            setYoloDeleteBusy(false);
+                          }
+                        }}
+                      >
+                        <Icon name="trash" />
+                        Hapus revisi
+                      </Button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
           </section>
+          {yolo.active && (
+            <section className="yolo-danger-zone" aria-label="YOLO-MODE Drawing">
+              <div className="yolo-danger-zone-head">
+                <strong>YOLO-MODE Drawing</strong>
+                <span className="yolo-badge-pill">
+                  <Icon name="bolt" />
+                  YOLO
+                </span>
+              </div>
+              <div className="yolo-danger-actions">
+                <Button
+                  type="button"
+                  className="secondary small"
+                  onClick={() => {
+                    setError('');
+                    setEditNumber(drawing.number ?? '');
+                    setEditTitle(drawing.title ?? '');
+                    setEditHac(drawing.hac);
+                    setEditOtherHacs(drawing.otherHacs.join(', '));
+                    setEditDisciplineId(drawing.disciplineId ?? '');
+                    setEditDescription(drawing.description);
+                    setEditOwnerId(drawing.owner.id);
+                    setEditWorkStatus(
+                      (drawing.current?.status ?? drawing.released?.status ?? 'draft') as RevisionStatus,
+                    );
+                    setEditSource(drawing.source);
+                    setEditLegacyNote(drawing.legacyNote ?? '');
+                    setEditUnvoid(false);
+                    setSheet('yolo-edit');
+                  }}
+                >
+                  <Icon name="edit" />
+                  Edit paksa (YOLO)
+                </Button>
+                <Button
+                  type="button"
+                  className="danger small"
+                  disabled={yoloDeleteBusy}
+                  onClick={async () => {
+                    setYoloDeleteBusy(true);
+                    setYoloDeleteError('');
+                    try {
+                      const preview = await yoloFetch<YoloImpactPreview>(
+                        '/drawings/api/yolo/drawings/preview-delete',
+                        { method: 'POST', body: JSON.stringify({ ids: [drawing.id] }) },
+                      );
+                      setYoloDeleteTarget({
+                        kind: 'drawing',
+                        id: drawing.id,
+                        label: drawing.number || drawing.title || drawing.id,
+                        preview,
+                      });
+                    } catch (e) {
+                      setToast((e as Error).message);
+                    } finally {
+                      setYoloDeleteBusy(false);
+                    }
+                  }}
+                >
+                  <Icon name="trash" />
+                  Hapus Drawing permanen
+                </Button>
+              </div>
+            </section>
+          )}
           {p.timeline && (
             <section className="panel">
               <h2>Jejak aktivitas</h2>
@@ -418,6 +565,183 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
           </Button>
         </form>
       </Overlay>
+      <Overlay
+        open={sheet === 'yolo-edit'}
+        onClose={() => !busy && setSheet(null)}
+        title="Edit paksa Drawing (YOLO)"
+        kind="sheet"
+      >
+        <form
+          className="form-stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError('');
+            try {
+              await yoloFetch(`/drawings/api/yolo/drawings/${drawing.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({
+                  number: editNumber.trim() || null,
+                  title: editTitle.trim() || null,
+                  hac: editHac,
+                  otherHacs: splitHacs(editOtherHacs),
+                  disciplineId: editDisciplineId || null,
+                  description: editDescription,
+                  ownerId: editOwnerId || drawing.owner.id,
+                  workStatus: editWorkStatus,
+                  source: editSource,
+                  legacyNote: editLegacyNote.trim() || null,
+                  ...(drawing.voided && editUnvoid ? { unvoid: true } : {}),
+                }),
+              });
+              setToast('Drawing diperbarui paksa (YOLO).');
+              setSheet(null);
+              setTimeout(() => location.reload(), 500);
+            } catch (err) {
+              setError((err as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
+          <label>
+            Drawing Number
+            <Input maxLength={100} value={editNumber} onChange={(e) => setEditNumber(e.target.value)} />
+          </label>
+          <label>
+            Drawing Name
+            <Input maxLength={255} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+          </label>
+          <label>
+            HAC/SAC utama
+            <Input required maxLength={40} value={editHac} onChange={(e) => setEditHac(e.target.value)} />
+          </label>
+          <label>
+            HAC/SAC lain (pisah koma/baris)
+            <Textarea rows={2} value={editOtherHacs} onChange={(e) => setEditOtherHacs(e.target.value)} />
+          </label>
+          <label>
+            Discipline
+            <Select value={editDisciplineId} onChange={(e) => setEditDisciplineId(e.target.value)}>
+              <option value="">Kosongkan (NULL)</option>
+              {(masters?.disciplines ?? []).map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                  {!d.active ? ' (nonaktif)' : ''}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label>
+            Owner (Drawn by)
+            <Select value={editOwnerId} onChange={(e) => setEditOwnerId(e.target.value)}>
+              <option value={drawing.owner.id}>{drawing.owner.name}</option>
+              {people
+                .filter((x) => x.id !== drawing.owner.id)
+                .map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+            </Select>
+          </label>
+          <label>
+            Status kerja (work_status)
+            <Select
+              value={editWorkStatus}
+              onChange={(e) => setEditWorkStatus(e.target.value as RevisionStatus)}
+            >
+              {revisionStatuses.map((s) => (
+                <option key={s} value={s}>
+                  {revisionStatusLabels[s]} ({s})
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label>
+            Sumber
+            <Select
+              value={editSource}
+              onChange={(e) => setEditSource(e.target.value as 'standard' | 'legacy')}
+            >
+              <option value="standard">standard</option>
+              <option value="legacy">legacy</option>
+            </Select>
+          </label>
+          <label>
+            Legacy Note
+            <Textarea rows={2} value={editLegacyNote} onChange={(e) => setEditLegacyNote(e.target.value)} />
+          </label>
+          <label>
+            Description
+            <Textarea rows={3} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
+          </label>
+          {drawing.voided && (
+            <label className="yolo-force-check">
+              <input type="checkbox" checked={editUnvoid} onChange={(e) => setEditUnvoid(e.target.checked)} />
+              <span>
+                <strong>Pulihkan dari status Batal (Un-void)</strong>
+                <small>Menghapus metadata void dan mengembalikan drawing ke Library.</small>
+              </span>
+            </label>
+          )}
+          <div className="form-actions">
+            <Button type="button" className="secondary" disabled={busy} onClick={() => setSheet(null)}>
+              Batal
+            </Button>
+            <Button type="submit" className="danger" busy={busy}>
+              Simpan paksa (YOLO)
+            </Button>
+          </div>
+        </form>
+      </Overlay>
+      <YoloConfirmDialog
+        open={!!yoloDeleteTarget}
+        onClose={() => !yoloDeleteBusy && setYoloDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!yoloDeleteTarget) return;
+          setYoloDeleteBusy(true);
+          setYoloDeleteError('');
+          try {
+            if (yoloDeleteTarget.kind === 'drawing') {
+              await yoloFetch('/drawings/api/yolo/drawings/delete', {
+                method: 'POST',
+                body: JSON.stringify({ ids: [yoloDeleteTarget.id] }),
+              });
+              location.assign('/drawings/library');
+              return;
+            }
+            await yoloFetch(`/drawings/api/yolo/revisions/${yoloDeleteTarget.id}/delete`, {
+              method: 'POST',
+              body: JSON.stringify({}),
+            });
+            setYoloDeleteTarget(null);
+            setToast(`${yoloDeleteTarget.label} dihapus permanen.`);
+            setTimeout(() => location.reload(), 500);
+          } catch (e) {
+            setYoloDeleteError((e as Error).message);
+            setYoloDeleteBusy(false);
+          }
+        }}
+        busy={yoloDeleteBusy}
+        error={yoloDeleteError}
+        title={
+          yoloDeleteTarget?.kind === 'drawing'
+            ? `Hapus permanen ${yoloDeleteTarget.label}?`
+            : `Hapus revisi ${yoloDeleteTarget?.label ?? ''}?`
+        }
+        description={yoloDeleteTarget?.preview.summary}
+        impacts={yoloDeleteTarget?.preview.impacts}
+        warnings={yoloDeleteTarget?.preview.warnings}
+        requireTyped={requiresTypedYoloConfirmation({
+          count: 1,
+          heavyCascade: yoloDeleteTarget?.preview.heavyCascade,
+        })}
+      />
       {toast && <Toast message={toast} onDismiss={() => setToast('')} />}
     </>
   );

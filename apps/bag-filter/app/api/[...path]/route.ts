@@ -1,5 +1,5 @@
 import { AppError, getEquipment, equipment, positionSchema, validPosition } from '@plant/contracts';
-import { apiIdentity, failure, readJson, verifyOrigin } from '@plant/server';
+import { apiIdentity, failure, readJson, requireYoloApi, verifyOrigin } from '@plant/server';
 import {
   snapshot,
   batchHistory,
@@ -10,6 +10,16 @@ import {
   dashboard,
   activity,
   portalSummary,
+  yoloPreviewDeleteBatches,
+  yoloDeleteBatches,
+  yoloUpdateBatch,
+  yoloUncancelBatch,
+  bagYoloUtilities,
+  bagYoloListTables,
+  bagYoloBrowseTable,
+  bagYoloUpdateTableRow,
+  bagYoloDeleteTableRows,
+  bagYoloRunUtility,
 } from '@plant/bag-core';
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ path: string[] }> };
@@ -19,6 +29,22 @@ export async function GET(request: Request, context: Context) {
   try {
     const path = (await context.params).path,
       params = new URL(request.url).searchParams;
+    if (path[0] === 'yolo') {
+      const actor = await requireYoloApi(request, { requireHeader: false });
+      const s = path.join('/');
+      if (s === 'yolo/tables') return json({ tables: await bagYoloListTables(actor) });
+      if (s === 'yolo/utilities') return json({ utilities: bagYoloUtilities });
+      if (path.length === 4 && path[1] === 'tables' && path[3] === 'rows') {
+        return json(
+          await bagYoloBrowseTable(actor, path[2], {
+            q: params.get('q') || '',
+            page: params.has('page') ? Number(params.get('page')) : 1,
+            pageSize: params.has('pageSize') ? Number(params.get('pageSize')) : 25,
+          }),
+        );
+      }
+      throw new AppError(404, 'Endpoint tidak ditemukan.');
+    }
     if (['dashboard', 'portal-summary', 'activity', 'discovery'].includes(path.join('/'))) {
       const actor = await apiIdentity(request, 'read');
       const codes = actor.grants.find((g) => g.appId === 'bag-filter')!.equipment;
@@ -76,10 +102,36 @@ export async function GET(request: Request, context: Context) {
     return failure(e);
   }
 }
-export async function POST(request: Request, context: Context) {
+async function mutate(request: Request, context: Context) {
   try {
     verifyOrigin(request);
     const path = (await context.params).path;
+    if (path[0] === 'yolo') {
+      const actor = await requireYoloApi(request, { requireHeader: true });
+      const body = await readJson(request, 65_536);
+      const s = path.join('/');
+      if (request.method === 'POST') {
+        if (s === 'yolo/batches/preview-delete') return json(await yoloPreviewDeleteBatches(actor, body.ids));
+        if (s === 'yolo/batches/delete') return json(await yoloDeleteBatches(actor, body.ids));
+        if (path.length === 4 && path[1] === 'batches' && path[3] === 'uncancel') {
+          return json(await yoloUncancelBatch(actor, path[2]));
+        }
+        if (path.length === 4 && path[1] === 'tables') {
+          if (path[3] === 'update')
+            return json(await bagYoloUpdateTableRow(actor, path[2], { key: body.key, patch: body.patch }));
+          if (path[3] === 'delete')
+            return json(await bagYoloDeleteTableRows(actor, path[2], { keys: body.keys }));
+        }
+        if (path.length === 3 && path[1] === 'utilities') {
+          return json(await bagYoloRunUtility(actor, path[2]));
+        }
+      }
+      if (request.method === 'PATCH' && path.length === 3 && path[1] === 'batches') {
+        return json(await yoloUpdateBatch(actor, path[2], body));
+      }
+      throw new AppError(404, 'Endpoint tidak ditemukan.');
+    }
+    if (request.method !== 'POST') throw new AppError(404, 'Endpoint tidak ditemukan.');
     if (
       path.length === 5 &&
       path[0] === 'equipment' &&
@@ -109,3 +161,5 @@ export async function POST(request: Request, context: Context) {
     return failure(e);
   }
 }
+export const POST = mutate;
+export const PATCH = mutate;

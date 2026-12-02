@@ -1,13 +1,28 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, EmptyState, Icon, Input, Select, TableSkeleton, useDebouncedValue } from '@plant/ui';
 import {
+  Button,
+  EmptyState,
+  Icon,
+  Input,
+  Select,
+  TableSkeleton,
+  Toast,
+  YoloBulkBar,
+  YoloConfirmDialog,
+  useDebouncedValue,
+  useYoloMode,
+  yoloFetch,
+} from '@plant/ui';
+import {
+  requiresTypedYoloConfirmation,
   revisionStatusLabels,
   revisionStatuses,
   type DrawingListItem,
   type DrawingPage,
   type DrawingsMasters,
   type LibraryTab,
+  type YoloImpactPreview,
 } from '@plant/contracts';
 import { formatWib, getJson } from './client-api';
 import { DrawingStatusBadge, LegacyBadge } from './status-badge';
@@ -64,8 +79,19 @@ export function Library({
     [filtersOpen, setFiltersOpen] = useState(() =>
       filterKeys.some((k) => k !== 'q' && k !== 'status' && !!first(initial[k])),
     );
+  const yolo = useYoloMode();
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [yoloBusy, setYoloBusy] = useState(false);
+  const [deletePreview, setDeletePreview] = useState<YoloImpactPreview | null>(null);
+  const [deleteIds, setDeleteIds] = useState<string[]>([]);
+  const [deleteError, setDeleteError] = useState('');
+  const [toast, setToast] = useState('');
+  const [reloadNonce, setReloadNonce] = useState(0);
   const restore = useRef<ReturnPoint | null>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [tab, yolo.active, reloadNonce]);
   useEffect(() => {
     try {
       if (localStorage.getItem('drawings-library-view') === 'cards') setView('cards');
@@ -116,7 +142,7 @@ export function Library({
       .catch((e) => !abort.signal.aborted && setError(e.message))
       .finally(() => !abort.signal.aborted && setLoading(false));
     return () => abort.abort();
-  }, [query]);
+  }, [query, reloadNonce]);
   const loadMore = useCallback(async () => {
     if (!cursor) return;
     setMore(true);
@@ -315,6 +341,36 @@ export function Library({
           {error}
         </p>
       )}
+      {yolo.active && !loading && items.length > 0 && (
+        <YoloBulkBar
+          selectedCount={selectedIds.size}
+          totalVisible={items.length}
+          busy={yoloBusy}
+          onSelectAll={() => setSelectedIds(new Set(items.map((d) => d.id)))}
+          onClear={() => setSelectedIds(new Set())}
+          onDelete={async () => {
+            const ids = Array.from(selectedIds);
+            if (!ids.length) return;
+            setYoloBusy(true);
+            setDeleteError('');
+            try {
+              const preview = await yoloFetch<YoloImpactPreview>(
+                '/drawings/api/yolo/drawings/preview-delete',
+                {
+                  method: 'POST',
+                  body: JSON.stringify({ ids }),
+                },
+              );
+              setDeleteIds(ids);
+              setDeletePreview(preview);
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setYoloBusy(false);
+            }
+          }}
+        />
+      )}
       {loading ? (
         <TableSkeleton />
       ) : !items.length ? (
@@ -344,6 +400,7 @@ export function Library({
           <table className="drawing-table stack-table" onClick={remember}>
             <thead>
               <tr>
+                {yolo.active && <th scope="col">Pilih</th>}
                 <th scope="col">Drawing Number</th>
                 <th scope="col">Rev</th>
                 <th scope="col">Drawing Name</th>
@@ -362,6 +419,22 @@ export function Library({
             <tbody>
               {items.map((d) => (
                 <tr key={d.id}>
+                  {yolo.active && (
+                    <td data-cell="select">
+                      <input
+                        type="checkbox"
+                        className="yolo-row-checkbox"
+                        aria-label={`Pilih ${d.number || d.title || d.id}`}
+                        checked={selectedIds.has(d.id)}
+                        onChange={(e) => {
+                          const nextSet = new Set(selectedIds);
+                          if (e.target.checked) nextSet.add(d.id);
+                          else nextSet.delete(d.id);
+                          setSelectedIds(nextSet);
+                        }}
+                      />
+                    </td>
+                  )}
                   <td data-cell="num">
                     <a href={`/drawings/library/${d.id}`} className="code-text row-link">
                       {d.number || 'Tanpa nomor'}
@@ -419,21 +492,38 @@ export function Library({
       ) : (
         <div className="drawing-cards" onClick={remember}>
           {items.map((d) => (
-            <a key={d.id} href={`/drawings/library/${d.id}`} className="drawing-card">
-              <strong className="code-text">
-                {d.number || 'Tanpa nomor'} · Rev {d.revisionNo}
-              </strong>
-              <span>{d.title || '–'}</span>
-              <span className="muted">
-                {d.hac}
-                {d.otherHacs.length > 0 && ` +${d.otherHacs.length}`}
-              </span>
-              <span className="drawing-card-badges">
-                <DrawingStatusBadge status={d.status} voided={d.voided} />
-                {d.source === 'legacy' && <LegacyBadge />}
-              </span>
-              {d.revising && <small className="muted">Revisi berikutnya sedang diproses</small>}
-            </a>
+            <div key={d.id} style={{ position: 'relative', display: 'grid' }}>
+              {yolo.active && (
+                <input
+                  type="checkbox"
+                  className="yolo-row-checkbox"
+                  style={{ position: 'absolute', top: 10, right: 10, zIndex: 2 }}
+                  aria-label={`Pilih ${d.number || d.title || d.id}`}
+                  checked={selectedIds.has(d.id)}
+                  onChange={(e) => {
+                    const nextSet = new Set(selectedIds);
+                    if (e.target.checked) nextSet.add(d.id);
+                    else nextSet.delete(d.id);
+                    setSelectedIds(nextSet);
+                  }}
+                />
+              )}
+              <a href={`/drawings/library/${d.id}`} className="drawing-card">
+                <strong className="code-text">
+                  {d.number || 'Tanpa nomor'} · Rev {d.revisionNo}
+                </strong>
+                <span>{d.title || '–'}</span>
+                <span className="muted">
+                  {d.hac}
+                  {d.otherHacs.length > 0 && ` +${d.otherHacs.length}`}
+                </span>
+                <span className="drawing-card-badges">
+                  <DrawingStatusBadge status={d.status} voided={d.voided} />
+                  {d.source === 'legacy' && <LegacyBadge />}
+                </span>
+                {d.revising && <small className="muted">Revisi berikutnya sedang diproses</small>}
+              </a>
+            </div>
           ))}
         </div>
       )}
@@ -444,6 +534,39 @@ export function Library({
           </Button>
         </div>
       )}
+      <YoloConfirmDialog
+        open={!!deletePreview}
+        onClose={() => !yoloBusy && setDeletePreview(null)}
+        onConfirm={async () => {
+          setYoloBusy(true);
+          setDeleteError('');
+          try {
+            const res = await yoloFetch<{ deletedCount: number }>('/drawings/api/yolo/drawings/delete', {
+              method: 'POST',
+              body: JSON.stringify({ ids: deleteIds }),
+            });
+            setDeletePreview(null);
+            setSelectedIds(new Set());
+            setReloadNonce((v) => v + 1);
+            setToast(`${res.deletedCount} drawing dihapus permanen.`);
+          } catch (e) {
+            setDeleteError((e as Error).message);
+          } finally {
+            setYoloBusy(false);
+          }
+        }}
+        busy={yoloBusy}
+        error={deleteError}
+        title={`Hapus ${deleteIds.length} drawing permanen?`}
+        description={deletePreview?.summary}
+        impacts={deletePreview?.impacts}
+        warnings={deletePreview?.warnings}
+        requireTyped={requiresTypedYoloConfirmation({
+          count: deleteIds.length,
+          heavyCascade: deletePreview?.heavyCascade,
+        })}
+      />
+      {toast && <Toast message={toast} onDismiss={() => setToast('')} />}
     </section>
   );
 }

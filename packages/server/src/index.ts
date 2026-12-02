@@ -6,9 +6,10 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import {
   AppError,
+  canManageApplicationStatus,
   safeReturnTo,
   hasPermission,
-  canManageApplicationStatus,
+  isYoloAdmin,
   type Identity,
 } from '@plant/contracts';
 
@@ -215,15 +216,36 @@ export async function apiIdentity(
     throw new AppError(403, 'Akses aplikasi atau equipment belum diberikan.');
   return identity;
 }
+export async function requireYoloApi(
+  request: Request,
+  options?: { requireHeader?: boolean },
+): Promise<Identity> {
+  const identity = await apiIdentity(request);
+  if (!identity.yoloAdmin || !isYoloAdmin(identity, process.env.YOLO_ADMIN_EMAILS))
+    throw new AppError(403, 'Akses YOLO-MODE hanya untuk developer yang terdaftar di YOLO_ADMIN_EMAILS.');
+  if (options?.requireHeader !== false && request.headers.get('x-plant-yolo') !== '1')
+    throw new AppError(403, 'Aktifkan YOLO-MODE pada menu akun terlebih dahulu.', 'YOLO_MODE_REQUIRED');
+  return identity;
+}
 export async function proxyAuthManagement(request: Request, path: string) {
   if (request.method !== 'GET') verifyOrigin(request);
   const identity = await apiIdentity(request);
   if (path.startsWith('admin/') && !identity.portalAdmin)
     throw new AppError(403, 'Akses admin portal diperlukan.');
+  const isYoloPath = path.startsWith('admin/yolo/');
+  if (isYoloPath) {
+    if (!identity.yoloAdmin || !isYoloAdmin(identity, process.env.YOLO_ADMIN_EMAILS))
+      throw new AppError(403, 'Akses YOLO-MODE hanya untuk developer yang terdaftar di YOLO_ADMIN_EMAILS.');
+    if (request.method !== 'GET' && request.headers.get('x-plant-yolo') !== '1')
+      throw new AppError(403, 'Aktifkan YOLO-MODE pada menu akun terlebih dahulu.', 'YOLO_MODE_REQUIRED');
+  }
   if (
     request.method !== 'GET' &&
     path.startsWith('admin/applications/') &&
-    !canManageApplicationStatus(identity, process.env.APP_STATUS_ADMIN_EMAILS)
+    !canManageApplicationStatus(identity, {
+      yoloAdminEmails: process.env.YOLO_ADMIN_EMAILS,
+      allowPortalAdmin: process.env.ALLOW_PORTAL_ADMIN_APP_STATUS,
+    })
   )
     throw new AppError(403, 'Hanya pengelola sistem yang ditentukan yang dapat mengubah status aplikasi.');
   const requestHeaders = new Headers({
@@ -231,11 +253,17 @@ export async function proxyAuthManagement(request: Request, path: string) {
     origin: process.env.PUBLIC_ORIGIN!,
     'content-type': 'application/json',
   });
+  if (isYoloPath && request.headers.get('x-plant-yolo') === '1') {
+    requestHeaders.set('x-plant-yolo', '1');
+  }
   const search = request.method === 'GET' ? new URL(request.url).search : '';
   const response = await fetch(`${process.env.AUTH_INTERNAL_URL}/auth/manage/${path}${search}`, {
     method: request.method,
     headers: requestHeaders,
-    body: request.method === 'GET' ? undefined : JSON.stringify(await readJson(request)),
+    body:
+      request.method === 'GET'
+        ? undefined
+        : JSON.stringify(await readJson(request, isYoloPath ? 65_536 : 128_000)),
     cache: 'no-store',
     signal: AbortSignal.timeout(15_000),
   });
