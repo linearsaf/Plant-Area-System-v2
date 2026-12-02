@@ -169,21 +169,25 @@ for (const width of [1440, 390])
     await start(page);
     const failures: string[] = [];
     page.on('pageerror', (error) => failures.push(error.message));
-    for (const [route, name] of [
-      ['/consumables', 'Tahun transaksi stok'],
-      ['/consumables/history', 'Jenis'],
-      ['/bag-filter', 'Tahun grafik'],
-    ]) {
+    for (const [route, name, searchable] of [
+      ['/consumables', 'Tahun transaksi stok', false],
+      ['/consumables/history', 'Jenis', false],
+      ['/consumables/picklist', 'Cost Center', true],
+      ['/bag-filter', 'Tahun grafik', false],
+    ] as const) {
       await page.goto(route);
       const trigger = page.getByRole('combobox', { name, exact: true }),
-        menu = page.getByRole('dialog', { name: name === 'Jenis' ? 'Pilih opsi' : name, exact: true });
+        menu = page.getByRole('dialog', {
+          name: name === 'Jenis' || name === 'Cost Center' ? 'Pilih opsi' : name,
+          exact: true,
+        });
       await expect(trigger).toBeVisible();
       const value = await trigger.textContent();
       await trigger.click();
       await expect(menu).toBeVisible();
       const search = menu.getByRole('textbox', { name: 'Cari opsi' });
-      if (route === '/bag-filter' || route === '/consumables/history') await expect(search).toHaveCount(0);
-      else await search.fill('2');
+      if (!searchable) await expect(search).toHaveCount(0);
+      else await search.fill('404');
       await expect(menu).toBeVisible();
       await outside(page, menu);
       await expect(menu).not.toBeVisible();
@@ -191,20 +195,20 @@ for (const width of [1440, 390])
       await expect(trigger).toHaveText(value!);
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
       await trigger.click();
+      await expect(menu).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(menu).not.toBeVisible();
       await expect(trigger).toBeFocused();
       await trigger.click();
+      await expect(menu).toBeVisible();
       const option = menu.getByRole('option').first(),
         selected = await option.textContent();
       await option.click();
       await expect(menu).not.toBeVisible();
       await expect(trigger).toHaveText(selected!);
       await trigger.click();
-      const target =
-          route === '/bag-filter' || route === '/consumables/history'
-            ? menu.getByRole('option').first()
-            : search,
+      await expect(menu).toBeVisible();
+      const target = !searchable ? menu.getByRole('option').first() : search,
         box = (await target.boundingBox())!;
       await page.mouse.move(box.x + 20, box.y + box.height / 2);
       await page.mouse.down();
@@ -253,15 +257,16 @@ test('outside pointer click on Tema closes the Bag Filter year menu before openi
   await page.goto('/bag-filter');
   const theme = page.getByRole('button', { name: 'Tema', exact: true });
   for (const preference of ['Terang', 'Gelap']) {
+    const themeMenu = page.getByRole('dialog', { name: 'Tema', exact: true });
     await theme.click();
-    await page
-      .getByRole('dialog', { name: 'Tema', exact: true })
-      .getByRole('button', { name: preference, exact: true })
-      .click();
+    await expect(themeMenu).toBeVisible();
+    await themeMenu.getByRole('button', { name: preference, exact: true }).click();
+    await expect(themeMenu).toBeHidden();
     const trigger = page.getByRole('combobox', { name: 'Tahun grafik', exact: true });
     const year = page.getByRole('dialog', { name: 'Tahun grafik', exact: true });
     const value = await trigger.textContent();
     await trigger.click();
+    await expect(year).toBeVisible();
     const box = (await theme.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(year).not.toBeVisible();
@@ -269,9 +274,9 @@ test('outside pointer click on Tema closes the Bag Filter year menu before openi
     await expect(trigger).toHaveText(value!);
     await expect(trigger).toBeFocused();
     await theme.click();
-    await expect(page.getByRole('dialog', { name: 'Tema', exact: true })).toBeVisible();
+    await expect(themeMenu).toBeVisible();
     await expect(year).not.toBeVisible();
-    await outside(page, page.getByRole('dialog', { name: 'Tema', exact: true }));
+    await outside(page, themeMenu);
     await expect(theme).toBeFocused();
     const notification = page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true });
     await notification.click();

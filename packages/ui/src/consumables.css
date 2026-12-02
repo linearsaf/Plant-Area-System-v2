@@ -2467,7 +2467,7 @@
   }
 
   @media (min-width: 768px) and (max-width: 1023px) {
-    .page-content:has(.r22-cart-summary) .toast {
+    body:has(.r22-cart-summary) .toast {
       top: 16px;
       bottom: auto;
       right: 24px;

@@ -645,6 +645,9 @@
       -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--divider);
     }
+    body:has(.pdf-frame.is-pseudo-fullscreen) .topbar {
+      z-index: 0;
+    }
     .mobile-menu {
       display: inline-grid;
     }

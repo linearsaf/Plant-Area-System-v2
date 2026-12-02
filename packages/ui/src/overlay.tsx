@@ -431,9 +431,11 @@ export function Toast({
   onDismiss: () => void;
   action?: { label: string; onClick: () => void };
 }) {
+  const [container, setContainer] = useState<HTMLElement | null>(null);
   const [paused, setPaused] = useState(false);
   const dismiss = useRef(onDismiss),
     remaining = useRef(5000);
+  useEffect(() => setContainer(document.body), []);
   useEffect(() => {
     dismiss.current = onDismiss;
   }, [onDismiss]);
@@ -450,8 +452,8 @@ export function Toast({
       remaining.current = Math.max(0, remaining.current - (Date.now() - started));
     };
   }, [message, paused]);
-  if (!message) return null;
-  return (
+  if (!message || !container) return null;
+  return createPortal(
     <div
       className="toast"
       role="status"
@@ -479,6 +481,7 @@ export function Toast({
       >
         <Icon name="x" />
       </button>
-    </div>
+    </div>,
+    container,
   );
 }
