@@ -8,6 +8,10 @@ let db: ReturnType<typeof createDatabase> | undefined;
 function createDatabase(p: mysql.Pool) {
   return drizzle(p, { schema, mode: 'default' });
 }
+export function getBagPool() {
+  getBagDb();
+  return pool!;
+}
 export function getBagDb() {
   if (!db) {
     if (!process.env.BAG_DATABASE_URL) throw new Error('BAG_DATABASE_URL belum dikonfigurasi.');

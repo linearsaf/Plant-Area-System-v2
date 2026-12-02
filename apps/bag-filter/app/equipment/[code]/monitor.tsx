@@ -26,8 +26,10 @@ import {
   positionLabel,
   wibInput,
   wibToIso,
+  requiresTypedYoloConfirmation,
   type Equipment,
   type Position,
+  type YoloImpactPreview,
 } from '@plant/contracts';
 import {
   Heading,
@@ -40,6 +42,10 @@ import {
   DateTimeField,
   Icon,
   Button,
+  YoloBulkBar,
+  YoloConfirmDialog,
+  useYoloMode,
+  yoloFetch,
 } from '@plant/ui';
 type Installed = Position & { id: string; batchId: string; installedAt: string; brand: string | null };
 type Snapshot = {
@@ -164,6 +170,25 @@ export default function BagMonitor({
   const recordButton = useRef<HTMLButtonElement>(null);
   const [cancelTarget, setCancelTarget] = useState<Batch | null>(null);
   const cancelTrigger = useRef<HTMLButtonElement>(null);
+  const yolo = useYoloMode();
+  const [yoloSelected, setYoloSelected] = useState<Set<string>>(new Set());
+  const [yoloBusy, setYoloBusy] = useState(false);
+  const [yoloDeleteState, setYoloDeleteState] = useState<{
+    ids: string[];
+    preview: YoloImpactPreview;
+  } | null>(null);
+  const [yoloDeleteError, setYoloDeleteError] = useState('');
+  const [yoloEditBatch, setYoloEditBatch] = useState<Batch | null>(null);
+  const [yoloEditInstalledAt, setYoloEditInstalledAt] = useState('');
+  const [yoloEditWo, setYoloEditWo] = useState('');
+  const [yoloEditBrand, setYoloEditBrand] = useState<BagBrand | ''>('');
+  const [yoloEditReason, setYoloEditReason] = useState('');
+  const [yoloEditError, setYoloEditError] = useState('');
+  const [yoloUncancelBatchTarget, setYoloUncancelBatchTarget] = useState<Batch | null>(null);
+  const [yoloUncancelError, setYoloUncancelError] = useState('');
+  useEffect(() => {
+    setYoloSelected(new Set());
+  }, [yolo.active, revision]);
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const inputMode = useRef('keyboard');
   const tooltipId = useId();
@@ -450,8 +475,29 @@ export default function BagMonitor({
     }),
     [],
   );
-  const historyHandlers = useRef({ focus, leaveHover });
-  historyHandlers.current = { focus, leaveHover };
+  const startYoloDeleteBatches = async (ids: string[]) => {
+    if (!ids.length) return;
+    setYoloBusy(true);
+    setYoloDeleteError('');
+    try {
+      const preview = await yoloFetch<YoloImpactPreview>('/bag-filter/api/yolo/batches/preview-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      setYoloDeleteState({ ids, preview });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setYoloBusy(false);
+    }
+  };
+
+  const historyHandlers = useRef({
+    focus,
+    leaveHover,
+    startYoloDeleteBatches,
+  });
+  historyHandlers.current = { focus, leaveHover, startYoloDeleteBatches };
   const historyActions = useMemo<HistoryActions>(
     () => ({
       coordinate: (p) => {
@@ -462,6 +508,32 @@ export default function BagMonitor({
         cancelTrigger.current = trigger;
         historyHandlers.current.leaveHover();
         setCancelTarget(batch);
+      },
+      toggleSelect: (batchId, checked) => {
+        setYoloSelected((prev) => {
+          const next = new Set(prev);
+          if (checked) next.add(batchId);
+          else next.delete(batchId);
+          return next;
+        });
+      },
+      yoloEdit: (batch) => {
+        historyHandlers.current.leaveHover();
+        setYoloEditBatch(batch);
+        setYoloEditInstalledAt(wibInput(Date.parse(batch.installedAt)));
+        setYoloEditWo(batch.wo);
+        setYoloEditBrand((batch.brand as BagBrand | null) || '');
+        setYoloEditReason(batch.reason);
+        setYoloEditError('');
+      },
+      yoloUncancel: (batch) => {
+        historyHandlers.current.leaveHover();
+        setYoloUncancelError('');
+        setYoloUncancelBatchTarget(batch);
+      },
+      yoloDelete: (batch) => {
+        historyHandlers.current.leaveHover();
+        void historyHandlers.current.startYoloDeleteBatches([batch.id]);
       },
     }),
     [],
@@ -1099,6 +1171,16 @@ export default function BagMonitor({
                   </button>
                 </p>
               )}
+              {yolo.active && history.items.length > 0 && (
+                <YoloBulkBar
+                  selectedCount={yoloSelected.size}
+                  totalVisible={history.items.length}
+                  busy={yoloBusy}
+                  onSelectAll={() => setYoloSelected(new Set(history.items.map((b) => b.id)))}
+                  onClear={() => setYoloSelected(new Set())}
+                  onDelete={() => void startYoloDeleteBatches(Array.from(yoloSelected))}
+                />
+              )}
               {historyBusy && !history.items.length ? (
                 <p className="loading-line">Memuat history…</p>
               ) : !history.items.length ? (
@@ -1120,7 +1202,9 @@ export default function BagMonitor({
                       batch={batch}
                       eq={eq}
                       cancellable={cancellable}
-                      busy={busy}
+                      busy={busy || yoloBusy}
+                      yoloActive={yolo.active}
+                      selected={yoloSelected.has(batch.id)}
                       actions={historyActions}
                     />
                   ))}
@@ -1164,6 +1248,167 @@ export default function BagMonitor({
         onConflict={() => {
           void reload().catch(() => setError('Riwayat belum dapat diperbarui. Muat ulang data.'));
         }}
+      />
+      <Overlay
+        open={!!yoloEditBatch}
+        onClose={() => !yoloBusy && setYoloEditBatch(null)}
+        title="Edit paksa batch (YOLO)"
+      >
+        {yoloEditBatch && (
+          <form
+            className="form-stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setYoloBusy(true);
+              setYoloEditError('');
+              try {
+                await yoloFetch(`/bag-filter/api/yolo/batches/${yoloEditBatch.id}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    installedAt: wibToIso(yoloEditInstalledAt),
+                    wo: yoloEditWo,
+                    brand: yoloEditBrand || null,
+                    reason: yoloEditReason,
+                  }),
+                });
+                setYoloEditBatch(null);
+                setNotice('Batch diperbarui paksa (YOLO).');
+                await reload();
+              } catch (err) {
+                setYoloEditError((err as Error).message);
+              } finally {
+                setYoloBusy(false);
+              }
+            }}
+          >
+            {yoloEditError && (
+              <p className="notice error" role="alert">
+                {yoloEditError}
+              </p>
+            )}
+            <label>
+              Tanggal & jam pemasangan (WIB)
+              <DateTimeField
+                type="datetime-local"
+                value={yoloEditInstalledAt}
+                onChange={(e) => setYoloEditInstalledAt(e.target.value)}
+                required
+                min="2000-01-01T00:00"
+                max={wibInput(now + 60000)}
+                disabled={yoloBusy}
+              />
+            </label>
+            <label>
+              Brand/Pabrikan
+              <Select
+                searchable={false}
+                value={yoloEditBrand}
+                onChange={(e) => setYoloEditBrand(e.target.value as BagBrand | '')}
+                disabled={yoloBusy}
+              >
+                <option value="">Belum tercatat (NULL)</option>
+                {bagBrands.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label>
+              Alasan penggantian / pemasangan
+              <Textarea
+                value={yoloEditReason}
+                onChange={(e) => setYoloEditReason(e.target.value)}
+                required
+                maxLength={500}
+                rows={2}
+                disabled={yoloBusy}
+              />
+            </label>
+            <label>
+              WO Number
+              <Input
+                value={yoloEditWo}
+                onChange={(e) => setYoloEditWo(e.target.value)}
+                maxLength={100}
+                disabled={yoloBusy}
+              />
+            </label>
+            <div className="form-actions">
+              <Button
+                type="button"
+                className="secondary"
+                disabled={yoloBusy}
+                onClick={() => setYoloEditBatch(null)}
+              >
+                Batal
+              </Button>
+              <Button type="submit" className="danger" busy={yoloBusy}>
+                Simpan paksa (YOLO)
+              </Button>
+            </div>
+          </form>
+        )}
+      </Overlay>
+      <YoloConfirmDialog
+        open={!!yoloUncancelBatchTarget}
+        onClose={() => !yoloBusy && setYoloUncancelBatchTarget(null)}
+        onConfirm={async () => {
+          if (!yoloUncancelBatchTarget) return;
+          setYoloBusy(true);
+          setYoloUncancelError('');
+          try {
+            await yoloFetch(`/bag-filter/api/yolo/batches/${yoloUncancelBatchTarget.id}/uncancel`, {
+              method: 'POST',
+              body: JSON.stringify({}),
+            });
+            setYoloUncancelBatchTarget(null);
+            setNotice('Pembatalan batch dicabut dan kembali aktif (YOLO).');
+            await reload();
+          } catch (err) {
+            setYoloUncancelError((err as Error).message);
+          } finally {
+            setYoloBusy(false);
+          }
+        }}
+        busy={yoloBusy}
+        error={yoloUncancelError}
+        title="Aktifkan ulang batch yang dibatalkan?"
+        description="Catatan pembatalan di batch_cancellations akan dihapus sehingga batch kembali aktif pada peta bag."
+        confirmLabel="Aktifkan ulang"
+      />
+      <YoloConfirmDialog
+        open={!!yoloDeleteState}
+        onClose={() => !yoloBusy && setYoloDeleteState(null)}
+        onConfirm={async () => {
+          if (!yoloDeleteState) return;
+          setYoloBusy(true);
+          setYoloDeleteError('');
+          try {
+            const res = await yoloFetch<{ deletedCount: number }>('/bag-filter/api/yolo/batches/delete', {
+              method: 'POST',
+              body: JSON.stringify({ ids: yoloDeleteState.ids }),
+            });
+            setYoloDeleteState(null);
+            setYoloSelected(new Set());
+            setNotice(`${res.deletedCount} batch dihapus permanen dan peta bag diperbarui.`);
+            await reload();
+          } catch (err) {
+            setYoloDeleteError((err as Error).message);
+          } finally {
+            setYoloBusy(false);
+          }
+        }}
+        busy={yoloBusy}
+        error={yoloDeleteError}
+        title={`Hapus ${yoloDeleteState?.ids.length ?? 0} batch permanen?`}
+        description={yoloDeleteState?.preview.summary}
+        impacts={yoloDeleteState?.preview.impacts}
+        warnings={yoloDeleteState?.preview.warnings}
+        requireTyped={requiresTypedYoloConfirmation({
+          count: yoloDeleteState?.ids.length,
+          heavyCascade: yoloDeleteState?.preview.heavyCascade,
+        })}
       />
       {writable && selected.length > 0 && (
         <div

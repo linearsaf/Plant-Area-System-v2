@@ -2,7 +2,7 @@ import { test, expect, type APIRequestContext, type Locator } from '@playwright/
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getAuthDb, authSchema, resetPassword, setApplicationStatus, closeAuthDb } from '@plant/auth-core';
-import { canManageApplicationStatus, type Identity } from '@plant/contracts';
+import { canManageApplicationStatus, parseYoloAdmins, type Identity } from '@plant/contracts';
 const origin = process.env.PUBLIC_ORIGIN!,
   temporary = process.env.BOOTSTRAP_PASSWORD!,
   password = 'Browser-pilot-password-2026';
@@ -293,7 +293,12 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
   await page.getByRole('button', { name: /Katalog aplikasi/ }).click();
   const bagFilterToggle = page.getByRole('button', { name: 'Nonaktifkan Bag Filter' });
   await expect(bagFilterToggle).toBeVisible();
-  if (canManageApplicationStatus(bootstrapActor, process.env.APP_STATUS_ADMIN_EMAILS)) {
+  if (
+    canManageApplicationStatus(bootstrapActor, {
+      yoloAdminEmails: process.env.YOLO_ADMIN_EMAILS,
+      allowPortalAdmin: process.env.ALLOW_PORTAL_ADMIN_APP_STATUS,
+    })
+  ) {
     await expect(bagFilterToggle).toBeEnabled();
   } else {
     await expect(bagFilterToggle).toBeDisabled();
@@ -389,7 +394,12 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
     'Idempotency-Key': retryKey,
   });
   expect((await repeated.json()).batchId).toBe(saved.batchId);
-  if (canManageApplicationStatus(bootstrapActor, process.env.APP_STATUS_ADMIN_EMAILS)) {
+  if (
+    canManageApplicationStatus(bootstrapActor, {
+      yoloAdminEmails: process.env.YOLO_ADMIN_EMAILS,
+      allowPortalAdmin: process.env.ALLOW_PORTAL_ADMIN_APP_STATUS,
+    })
+  ) {
     expect(
       (await post(adminRequest, '/api/admin/applications/bag-filter', { status: 'disabled' })).ok(),
     ).toBe(true);
@@ -399,12 +409,15 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
     expect(
       (await post(adminRequest, '/api/admin/applications/bag-filter', { status: 'disabled' })).status(),
     ).toBe(403);
-    const appActor = { ...bootstrapActor, email: 'me@linearsaf.com' };
-    await setApplicationStatus(appActor, 'bag-filter', 'disabled');
-    try {
-      expect((await viewer.request.get('/bag-filter/api/equipment')).status()).toBe(403);
-    } finally {
-      await setApplicationStatus(appActor, 'bag-filter', 'active');
+    const configured = parseYoloAdmins(process.env.YOLO_ADMIN_EMAILS)[0];
+    if (configured) {
+      const appActor = { ...bootstrapActor, email: configured };
+      await setApplicationStatus(appActor, 'bag-filter', 'disabled');
+      try {
+        expect((await viewer.request.get('/bag-filter/api/equipment')).status()).toBe(403);
+      } finally {
+        await setApplicationStatus(appActor, 'bag-filter', 'active');
+      }
     }
   }
   await post(adminRequest, `/api/admin/users/${id}/access`, { active: false, portalAdmin: false });

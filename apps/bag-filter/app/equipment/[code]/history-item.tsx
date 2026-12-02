@@ -7,6 +7,10 @@ import { CancellationNotice, type BatchRecord } from './batch-cancellation';
 export type HistoryActions = {
   coordinate: (p: Position) => void;
   cancel: (batch: BatchRecord, trigger: HTMLButtonElement) => void;
+  toggleSelect?: (batchId: string, checked: boolean) => void;
+  yoloEdit?: (batch: BatchRecord) => void;
+  yoloUncancel?: (batch: BatchRecord) => void;
+  yoloDelete?: (batch: BatchRecord) => void;
 };
 
 const VISIBLE_COORDINATES = 12;
@@ -22,12 +26,16 @@ export const HistoryItem = memo(function HistoryItem({
   eq,
   cancellable,
   busy,
+  yoloActive = false,
+  selected = false,
   actions,
 }: {
   batch: BatchRecord;
   eq: Equipment;
   cancellable: boolean;
   busy: boolean;
+  yoloActive?: boolean;
+  selected?: boolean;
   actions: HistoryActions;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -39,7 +47,20 @@ export const HistoryItem = memo(function HistoryItem({
   const hidden = batch.positions.length - VISIBLE_COORDINATES;
   return (
     <article className="history-item" data-batch-id={batch.id}>
-      <span className="history-count">{batch.positionCount}</span>
+      {yoloActive ? (
+        <span style={{ display: 'grid', justifyItems: 'center', gap: 6, alignContent: 'start' }}>
+          <input
+            type="checkbox"
+            className="yolo-row-checkbox"
+            aria-label={`Pilih batch ${batch.wo || batch.id}`}
+            checked={selected}
+            onChange={(e) => actions.toggleSelect?.(batch.id, e.target.checked)}
+          />
+          <span className="history-count">{batch.positionCount}</span>
+        </span>
+      ) : (
+        <span className="history-count">{batch.positionCount}</span>
+      )}
       <div>
         <strong>
           {batch.wo || 'Tanpa WO'} · {batch.positionCount} bag
@@ -52,16 +73,48 @@ export const HistoryItem = memo(function HistoryItem({
           {batch.actorName} · dicatat {formatDate(batch.createdAt)} WIB
         </small>
         {batch.cancellation && <CancellationNotice cancellation={batch.cancellation} />}
-        {cancellable && batch.status === 'active' && (
-          <button
-            type="button"
-            className="ghost small cancel-record-action"
-            disabled={busy}
-            onClick={(event) => actions.cancel(batch, event.currentTarget)}
-          >
-            Batalkan record
-          </button>
-        )}
+        <div className="yolo-cell-actions">
+          {cancellable && batch.status === 'active' && (
+            <button
+              type="button"
+              className="ghost small cancel-record-action"
+              disabled={busy}
+              onClick={(event) => actions.cancel(batch, event.currentTarget)}
+            >
+              Batalkan record
+            </button>
+          )}
+          {yoloActive && (
+            <>
+              <button
+                type="button"
+                className="ghost small"
+                disabled={busy}
+                onClick={() => actions.yoloEdit?.(batch)}
+              >
+                Edit paksa (YOLO)
+              </button>
+              {batch.status === 'cancelled' && (
+                <button
+                  type="button"
+                  className="ghost small"
+                  disabled={busy}
+                  onClick={() => actions.yoloUncancel?.(batch)}
+                >
+                  Aktifkan lagi
+                </button>
+              )}
+              <button
+                type="button"
+                className="ghost small negative-text"
+                disabled={busy}
+                onClick={() => actions.yoloDelete?.(batch)}
+              >
+                Hapus permanen
+              </button>
+            </>
+          )}
+        </div>
         <div className="coordinate-links">
           {batch.positions.slice(0, VISIBLE_COORDINATES).map(link)}
           {hidden > 0 && (

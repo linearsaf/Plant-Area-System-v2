@@ -14,6 +14,10 @@ let adapterDb: ReturnType<typeof createDatabase> | undefined;
 function createDatabase(p: mysql.Pool) {
   return drizzle(p, { schema, mode: 'default' });
 }
+export function getAuthPool() {
+  getAuthDb();
+  return pool!;
+}
 export function getAuthDb() {
   if (!db) {
     if (!process.env.AUTH_DATABASE_URL) throw new Error('AUTH_DATABASE_URL belum dikonfigurasi.');

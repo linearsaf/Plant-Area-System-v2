@@ -8,9 +8,21 @@ import {
   Overlay,
   TableSkeleton,
   EmptyState,
+  Toast,
+  YoloBulkBar,
+  YoloConfirmDialog,
   useDebouncedValue,
+  useYoloMode,
+  yoloFetch,
 } from '@plant/ui';
-import { formatDate, formatQuantity, type Identity, type Movement } from '@plant/contracts';
+import {
+  formatDate,
+  formatQuantity,
+  requiresTypedYoloConfirmation,
+  type Identity,
+  type Movement,
+  type YoloImpactPreview,
+} from '@plant/contracts';
 
 type AuditItem = { id: string; action: string; actorName: string; createdAt: string; details: string };
 type ListItem = Movement | AuditItem;
@@ -43,6 +55,7 @@ export function ConsumablesWorkspace({
   view: string;
   initialType?: string;
 }) {
+  const yolo = useYoloMode();
   const [query, setQuery] = useState(''),
     [type, setType] = useState(initialType),
     [from, setFrom] = useState(''),
@@ -54,8 +67,35 @@ export function ConsumablesWorkspace({
     [error, setError] = useState(''),
     [refresh, setRefresh] = useState(0);
   const [movement, setMovement] = useState<Movement | null>(null);
+  const [selectedMoveIds, setSelectedMoveIds] = useState<Set<string>>(new Set());
+  const [yoloBusy, setYoloBusy] = useState(false);
+  const [deleteState, setDeleteState] = useState<{ ids: string[]; preview: YoloImpactPreview } | null>(null);
+  const [forceClampZero, setForceClampZero] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [toast, setToast] = useState('');
 
   const source: ListSource = view === 'audit' ? 'audit' : 'movements';
+  useEffect(() => {
+    setSelectedMoveIds(new Set());
+  }, [yolo.active, source, refresh]);
+
+  async function startDeleteMovements(ids: string[]) {
+    if (!ids.length) return;
+    setYoloBusy(true);
+    setDeleteError('');
+    setForceClampZero(false);
+    try {
+      const preview = await yoloFetch<YoloImpactPreview>('/consumables/api/yolo/movements/preview-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      setDeleteState({ ids, preview });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setYoloBusy(false);
+    }
+  }
   // Retain rows for same-source filters, never across incompatible table shapes.
   const current = result?.source === source ? result : null,
     items = current?.items ?? [],
@@ -226,6 +266,15 @@ export function ConsumablesWorkspace({
                         'location.saved': 'Lokasi diperbarui',
                         'inventory.saved': 'Daftar stok diperbarui',
                         'catalog.imported': 'Impor katalog',
+                        'yolo.material.deleted': 'Hapus master material permanen (YOLO)',
+                        'yolo.material.force_updated': 'Edit paksa master material (YOLO)',
+                        'yolo.inventory.deleted': 'Keluarkan stok R22 permanen (YOLO)',
+                        'yolo.document.deleted': 'Hapus dokumen stok permanen (YOLO)',
+                        'yolo.movement.deleted': 'Hapus baris pergerakan stok (YOLO)',
+                        'yolo.balance.overridden': 'Override saldo R22 (YOLO)',
+                        'yolo.balance.raw_overridden': 'Override saldo mentah R22 (YOLO)',
+                        'yolo.table.updated': 'Edit baris Workbench (YOLO)',
+                        'yolo.table.deleted': 'Hapus baris Workbench (YOLO)',
                       } as Record<string, string>
                     )[v.action] || v.action}
                   </strong>
@@ -250,13 +299,33 @@ export function ConsumablesWorkspace({
             )}
           </div>
         ) : (
-          <MovementRows
-            items={items as Movement[]}
-            busy={busy}
-            ready={ready}
-            onSelect={setMovement}
-            selected={movement?.id}
-          />
+          <>
+            {yolo.active && (
+              <YoloBulkBar
+                selectedCount={selectedMoveIds.size}
+                totalVisible={(items as Movement[]).length}
+                busy={yoloBusy}
+                onSelectAll={() => setSelectedMoveIds(new Set((items as Movement[]).map((m) => m.id)))}
+                onClear={() => setSelectedMoveIds(new Set())}
+                onDelete={() => void startDeleteMovements(Array.from(selectedMoveIds))}
+              />
+            )}
+            <MovementRows
+              items={items as Movement[]}
+              busy={busy}
+              ready={ready}
+              onSelect={setMovement}
+              selected={movement?.id}
+              yoloActive={yolo.active}
+              selectedIds={selectedMoveIds}
+              onToggle={(id, checked) => {
+                const nextSet = new Set(selectedMoveIds);
+                if (checked) nextSet.add(id);
+                else nextSet.delete(id);
+                setSelectedMoveIds(nextSet);
+              }}
+            />
+          </>
         )}
         {paging}
       </section>
@@ -301,9 +370,67 @@ export function ConsumablesWorkspace({
                 </div>
               ))}
             </dl>
+            {yolo.active && (
+              <div className="form-actions">
+                <Button
+                  type="button"
+                  className="danger"
+                  busy={yoloBusy}
+                  onClick={() => void startDeleteMovements([movement.id])}
+                >
+                  Hapus transaksi ini (YOLO)
+                </Button>
+              </div>
+            )}
           </>
         )}
       </Overlay>
+      <YoloConfirmDialog
+        open={!!deleteState}
+        onClose={() => !yoloBusy && setDeleteState(null)}
+        onConfirm={async () => {
+          if (!deleteState) return;
+          setYoloBusy(true);
+          setDeleteError('');
+          try {
+            const res = await yoloFetch<{ deletedCount: number }>('/consumables/api/yolo/movements/delete', {
+              method: 'POST',
+              body: JSON.stringify({ ids: deleteState.ids, forceClampZero }),
+            });
+            setDeleteState(null);
+            setMovement(null);
+            setSelectedMoveIds(new Set());
+            setRefresh((v) => v + 1);
+            setToast(`${res.deletedCount} transaksi dihapus & saldo dihitung ulang.`);
+          } catch (e) {
+            setDeleteError((e as Error).message);
+          } finally {
+            setYoloBusy(false);
+          }
+        }}
+        busy={yoloBusy}
+        error={deleteError}
+        title={`Hapus ${deleteState?.ids.length ?? 0} pergerakan stok permanen?`}
+        description={deleteState?.preview.summary}
+        impacts={deleteState?.preview.impacts}
+        warnings={deleteState?.preview.warnings}
+        forceOption={
+          deleteState?.preview.canForceClampZero
+            ? {
+                label: 'Paksa hapus & jepit saldo negatif ke 0',
+                description:
+                  'Jika tidak dicentang, penghapusan ditolak agar reconcile tetap sinkron. Jika dicentang, saldo yang minus dijepit ke 0.',
+                checked: forceClampZero,
+                onChange: setForceClampZero,
+              }
+            : undefined
+        }
+        requireTyped={requiresTypedYoloConfirmation({
+          count: deleteState?.ids.length,
+          heavyCascade: deleteState?.preview.heavyCascade,
+        })}
+      />
+      <Toast message={toast} onDismiss={() => setToast('')} />
     </>
   );
 }
@@ -314,12 +441,18 @@ function MovementRows({
   ready,
   onSelect,
   selected,
+  yoloActive,
+  selectedIds,
+  onToggle,
 }: {
   items: Movement[];
   busy: boolean;
   ready: boolean;
   onSelect: (m: Movement) => void;
   selected?: string;
+  yoloActive: boolean;
+  selectedIds: Set<string>;
+  onToggle: (id: string, checked: boolean) => void;
 }) {
   return (
     <div className="stock-table" aria-busy={busy}>
@@ -328,30 +461,45 @@ function MovementRows({
         <span>Transaksi</span>
         <span>Jumlah</span>
       </div>
-      {items.map((m) => (
-        <button
-          type="button"
-          className={`stock-table-row${selected === m.id ? ' selected' : ''}`}
-          key={m.id}
-          onClick={() => onSelect(m)}
-        >
-          <span>
-            <strong>
-              <span className="code-text">{m.mmid}</span> · {m.description}
+      {items.map((m) => {
+        const rowBtn = (
+          <button
+            type="button"
+            className={`stock-table-row${selected === m.id ? ' selected' : ''}`}
+            key={m.id}
+            onClick={() => onSelect(m)}
+          >
+            <span>
+              <strong>
+                <span className="code-text">{m.mmid}</span> · {m.description}
+              </strong>
+              <small>{m.reference || m.job || m.reason}</small>
+            </span>
+            <span data-label="Transaksi">
+              {labels[m.type]}
+              <small>
+                {formatDate(m.createdAt)} · {m.actorName}
+              </small>
+            </span>
+            <strong data-label="Jumlah">
+              {quantity(m.quantity)} {m.unit}
             </strong>
-            <small>{m.reference || m.job || m.reason}</small>
-          </span>
-          <span data-label="Transaksi">
-            {labels[m.type]}
-            <small>
-              {formatDate(m.createdAt)} · {m.actorName}
-            </small>
-          </span>
-          <strong data-label="Jumlah">
-            {quantity(m.quantity)} {m.unit}
-          </strong>
-        </button>
-      ))}
+          </button>
+        );
+        if (!yoloActive) return rowBtn;
+        return (
+          <div key={m.id} className="yolo-admin-row-wrap">
+            <input
+              type="checkbox"
+              className="yolo-row-checkbox"
+              aria-label={`Pilih ${m.mmid}`}
+              checked={selectedIds.has(m.id)}
+              onChange={(e) => onToggle(m.id, e.target.checked)}
+            />
+            {rowBtn}
+          </div>
+        );
+      })}
       {!items.length && (
         <>
           {!ready ? (

@@ -8,6 +8,10 @@ let db: ReturnType<typeof create> | undefined;
 function create(p: mysql.Pool) {
   return drizzle(p, { schema, mode: 'default' });
 }
+export function getConsumablesPool() {
+  getConsumablesDb();
+  return pool!;
+}
 export function getConsumablesDb() {
   if (!db) {
     if (!process.env.CONSUMABLES_DATABASE_URL) throw Error('CONSUMABLES_DATABASE_URL diperlukan.');

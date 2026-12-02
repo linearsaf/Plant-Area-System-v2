@@ -1,0 +1,782 @@
+@layer components {
+  :root {
+    --yolo-solid: #c53030;
+    --yolo-solid-hover: #a92323;
+    --yolo-tint: color-mix(in srgb, var(--danger) 6%, var(--surface));
+    --yolo-border: color-mix(in srgb, var(--danger) 28%, var(--border));
+  }
+  :root[data-theme='dark'] {
+    --yolo-solid: #dc2626;
+    --yolo-solid-hover: #b91c1c;
+    --yolo-tint: color-mix(in srgb, var(--danger) 12%, var(--surface));
+    --yolo-border: color-mix(in srgb, var(--danger) 36%, var(--border));
+  }
+
+  /* Icon + text centering inside YOLO and Busy buttons */
+  .yolo-workbench .button-label,
+  .yolo-danger-zone .button-label,
+  .yolo-bulk-bar .button-label,
+  .yolo-confirm-body .button-label,
+  .yolo-accent-btn .button-label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    line-height: 1.2;
+  }
+  .yolo-workbench button svg,
+  .yolo-danger-zone button svg,
+  .yolo-bulk-bar button svg,
+  .yolo-cell-actions svg,
+  .yolo-accent-btn svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    display: block;
+  }
+
+  /* AA-contrast solid crimson for YOLO action buttons without overriding global button.danger */
+  button.yolo-accent-btn:not(:disabled),
+  .yolo-workbench button.danger:not(:disabled),
+  .yolo-danger-zone button.danger:not(:disabled),
+  .yolo-bulk-bar button.danger:not(:disabled),
+  .yolo-confirm-body button.danger:not(:disabled) {
+    background: var(--yolo-solid);
+    color: #ffffff;
+    border-color: transparent;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.yolo-accent-btn:hover:not(:disabled),
+    .yolo-workbench button.danger:hover:not(:disabled),
+    .yolo-danger-zone button.danger:hover:not(:disabled),
+    .yolo-bulk-bar button.danger:hover:not(:disabled),
+    .yolo-confirm-body button.danger:hover:not(:disabled) {
+      background: var(--yolo-solid-hover);
+      color: #ffffff;
+    }
+  }
+
+  /* Active YOLO banner & bypass notice */
+  .yolo-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 10px 14px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--yolo-border);
+    background: var(--yolo-tint);
+    color: var(--textPrimary);
+    font-size: var(--type-caption);
+    margin: var(--space-3) 0 var(--space-4);
+  }
+  .yolo-banner-text {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .yolo-banner-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  a.yolo-banner-btn,
+  button.yolo-banner-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--borderStrong);
+    background: var(--surface);
+    color: var(--textPrimary);
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-medium);
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    a.yolo-banner-btn:hover,
+    button.yolo-banner-btn:hover:not(:disabled) {
+      background: var(--surfaceMuted);
+      color: var(--textPrimary);
+      border-color: var(--borderStrong);
+    }
+  }
+  @media (pointer: coarse) {
+    a.yolo-banner-btn,
+    button.yolo-banner-btn {
+      min-height: 40px;
+      height: auto;
+      padding: 8px 12px;
+    }
+  }
+
+  .yolo-bypass-notice {
+    margin: var(--space-3) 0 var(--space-4);
+    padding: 9px 14px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--warning-border);
+    background: var(--warning-bg);
+    color: var(--warning-text);
+    font-size: var(--type-caption);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .yolo-bypass-notice svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    display: block;
+  }
+
+  /* Pill badge */
+  .yolo-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    corner-shape: round;
+    background: var(--yolo-solid);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.03em;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .yolo-badge-pill svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    display: block;
+  }
+
+  /* Bulk action bar */
+  .yolo-bulk-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 10px 14px;
+    border-radius: var(--radius-control);
+    border: 1px dashed var(--yolo-border);
+    background: var(--yolo-tint);
+  }
+  .yolo-bulk-info,
+  .yolo-bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  /* Confirm dialog */
+  .yolo-confirm-body {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .yolo-impact-box {
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surfaceMuted);
+    font-size: var(--type-caption);
+  }
+  .yolo-impact-list {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    display: grid;
+    gap: 4px;
+  }
+  .yolo-force-check {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: 10px 12px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--warning-border);
+    background: var(--warning-bg);
+    color: var(--warning-text);
+    cursor: pointer;
+    font-size: var(--type-caption);
+  }
+  .yolo-force-check input {
+    margin-top: 2px;
+    width: auto;
+  }
+  .yolo-force-check small {
+    display: block;
+    margin-top: 2px;
+    opacity: 0.9;
+  }
+  .yolo-typed-confirm {
+    display: grid;
+    gap: 6px;
+    font-size: var(--type-caption);
+  }
+
+  /* Contextual danger zone (sheets & detail pages) */
+  .yolo-danger-zone {
+    margin-top: var(--space-4);
+    padding: var(--space-4);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--yolo-border);
+    background: var(--yolo-tint);
+    display: grid;
+    gap: var(--space-3);
+  }
+  .yolo-danger-zone p {
+    margin: 0;
+  }
+  .yolo-danger-zone-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .yolo-danger-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .yolo-row-checkbox {
+    width: 17px;
+    height: 17px;
+    min-width: 17px;
+    accent-color: var(--yolo-solid);
+    cursor: pointer;
+    vertical-align: middle;
+  }
+  .yolo-cell-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  /* Portal YOLO Workbench */
+  .yolo-workbench {
+    display: grid;
+    gap: var(--space-4);
+  }
+  .yolo-wb-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .yolo-wb-head h2 {
+    margin: 0;
+  }
+  .yolo-wb-subtitle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    color: var(--textSecondary);
+    font-size: var(--type-caption);
+  }
+  .yolo-db-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: var(--space-3);
+  }
+  .yolo-db-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: var(--radius-kbd);
+    border: 1px solid var(--border);
+    background: var(--surfaceMuted);
+    color: var(--textPrimary);
+    font-size: 11px;
+    font-weight: var(--weight-medium);
+    line-height: 1.4;
+  }
+
+  /* Inactive activation card */
+  .yolo-activation-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--yolo-border);
+    background: var(--yolo-tint);
+  }
+  .yolo-activation-info {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    flex: 1 1 300px;
+    min-width: 0;
+  }
+  .yolo-activation-info p {
+    margin: 4px 0 0;
+  }
+  .yolo-activation-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    border: 1px solid var(--yolo-border);
+    color: var(--yolo-solid);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .yolo-activation-icon svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+  }
+
+  /* Segmented mode switch (Table Browser / Utilitas Cepat) */
+  .yolo-mode-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surfaceMuted);
+    flex: none;
+  }
+  button.yolo-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: var(--radius-menuItem);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--textSecondary);
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+  button.yolo-mode-btn svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    display: block;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.yolo-mode-btn:hover:not(:disabled) {
+      background: var(--surface);
+      color: var(--textPrimary);
+    }
+  }
+  button.yolo-mode-btn.is-active {
+    background: var(--buttonPrimaryBg);
+    color: var(--buttonPrimaryText);
+    border-color: transparent;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.yolo-mode-btn.is-active:hover:not(:disabled) {
+      background: var(--buttonPrimaryHover);
+      color: var(--buttonPrimaryText);
+    }
+  }
+
+  /* Database selector strip */
+  .yolo-db-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--divider);
+  }
+  button.yolo-db-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--textSecondary);
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-medium);
+  }
+  button.yolo-db-tab small {
+    font-size: 11px;
+    color: var(--textMuted);
+    font-weight: var(--weight-regular);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.yolo-db-tab:hover:not(:disabled) {
+      background: var(--surfaceMuted);
+      color: var(--textPrimary);
+      border-color: var(--borderStrong);
+    }
+  }
+  button.yolo-db-tab.is-active {
+    background: var(--buttonPrimaryBg);
+    color: var(--buttonPrimaryText);
+    border-color: var(--buttonPrimaryBg);
+  }
+  button.yolo-db-tab.is-active small {
+    color: color-mix(in srgb, var(--buttonPrimaryText) 76%, transparent);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.yolo-db-tab.is-active:hover:not(:disabled) {
+      background: var(--buttonPrimaryHover);
+      color: var(--buttonPrimaryText);
+    }
+  }
+
+  /* Split workbench layout */
+  .yolo-workbench-layout {
+    display: grid;
+    grid-template-columns: 272px minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+  .yolo-table-rail {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-tile);
+    background: var(--surfaceMuted);
+    padding: var(--space-2);
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .yolo-table-rail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 2px;
+    font-size: var(--type-caption);
+    font-weight: var(--weight-semibold);
+    color: var(--textSecondary);
+  }
+  .yolo-table-list {
+    display: grid;
+    gap: 2px;
+    max-height: 540px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  button.yolo-table-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 0;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: var(--radius-menuItem);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--textPrimary);
+    font-size: var(--type-caption);
+    font-weight: var(--weight-regular);
+    cursor: pointer;
+    transition:
+      background var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.yolo-table-item:hover:not(:disabled) {
+      background: var(--surface);
+      color: var(--textPrimary);
+    }
+  }
+  button.yolo-table-item.is-active {
+    background: var(--surface);
+    color: var(--textPrimary);
+    border-color: var(--borderStrong);
+    box-shadow: inset 3px 0 0 var(--yolo-solid);
+  }
+  button.yolo-table-item.is-active .yolo-table-name {
+    font-weight: var(--weight-semibold);
+  }
+  .yolo-table-meta {
+    min-width: 0;
+    flex: 1;
+    display: grid;
+    gap: 2px;
+  }
+  .yolo-table-meta small {
+    color: var(--textMuted);
+    font-size: 11px;
+  }
+  .yolo-table-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: var(--weight-medium);
+  }
+  button.yolo-table-item .badge {
+    flex: none;
+  }
+
+  /* Right content pane */
+  .yolo-table-pane {
+    min-width: 0;
+    display: grid;
+    gap: var(--space-3);
+    align-content: start;
+  }
+  .yolo-pane-toolbar {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-tile);
+    border: 1px solid var(--border);
+    background: var(--surfaceMuted);
+  }
+  .yolo-pane-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .yolo-pane-title-group {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .yolo-pane-title {
+    font-size: var(--type-body);
+    font-weight: var(--weight-semibold);
+    color: var(--textPrimary);
+  }
+  .yolo-search-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .yolo-search-row input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  button.yolo-reload-btn {
+    flex: none;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 14px;
+    white-space: nowrap;
+  }
+
+  /* Data table */
+  .yolo-table-scroll {
+    overflow: auto;
+    max-height: 540px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-tile);
+    background: var(--surface);
+  }
+  .yolo-raw-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .yolo-raw-table th,
+  .yolo-raw-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--divider);
+    text-align: left;
+    white-space: nowrap;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+  }
+  .yolo-raw-table th {
+    background: var(--surfaceMuted);
+    color: var(--textSecondary);
+    font-weight: var(--weight-semibold);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: 1px solid var(--borderStrong);
+  }
+  .yolo-raw-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .yolo-raw-table tbody tr:hover {
+      background: var(--surfaceMuted);
+    }
+  }
+  .yolo-raw-table tbody tr.is-selected {
+    background: var(--yolo-tint);
+  }
+  .yolo-null-pill {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: var(--radius-kbd);
+    background: var(--surfaceSunken);
+    color: var(--textMuted);
+    font-size: 11px;
+    font-style: italic;
+  }
+  button.yolo-row-edit-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+
+  /* Pagination footer */
+  .yolo-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-top: var(--space-1);
+  }
+  .yolo-pagination-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  /* Quick utilities */
+  .yolo-utilities-pane {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .yolo-utility-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: var(--space-3);
+  }
+  .yolo-utility-card {
+    padding: var(--space-4);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--border);
+    background: var(--surfaceMuted);
+    display: grid;
+    gap: var(--space-3);
+    align-content: space-between;
+  }
+  .yolo-utility-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .yolo-utility-card p {
+    margin: 0;
+  }
+  .yolo-utility-foot {
+    display: flex;
+    justify-content: flex-start;
+  }
+  .yolo-utility-output {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    border-radius: var(--radius-menuItem);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    overflow-x: auto;
+    font-size: 12px;
+  }
+
+  /* Row editor overlay */
+  .yolo-editor-fields {
+    display: grid;
+    gap: var(--space-3);
+    max-height: 62vh;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .yolo-editor-field {
+    display: grid;
+    gap: 4px;
+    font-size: var(--type-caption);
+  }
+  .yolo-editor-field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .yolo-null-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--textMuted);
+    cursor: pointer;
+  }
+  .yolo-null-toggle input {
+    width: auto;
+  }
+
+  /* List checkbox wrapper inside portal/consumables tables */
+  .yolo-admin-row-wrap {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    border-bottom: 1px solid var(--divider);
+  }
+  .yolo-admin-row-wrap .admin-table-row {
+    border-bottom: 0;
+    flex: 1;
+    min-width: 0;
+  }
+
+  @media (max-width: 900px) {
+    .yolo-workbench-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .yolo-table-list {
+      max-height: 220px;
+    }
+  }
+  @media (max-width: 639px) {
+    .yolo-search-row {
+      flex-wrap: wrap;
+    }
+    button.yolo-reload-btn {
+      width: 100%;
+    }
+    .yolo-mode-switch {
+      width: 100%;
+    }
+    button.yolo-mode-btn {
+      flex: 1;
+      justify-content: center;
+    }
+  }
+}

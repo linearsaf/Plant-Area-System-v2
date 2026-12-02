@@ -3,12 +3,27 @@ import { useEffect, useState } from 'react';
 import { formatDate } from '@plant/contracts';
 type Event = {
   id: string;
-  batchId: string;
+  batchId: string | null;
   equipmentCode: string;
   actorName: string;
   createdAt: string;
   action: string;
-  details: { count: number; wo: string; brand?: string; reason?: string };
+  details: {
+    count?: number;
+    wo?: string;
+    brand?: string;
+    reason?: string;
+    deletedBatchId?: string;
+  };
+};
+const actionLabels: Record<string, string> = {
+  'bag.batch_cancelled': 'Pembatalan record',
+  'bag.batch_created': 'Pencatatan penggantian',
+  'yolo.batch.deleted': 'Hapus batch permanen (YOLO)',
+  'yolo.batch.updated': 'Edit paksa batch (YOLO)',
+  'yolo.batch.uncancelled': 'Aktifkan ulang batch (YOLO)',
+  'yolo.table.updated': 'Edit baris Workbench (YOLO)',
+  'yolo.table.deleted': 'Hapus baris Workbench (YOLO)',
 };
 export default function AuditList() {
   const [items, setItems] = useState<Event[]>([]),
@@ -64,13 +79,13 @@ export default function AuditList() {
                 <td>{e.equipmentCode}</td>
                 <td>{e.actorName}</td>
                 <td>
-                  {e.action === 'bag.batch_cancelled' ? 'Pembatalan record' : 'Pencatatan penggantian'}
+                  {actionLabels[e.action] || 'Pencatatan penggantian'}
                   {e.details.reason && <small className="audit-reason">{e.details.reason}</small>}
                 </td>
-                <td>{e.details.count}</td>
+                <td>{e.details.count ?? '–'}</td>
                 <td>{e.details.wo || 'Tanpa WO'}</td>
                 <td>{e.details.brand || 'Belum tercatat'}</td>
-                <td>{e.batchId}</td>
+                <td>{e.batchId || e.details.deletedBatchId || '—'}</td>
               </tr>
             ))}
           </tbody>

@@ -40,7 +40,7 @@ export type AuditEvent = {
   createdAt: string;
 };
 
-export type AdminTab = 'users' | 'applications' | 'audit';
+export type AdminTab = 'users' | 'applications' | 'audit' | 'yolo';
 export type UserStatusFilter = 'all' | 'active' | 'inactive' | 'admin' | 'no-access' | 'must-change';
 export type UserAppFilter = 'all' | 'bag-filter' | 'consumables' | 'drawings' | 'none';
 export type AuditScope = 'admin' | 'login' | 'all';
@@ -128,6 +128,33 @@ export async function adminPost<T = { ok: boolean }>(path: string, body: unknown
     body: JSON.stringify(body),
   });
   return parseAdminJson<T>(response, 'Gagal menyimpan.');
+}
+
+export async function adminYoloGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/admin/${path}`, {
+    cache: 'no-store',
+    signal,
+    headers: { 'X-Plant-Yolo': '1' },
+  });
+  return parseAdminJson<T>(response, 'Gagal memuat data YOLO.');
+}
+
+export async function adminYoloPost<T = Record<string, unknown>>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`/api/admin/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Plant-Yolo': '1' },
+    body: JSON.stringify(body),
+  });
+  return parseAdminJson<T>(response, 'Operasi YOLO gagal.');
+}
+
+export async function adminYoloPatch<T = Record<string, unknown>>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`/api/admin/${path}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-Plant-Yolo': '1' },
+    body: JSON.stringify(body),
+  });
+  return parseAdminJson<T>(response, 'Operasi YOLO gagal.');
 }
 
 export function appDisplayName(appId: string, applications?: readonly ManagedApplication[]): string {
@@ -377,6 +404,13 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'application.status_updated': 'Mengubah status aplikasi',
   'session.login': 'Login ke portal',
   'bootstrap.created': 'Inisialisasi admin bootstrap',
+  'yolo.user.deleted': 'Hapus pengguna permanen (YOLO)',
+  'yolo.user.updated': 'Edit paksa pengguna (YOLO)',
+  'yolo.sessions.revoked': 'Cabut sesi pengguna (YOLO)',
+  'yolo.login_attempts.cleared': 'Reset lock login (YOLO)',
+  'yolo.sessions.pruned': 'Bersihkan sesi kedaluwarsa (YOLO)',
+  'yolo.table.updated': 'Edit baris Workbench (YOLO)',
+  'yolo.table.deleted': 'Hapus baris Workbench (YOLO)',
 };
 
 export function auditActionLabel(action: string): string {

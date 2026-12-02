@@ -115,10 +115,20 @@ async function extendEnvironment() {
     hostPath = `${directory}/host.env`;
   const has = (text: string, key: string) => new RegExp(`^${key}=`, 'm').test(text);
   let stack = await readFile(stackPath, 'utf8');
+  let stackChanged = false;
   if (!has(stack, 'DRAWINGS_DB_PASSWORD')) {
     stack += (stack.endsWith('\n') ? '' : '\n') + `DRAWINGS_DB_PASSWORD=${randomBytes(32).toString('hex')}\n`;
-    await writeFile(stackPath, stack, { mode: 0o600 });
+    stackChanged = true;
   }
+  if (!has(stack, 'YOLO_ADMIN_EMAILS')) {
+    stack += (stack.endsWith('\n') ? '' : '\n') + `YOLO_ADMIN_EMAILS=developer@example.test\n`;
+    stackChanged = true;
+  }
+  if (!has(stack, 'ALLOW_PORTAL_ADMIN_APP_STATUS')) {
+    stack += (stack.endsWith('\n') ? '' : '\n') + `ALLOW_PORTAL_ADMIN_APP_STATUS=no\n`;
+    stackChanged = true;
+  }
+  if (stackChanged) await writeFile(stackPath, stack, { mode: 0o600 });
   if (!(await exists(hostPath))) return;
   const values: Record<string, string> = Object.fromEntries(
     stack
@@ -129,6 +139,8 @@ async function extendEnvironment() {
   let host = await readFile(hostPath, 'utf8');
   const additions = Object.entries({
     DRAWINGS_DB_PASSWORD: values.DRAWINGS_DB_PASSWORD,
+    YOLO_ADMIN_EMAILS: values.YOLO_ADMIN_EMAILS || 'developer@example.test',
+    ALLOW_PORTAL_ADMIN_APP_STATUS: values.ALLOW_PORTAL_ADMIN_APP_STATUS || 'no',
     ...databaseUrls(values),
   }).filter(([key]) => !has(host, key));
   if (additions.length) {
@@ -191,6 +203,8 @@ async function setup() {
       BOOTSTRAP_EMAIL: 'developer@example.test',
       BOOTSTRAP_NAME: 'Developer',
       BOOTSTRAP_PASSWORD: randomBytes(24).toString('hex'),
+      YOLO_ADMIN_EMAILS: 'developer@example.test',
+      ALLOW_PORTAL_ADMIN_APP_STATUS: 'no',
     };
     for (const key of secrets) values[key] = randomBytes(32).toString('hex');
     await writeFile(`${directory}/stack.env`, render(values), { flag: 'wx', mode: 0o600 });

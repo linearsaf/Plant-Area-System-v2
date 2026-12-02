@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canManageApplicationStatus, parseApplicationStatusAdmins } from '@plant/contracts';
+import { isYoloAdmin, parseYoloAdmins } from '@plant/contracts';
 import {
   buildCredentialCopyText,
   computeAdminKpis,
@@ -203,83 +203,56 @@ test('formatAuditTarget and formatAuditDetails resolve app names, legacy Bag Fil
   );
 });
 
-test('canManageApplicationStatus restricts toggling to designated system admin emails', () => {
+test('isYoloAdmin enforces fail-closed allowlist without wildcards', () => {
+  assert.deepEqual(parseYoloAdmins(undefined), []);
+  assert.deepEqual(parseYoloAdmins(''), []);
+  assert.deepEqual(parseYoloAdmins('   '), []);
+  assert.deepEqual(parseYoloAdmins('*'), []);
+  assert.deepEqual(parseYoloAdmins('ALL'), []);
+  assert.deepEqual(parseYoloAdmins('not-an-email, me@linearsaf.com , ME@LINEARSAF.COM'), [
+    'me@linearsaf.com',
+  ]);
+
   assert.equal(
-    canManageApplicationStatus({
-      email: 'me@linearsaf.com',
-      portalAdmin: true,
-      mustChangePassword: false,
-    }),
-    true,
-  );
-  assert.equal(
-    canManageApplicationStatus({
-      email: ' LinearSAF@gmail.com ',
-      portalAdmin: true,
-      mustChangePassword: false,
-    }),
-    true,
-  );
-  assert.equal(
-    canManageApplicationStatus({
-      email: 'me@linearsaf.com',
-      portalAdmin: false,
-      mustChangePassword: false,
-    }),
+    isYoloAdmin({ email: 'me@linearsaf.com', portalAdmin: true, mustChangePassword: false }, undefined),
     false,
   );
   assert.equal(
-    canManageApplicationStatus({
-      email: 'me@linearsaf.com',
-      portalAdmin: true,
-      mustChangePassword: true,
-    }),
+    isYoloAdmin({ email: 'me@linearsaf.com', portalAdmin: true, mustChangePassword: false }, '*'),
     false,
   );
   assert.equal(
-    canManageApplicationStatus({
-      email: 'admin@example.test',
-      portalAdmin: true,
-      mustChangePassword: false,
-    }),
-    false,
-  );
-  assert.equal(
-    canManageApplicationStatus({
-      email: 'other@linearsaf.com',
-      portalAdmin: true,
-      mustChangePassword: false,
-    }),
-    false,
-  );
-  assert.deepEqual(parseApplicationStatusAdmins(''), ['me@linearsaf.com', 'linearsaf@gmail.com']);
-  assert.equal(parseApplicationStatusAdmins('*'), 'all');
-  assert.equal(parseApplicationStatusAdmins('ALL'), 'all');
-  assert.equal(
-    canManageApplicationStatus(
-      { email: 'custom@example.test', portalAdmin: true, mustChangePassword: false },
-      'a@example.test, Custom@Example.test',
-    ),
-    true,
-  );
-  assert.equal(
-    canManageApplicationStatus(
+    isYoloAdmin(
       { email: 'me@linearsaf.com', portalAdmin: true, mustChangePassword: false },
-      'a@example.test',
-    ),
-    false,
-  );
-  assert.equal(
-    canManageApplicationStatus(
-      { email: 'anyone@example.test', portalAdmin: true, mustChangePassword: false },
-      '*',
+      'me@linearsaf.com',
     ),
     true,
   );
   assert.equal(
-    canManageApplicationStatus(
-      { email: 'anyone@example.test', portalAdmin: false, mustChangePassword: false },
-      '*',
+    isYoloAdmin(
+      { email: ' LinearSAF@gmail.com ', portalAdmin: true, mustChangePassword: false },
+      'me@linearsaf.com, linearsaf@gmail.com',
+    ),
+    true,
+  );
+  assert.equal(
+    isYoloAdmin(
+      { email: 'me@linearsaf.com', portalAdmin: false, mustChangePassword: false },
+      'me@linearsaf.com',
+    ),
+    false,
+  );
+  assert.equal(
+    isYoloAdmin(
+      { email: 'me@linearsaf.com', portalAdmin: true, mustChangePassword: true },
+      'me@linearsaf.com',
+    ),
+    false,
+  );
+  assert.equal(
+    isYoloAdmin(
+      { email: 'other@linearsaf.com', portalAdmin: true, mustChangePassword: false },
+      'me@linearsaf.com',
     ),
     false,
   );

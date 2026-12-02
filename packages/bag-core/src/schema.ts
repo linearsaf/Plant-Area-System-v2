@@ -111,9 +111,7 @@ export const bagAudit = mysqlTable(
   'bag_audit',
   {
     id: varchar('id', { length: 36 }).primaryKey(),
-    batchId: varchar('batch_id', { length: 36 })
-      .notNull()
-      .references(() => batches.id),
+    batchId: varchar('batch_id', { length: 36 }).references(() => batches.id, { onDelete: 'set null' }),
     equipmentCode: varchar('equipment_code', { length: 16 }).notNull(),
     actorId: varchar('actor_id', { length: 36 }).notNull(),
     actorName: varchar('actor_name', { length: 100 }).notNull(),

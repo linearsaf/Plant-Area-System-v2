@@ -1,14 +1,25 @@
 'use client';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Button, Icon, Input, Overlay, Select, useConfirmation } from '@plant/ui';
+import {
+  Button,
+  Icon,
+  Input,
+  Overlay,
+  Select,
+  YoloConfirmDialog,
+  useConfirmation,
+  useYoloMode,
+} from '@plant/ui';
 import {
   equipmentCodes,
   drawingsRoleDescriptions,
   drawingsRoleLabels,
+  requiresTypedYoloConfirmation,
   type BagRole,
   type ConsumablesRole,
   type DrawingsRole,
   type EquipmentCode,
+  type YoloImpactPreview,
 } from '@plant/contracts';
 import {
   BAG_ROLE_DESCRIPTIONS,
@@ -19,6 +30,8 @@ import {
   CONSUMABLES_ROLE_OPTIONS,
   DRAWINGS_ROLE_OPTIONS,
   adminPost,
+  adminYoloPatch,
+  adminYoloPost,
   appDisplayName,
   buildCredentialCopyText,
   diffAccessDraft,
@@ -55,8 +68,15 @@ export function UserDetailSheet({
   onInspectAudit: (userId: string) => void;
 }) {
   const confirm = useConfirmation();
+  const yolo = useYoloMode();
   const [subTab, setSubTab] = useState<DetailTab>('access');
   const [savingKey, setSavingKey] = useState<SavingKey>(null);
+
+  const [yoloEmail, setYoloEmail] = useState('');
+  const [yoloBusy, setYoloBusy] = useState(false);
+  const [yoloError, setYoloError] = useState('');
+  const [deletePreview, setDeletePreview] = useState<YoloImpactPreview | null>(null);
+  const [deleteError, setDeleteError] = useState('');
 
   const [draft, setDraft] = useState<AccessDraft>({
     bagRole: '',
@@ -100,6 +120,10 @@ export function UserDetailSheet({
     setPasswordError('');
     setResetCredential(null);
     setCopiedReset(null);
+    setYoloEmail(user.email);
+    setYoloError('');
+    setDeletePreview(null);
+    setDeleteError('');
   }, [user?.id]);
 
   const appStatusMap = useMemo(() => {
@@ -902,10 +926,169 @@ export function UserDetailSheet({
                   </Button>
                 </div>
               </form>
+
+              {yolo.active && (
+                <div className="yolo-danger-zone">
+                  <div className="yolo-danger-zone-head">
+                    <strong>YOLO-MODE Akun</strong>
+                    <span className="yolo-badge-pill">
+                      <Icon name="bolt" />
+                      YOLO
+                    </span>
+                  </div>
+                  {yoloError && (
+                    <p className="notice error" role="alert">
+                      {yoloError}
+                    </p>
+                  )}
+                  <form
+                    className="form-stack"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setYoloBusy(true);
+                      setYoloError('');
+                      try {
+                        await adminYoloPatch(`yolo/users/${user.id}`, { email: yoloEmail });
+                        await onRefresh();
+                        onToast('Email pengguna diperbarui (YOLO).');
+                      } catch (err) {
+                        setYoloError((err as Error).message);
+                      } finally {
+                        setYoloBusy(false);
+                      }
+                    }}
+                  >
+                    <label>
+                      Edit paksa Email login
+                      <Input
+                        type="email"
+                        required
+                        value={yoloEmail}
+                        disabled={yoloBusy}
+                        onChange={(e) => setYoloEmail(e.target.value)}
+                      />
+                    </label>
+                    <div className="yolo-danger-actions">
+                      <Button
+                        type="submit"
+                        className="secondary small"
+                        busy={yoloBusy}
+                        disabled={yoloEmail.trim().toLowerCase() === user.email.toLowerCase()}
+                      >
+                        Simpan email
+                      </Button>
+                      <Button
+                        type="button"
+                        className="secondary small"
+                        disabled={yoloBusy}
+                        onClick={async () => {
+                          setYoloBusy(true);
+                          setYoloError('');
+                          try {
+                            await adminYoloPatch(`yolo/users/${user.id}`, {
+                              mustChangePassword: !user.mustChangePassword,
+                            });
+                            await onRefresh();
+                            onToast(
+                              user.mustChangePassword
+                                ? 'Bypass wajib ganti password diaktifkan.'
+                                : 'Pengguna ditandai wajib ganti password.',
+                            );
+                          } catch (err) {
+                            setYoloError((err as Error).message);
+                          } finally {
+                            setYoloBusy(false);
+                          }
+                        }}
+                      >
+                        {user.mustChangePassword
+                          ? 'Bypass wajib ganti password'
+                          : 'Paksa wajib ganti password'}
+                      </Button>
+                      <Button
+                        type="button"
+                        className="secondary small"
+                        disabled={yoloBusy}
+                        onClick={async () => {
+                          setYoloBusy(true);
+                          setYoloError('');
+                          try {
+                            const res = await adminYoloPost<{ revokedCount: number }>(
+                              'yolo/users/revoke-sessions',
+                              { ids: [user.id] },
+                            );
+                            onToast(`${res.revokedCount} sesi aktif dicabut.`);
+                          } catch (err) {
+                            setYoloError((err as Error).message);
+                          } finally {
+                            setYoloBusy(false);
+                          }
+                        }}
+                      >
+                        Cabut sesi aktif
+                      </Button>
+                      <Button
+                        type="button"
+                        className="danger small"
+                        disabled={yoloBusy || isSelf || isLastActiveAdmin}
+                        onClick={async () => {
+                          setYoloBusy(true);
+                          setYoloError('');
+                          setDeleteError('');
+                          try {
+                            const preview = await adminYoloPost<YoloImpactPreview>(
+                              'yolo/users/preview-delete',
+                              { ids: [user.id] },
+                            );
+                            setDeletePreview(preview);
+                          } catch (err) {
+                            setYoloError((err as Error).message);
+                          } finally {
+                            setYoloBusy(false);
+                          }
+                        }}
+                      >
+                        <Icon name="trash" />
+                        Hapus pengguna permanen
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+              )}
             </div>
           )}
         </div>
       )}
+      <YoloConfirmDialog
+        open={!!deletePreview && !!user}
+        onClose={() => !yoloBusy && setDeletePreview(null)}
+        onConfirm={async () => {
+          if (!user) return;
+          setYoloBusy(true);
+          setDeleteError('');
+          try {
+            await adminYoloPost('yolo/users/delete', { ids: [user.id] });
+            setDeletePreview(null);
+            onClose();
+            await onRefresh();
+            onToast(`Pengguna ${user.name} dihapus permanen.`);
+          } catch (err) {
+            setDeleteError((err as Error).message);
+          } finally {
+            setYoloBusy(false);
+          }
+        }}
+        busy={yoloBusy}
+        error={deleteError}
+        title={`Hapus permanen ${user?.name ?? ''}?`}
+        description={deletePreview?.summary}
+        impacts={deletePreview?.impacts}
+        warnings={deletePreview?.warnings}
+        requireTyped={requiresTypedYoloConfirmation({
+          count: 1,
+          heavyCascade: deletePreview?.heavyCascade,
+        })}
+      />
     </Overlay>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { clearR22Carts } from './r22-cart';
+import { clearYoloMode } from './yolo';
 export function LogoutButton() {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -20,6 +21,7 @@ export function LogoutButton() {
             });
             if (!r.ok) throw Error();
             clearR22Carts();
+            clearYoloMode();
             window.location.assign('/auth/login');
           } catch {
             setError('Logout gagal. Coba lagi.');

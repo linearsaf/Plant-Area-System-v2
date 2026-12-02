@@ -14,7 +14,7 @@ import {
   getAuthDb,
   authSchema,
 } from '@plant/auth-core';
-import { canManageApplicationStatus, type Identity } from '@plant/contracts';
+import { canManageApplicationStatus, isYoloAdmin, parseYoloAdmins, type Identity } from '@plant/contracts';
 const suffix = randomUUID().slice(0, 8),
   email = `r22-browser-${suffix}@example.test`,
   password = 'R22-browser-password-2026',
@@ -401,10 +401,17 @@ test('gateway, four roles, role-only grant, rejected location fields, revocation
       await c.dispose();
     }
   }
-  if (canManageApplicationStatus(admin, process.env.APP_STATUS_ADMIN_EMAILS)) {
+  if (
+    canManageApplicationStatus(admin, {
+      yoloAdminEmails: process.env.YOLO_ADMIN_EMAILS,
+      allowPortalAdmin: process.env.ALLOW_PORTAL_ADMIN_APP_STATUS,
+    })
+  ) {
     await save('/api/admin/applications/consumables', { status: 'disabled' });
     try {
-      expect((await client.get('/consumables/api/inventory')).status()).toBe(403);
+      // YOLO admin bypasses disabled status across all apps; non-YOLO portalAdmin receives 403.
+      const expectedStatus = isYoloAdmin(admin, process.env.YOLO_ADMIN_EMAILS) ? 200 : 403;
+      expect((await client.get('/consumables/api/inventory')).status()).toBe(expectedStatus);
     } finally {
       await save('/api/admin/applications/consumables', { status: 'active' });
     }
@@ -412,12 +419,15 @@ test('gateway, four roles, role-only grant, rejected location fields, revocation
     expect((await post(client, '/api/admin/applications/consumables', { status: 'disabled' })).status()).toBe(
       403,
     );
-    const appActor = { ...admin, email: 'me@linearsaf.com' };
-    await setApplicationStatus(appActor, 'consumables', 'disabled');
-    try {
-      expect((await client.get('/consumables/api/inventory')).status()).toBe(403);
-    } finally {
-      await setApplicationStatus(appActor, 'consumables', 'active');
+    const configured = parseYoloAdmins(process.env.YOLO_ADMIN_EMAILS)[0];
+    if (configured) {
+      const appActor = { ...admin, email: configured };
+      await setApplicationStatus(appActor, 'consumables', 'disabled');
+      try {
+        expect((await client.get('/consumables/api/inventory')).status()).toBe(403);
+      } finally {
+        await setApplicationStatus(appActor, 'consumables', 'active');
+      }
     }
   }
 });

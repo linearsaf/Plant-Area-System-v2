@@ -7,6 +7,8 @@ x-runtime: &runtime
     PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
     AUTH_INTERNAL_URL: http://auth:3000
     SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
+    YOLO_ADMIN_EMAILS: ${YOLO_ADMIN_EMAILS:-}
+    ALLOW_PORTAL_ADMIN_APP_STATUS: ${ALLOW_PORTAL_ADMIN_APP_STATUS:-no}
     NODE_ENV: production
   healthcheck:
     test:
@@ -83,7 +85,6 @@ services:
       <<: *app-env
       AUTH_DATABASE_URL: mysql://plant_auth:${AUTH_DB_PASSWORD}@mysql:3306/plant_auth
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET}
-      APP_STATUS_ADMIN_EMAILS: ${APP_STATUS_ADMIN_EMAILS:-me@linearsaf.com,linearsaf@gmail.com}
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck:
       test:
@@ -103,7 +104,6 @@ services:
     image: plant-portal:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      APP_STATUS_ADMIN_EMAILS: ${APP_STATUS_ADMIN_EMAILS:-me@linearsaf.com,linearsaf@gmail.com}
     depends_on: { auth: { condition: service_healthy } }
   bag-filter:
     <<: *runtime

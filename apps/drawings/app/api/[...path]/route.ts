@@ -1,5 +1,13 @@
 import { AppError, canDraw, drawingsNavigation, drawingsRole } from '@plant/contracts';
-import { apiIdentity, failure, fetchDirectory, readBinaryBody, readJson, verifyOrigin } from '@plant/server';
+import {
+  apiIdentity,
+  failure,
+  fetchDirectory,
+  readBinaryBody,
+  readJson,
+  requireYoloApi,
+  verifyOrigin,
+} from '@plant/server';
 import {
   auditList,
   createDrawing,
@@ -47,6 +55,22 @@ import {
   drawingsDashboard,
   drawingsActivity,
   drawingsDiscovery,
+  yoloPreviewDeleteDrawings,
+  yoloDeleteDrawings,
+  yoloPreviewDeleteRevision,
+  yoloDeleteRevision,
+  yoloPreviewDeleteRequests,
+  yoloDeleteRequests,
+  yoloPreviewDeleteDisciplines,
+  yoloDeleteDisciplines,
+  yoloForceUpdateDrawing,
+  yoloPurgeOrphanFiles,
+  drawingsYoloUtilities,
+  drawingsYoloListTables,
+  drawingsYoloBrowseTable,
+  drawingsYoloUpdateTableRow,
+  drawingsYoloDeleteTableRows,
+  drawingsYoloRunUtility,
   type FileIntent,
 } from '@plant/drawings-core';
 export const dynamic = 'force-dynamic';
@@ -64,11 +88,26 @@ const imageVariant = (params: URLSearchParams) => (params.get('variant') === 'th
 
 export async function GET(request: Request, context: Context) {
   try {
-    const actor = await apiIdentity(request);
-    requireDrawings(actor);
     const segments = (await context.params).path,
       path = segments.join('/'),
       params = new URL(request.url).searchParams;
+    if (segments[0] === 'yolo') {
+      const actor = await requireYoloApi(request, { requireHeader: false });
+      if (path === 'yolo/tables') return json({ tables: await drawingsYoloListTables(actor) });
+      if (path === 'yolo/utilities') return json({ utilities: drawingsYoloUtilities });
+      if (segments.length === 4 && segments[1] === 'tables' && segments[3] === 'rows') {
+        return json(
+          await drawingsYoloBrowseTable(actor, segments[2], {
+            q: params.get('q') || '',
+            page: params.has('page') ? Number(params.get('page')) : 1,
+            pageSize: params.has('pageSize') ? Number(params.get('pageSize')) : 25,
+          }),
+        );
+      }
+      throw new AppError(404, 'Endpoint tidak ditemukan.');
+    }
+    const actor = await apiIdentity(request);
+    requireDrawings(actor);
     if (path === 'me')
       return json({
         id: actor.id,
@@ -159,11 +198,50 @@ export async function GET(request: Request, context: Context) {
 async function mutate(request: Request, context: Context) {
   try {
     verifyOrigin(request);
+    const segments = (await context.params).path,
+      path = segments.join('/');
+    if (segments[0] === 'yolo') {
+      const actor = await requireYoloApi(request, { requireHeader: true });
+      const body = await readJson(request, 65_536);
+      if (request.method === 'POST') {
+        if (path === 'yolo/drawings/preview-delete')
+          return json(await yoloPreviewDeleteDrawings(actor, body.ids));
+        if (path === 'yolo/drawings/delete') return json(await yoloDeleteDrawings(actor, body.ids));
+        if (segments.length === 4 && segments[1] === 'revisions') {
+          if (segments[3] === 'preview-delete')
+            return json(await yoloPreviewDeleteRevision(actor, segments[2]));
+          if (segments[3] === 'delete') return json(await yoloDeleteRevision(actor, segments[2]));
+        }
+        if (path === 'yolo/requests/preview-delete')
+          return json(await yoloPreviewDeleteRequests(actor, body.ids));
+        if (path === 'yolo/requests/delete') return json(await yoloDeleteRequests(actor, body.ids));
+        if (path === 'yolo/disciplines/preview-delete')
+          return json(await yoloPreviewDeleteDisciplines(actor, body.ids));
+        if (path === 'yolo/disciplines/delete') return json(await yoloDeleteDisciplines(actor, body.ids));
+        if (path === 'yolo/files/purge')
+          return json(
+            await yoloPurgeOrphanFiles(actor, { includeAllStaged: Boolean(body.includeAllStaged) }),
+          );
+        if (segments.length === 4 && segments[1] === 'tables') {
+          if (segments[3] === 'update')
+            return json(
+              await drawingsYoloUpdateTableRow(actor, segments[2], { key: body.key, patch: body.patch }),
+            );
+          if (segments[3] === 'delete')
+            return json(await drawingsYoloDeleteTableRows(actor, segments[2], { keys: body.keys }));
+        }
+        if (segments.length === 3 && segments[1] === 'utilities') {
+          return json(await drawingsYoloRunUtility(actor, segments[2]));
+        }
+      }
+      if (request.method === 'PATCH' && segments.length === 3 && segments[1] === 'drawings') {
+        return json(await yoloForceUpdateDrawing(actor, segments[2], body, directory));
+      }
+      throw new AppError(404, 'Endpoint tidak ditemukan.');
+    }
     const actor = await apiIdentity(request);
     requireDrawings(actor);
-    const segments = (await context.params).path,
-      path = segments.join('/'),
-      key = request.headers.get('idempotency-key');
+    const key = request.headers.get('idempotency-key');
     if (request.method === 'POST' && path === 'uploads') {
       const kind = requireUpload(actor, new URL(request.url).searchParams.get('kind') || '');
       const declaredType = requireContentType(kind, request.headers.get('content-type'));

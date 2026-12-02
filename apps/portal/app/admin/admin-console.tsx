@@ -9,12 +9,16 @@ import {
   Select,
   TableSkeleton,
   Toast,
+  YoloBulkBar,
+  YoloConfirmDialog,
   useDebouncedValue,
+  useYoloMode,
 } from '@plant/ui';
-import { formatDate } from '@plant/contracts';
+import { formatDate, requiresTypedYoloConfirmation, type YoloImpactPreview } from '@plant/contracts';
 import {
   RELEASED_APP_IDS,
   adminGet,
+  adminYoloPost,
   computeAdminKpis,
   filterUsers,
   summarizeUserGrants,
@@ -28,6 +32,7 @@ import { ApplicationsPanel } from './applications-panel';
 import { AuditPanel } from './audit-panel';
 import { CreateUserSheet } from './create-user-sheet';
 import { UserDetailSheet } from './user-detail-sheet';
+import { YoloWorkbench } from './yolo-workbench';
 
 const STATUS_CHIPS: readonly { value: UserStatusFilter; label: string }[] = [
   { value: 'all', label: 'Semua' },
@@ -40,9 +45,11 @@ const STATUS_CHIPS: readonly { value: UserStatusFilter; label: string }[] = [
 
 export function AdminConsole({
   currentUserId,
+  canUseYolo,
   canManageApplications,
 }: {
   currentUserId: string;
+  canUseYolo: boolean;
   canManageApplications: boolean;
 }) {
   const [tab, setTab] = useState<AdminTab>('users');
@@ -64,12 +71,28 @@ export function AdminConsole({
   const [auditRefreshToken, setAuditRefreshToken] = useState(0);
   const [toast, setToast] = useState('');
 
+  const yolo = useYoloMode();
+  const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkPreview, setBulkPreview] = useState<YoloImpactPreview | null>(null);
+  const [bulkDeleteIds, setBulkDeleteIds] = useState<string[]>([]);
+  const [bulkError, setBulkError] = useState('');
+
+  useEffect(() => {
+    if (!yolo.active) setSelectedUserIds(new Set());
+  }, [yolo.active]);
+
   useEffect(() => {
     const param = new URLSearchParams(window.location.search).get('tab');
-    if (param === 'users' || param === 'applications' || param === 'audit') {
+    if (
+      param === 'users' ||
+      param === 'applications' ||
+      param === 'audit' ||
+      (param === 'yolo' && canUseYolo)
+    ) {
       setTab(param);
     }
-  }, []);
+  }, [canUseYolo]);
 
   const switchTab = useCallback((next: AdminTab) => {
     setTab(next);
@@ -256,6 +279,17 @@ export function AdminConsole({
         >
           Aktivitas audit
         </Button>
+        {canUseYolo && (
+          <Button
+            type="button"
+            className={tab === 'yolo' ? 'danger small yolo-accent-btn' : 'secondary small'}
+            aria-pressed={tab === 'yolo'}
+            onClick={() => switchTab('yolo')}
+          >
+            <Icon name="bolt" />
+            YOLO-MODE
+          </Button>
+        )}
       </div>
 
       {loadError && tab === 'users' && (
@@ -333,6 +367,72 @@ export function AdminConsole({
             </label>
           </div>
 
+          {yolo.active && (
+            <YoloBulkBar
+              selectedCount={selectedUserIds.size}
+              totalVisible={
+                filteredUsers.filter(
+                  (u) => !(u.id === currentUserId || (u.active && u.portalAdmin && activeAdminCount <= 1)),
+                ).length
+              }
+              busy={bulkBusy}
+              onSelectAll={() => {
+                const selectable = filteredUsers
+                  .filter(
+                    (u) => !(u.id === currentUserId || (u.active && u.portalAdmin && activeAdminCount <= 1)),
+                  )
+                  .map((u) => u.id);
+                setSelectedUserIds(new Set(selectable));
+              }}
+              onClear={() => setSelectedUserIds(new Set())}
+              extraActions={
+                selectedUserIds.size > 0 ? (
+                  <Button
+                    type="button"
+                    className="secondary small"
+                    busy={bulkBusy}
+                    onClick={async () => {
+                      setBulkBusy(true);
+                      try {
+                        const res = await adminYoloPost<{ revokedCount: number }>(
+                          'yolo/users/revoke-sessions',
+                          {
+                            ids: Array.from(selectedUserIds),
+                          },
+                        );
+                        setToast(`${res.revokedCount} sesi aktif dicabut.`);
+                        setSelectedUserIds(new Set());
+                      } catch (err) {
+                        setToast((err as Error).message);
+                      } finally {
+                        setBulkBusy(false);
+                      }
+                    }}
+                  >
+                    Cabut sesi ({selectedUserIds.size})
+                  </Button>
+                ) : undefined
+              }
+              onDelete={async () => {
+                const ids = Array.from(selectedUserIds);
+                if (!ids.length) return;
+                setBulkBusy(true);
+                setBulkError('');
+                try {
+                  const preview = await adminYoloPost<YoloImpactPreview>('yolo/users/preview-delete', {
+                    ids,
+                  });
+                  setBulkDeleteIds(ids);
+                  setBulkPreview(preview);
+                } catch (err) {
+                  setToast((err as Error).message);
+                } finally {
+                  setBulkBusy(false);
+                }
+              }}
+            />
+          )}
+
           <div className="admin-table" aria-busy={refreshing}>
             <div className="admin-table-head">
               <span>Pengguna</span>
@@ -342,7 +442,9 @@ export function AdminConsole({
 
             {filteredUsers.map((u) => {
               const grantPills = summarizeUserGrants(u, appStatusMap);
-              return (
+              const deleteBlocked =
+                u.id === currentUserId || (u.active && u.portalAdmin && activeAdminCount <= 1);
+              const rowBtn = (
                 <button
                   type="button"
                   key={u.id}
@@ -392,6 +494,25 @@ export function AdminConsole({
                     </span>
                   </span>
                 </button>
+              );
+              if (!yolo.active) return rowBtn;
+              return (
+                <div key={u.id} className="yolo-admin-row-wrap">
+                  <input
+                    type="checkbox"
+                    className="yolo-row-checkbox"
+                    aria-label={`Pilih ${u.name}`}
+                    disabled={deleteBlocked}
+                    checked={selectedUserIds.has(u.id)}
+                    onChange={(e) => {
+                      const next = new Set(selectedUserIds);
+                      if (e.target.checked) next.add(u.id);
+                      else next.delete(u.id);
+                      setSelectedUserIds(next);
+                    }}
+                  />
+                  {rowBtn}
+                </div>
               );
             })}
 
@@ -452,6 +573,40 @@ export function AdminConsole({
           refreshToken={auditRefreshToken}
         />
       )}
+
+      {tab === 'yolo' && canUseYolo && <YoloWorkbench onToast={(msg) => setToast(msg)} />}
+
+      <YoloConfirmDialog
+        open={!!bulkPreview}
+        onClose={() => !bulkBusy && setBulkPreview(null)}
+        onConfirm={async () => {
+          setBulkBusy(true);
+          setBulkError('');
+          try {
+            const res = await adminYoloPost<{ deletedCount: number }>('yolo/users/delete', {
+              ids: bulkDeleteIds,
+            });
+            setBulkPreview(null);
+            setSelectedUserIds(new Set());
+            await refreshAll();
+            setToast(`${res.deletedCount} pengguna dihapus permanen.`);
+          } catch (err) {
+            setBulkError((err as Error).message);
+          } finally {
+            setBulkBusy(false);
+          }
+        }}
+        busy={bulkBusy}
+        error={bulkError}
+        title={`Hapus ${bulkDeleteIds.length} pengguna permanen?`}
+        description={bulkPreview?.summary}
+        impacts={bulkPreview?.impacts}
+        warnings={bulkPreview?.warnings}
+        requireTyped={requiresTypedYoloConfirmation({
+          count: bulkDeleteIds.length,
+          heavyCascade: bulkPreview?.heavyCascade,
+        })}
+      />
 
       <CreateUserSheet
         open={createOpen}

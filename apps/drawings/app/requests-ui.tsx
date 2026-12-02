@@ -3,20 +3,28 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button,
   EmptyState,
+  Icon,
   Input,
   Select,
   TableSkeleton,
   Textarea,
+  Toast,
+  YoloBulkBar,
+  YoloConfirmDialog,
   useConfirmation,
   useDebouncedValue,
+  useYoloMode,
+  yoloFetch,
 } from '@plant/ui';
 import {
   requestStatusLabels,
   requestStatuses,
   requestStatusTone,
+  requiresTypedYoloConfirmation,
   type RequestDetail,
   type RequestListItem,
   type RequestScope,
+  type YoloImpactPreview,
 } from '@plant/contracts';
 import { formatWib, getJson, newKey, sendJson } from './client-api';
 import { ImageUpload } from './image-upload';
@@ -40,13 +48,24 @@ export function RequestBadge({ status }: { status: RequestListItem['status'] }) 
 
 /** Daftar Drawing Request sesuai cakupan role (PRD §4.6). */
 export function RequestList({ scopes }: { scopes: RequestScope[] }) {
+  const yolo = useYoloMode();
   const [scope, setScope] = useState<RequestScope>(scopes[scopes.length - 1]),
     [status, setStatus] = useState(''),
     [q, setQ] = useState(''),
     [items, setItems] = useState<RequestListItem[] | null>(null),
     [cursor, setCursor] = useState<string | null>(null),
     [error, setError] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [yoloBusy, setYoloBusy] = useState(false);
+  const [deletePreview, setDeletePreview] = useState<YoloImpactPreview | null>(null);
+  const [deleteIds, setDeleteIds] = useState<string[]>([]);
+  const [deleteError, setDeleteError] = useState('');
+  const [toast, setToast] = useState('');
+  const [reloadNonce, setReloadNonce] = useState(0);
   const query = useDebouncedValue(q, 250);
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [scope, yolo.active, reloadNonce]);
   const path = useCallback(
     (next: string | null) => {
       const p = new URLSearchParams({ scope });
@@ -68,7 +87,7 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
       })
       .catch((e) => !abort.signal.aborted && setError(e.message));
     return () => abort.abort();
-  }, [path]);
+  }, [path, reloadNonce]);
   return (
     <section className="panel drawing-library">
       <div className="library-head">
@@ -117,6 +136,36 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
           {error}
         </p>
       )}
+      {yolo.active && items && items.length > 0 && (
+        <YoloBulkBar
+          selectedCount={selectedIds.size}
+          totalVisible={items.length}
+          busy={yoloBusy}
+          onSelectAll={() => setSelectedIds(new Set(items.map((r) => r.id)))}
+          onClear={() => setSelectedIds(new Set())}
+          onDelete={async () => {
+            const ids = Array.from(selectedIds);
+            if (!ids.length) return;
+            setYoloBusy(true);
+            setDeleteError('');
+            try {
+              const preview = await yoloFetch<YoloImpactPreview>(
+                '/drawings/api/yolo/requests/preview-delete',
+                {
+                  method: 'POST',
+                  body: JSON.stringify({ ids }),
+                },
+              );
+              setDeleteIds(ids);
+              setDeletePreview(preview);
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setYoloBusy(false);
+            }
+          }}
+        />
+      )}
       {!items ? (
         <TableSkeleton />
       ) : !items.length ? (
@@ -129,6 +178,7 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
           <table className="drawing-table stack-table">
             <thead>
               <tr>
+                {yolo.active && <th scope="col">Pilih</th>}
                 <th scope="col">Nomor</th>
                 <th scope="col">HAC/SAC</th>
                 <th scope="col">Description</th>
@@ -141,6 +191,22 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
             <tbody>
               {items.map((r) => (
                 <tr key={r.id}>
+                  {yolo.active && (
+                    <td data-cell="select">
+                      <input
+                        type="checkbox"
+                        className="yolo-row-checkbox"
+                        aria-label={`Pilih ${r.number}`}
+                        checked={selectedIds.has(r.id)}
+                        onChange={(e) => {
+                          const nextSet = new Set(selectedIds);
+                          if (e.target.checked) nextSet.add(r.id);
+                          else nextSet.delete(r.id);
+                          setSelectedIds(nextSet);
+                        }}
+                      />
+                    </td>
+                  )}
                   <td data-cell="num">
                     <a className="code-text row-link" href={`/drawings/requests/${r.id}`}>
                       {r.number}
@@ -178,6 +244,39 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
           </Button>
         </div>
       )}
+      <YoloConfirmDialog
+        open={!!deletePreview}
+        onClose={() => !yoloBusy && setDeletePreview(null)}
+        onConfirm={async () => {
+          setYoloBusy(true);
+          setDeleteError('');
+          try {
+            const res = await yoloFetch<{ deletedCount: number }>('/drawings/api/yolo/requests/delete', {
+              method: 'POST',
+              body: JSON.stringify({ ids: deleteIds }),
+            });
+            setDeletePreview(null);
+            setSelectedIds(new Set());
+            setReloadNonce((v) => v + 1);
+            setToast(`${res.deletedCount} request dihapus permanen.`);
+          } catch (e) {
+            setDeleteError((e as Error).message);
+          } finally {
+            setYoloBusy(false);
+          }
+        }}
+        busy={yoloBusy}
+        error={deleteError}
+        title={`Hapus ${deleteIds.length} Drawing Request permanen?`}
+        description={deletePreview?.summary}
+        impacts={deletePreview?.impacts}
+        warnings={deletePreview?.warnings}
+        requireTyped={requiresTypedYoloConfirmation({
+          count: deleteIds.length,
+          heavyCascade: deletePreview?.heavyCascade,
+        })}
+      />
+      {toast && <Toast message={toast} onDismiss={() => setToast('')} />}
     </section>
   );
 }
@@ -298,12 +397,16 @@ type Person = { id: string; name: string; position: string };
 /** Detail request beserta aksi sesuai peran: batal, review/assign, jawaban Drafter. */
 export function RequestView({ request }: { request: RequestDetail }) {
   const confirm = useConfirmation();
+  const yolo = useYoloMode();
   const [note, setNote] = useState(''),
     [drafter, setDrafter] = useState(''),
     [people, setPeople] = useState<Person[]>([]),
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
     [key, setKey] = useState(newKey());
+  const [yoloBusy, setYoloBusy] = useState(false);
+  const [deletePreview, setDeletePreview] = useState<YoloImpactPreview | null>(null);
+  const [deleteError, setDeleteError] = useState('');
   useEffect(() => {
     if (!request.can.review) return;
     getJson<{ people: Person[] }>('people?for=drafter')
@@ -498,6 +601,70 @@ export function RequestView({ request }: { request: RequestDetail }) {
           </div>
         </section>
       )}
+      {yolo.active && (
+        <section className="yolo-danger-zone" aria-label="YOLO-MODE Request">
+          <div className="yolo-danger-zone-head">
+            <strong>YOLO-MODE Drawing Request</strong>
+            <span className="yolo-badge-pill">
+              <Icon name="bolt" />
+              YOLO
+            </span>
+          </div>
+          <div className="yolo-danger-actions">
+            <Button
+              type="button"
+              className="danger small"
+              disabled={yoloBusy}
+              onClick={async () => {
+                setYoloBusy(true);
+                setDeleteError('');
+                try {
+                  const preview = await yoloFetch<YoloImpactPreview>(
+                    '/drawings/api/yolo/requests/preview-delete',
+                    { method: 'POST', body: JSON.stringify({ ids: [request.id] }) },
+                  );
+                  setDeletePreview(preview);
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setYoloBusy(false);
+                }
+              }}
+            >
+              <Icon name="trash" />
+              Hapus Request permanen
+            </Button>
+          </div>
+        </section>
+      )}
+      <YoloConfirmDialog
+        open={!!deletePreview}
+        onClose={() => !yoloBusy && setDeletePreview(null)}
+        onConfirm={async () => {
+          setYoloBusy(true);
+          setDeleteError('');
+          try {
+            await yoloFetch('/drawings/api/yolo/requests/delete', {
+              method: 'POST',
+              body: JSON.stringify({ ids: [request.id] }),
+            });
+            location.assign('/drawings/requests');
+          } catch (e) {
+            setDeleteError((e as Error).message);
+            setYoloBusy(false);
+          }
+        }}
+        busy={yoloBusy}
+        error={deleteError}
+        title={`Hapus permanen ${request.number}?`}
+        description={deletePreview?.summary}
+        impacts={deletePreview?.impacts}
+        warnings={deletePreview?.warnings}
+        requireTyped={requiresTypedYoloConfirmation({
+          count: 1,
+          heavyCascade: deletePreview?.heavyCascade,
+        })}
+      />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { AppError, canConsume } from '@plant/contracts';
-import { apiIdentity, failure, verifyOrigin, readJson } from '@plant/server';
+import { apiIdentity, failure, verifyOrigin, readJson, requireYoloApi } from '@plant/server';
 import {
   listMaterials,
   listCategories,
@@ -22,9 +22,27 @@ import {
   searchMaterials,
   hecSuggestions,
   DocumentConflict,
+  yoloPreviewDeleteMaterials,
+  yoloDeleteMaterials,
+  yoloPreviewDeleteInventory,
+  yoloDeleteInventory,
+  yoloForceUpdateMaterial,
+  yoloPreviewDeleteDocuments,
+  yoloDeleteDocuments,
+  yoloPreviewDeleteMovements,
+  yoloDeleteMovements,
+  yoloOverrideBalance,
+  consumablesYoloUtilities,
+  consumablesYoloListTables,
+  consumablesYoloBrowseTable,
+  consumablesYoloUpdateTableRow,
+  consumablesYoloDeleteTableRows,
+  consumablesYoloRunUtility,
 } from '@plant/consumables-core';
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ path: string[] }> };
+const rawJson = (v: unknown, status = 200) =>
+  Response.json(v, { status, headers: { 'Cache-Control': 'no-store' } });
 const json = (v: unknown, status = 200) =>
   Response.json(
     JSON.parse(
@@ -36,11 +54,26 @@ const json = (v: unknown, status = 200) =>
   );
 export async function GET(request: Request, context: Context) {
   try {
-    const a = await apiIdentity(request);
-    if (!canConsume(a, 'read')) throw new AppError(403, 'Akses Consumable Room belum diberikan.');
     const path = (await context.params).path,
       p = new URL(request.url).searchParams,
       s = path.join('/');
+    if (path[0] === 'yolo') {
+      const a = await requireYoloApi(request, { requireHeader: false });
+      if (s === 'yolo/tables') return rawJson({ tables: await consumablesYoloListTables(a) });
+      if (s === 'yolo/utilities') return rawJson({ utilities: consumablesYoloUtilities });
+      if (path.length === 4 && path[1] === 'tables' && path[3] === 'rows') {
+        return rawJson(
+          await consumablesYoloBrowseTable(a, path[2], {
+            q: p.get('q') || '',
+            page: p.has('page') ? Number(p.get('page')) : 1,
+            pageSize: p.has('pageSize') ? Number(p.get('pageSize')) : 25,
+          }),
+        );
+      }
+      throw new AppError(404, 'Endpoint tidak ditemukan.');
+    }
+    const a = await apiIdentity(request);
+    if (!canConsume(a, 'read')) throw new AppError(403, 'Akses Consumable Room belum diberikan.');
     if (path[0] === 'locations')
       return json({ error: 'Pengelolaan lokasi tidak digunakan. R22 memakai satu stok.' }, 410);
     if ([...p.keys()].some((k) => /location/i.test(k)))
@@ -72,8 +105,49 @@ export async function GET(request: Request, context: Context) {
 async function mutate(request: Request, context: Context) {
   try {
     verifyOrigin(request);
-    const a = await apiIdentity(request),
-      path = (await context.params).path;
+    const path = (await context.params).path,
+      s = path.join('/');
+    if (path[0] === 'yolo') {
+      const a = await requireYoloApi(request, { requireHeader: true });
+      const body = await readJson(request, 65_536);
+      if (request.method === 'POST') {
+        if (s === 'yolo/materials/preview-delete')
+          return rawJson(await yoloPreviewDeleteMaterials(a, body.ids));
+        if (s === 'yolo/materials/delete') return rawJson(await yoloDeleteMaterials(a, body.ids));
+        if (s === 'yolo/inventory/preview-delete')
+          return rawJson(await yoloPreviewDeleteInventory(a, body.ids));
+        if (s === 'yolo/inventory/delete') return rawJson(await yoloDeleteInventory(a, body.ids));
+        if (s === 'yolo/inventory/override-balance') return rawJson(await yoloOverrideBalance(a, body));
+        if (s === 'yolo/documents/preview-delete')
+          return rawJson(await yoloPreviewDeleteDocuments(a, body.ids));
+        if (s === 'yolo/documents/delete')
+          return rawJson(
+            await yoloDeleteDocuments(a, body.ids, { forceClampZero: Boolean(body.forceClampZero) }),
+          );
+        if (s === 'yolo/movements/preview-delete')
+          return rawJson(await yoloPreviewDeleteMovements(a, body.ids));
+        if (s === 'yolo/movements/delete')
+          return rawJson(
+            await yoloDeleteMovements(a, body.ids, { forceClampZero: Boolean(body.forceClampZero) }),
+          );
+        if (path.length === 4 && path[1] === 'tables') {
+          if (path[3] === 'update')
+            return rawJson(
+              await consumablesYoloUpdateTableRow(a, path[2], { key: body.key, patch: body.patch }),
+            );
+          if (path[3] === 'delete')
+            return rawJson(await consumablesYoloDeleteTableRows(a, path[2], { keys: body.keys }));
+        }
+        if (path.length === 3 && path[1] === 'utilities') {
+          return rawJson(await consumablesYoloRunUtility(a, path[2]));
+        }
+      }
+      if (request.method === 'PATCH' && path.length === 3 && path[1] === 'materials') {
+        return rawJson(await yoloForceUpdateMaterial(a, path[2], body));
+      }
+      throw new AppError(404, 'Endpoint tidak ditemukan.');
+    }
+    const a = await apiIdentity(request);
     if (!canConsume(a, 'read')) throw new AppError(403, 'Akses Consumable Room belum diberikan.');
     if (request.method === 'POST' && path.length === 1 && ['issues', 'receipts'].includes(path[0]))
       return json({ error: 'Gunakan /consume-orders atau /picklist-receipts.' }, 410);

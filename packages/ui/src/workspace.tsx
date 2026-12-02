@@ -19,6 +19,7 @@ import { LogoutButton } from './logout';
 import { SidebarNavigation } from './sidebar-navigation';
 import { BrandLogo } from './brand';
 import { cartCount } from './r22-cart';
+import { YoloProvider, useYoloMode } from './yolo';
 
 type Activity = {
   id: string;
@@ -50,7 +51,20 @@ const batchLink = (item: Activity) =>
     : item.appId === 'consumables'
       ? `/consumables/history?document=${encodeURIComponent(item.id)}`
       : `/bag-filter/equipment/${item.equipmentCode.toLowerCase()}?batch=${encodeURIComponent(item.id)}`;
-export function Workspace({
+export function Workspace(props: {
+  identity: Identity;
+  active: 'portal' | 'bag-filter' | 'consumables' | 'drawings' | 'profile' | 'admin';
+  activePath?: string;
+  activeEquipment?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <YoloProvider eligible={!!props.identity.yoloAdmin}>
+      <WorkspaceInner {...props} />
+    </YoloProvider>
+  );
+}
+function WorkspaceInner({
   identity,
   active,
   activeEquipment,
@@ -63,6 +77,7 @@ export function Workspace({
   activeEquipment?: string;
   children: React.ReactNode;
 }) {
+  const yolo = useYoloMode();
   const [modifier, setModifier] = useState('Ctrl');
   useEffect(() => setModifier(/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'), []);
   const [collapsed, setCollapsed] = useState(false),
@@ -619,6 +634,38 @@ export function Workspace({
             </a> */}
           </div>
         </header>
+        {yolo.active && (
+          <div className="yolo-banner" role="status">
+            <span className="yolo-banner-text">
+              <span className="yolo-badge-pill">
+                <Icon name="bolt" />
+                YOLO AKTIF
+              </span>
+              <span>Hapus permanen dan edit paksa aktif pada sesi tab ini.</span>
+            </span>
+            <span className="yolo-banner-actions">
+              <a className="secondary small yolo-banner-btn" href="/admin?tab=yolo">
+                Buka Workbench
+              </a>
+              <button
+                type="button"
+                className="secondary small yolo-banner-btn"
+                onClick={() => yolo.setActive(false)}
+              >
+                Matikan
+              </button>
+            </span>
+          </div>
+        )}
+        {identity.yoloBypassedApps?.includes(active) && (
+          <div className="yolo-bypass-notice" role="status">
+            <Icon name="shield" />
+            <span>
+              Aplikasi ini sedang nonaktif atau di luar grant reguler — diakses melalui bypass{' '}
+              <span className="code-text">YOLO_ADMIN_EMAILS</span>.
+            </span>
+          </div>
+        )}
         <main className="page-content">{children}</main>
         <footer className="footer">
           <span>TQ-CMMS</span>
@@ -782,6 +829,25 @@ export function Workspace({
           <Icon name="settings" />
           Ganti password
         </a>
+        {yolo.eligible && (
+          <>
+            <a href="/admin?tab=yolo" className="menu-item">
+              <Icon name="database" />
+              YOLO Workbench
+            </a>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                yolo.toggle();
+                setAccount(false);
+              }}
+            >
+              <Icon name="bolt" />
+              {yolo.active ? 'Matikan YOLO-MODE' : 'Aktifkan YOLO-MODE'}
+            </button>
+          </>
+        )}
         <LogoutButton />
       </Overlay>
     </div>

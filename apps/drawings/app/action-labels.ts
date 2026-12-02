@@ -18,4 +18,12 @@ export const actionLabels: Record<string, string> = {
   'revision.approval_plan_changed': 'Mengganti approver',
   'revision.created': 'Membuat revisi baru',
   'revision.cancelled': 'Membatalkan revisi',
+  'yolo.drawing.deleted': 'Hapus drawing permanen (YOLO)',
+  'yolo.drawing.force_updated': 'Edit paksa drawing (YOLO)',
+  'yolo.revision.deleted': 'Hapus revisi permanen (YOLO)',
+  'yolo.request.deleted': 'Hapus request permanen (YOLO)',
+  'yolo.discipline.deleted': 'Hapus master Discipline (YOLO)',
+  'yolo.files.purged': 'Purge file storage (YOLO)',
+  'yolo.table.updated': 'Edit baris Workbench (YOLO)',
+  'yolo.table.deleted': 'Hapus baris Workbench (YOLO)',
 };

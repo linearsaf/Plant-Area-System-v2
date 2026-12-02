@@ -1,8 +1,9 @@
 import { sql } from 'drizzle-orm';
 import { AppError, canDraw, type Identity } from '@plant/contracts';
 import { getDrawingsDb } from './database';
-export { getDrawingsDb, closeDrawingsDb } from './database';
+export { getDrawingsDb, getDrawingsPool, closeDrawingsDb } from './database';
 export * as drawingsSchema from './schema';
+export * from './yolo';
 export {
   maxPdfBytes,
   pdfCompressionEnabled,
