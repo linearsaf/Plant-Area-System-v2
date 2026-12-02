@@ -1,7 +1,9 @@
 # Graph Report - plant-area-system  (2026-12-02)
 
 ## Corpus Check
-- cluster-only mode — file stats not available
+- 391 files · ~312,018 words
+- Verdict: corpus is large enough that graph structure adds value.
+- Unclassified: 37 file(s) not represented in the graph (top: (none) 12, .css 12, .conf 4)
 
 ## Summary
 - 2865 nodes · 8046 edges · 165 communities (118 shown, 47 thin omitted)
@@ -9,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f0c89053`
+- Built from commit: `6ad653cc`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -159,8 +161,8 @@
 3. `Identity` - 65 edges
 4. `Button()` - 58 edges
 5. `Icon()` - 58 edges
-6. `BagMonitor()` - 51 edges
-7. `Overlay()` - 51 edges
+6. `Overlay()` - 51 edges
+7. `BagMonitor()` - 51 edges
 8. `decimalUnits()` - 43 edges
 9. `db()` - 43 edges
 10. `Input()` - 41 edges
@@ -316,8 +318,8 @@ Cohesion: 0.11
 Nodes (15): dynamic, POST(), dynamic, GET(), buildAuth(), getAuth(), publicOrigin(), cache (+7 more)
 
 ### Community 30 - "consumables.spec.ts"
-Cohesion: 0.08
-Nodes (12): authSchema, canManageApplicationStatus(), parseApplicationStatusAdmins(), @playwright/test, admin, materials, post(), roleUsers (+4 more)
+Cohesion: 0.06
+Nodes (16): authSchema, equipmentCodes, @playwright/test, admin, materials, post(), roleUsers, save() (+8 more)
 
 ### Community 31 - "environment"
 Cohesion: 0.15
@@ -360,8 +362,8 @@ Cohesion: 0.10
 Nodes (24): dependencies, next@16.4.6, @plant/consumables-core@workspace:*, @plant/contracts@workspace:*, @plant/server@workspace:*, @plant/ui@workspace:*, react@19.3.1, react-dom@19.3.1 (+16 more)
 
 ### Community 41 - "insights.ts"
-Cohesion: 0.16
-Nodes (25): dynamic, GET(), 1. Temuan dari screenshot dan source, 2. Tata letak baru, 4. Perubahan API (aditif), 6. Urutan pengerjaan (satu PR, commit bertahap), 7. Validasi, 8. Di luar cakupan (+17 more)
+Cohesion: 0.19
+Nodes (23): dynamic, GET(), 1. Temuan dari screenshot dan source, 2. Tata letak baru, 4. Perubahan API (aditif), 6. Urutan pengerjaan (satu PR, commit bertahap), 7. Validasi, 8. Di luar cakupan (+15 more)
 
 ### Community 42 - "unit/drawings-files.test.ts"
 Cohesion: 0.15
@@ -400,8 +402,8 @@ Cohesion: 0.10
 Nodes (27): R22 Work Area Stock and Loans API, Audit baseline Plant Area System, Legacy Vinext Cloudflare D1 export, Consumable Room v1.1 R22, Fixed point atomic stock documents, Picklist K3 auto enrollment, Shared Pool Umum R22, Multi-Area Stock and Cross-Area Borrowing (+19 more)
 
 ### Community 51 - "auth-core/src/index.ts"
-Cohesion: 0.08
-Nodes (50): Context, dynamic, GET(), POST(), getAuthDb(), appDirectory(), auditEntry(), authAudit() (+42 more)
+Cohesion: 0.11
+Nodes (44): Context, dynamic, GET(), POST(), getAuthDb(), appDirectory(), auditEntry(), authAudit() (+36 more)
 
 ### Community 52 - "Overlay"
 Cohesion: 0.11
@@ -500,8 +502,8 @@ Cohesion: 0.08
 Nodes (14): verifier, args, [full, compact], outputs, revision, root, sources, extra (+6 more)
 
 ### Community 76 - "contracts/src/index.ts"
-Cohesion: 0.07
-Nodes (36): canonicalReplacement(), applicationStatusAdminEmails, bagAgeIntervalDays, BagGrant, bagRoles, cancellationSchema, defaultApplicationStatusAdminEmails, equipment (+28 more)
+Cohesion: 0.06
+Nodes (40): canonicalReplacement(), applicationStatusAdminEmails, bagAgeIntervalDays, BagAgeLoad, BagGrant, bagRoles, bagWarningDays, cancellationSchema (+32 more)
 
 ### Community 77 - "PRD Plant Area System v2"
 Cohesion: 0.15
@@ -684,7 +686,7 @@ Nodes (5): 1. Agy dan workspace, 2. Izin, 3. Timer health read-only, 4. Catat di
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `AppError` connect `AppError` to `bag-core/src/index.ts`, `consumables/app/api/[...path]/route.ts`, `documents.ts`, `drawings-core/src/drawings.ts`, `consumables-core/src/index.ts`, `drawings-workflow.ts`, `integration/consumables.test.ts`, `drawings-core/src/support.ts`, `drawings-core/src/index.ts`, `requests.ts`, `integration/drawings-files.test.ts`, `FsStorage`, `server/src/index.ts`, `drawings-import-legacy.ts`, `platform.test.ts`, `integration/drawings-workflow.test.ts`, `files.ts`, `insights.ts`, `unit/drawings-files.test.ts`, `canDraw`, `order-cart.tsx`, `auth-core/src/index.ts`, `library.tsx`, `contracts/src/index.ts`, `r22-manual-import.ts`, `images.ts`, `Panduan agen untuk Plant Area System v2`, `Q: `packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?`?**
-  _High betweenness centrality (0.100) - this node is a cross-community bridge._
+  _High betweenness centrality (0.096) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `AppError` (e.g. with `Cakupan graph proyek` and `15.2 Bacaan wajib sebelum menulis kode`) actually correct?**
   _`AppError` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-4180`, `RFC-5987`, `../../tsconfig.json` to the rest of the system?**
@@ -692,7 +694,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Button` be split into smaller, more focused modules?**
   _Cohesion score 0.07140758154569497 - nodes in this community are weakly interconnected._
 - **Why does `Identity` connect `contracts/src/index.ts` to `Icon`, `bag-core/src/index.ts`, `index.tsx`, `consumables/app/api/[...path]/route.ts`, `documents.ts`, `drawings-core/src/drawings.ts`, `consumables-core/src/index.ts`, `integration/consumables.test.ts`, `drawings-core/src/support.ts`, `drawings-core/src/index.ts`, `requests.ts`, `integration/drawings-files.test.ts`, `bag-bulk-selection.spec.ts`, `order-cart.tsx`, `server/src/index.ts`, `drawings-import-legacy.ts`, `drawings.spec.ts`, `platform.test.ts`, `consumables.spec.ts`, `integration/drawings-workflow.test.ts`, `files.ts`, `AppError`, `insights.ts`, `unit/drawings-files.test.ts`, `canDraw`, `order-cart.tsx`, `auth-core/src/index.ts`, `Overlay`, `test-gateway-recovery.ts`, `stock-summary.tsx`, `portal-app-card.tsx`, `Workspace`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+  _High betweenness centrality (0.037) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._

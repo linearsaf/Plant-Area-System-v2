@@ -1728,9 +1728,9 @@
     "semantic_hash": "d720e1491dcf52a425c58895cc202f22"
   },
   "packages/ui/src/overlay.tsx": {
-    "mtime": 1796149362.3449435,
-    "seen": 1796149550.6964881,
-    "ast_hash": "827594162d0a0b53e3c4e8232f65c4cf",
+    "mtime": 1796169529.6615987,
+    "seen": 1796169762.2939582,
+    "ast_hash": "9d1ac4e995fcc87eaaa7c686af373225",
     "semantic_hash": ""
   },
   "packages/ui/src/portal-app-card.tsx": {
@@ -2052,9 +2052,9 @@
     "semantic_hash": ""
   },
   "tests/e2e/ui-interactions.spec.ts": {
-    "mtime": 1796124436.6940405,
-    "seen": 1796124502.352919,
-    "ast_hash": "67e63169f77d1bc4f72128c6eaec3083",
+    "mtime": 1796169548.603502,
+    "seen": 1796169762.2976084,
+    "ast_hash": "35ed46ae9ad0e80c460c979176c46c83",
     "semantic_hash": ""
   },
   "tests/integration/bag-age-scale.test.ts": {
