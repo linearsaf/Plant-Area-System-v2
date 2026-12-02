@@ -76,6 +76,21 @@ async function login(page: Page, person: Person, theme: 'light' | 'dark' = 'ligh
   // navigation as page errors, which watchCsp would count as violations.
   await page.waitForLoadState('networkidle');
 }
+/** True when any two toolbar controls overlap (1 px tolerance). */
+function toolbarOverlaps(page: Page) {
+  return page.evaluate(() => {
+    const r = [...document.querySelectorAll('.pdf-toolbar :is(button, input, select, a)')].map((e) =>
+      e.getBoundingClientRect(),
+    );
+    return r.some((a, i) =>
+      r
+        .slice(i + 1)
+        .some(
+          (b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1,
+        ),
+    );
+  });
+}
 function watchCsp(page: Page) {
   const violations: string[] = [];
   page.on(
@@ -406,7 +421,12 @@ for (const [width, theme] of [
       .first()
       .click();
     await expect(page.locator('.pdfViewer .page canvas').first()).toBeVisible({ timeout: 30000 });
+    // Desktop (fine pointer) keeps PDF.js at every width; the tile viewer is for touch phones only.
+    await expect(page.locator('[data-viewer-mode="tile"]')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Download' })).toBeVisible();
+    // Open in new tab sits in the main toolbar row, not behind an overflow menu.
+    await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Aksi file lain' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Jejak aktivitas' })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
     // pdfjs global `.sidebar` / `:root` rules must not leak into the shell.
@@ -416,23 +436,110 @@ for (const [width, theme] of [
         'sticky',
       );
     // Toolbar controls never overlap each other.
-    expect(
-      await page.evaluate(() => {
-        const r = [...document.querySelectorAll('.pdf-toolbar :is(button, input, select, a)')].map((e) =>
-          e.getBoundingClientRect(),
-        );
-        return r.some((a, i) =>
-          r
-            .slice(i + 1)
-            .some(
-              (b) =>
-                a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1,
-            ),
-        );
-      }),
-    ).toBe(false);
+    expect(await toolbarOverlaps(page)).toBe(false);
     expect(violations).toEqual([]);
   });
+
+test.describe('mobile touch', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+  });
+  test('UI mobile touch: server-side tile viewer with previews, zoom tiles and a one-row toolbar', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName === 'firefox', 'isMobile is not supported in Firefox.');
+    const violations = watchCsp(page);
+    await login(page, people.viewer!, 'dark');
+    await page.goto(`/drawings/library/${released.id}`);
+    const frame = page.locator('.pdf-frame[data-viewer-mode="tile"]');
+    await expect(frame).toBeVisible({ timeout: 30000 });
+    await expect(page.locator('.pdfViewer')).toHaveCount(0);
+    const preview = frame.locator('img.tile-preview').first();
+    await expect(preview).toBeVisible({ timeout: 30000 });
+    await expect
+      .poll(() => preview.evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)))
+      .toBeGreaterThan(0);
+    await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
+    expect(await toolbarOverlaps(page)).toBe(false);
+    // Double-tap zooms to 2.75x; the sharper level arrives as 512 px WebP tiles over the preview.
+    const tile = page.waitForResponse((r) => /\/pages\/1\/tile\?z=\d&x=\d+&y=\d+$/.test(r.url()));
+    const box = (await frame.locator('.tile-page').first().boundingBox())!;
+    const point = { x: box.x + box.width / 2, y: box.y + Math.min(box.height, 400) / 2 };
+    await page.touchscreen.tap(point.x, point.y);
+    await page.waitForTimeout(80);
+    await page.touchscreen.tap(point.x, point.y);
+    const response = await tile;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toBe('image/webp');
+    expect(response.headers()['cache-control']).toBe('private, no-cache, no-transform');
+    await expect(frame.locator('img.tile-cell').first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    expect(await toolbarOverlaps(page)).toBe(false);
+    // Fullscreen floats the bar over the sheet; a lone tap hides it and the next lone tap brings it back.
+    await page.getByRole('button', { name: 'Layar penuh', exact: true }).tap();
+    await expect(frame).toHaveClass(/is-(pseudo-)?fullscreen/);
+    await expect(frame.locator('.pdf-toolbar')).toHaveCSS('position', 'absolute');
+    const sheet = (await frame.locator('.tile-stage-scroll').boundingBox())!;
+    await page.touchscreen.tap(sheet.x + sheet.width / 2, sheet.y + sheet.height / 3);
+    await expect(frame).toHaveAttribute('data-chrome', 'hidden');
+    await page.touchscreen.tap(sheet.x + sheet.width / 2, sheet.y + sheet.height / 3);
+    await expect(frame).not.toHaveAttribute('data-chrome');
+    expect(violations).toEqual([]);
+  });
+});
+
+test('tile endpoints check permission before the renderer and validate their parameters', async () => {
+  const { viewer, outsider } = people as Required<typeof people>;
+  const base = `/drawings/api/revisions/${released.revisionId}/pages`;
+  const pages = await viewer.api.get(base);
+  expect(pages.status(), await pages.text()).toBe(200);
+  const meta = await pages.json();
+  expect(meta.pageCount).toBe(1);
+  expect(meta.pages[0].levels).toHaveLength(4);
+  expect(pages.headers()['cache-control']).toBe('private, no-cache, no-transform');
+  const etag = pages.headers()['etag']!;
+  expect((await viewer.api.get(base, { headers: { 'If-None-Match': etag } })).status()).toBe(304);
+  expect((await outsider.api.get(base, { headers: { 'If-None-Match': etag } })).status()).toBe(403);
+  const preview = await viewer.api.get(`${base}/1/preview`);
+  expect(preview.status()).toBe(200);
+  expect(preview.headers()['content-type']).toBe('image/webp');
+  expect(
+    Buffer.from(await preview.body())
+      .subarray(8, 12)
+      .toString('latin1'),
+  ).toBe('WEBP');
+  expect((await viewer.api.get(`${base}/0/preview`)).status()).toBe(400);
+  expect((await viewer.api.get(`${base}/1/tile?z=9&x=0&y=0`)).status()).toBe(400);
+  expect((await viewer.api.get(`${base}/1/tile?z=0&x=200&y=0`)).status()).toBe(400);
+});
+
+test('UI desktop: the floating toolbar fades when idle, also after a toolbar click, and returns on mouse move', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(page, people.viewer!);
+  await page.goto(`/drawings/library/${released.id}`);
+  await expect(page.locator('.pdfViewer .page canvas').first()).toBeVisible({ timeout: 30000 });
+  const frame = page.locator('.pdf-frame'),
+    stage = (await page.locator('.pdf-stage').boundingBox())!;
+  // Playwright clicks do not move the mouse first: wake a bar that may already have faded.
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + 100);
+  await expect(frame).not.toHaveAttribute('data-toolbar-idle');
+  // A mouse click leaves plain (not keyboard) focus on the button; that must not pin the bar.
+  await page.getByRole('button', { name: 'Putar 90 derajat' }).click();
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + 100, { steps: 5 });
+  await expect(frame).toHaveAttribute('data-toolbar-idle', '', { timeout: 6000 });
+  // Any movement over the drawing brings it back.
+  await page.mouse.move(stage.x + stage.width / 2 + 20, stage.y + 120);
+  await expect(frame).not.toHaveAttribute('data-toolbar-idle');
+  await expect(page.locator('.pdf-toolbar')).toHaveCSS('opacity', '1');
+});
 
 test('UI: leader review room and approver tasks badge', async ({ page }) => {
   const { drafter, leader, admin } = people as Required<typeof people>;

@@ -18,3 +18,5 @@ tmp
 infra/certs
 ref-client
 Handover
+# Rust sidecar: built from its own context (services/drawings-renderer).
+services

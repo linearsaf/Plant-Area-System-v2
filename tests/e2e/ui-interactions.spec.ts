@@ -220,6 +220,46 @@ for (const width of [1440, 390])
     expect(failures).toEqual([]);
   });
 
+test('mobile top bar hides while scrolling down and returns on scroll up, also after the menu was used', async ({
+  page,
+}) => {
+  await start(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const bar = page.locator('.topbar'),
+    menu = page.getByRole('button', { name: 'Buka navigasi', exact: true });
+  await expect(menu).toBeVisible();
+  // A tall page whatever the seed data holds.
+  await page.evaluate(() => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '3000px';
+    document.querySelector('.page-content')!.append(spacer);
+  });
+  // Closing the drawer by pointer hands focus back to the menu button; that must not pin the bar.
+  await menu.click();
+  const drawer = page.getByRole('dialog', { name: 'Navigasi', exact: true });
+  // A click on the ::backdrop targets the dialog; Playwright waits for the slide-in to settle.
+  await drawer.click({ position: { x: (await drawer.boundingBox())!.width + 40, y: 600 } });
+  await expect(drawer).toBeHidden();
+  await expect(menu).toBeFocused();
+  const scroll = async (dy: number, steps: number) => {
+    await page.mouse.move(200, 500);
+    for (let i = 0; i < steps; i++) {
+      await page.mouse.wheel(0, dy / steps);
+      await page.waitForTimeout(30);
+    }
+    // Let the rAF-batched scroll handler run before asserting a state that must not change.
+    await page.waitForTimeout(150);
+  };
+  await scroll(600, 10);
+  await expect(bar).toHaveAttribute('data-hidden', '');
+  // A small jitter upward is ignored; a deliberate upward scroll brings the bar back.
+  await scroll(-4, 1);
+  await expect(bar).toHaveAttribute('data-hidden', '');
+  await scroll(-40, 2);
+  await expect(bar).not.toHaveAttribute('data-hidden');
+});
+
 test('nested manufacturer menu dismisses without closing or losing the replacement draft', async ({
   page,
 }) => {

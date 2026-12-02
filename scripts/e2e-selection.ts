@@ -13,7 +13,7 @@ export type Area = 'bag-filter' | 'consumables' | 'drawings';
 const areaPaths: Record<Area, RegExp[]> = {
   'bag-filter': [/^apps\/bag-filter\//, /^packages\/bag-core\//],
   consumables: [/^apps\/consumables\//, /^packages\/consumables-core\//],
-  drawings: [/^apps\/drawings\//, /^packages\/drawings-core\//],
+  drawings: [/^apps\/drawings\//, /^packages\/drawings-core\//, /^services\/drawings-renderer\//],
 };
 
 /** Paths that cannot change what a browser sees. Unit and integration tests still run for them. */

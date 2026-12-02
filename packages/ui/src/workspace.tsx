@@ -99,7 +99,8 @@ function WorkspaceInner({
     notificationButton = useRef<HTMLButtonElement>(null),
     accountButton = useRef<HTMLButtonElement>(null),
     commandInput = useRef<HTMLInputElement>(null),
-    list = useRef<HTMLDivElement>(null);
+    list = useRef<HTMLDivElement>(null),
+    topbar = useRef<HTMLElement>(null);
   const grant = identity.grants.find((g) => g.appId === 'bag-filter');
   const stockGrant = canConsume(identity, 'read');
   const [cartCounts, setCartCounts] = useState<Record<string, number>>({});
@@ -258,6 +259,38 @@ function WorkspaceInner({
     },
     [flipSidebar],
   );
+  // Phones: the top bar slides away while reading down and returns on any upward scroll, as in Safari.
+  useEffect(() => {
+    const bar = topbar.current;
+    if (!mobile || !bar) return;
+    let last = scrollY,
+      travel = 0,
+      frame = 0;
+    const setHidden = (hidden: boolean) => bar.toggleAttribute('data-hidden', hidden);
+    const update = () => {
+      frame = 0;
+      // Clamp so iOS rubber-band overscroll at either end never reads as a direction change.
+      const y = Math.min(Math.max(scrollY, 0), document.documentElement.scrollHeight - innerHeight),
+        dy = y - last;
+      last = y;
+      travel = Math.sign(dy) === Math.sign(travel) ? travel + dy : dy;
+      if (y <= bar.offsetHeight || bar.querySelector(':focus-visible')) setHidden(false);
+      else if (travel > 24) setHidden(true);
+      else if (travel < -8) setHidden(false);
+    };
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(update);
+    };
+    const show = () => setHidden(false);
+    addEventListener('scroll', onScroll, { passive: true });
+    bar.addEventListener('focusin', show);
+    return () => {
+      removeEventListener('scroll', onScroll);
+      bar.removeEventListener('focusin', show);
+      cancelAnimationFrame(frame);
+      setHidden(false);
+    };
+  }, [mobile]);
   useEffect(() => {
     const media = matchMedia('(max-width: 767px)'),
       tablet = matchMedia('(max-width: 1279px)');
@@ -537,7 +570,7 @@ function WorkspaceInner({
         </Overlay>
       )}
       <div className="workspace">
-        <header className="topbar">
+        <header ref={topbar} className="topbar">
           <button
             type="button"
             className="icon-button mobile-menu"

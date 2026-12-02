@@ -3,10 +3,11 @@
 // (PDFViewer, EventBus, PDFLinkService), mengikuti contoh simpleviewer.
 import 'pdfjs-dist/web/pdf_viewer.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Icon, Overlay } from '@plant/ui';
+import { Icon } from '@plant/ui';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import type { EventBus, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import { detectPdfViewerProfile, shouldPruneCachedPage } from './pdf-viewer-profile';
+import { PdfToolbar, useViewerFullscreen } from './pdf-toolbar';
 
 export type PdfViewerProps = {
   /** Endpoint file same-origin yang mendukung Range. */
@@ -62,10 +63,6 @@ function describe(error: unknown): Failure {
   return { title: 'PDF belum dapat dibuka', detail: 'Periksa koneksi lalu coba lagi.' };
 }
 const clampScale = (value: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
-// Not in lib.dom yet; Chromium on Android supports it while an element is fullscreen.
-type LockableOrientation = ScreenOrientation & { lock?: (orientation: 'landscape') => Promise<void> };
-const orientation = () =>
-  typeof screen === 'undefined' ? undefined : (screen.orientation as LockableOrientation | undefined);
 
 export default function PdfViewerCore({
   url,
@@ -85,17 +82,14 @@ export default function PdfViewerCore({
     [failure, setFailure] = useState<Failure | null>(null),
     [ready, setReady] = useState(false),
     [page, setPage] = useState(1),
-    [pageInput, setPageInput] = useState('1'),
     [pages, setPages] = useState(0),
     [scale, setScale] = useState(1),
     [preset, setPreset] = useState('auto'),
-    [nativeFullscreen, setNativeFullscreen] = useState(false),
-    // iPhone Safari has no element fullscreen: the frame covers the viewport instead.
-    [pseudoFullscreen, setPseudoFullscreen] = useState(false),
-    [panning, setPanning] = useState(true),
-    [moreOpen, setMoreOpen] = useState(false);
-  const moreButton = useRef<HTMLButtonElement>(null);
-  const fullscreen = nativeFullscreen || pseudoFullscreen;
+    [panning, setPanning] = useState(true);
+  const { fullscreen, pseudoFullscreen, toggleFullscreen } = useViewerFullscreen(frame, () => {
+    const viewport = viewer.current?.getPageView(page - 1)?.viewport;
+    return !!viewport && viewport.width > viewport.height;
+  });
 
   useEffect(() => {
     if (!url) return;
@@ -223,7 +217,6 @@ export default function PdfViewerCore({
       });
       bus.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => {
         setPage(pageNumber);
-        setPageInput(String(pageNumber));
       });
       bus.on('pagerender', () => {
         clearIdleTimer();
@@ -358,52 +351,6 @@ export default function PdfViewerCore({
   const rotate = () => {
     if (viewer.current) viewer.current.pagesRotation = (viewer.current.pagesRotation + 90) % 360;
   };
-  // Drawings are mostly landscape sheets: on a phone, fullscreen turns the screen sideways.
-  const lockLandscape = async () => {
-    const viewport = viewer.current?.getPageView(page - 1)?.viewport;
-    if (!viewport || viewport.width <= viewport.height || !matchMedia('(pointer: coarse)').matches) return;
-    try {
-      await orientation()?.lock?.('landscape');
-    } catch {}
-  };
-  const toggleFullscreen = async () => {
-    if (pseudoFullscreen) return setPseudoFullscreen(false);
-    try {
-      if (document.fullscreenElement) return await document.exitFullscreen();
-      if (document.fullscreenEnabled && frame.current?.requestFullscreen) {
-        await frame.current.requestFullscreen({ navigationUI: 'hide' });
-        return await lockLandscape();
-      }
-    } catch {}
-    setPseudoFullscreen(true);
-  };
-  useEffect(() => {
-    const update = () => {
-      const active = document.fullscreenElement === frame.current;
-      setNativeFullscreen(active);
-      if (!active)
-        try {
-          orientation()?.unlock();
-        } catch {}
-    };
-    document.addEventListener('fullscreenchange', update);
-    return () => document.removeEventListener('fullscreenchange', update);
-  }, []);
-  useEffect(() => {
-    if (!pseudoFullscreen) return;
-    const root = document.documentElement,
-      previous = root.style.overflow;
-    root.style.overflow = 'hidden';
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPseudoFullscreen(false);
-    };
-    document.addEventListener('keydown', escape);
-    return () => {
-      root.style.overflow = previous;
-      document.removeEventListener('keydown', escape);
-    };
-  }, [pseudoFullscreen]);
-
   // Keep preset zoom (auto / fit) correct when the container changes size (layout, rotation, fullscreen).
   const presetRef = useRef(preset);
   presetRef.current = preset;
@@ -545,89 +492,57 @@ export default function PdfViewerCore({
       style={height ? ({ '--pdf-height': height } as React.CSSProperties) : undefined}
       onKeyDown={keyDown}
     >
-      <div className="pdf-toolbar" role="toolbar" aria-label={`Kontrol viewer ${title}`}>
-        <div className="pdf-toolbar-group pdf-nav">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Halaman sebelumnya"
-            title="Halaman sebelumnya (PageUp)"
-            disabled={!ready || page <= 1}
-            onClick={() => goTo(page - 1)}
-          >
-            <Icon name="chevron" style={{ transform: 'rotate(-90deg)' }} />
-          </button>
-          <label className="pdf-page">
-            <span className="sr-only">Nomor halaman</span>
-            <input
-              inputMode="numeric"
-              aria-label="Nomor halaman"
-              value={pageInput}
+      <PdfToolbar
+        title={title}
+        ready={ready}
+        page={page}
+        pages={pages}
+        onGoTo={goTo}
+        onRotate={rotate}
+        url={url}
+        downloadUrl={downloadUrl}
+        printUrl={printUrl}
+        fullscreen={fullscreen}
+        onToggleFullscreen={toggleFullscreen}
+        zoomControls={
+          <>
+            <button
+              type="button"
+              className="icon-button pdf-pointer-only"
+              aria-label="Perkecil"
+              title="Perkecil (−)"
+              disabled={!ready || scale <= MIN_SCALE}
+              onClick={() => zoom(-1)}
+            >
+              <Icon name="minus" />
+            </button>
+            <select
+              aria-label="Zoom"
+              className="pdf-zoom pdf-pointer-only"
+              value={preset}
               disabled={!ready}
-              onChange={(e) => setPageInput(e.target.value.replace(/\D/g, ''))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') goTo(Number(pageInput) || page);
-              }}
-              onBlur={() => setPageInput(String(page))}
-            />
-            <span aria-live="polite">/ {pages || '–'}</span>
-          </label>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Halaman berikutnya"
-            title="Halaman berikutnya (PageDown)"
-            disabled={!ready || page >= pages}
-            onClick={() => goTo(page + 1)}
-          >
-            <Icon name="chevron" style={{ transform: 'rotate(90deg)' }} />
-          </button>
-        </div>
-        <div className="pdf-toolbar-group pdf-tools">
-          <button
-            type="button"
-            className="icon-button pdf-pointer-only"
-            aria-label="Perkecil"
-            title="Perkecil (−)"
-            disabled={!ready || scale <= MIN_SCALE}
-            onClick={() => zoom(-1)}
-          >
-            <Icon name="minus" />
-          </button>
-          <select
-            aria-label="Zoom"
-            className="pdf-zoom pdf-pointer-only"
-            value={preset}
-            disabled={!ready}
-            onChange={(e) => setZoom(e.target.value)}
-          >
-            {!preset && <option value="">{percent}%</option>}
-            {presets.map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="icon-button pdf-pointer-only"
-            aria-label="Perbesar"
-            title="Perbesar (+)"
-            disabled={!ready || scale >= MAX_SCALE}
-            onClick={() => zoom(1)}
-          >
-            <Icon name="plus" />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Putar 90 derajat"
-            title="Putar 90 derajat"
-            disabled={!ready}
-            onClick={rotate}
-          >
-            <Icon name="rotate" />
-          </button>
+              onChange={(e) => setZoom(e.target.value)}
+            >
+              {!preset && <option value="">{percent}%</option>}
+              {presets.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="icon-button pdf-pointer-only"
+              aria-label="Perbesar"
+              title="Perbesar (+)"
+              disabled={!ready || scale >= MAX_SCALE}
+              onClick={() => zoom(1)}
+            >
+              <Icon name="plus" />
+            </button>
+          </>
+        }
+        panControl={
           <button
             type="button"
             className="icon-button pdf-pointer-only"
@@ -639,101 +554,8 @@ export default function PdfViewerCore({
           >
             <Icon name="move" />
           </button>
-        </div>
-        <div className="pdf-toolbar-group pdf-actions">
-          {url && (
-            <a
-              className="icon-button pdf-wide-only"
-              href={url}
-              target="_blank"
-              rel="noopener"
-              aria-label="Buka di tab baru"
-              title="Buka di tab baru"
-            >
-              <Icon name="external" />
-            </a>
-          )}
-          {printUrl && (
-            <a
-              className="icon-button pdf-wide-only"
-              href={printUrl}
-              target="_blank"
-              rel="noopener"
-              aria-label="Print"
-              title="Print"
-            >
-              <Icon name="print" />
-            </a>
-          )}
-          {downloadUrl && (
-            <a className="icon-button" href={downloadUrl} aria-label="Download" title="Download">
-              <Icon name="download" />
-            </a>
-          )}
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
-            title={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
-            onClick={() => void toggleFullscreen()}
-          >
-            <Icon name={fullscreen ? 'shrink' : 'expand'} />
-          </button>
-          {/* Narrow viewers: rarely used file actions sit behind one button so the toolbar stays one row. */}
-          {url && (
-            <>
-              <button
-                ref={moreButton}
-                type="button"
-                className="icon-button pdf-narrow-only"
-                aria-label="Aksi file lain"
-                aria-haspopup="menu"
-                aria-expanded={moreOpen}
-                title="Aksi file lain"
-                onClick={() => setMoreOpen(true)}
-              >
-                <Icon name="more" strokeWidth={3} />
-              </button>
-              <Overlay
-                open={moreOpen}
-                onClose={() => setMoreOpen(false)}
-                title="Aksi file lain"
-                kind="menu"
-                placement="bottom-end"
-                anchor={moreButton}
-                hideTitle
-              >
-                <div className="menu-list" role="menu" aria-label="Aksi file lain">
-                  <a
-                    className="menu-item"
-                    role="menuitem"
-                    href={url}
-                    target="_blank"
-                    rel="noopener"
-                    onClick={() => setMoreOpen(false)}
-                  >
-                    <Icon name="external" />
-                    <span>Buka di tab baru</span>
-                  </a>
-                  {printUrl && (
-                    <a
-                      className="menu-item"
-                      role="menuitem"
-                      href={printUrl}
-                      target="_blank"
-                      rel="noopener"
-                      onClick={() => setMoreOpen(false)}
-                    >
-                      <Icon name="print" />
-                      <span>Print</span>
-                    </a>
-                  )}
-                </div>
-              </Overlay>
-            </>
-          )}
-        </div>
-      </div>
+        }
+      />
       <div className="pdf-stage">
         <div
           ref={container}

@@ -644,6 +644,21 @@
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--divider);
+      transition: transform var(--duration-moderate) var(--ease-drawer);
+    }
+    /* Scrolled away while reading down; the safe-area strip stays as the status-bar backdrop. */
+    .topbar[data-hidden] {
+      transform: translateY(calc(-100% - 1px + env(safe-area-inset-top)));
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .topbar {
+        transition: opacity var(--duration-base) var(--ease-standard);
+      }
+      .topbar[data-hidden] {
+        transform: none;
+        opacity: 0;
+        pointer-events: none;
+      }
     }
     body:has(.pdf-frame.is-pseudo-fullscreen) .topbar {
       z-index: 0;

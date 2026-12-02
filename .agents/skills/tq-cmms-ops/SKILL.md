@@ -17,9 +17,9 @@ Host ini **bersama**: Nginx host, Docker Engine, journal, dan disk juga melayani
 | Perintah Compose                  | fungsi `dc` dari `scripts/dc.sh` (menyertakan `compose.vps.yaml`, pin MySQL, override S3 bila aktif)                 |
 | Database                          | `plant_auth`, `plant_bag_filter`, `plant_consumables`, `plant_drawings` di volume `tq-cmms_mysql-data`               |
 | File Drawing                      | volume `tq-cmms_drawings-files` (driver `fs`) atau bucket S3                                                         |
-| Runtime                           | `mysql auth portal bag-filter consumables drawings nginx backup`                                                     |
+| Runtime                           | `mysql auth portal bag-filter consumables drawings drawings-renderer nginx backup`                                   |
 | Job (bukan runtime)               | `migrate`, `bootstrap` (profile setup), `drawings-ops` (profile ops)                                                 |
-| Image                             | `plant-{tools,auth,portal,bag-filter,consumables,drawings}:<RELEASE_TAG>`                                            |
+| Image                             | `plant-{tools,auth,portal,bag-filter,consumables,drawings,drawings-renderer}:<RELEASE_TAG>`                          |
 | Gateway                           | `127.0.0.1:18080/18443` saja; Nginx host memegang 80/443 dan sertifikat publik                                       |
 | Maintenance                       | `sudo touch /var/lib/tq-cmms/maintenance` (503 hanya domain ini) / `sudo rm --` file itu                             |
 | Privat (jangan dicetak/di-commit) | `.env`, `.deploy/`, `infra/certs/tls.key`, `backups/`, `/srv/tq-cmms-private/`                                       |

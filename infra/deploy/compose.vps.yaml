@@ -54,6 +54,11 @@ services:
     logging: *bounded-logging
     environment:
       NODE_OPTIONS: --max-old-space-size=512
+  drawings-renderer:
+    # One PDFium worker, at most two open documents and two WebP encoders; idle RSS is ~20 MiB.
+    mem_limit: 384m
+    cpus: 1.0
+    logging: *bounded-logging
   nginx:
     mem_limit: 128m
     cpus: 0.5
