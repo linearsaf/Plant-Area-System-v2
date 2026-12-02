@@ -526,6 +526,7 @@ test('pill toggle thumb contrasts with its track in both themes and checked stat
   await page.goto('/consumables/consume');
   const toggle = page.getByRole('switch', { name: 'Catat untuk pengguna lain', exact: true });
   await expect(toggle).toBeEnabled();
+  await expect(toggle).toBeChecked();
   for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: 'Tema', exact: true }).click();
     await page.getByRole('button', { name: theme === 'dark' ? 'Gelap' : 'Terang', exact: true }).click();

@@ -8,12 +8,13 @@ import {
   updateUserAccess,
   setAppGrant,
   setGrant,
+  setApplicationStatus,
   changePassword,
   closeAuthDb,
   getAuthDb,
   authSchema,
 } from '@plant/auth-core';
-import type { Identity } from '@plant/contracts';
+import { canManageApplicationStatus, type Identity } from '@plant/contracts';
 const suffix = randomUUID().slice(0, 8),
   email = `r22-browser-${suffix}@example.test`,
   password = 'R22-browser-password-2026',
@@ -143,6 +144,8 @@ test('single R22 stock: opening, persistent Consume/Return carts, print, correct
     { userId },
   );
   await page.goto('/consumables/consume');
+  await expect(page.getByRole('switch', { name: 'Catat untuk pengguna lain', exact: true })).toBeChecked();
+  await page.getByLabel('Nama peminta', { exact: true }).fill('Operator Lapangan');
   await page.getByLabel('HAC/SAC / Lokasi fungsional').fill('tq.452-bu1');
   await page.getByRole('combobox', { name: /Cari material/ }).fill(mmid);
   const modal = page.getByRole('dialog', { name: 'Tambah jumlah material' });
@@ -398,11 +401,24 @@ test('gateway, four roles, role-only grant, rejected location fields, revocation
       await c.dispose();
     }
   }
-  await save('/api/admin/applications/consumables', { status: 'disabled' });
-  try {
-    expect((await client.get('/consumables/api/inventory')).status()).toBe(403);
-  } finally {
-    await save('/api/admin/applications/consumables', { status: 'active' });
+  if (canManageApplicationStatus(admin, process.env.APP_STATUS_ADMIN_EMAILS)) {
+    await save('/api/admin/applications/consumables', { status: 'disabled' });
+    try {
+      expect((await client.get('/consumables/api/inventory')).status()).toBe(403);
+    } finally {
+      await save('/api/admin/applications/consumables', { status: 'active' });
+    }
+  } else {
+    expect((await post(client, '/api/admin/applications/consumables', { status: 'disabled' })).status()).toBe(
+      403,
+    );
+    const appActor = { ...admin, email: 'me@linearsaf.com' };
+    await setApplicationStatus(appActor, 'consumables', 'disabled');
+    try {
+      expect((await client.get('/consumables/api/inventory')).status()).toBe(403);
+    } finally {
+      await setApplicationStatus(appActor, 'consumables', 'active');
+    }
   }
 });
 
@@ -444,6 +460,7 @@ test('Simpan order accepts a persisted non-UUID material alongside a new UUID ma
   await page.getByLabel('HAC/SAC / Lokasi fungsional').fill('361-CV1');
   await page.getByLabel('Nomor WO (opsional)').fill('32141');
   await page.getByLabel('Keterangan / deskripsi pekerjaan (opsional)').fill('Ganti bearing');
+  await page.getByLabel('Nama peminta', { exact: true }).fill('Teknisi Lapangan');
   await expect(page.locator('.r22-cart-table .r22-cart-row')).toHaveCount(2);
   await page.getByRole('button', { name: 'Simpan order', exact: true }).click();
   const response = page.waitForResponse(

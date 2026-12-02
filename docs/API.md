@@ -4,20 +4,22 @@ Semua tanggal respons berupa ISO UTC. Tampilan WIB dilakukan klien. Respons tida
 
 ## Auth
 
-| Method   | Path                                         | Akses / body                                                      |
-| -------- | -------------------------------------------- | ----------------------------------------------------------------- |
-| POST     | `/auth/api/sign-in/email`                    | `{email,password}` → cookie dan `{ok:true}`                       |
-| POST     | `/auth/api/sign-out`                         | Sesi saat ini dicabut                                             |
-| GET      | `/auth/manage/me`                            | Identitas, termasuk penanda ganti password                        |
-| POST     | `/auth/manage/password`                      | `{currentPassword,newPassword}`; mencabut seluruh sesi            |
-| POST     | `/auth/manage/profile`                       | `{name,position}`                                                 |
-| GET/POST | `/auth/manage/admin/users`                   | List / `{email,name,password,position?}`                          |
-| POST     | `/auth/manage/admin/users/:id/access`        | `{active,portalAdmin}`                                            |
-| POST     | `/auth/manage/admin/users/:id/grant`         | `{grant:{appId:"bag-filter",role,equipment}}` atau `{grant:null}` |
-| POST     | `/auth/manage/admin/users/:id/password`      | `{password}` sementara; seluruh sesi dicabut                      |
-| GET      | `/auth/manage/admin/audit`                   | 50 terbaru                                                        |
-| GET      | `/auth/manage/admin/applications`            | Katalog/status                                                    |
-| POST     | `/auth/manage/admin/applications/bag-filter` | `{status:"active"                                                 | "disabled"}` |
+| Method   | Path                                         | Akses / body                                                                                                                                                                                           |
+| -------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| POST     | `/auth/api/sign-in/email`                    | `{email,password}` → cookie dan `{ok:true}`                                                                                                                                                            |
+| POST     | `/auth/api/sign-out`                         | Sesi saat ini dicabut                                                                                                                                                                                  |
+| GET      | `/auth/manage/me`                            | Identitas, termasuk penanda ganti password                                                                                                                                                             |
+| POST     | `/auth/manage/password`                      | `{currentPassword,newPassword}`; mencabut seluruh sesi                                                                                                                                                 |
+| POST     | `/auth/manage/profile`                       | `{name,position}`                                                                                                                                                                                      |
+| GET/POST | `/auth/manage/admin/users`                   | List / `{email,name,password,position?}`                                                                                                                                                               |
+| POST     | `/auth/manage/admin/users/:id/profile`       | `{name,position}` tanpa mengubah email atau mencabut sesi                                                                                                                                              |
+| POST     | `/auth/manage/admin/users/:id/access`        | `{active,portalAdmin}`                                                                                                                                                                                 |
+| POST     | `/auth/manage/admin/users/:id/grant`         | `{grant:{appId:"bag-filter",role,equipment}}` atau `{grant:null}`                                                                                                                                      |
+| POST     | `/auth/manage/admin/users/:id/grants/:appId` | Grant per aplikasi (`bag-filter`, `consumables`, `drawings`)                                                                                                                                           |
+| POST     | `/auth/manage/admin/users/:id/password`      | `{password}` sementara; seluruh sesi dicabut                                                                                                                                                           |
+| GET      | `/auth/manage/admin/audit`                   | `?scope=all\|admin\|login&targetId=&before=&beforeId=`; `{items,hasMore,nextBefore,nextBeforeId}` (maks 50)                                                                                            |
+| GET      | `/auth/manage/admin/applications`            | Katalog/status                                                                                                                                                                                         |
+| POST     | `/auth/manage/admin/applications/:appId`     | `{status:"active" \| "disabled"}` (`bag-filter`, `consumables`, `drawings`; dibatasi oleh `APP_STATUS_ADMIN_EMAILS`, default `me@linearsaf.com,linearsaf@gmail.com` atau `*` untuk semua admin portal) |
 
 Portal memproksi `/api/admin/*` ke `/auth/manage/admin/*` dan `/api/profile` ke `/auth/manage/profile`. Server memeriksa admin pada kedua sisi.
 

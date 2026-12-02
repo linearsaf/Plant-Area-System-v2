@@ -531,6 +531,9 @@ export function Workspace({
           >
             <Icon name="menu" />
           </button>
+          <a className="mobile-brand" href="/" aria-label="Beranda Portal TQ-CMMS">
+            <BrandLogo />
+          </a>
           <button
             type="button"
             className="search-trigger"

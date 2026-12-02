@@ -83,6 +83,7 @@ services:
       <<: *app-env
       AUTH_DATABASE_URL: mysql://plant_auth:${AUTH_DB_PASSWORD}@mysql:3306/plant_auth
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET}
+      APP_STATUS_ADMIN_EMAILS: ${APP_STATUS_ADMIN_EMAILS:-me@linearsaf.com,linearsaf@gmail.com}
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck:
       test:
@@ -100,6 +101,9 @@ services:
     <<: *runtime
     build: { context: ., dockerfile: infra/Dockerfile, args: { APP: portal } }
     image: plant-portal:${RELEASE_TAG:-local}
+    environment:
+      <<: *app-env
+      APP_STATUS_ADMIN_EMAILS: ${APP_STATUS_ADMIN_EMAILS:-me@linearsaf.com,linearsaf@gmail.com}
     depends_on: { auth: { condition: service_healthy } }
   bag-filter:
     <<: *runtime

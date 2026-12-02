@@ -46,6 +46,7 @@
     --age-840: #f4862a;
     --age-1050: #e65a2a;
     --age-1260: #cf2e2e;
+    --corner-shape: round;
     --radius-shell: 32px;
     --radius-card: 16px;
     --radius-overlay: 14px;
@@ -305,18 +306,19 @@
     --space-16: 4rem;
     --space-20: 5rem;
     --space-24: 6rem;
-    --series-1: var(--gray-200);
+    --series-1: var(--primary-200);
     --series-2: var(--primary-500);
-    --series-3: var(--gray-800);
-    --series-4: var(--gray-400);
-    --series-5: var(--surface);
+    --series-3: var(--primary-800);
+    --series-4: var(--highlight);
+    --series-5: var(--gray-300);
     --series-outline: var(--gray-600);
     --series-accent-outline: var(--primary-700);
   }
   :root[data-theme='dark'] {
-    --series-1: var(--gray-700);
-    --series-3: var(--gray-200);
-    --series-4: var(--gray-500);
+    --series-1: var(--primary-200);
+    --series-3: var(--primary-700);
+    --series-4: var(--highlight);
+    --series-5: var(--gray-600);
     --series-outline: var(--gray-300);
     --series-accent-outline: var(--primary-300);
   }
@@ -357,5 +359,25 @@
     --radius-panel: 20px;
     --radius-legacy-control: 7px;
     --space-hairline: 0.03125rem;
+  }
+
+  /* Apple-calibrated continuous corners (G2 superellipse) with ~1.2x visual compensation.
+     Browsers without corner-shape support cleanly fall back to the circular tokens above. */
+  @supports (corner-shape: superellipse(1.6)) {
+    :root {
+      --corner-shape: superellipse(1.6);
+      --radius-shell: 38px;
+      --radius-panel: 24px;
+      --radius-card: 20px;
+      --radius-overlay: 17px;
+      --radius-heroCard: 15px;
+      --radius-tile: 15px;
+      --radius-input: 15px;
+      --radius-control: 12px;
+      --radius-avatarSquare: 12px;
+      --radius-menuItem: 10px;
+      --radius-bar: 8px;
+      --radius-kbd: 6px;
+    }
   }
 }

@@ -1,5 +1,4 @@
 'use client';
-import { Icon } from './icon';
 import { countScale } from './chart-scale';
 export type ChartSeries = {
   key: string;
@@ -44,8 +43,6 @@ export function QuarterlyChart({
               style={{ background: s.color }}
               aria-hidden="true"
             />
-            {s.direction && <Icon name={s.direction === 'out' ? 'issue' : 'receipt'} />}
-            {s.direction ? (s.direction === 'out' ? '− ' : s.direction === 'mixed' ? '± ' : '+ ') : ''}
             {s.label}
           </span>
         ))}
@@ -112,7 +109,7 @@ export function QuarterlyChart({
       </div>
       <div className="quarter-labels" aria-hidden="true">
         {quarters.map((q, i) => (
-          <span key={q.quarter}>
+          <span key={q.quarter} className={active === i ? 'is-active' : undefined}>
             <strong>Q{q.quarter}</strong>
             <small>
               {number(totals[i])} {unit}

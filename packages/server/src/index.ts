@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { AppError, safeReturnTo, hasPermission, type Identity } from '@plant/contracts';
+import {
+  AppError,
+  safeReturnTo,
+  hasPermission,
+  canManageApplicationStatus,
+  type Identity,
+} from '@plant/contracts';
 
 export function failure(error: unknown) {
   if (error instanceof AppError)
@@ -214,12 +220,19 @@ export async function proxyAuthManagement(request: Request, path: string) {
   const identity = await apiIdentity(request);
   if (path.startsWith('admin/') && !identity.portalAdmin)
     throw new AppError(403, 'Akses admin portal diperlukan.');
+  if (
+    request.method !== 'GET' &&
+    path.startsWith('admin/applications/') &&
+    !canManageApplicationStatus(identity, process.env.APP_STATUS_ADMIN_EMAILS)
+  )
+    throw new AppError(403, 'Hanya pengelola sistem yang ditentukan yang dapat mengubah status aplikasi.');
   const requestHeaders = new Headers({
     cookie: request.headers.get('cookie') || '',
     origin: process.env.PUBLIC_ORIGIN!,
     'content-type': 'application/json',
   });
-  const response = await fetch(`${process.env.AUTH_INTERNAL_URL}/auth/manage/${path}`, {
+  const search = request.method === 'GET' ? new URL(request.url).search : '';
+  const response = await fetch(`${process.env.AUTH_INTERNAL_URL}/auth/manage/${path}${search}`, {
     method: request.method,
     headers: requestHeaders,
     body: request.method === 'GET' ? undefined : JSON.stringify(await readJson(request)),

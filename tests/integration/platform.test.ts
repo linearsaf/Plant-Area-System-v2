@@ -25,6 +25,9 @@ import {
   changePassword,
   resetPassword,
   updateUserAccess,
+  updateUserProfile,
+  setApplicationStatus,
+  authAudit,
   identityForCookie,
   login,
   getAuth,
@@ -466,4 +469,54 @@ test('MySQL transaction, history, retries, pagination and authentication', async
       assert.ok(responses.every((r) => r.status === 200));
     },
   );
+  await t.test('admin can update user profile without revoking session and audit filters work', async () => {
+    await changePassword(
+      await identityForCookie(
+        (await signIn('Reset-race-password-789', '127.0.0.103')).headers
+          .getSetCookie()
+          .map((v) => v.split(';')[0])
+          .join('; '),
+        true,
+      ),
+      'Reset-race-password-789',
+      password,
+    );
+    const signed = await signIn(password, '127.0.0.104');
+    const activeCookie = signed.headers
+      .getSetCookie()
+      .map((v) => v.split(';')[0])
+      .join('; ');
+    await updateUserProfile(actor, userId, { name: 'Updated Operator', position: 'Senior Tech' });
+    const afterProfile = await identityForCookie(activeCookie);
+    assert.equal(afterProfile.name, 'Updated Operator');
+    assert.equal(afterProfile.position, 'Senior Tech');
+    await setGrant(actor, userId, null);
+    const adminLogs = await authAudit(actor, { scope: 'admin', targetId: userId, limit: 20 });
+    assert.ok(adminLogs.every((e) => e.action !== 'session.login' && e.targetId === userId));
+    assert.ok(adminLogs.some((e) => e.action === 'user.profile_updated'));
+    const revokedGrantLog = adminLogs.find((e) => e.action === 'grant.updated' && e.details.includes('null'));
+    assert.ok(revokedGrantLog && JSON.parse(revokedGrantLog.details).appId === 'bag-filter');
+    const loginLogs = await authAudit(actor, { scope: 'login', targetId: userId, limit: 20 });
+    assert.ok(loginLogs.length > 0 && loginLogs.every((e) => e.action === 'session.login'));
+  });
+  await t.test('application status toggle obeys APP_STATUS_ADMIN_EMAILS allowlist', async () => {
+    const previous = process.env.APP_STATUS_ADMIN_EMAILS;
+    try {
+      delete process.env.APP_STATUS_ADMIN_EMAILS;
+      await assert.rejects(
+        setApplicationStatus(actor, 'bag-filter', 'disabled'),
+        (e: unknown) => e instanceof AppError && e.status === 403,
+      );
+      await setApplicationStatus({ ...actor, email: 'me@linearsaf.com' }, 'bag-filter', 'disabled');
+      await setApplicationStatus({ ...actor, email: 'linearsaf@gmail.com' }, 'bag-filter', 'active');
+
+      process.env.APP_STATUS_ADMIN_EMAILS = '*';
+      await setApplicationStatus(actor, 'bag-filter', 'disabled');
+      await setApplicationStatus(actor, 'bag-filter', 'active');
+    } finally {
+      if (previous === undefined) delete process.env.APP_STATUS_ADMIN_EMAILS;
+      else process.env.APP_STATUS_ADMIN_EMAILS = previous;
+      await setApplicationStatus({ ...actor, email: 'me@linearsaf.com' }, 'bag-filter', 'active');
+    }
+  });
 });

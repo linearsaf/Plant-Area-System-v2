@@ -18,7 +18,7 @@ export function StockActivity({ items }: { items: StockDocument[] }) {
         {!items.length ? (
           <div className="empty">
             <Icon name="clock" />
-            <p>Belum ada dokumen di stok R22.</p>
+            <p>Belum ada dokumen Picklist, Consume, atau Return.</p>
           </div>
         ) : (
           items.slice(0, 8).map((d) => (

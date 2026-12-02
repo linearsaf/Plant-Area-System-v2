@@ -7,7 +7,9 @@ import {
   resetPassword,
   changePassword,
   updateProfile,
+  updateUserProfile,
   authAudit,
+  type AuthAuditScope,
   listApplications,
   setApplicationStatus,
   setAppGrant,
@@ -30,11 +32,28 @@ export async function GET(request: Request, context: Context) {
         { applications: await listApplications(actor) },
         { headers: { 'Cache-Control': 'no-store' } },
       );
-    if (path === 'admin/audit')
+    if (path === 'admin/audit') {
+      const sp = new URL(request.url).searchParams;
+      const rows = await authAudit(actor, {
+        before: sp.get('before') || undefined,
+        beforeId: sp.get('beforeId') || undefined,
+        scope: (sp.get('scope') || 'all') as AuthAuditScope,
+        targetId: sp.get('targetId') || undefined,
+        limit: 51,
+      });
+      const hasMore = rows.length > 50;
+      const items = rows.slice(0, 50);
+      const last = items.at(-1);
       return Response.json(
-        { items: await authAudit(actor, new URL(request.url).searchParams.get('before') || undefined) },
+        {
+          items,
+          hasMore,
+          nextBefore: hasMore && last ? last.createdAt.toISOString() : null,
+          nextBeforeId: hasMore && last ? last.id : null,
+        },
         { headers: { 'Cache-Control': 'no-store' } },
       );
+    }
     throw new AppError(404, 'Endpoint tidak ditemukan.');
   } catch (e) {
     return failure(e);
@@ -64,6 +83,7 @@ export async function POST(request: Request, context: Context) {
       if (segments[3] === 'access') await updateUserAccess(actor, id, body);
       else if (segments[3] === 'grant') await setGrant(actor, id, body.grant);
       else if (segments[3] === 'password') await resetPassword(actor, id, body.password);
+      else if (segments[3] === 'profile') await updateUserProfile(actor, id, body);
       else throw new AppError(404, 'Endpoint tidak ditemukan.');
     } else throw new AppError(404, 'Endpoint tidak ditemukan.');
     return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });

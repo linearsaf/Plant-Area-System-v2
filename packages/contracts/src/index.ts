@@ -25,6 +25,27 @@ export type Identity = {
   grants: Grant[];
   sessionExpiresAt?: string;
 };
+export const defaultApplicationStatusAdminEmails = ['me@linearsaf.com', 'linearsaf@gmail.com'] as const;
+export const applicationStatusAdminEmails = defaultApplicationStatusAdminEmails;
+export function parseApplicationStatusAdmins(raw?: string): 'all' | string[] {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) return [...defaultApplicationStatusAdminEmails];
+  if (trimmed === '*' || trimmed.toLowerCase() === 'all') return 'all';
+  const list = trimmed
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return list.length ? list : [...defaultApplicationStatusAdminEmails];
+}
+export function canManageApplicationStatus(
+  identity: Pick<Identity, 'email' | 'portalAdmin' | 'mustChangePassword'>,
+  rawAllowlist?: string,
+): boolean {
+  if (!identity.portalAdmin || identity.mustChangePassword) return false;
+  const allowed = parseApplicationStatusAdmins(rawAllowlist);
+  if (allowed === 'all') return true;
+  return allowed.includes(identity.email.trim().toLowerCase());
+}
 export const sides = ['Utara', 'Selatan', 'A', 'B', 'Timur', 'Barat'] as const;
 export type Position = { side: (typeof sides)[number]; compartment: number; column: number; row: number };
 export type Equipment = {

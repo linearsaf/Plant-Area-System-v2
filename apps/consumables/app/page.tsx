@@ -7,7 +7,7 @@ export default async function Page() {
   return (
     <Shell identity={identity} active="consumables">
       <Heading
-        eyebrow="Ruang stok R22"
+        eyebrow="MATERIAL CONTROL / RUANG STOK R22"
         title="Consumable Room"
         description="Stok, penerimaan, dan pemakaian material di ruang stok R22."
       />

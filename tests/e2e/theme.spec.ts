@@ -272,13 +272,19 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+b');
   await page.goto('/admin');
-  const ownRow = page.locator('.user-row').filter({ hasText: email });
-  await ownRow.locator(':scope > summary').click();
-  await ownRow.getByText('Reset password', { exact: true }).click();
-  await ownRow.getByLabel('Password sementara baru').fill('Cancelled-password-reset-2026');
-  await ownRow.getByRole('button', { name: 'Reset password pengguna', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Konfirmasi perubahan' })).toBeVisible();
+  const ownRow = page.locator('.admin-table-row').filter({ hasText: email });
+  await ownRow.click();
+  const detailSheet = page.getByRole('dialog', { name: 'Theme validation', exact: true });
+  await expect(detailSheet).toBeVisible();
+  await detailSheet.getByRole('button', { name: 'Akun & keamanan', exact: true }).click();
+  await detailSheet.getByLabel('Password sementara baru').fill('Cancelled-password-reset-2026');
+  await detailSheet.getByRole('button', { name: 'Reset password pengguna', exact: true }).click();
+  const confirmDialog = page.getByRole('dialog', { name: 'Reset password pengguna?' });
+  await expect(confirmDialog).toBeVisible();
   await page.getByRole('button', { name: 'Batal', exact: true }).click();
+  await expect(confirmDialog).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(detailSheet).toBeHidden();
   expect((await page.request.get('/bag-filter/api/dashboard')).status()).toBe(200);
   for (const theme of ['light', 'dark'] as const) {
     await choose(page, theme);

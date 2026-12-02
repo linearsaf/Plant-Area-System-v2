@@ -45,6 +45,7 @@ export function Overlay({
     dragFrame = useRef(0),
     position = useRef(0);
   const retained = useRef(children),
+    retainedTitle = useRef(title),
     openRef = useRef(open),
     closeRef = useRef(onClose);
   const gesture = useRef<{
@@ -58,7 +59,10 @@ export function Overlay({
     samples: Sample[];
   } | null>(null);
   const suppressClick = useRef(false);
-  if (open) retained.current = children;
+  if (open) {
+    retained.current = children;
+    retainedTitle.current = title;
+  }
   openRef.current = open;
   closeRef.current = onClose;
   useEffect(() => setContainer(document.body), []);
@@ -297,6 +301,7 @@ export function Overlay({
       });
   }
   if (!container) return null;
+  const activeTitle = open ? title : present ? retainedTitle.current : title;
   return createPortal(
     <dialog
       ref={ref}
@@ -353,6 +358,10 @@ export function Overlay({
       onCancel={(e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (!openRef.current) {
+          finish();
+          return;
+        }
         onClose();
       }}
       onClick={(e) => {
@@ -362,7 +371,7 @@ export function Overlay({
           suppressClick.current = false;
           return;
         }
-        if (backdropPress.current && e.target === e.currentTarget) {
+        if (openRef.current && backdropPress.current && e.target === e.currentTarget) {
           const r = e.currentTarget.getBoundingClientRect();
           if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
             e.preventDefault();
@@ -392,13 +401,15 @@ export function Overlay({
           </div>
         )}
         <div className={hideTitle ? 'sr-only' : 'overlay-heading'}>
-          <h2 id={id}>{title}</h2>
+          <h2 id={id}>{activeTitle}</h2>
           {!hideTitle && (
             <button
               type="button"
               className="icon-button ghost"
-              aria-label={`Tutup ${title}`}
-              onClick={onClose}
+              aria-label={`Tutup ${activeTitle}`}
+              onClick={() => {
+                if (openRef.current) onClose();
+              }}
             >
               <Icon name="x" />
             </button>
@@ -420,9 +431,11 @@ export function Toast({
   onDismiss: () => void;
   action?: { label: string; onClick: () => void };
 }) {
+  const [container, setContainer] = useState<HTMLElement | null>(null);
   const [paused, setPaused] = useState(false);
   const dismiss = useRef(onDismiss),
     remaining = useRef(5000);
+  useEffect(() => setContainer(document.body), []);
   useEffect(() => {
     dismiss.current = onDismiss;
   }, [onDismiss]);
@@ -439,8 +452,8 @@ export function Toast({
       remaining.current = Math.max(0, remaining.current - (Date.now() - started));
     };
   }, [message, paused]);
-  if (!message) return null;
-  return (
+  if (!message || !container) return null;
+  return createPortal(
     <div
       className="toast"
       role="status"
@@ -468,6 +481,7 @@ export function Toast({
       >
         <Icon name="x" />
       </button>
-    </div>
+    </div>,
+    container,
   );
 }

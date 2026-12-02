@@ -223,12 +223,14 @@
   }
   button:disabled,
   button.primary:disabled,
+  button.secondary:disabled,
   button.accent:disabled,
+  button.danger:disabled,
   .form-stack > button:disabled {
     background: var(--surfaceSunken);
     color: var(--textSecondary);
-    border-color: transparent;
-    opacity: 0.6;
+    border-color: var(--border);
+    opacity: 0.65;
     cursor: not-allowed;
   }
   .icon-button {
@@ -757,7 +759,7 @@
     backdrop-filter: none;
   }
   .overlay-menu .overlay-content {
-    padding: var(--space-1);
+    padding: calc(var(--space-1) + var(--space-half));
   }
   .overlay-menu .overlay-heading {
     padding: var(--space-2);
@@ -793,7 +795,7 @@
   .overlay-command {
     width: 640px;
     margin: 18dvh auto auto;
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-panel);
   }
   .overlay-command .overlay-content {
     padding: 0;
@@ -1744,5 +1746,110 @@
   /* Apply pan intent at each scroll container, where the browser resolves touch-action. */
   .overlay-drawer :is(.overlay-content, .sidebar, nav) {
     touch-action: pan-y;
+  }
+
+  @supports (corner-shape: superellipse(1.6)) {
+    /* Rounded-rectangle surfaces use Apple-calibrated continuous corners. */
+    :where(
+      .panel,
+      .hero-chart-card,
+      .chart-panel,
+      .feature-widget,
+      .portal-app-card,
+      .portal-planned-tile,
+      .equipment-card,
+      .app-card,
+      .stat,
+      .hero,
+      .overlay,
+      .overlay-menu,
+      .overlay-sheet,
+      .overlay-command,
+      .auth-shell,
+      .auth-hero,
+      .notice,
+      .toast,
+      .table-card,
+      .chart-tooltip,
+      .app-icon,
+      .activity-row,
+      .menu-item,
+      .nav-item,
+      .nav-tree-row,
+      .search-trigger,
+      .account-trigger,
+      .icon-button,
+      .select-trigger,
+      .header-action,
+      .secondary,
+      .bar-stack > i,
+      .quarter-stack > i,
+      .quarter-slot,
+      .selection-bar,
+      .bag-tooltip,
+      .bulk-compartment-choice,
+      .selection-group,
+      .cancellation-summary,
+      .overview-scroll-button,
+      .overview-viewport,
+      .admin-kpi-card,
+      .admin-table-head,
+      .admin-sheet-summary,
+      .admin-access-card,
+      .admin-access-card-head,
+      .admin-equip-check,
+      .admin-credential-box,
+      .stock-table-head,
+      .r22-cart-head,
+      .r22-override-panel,
+      .pdf-frame,
+      .pdf-skeleton,
+      .segmented,
+      .segmented button,
+      .drawing-card,
+      .file-drop,
+      .task-list a,
+      .drawings-task-row,
+      .attachment-list img,
+      a.button,
+      .sidebar .brand,
+      .auth-brand,
+      .password-brand,
+      kbd,
+      button,
+      input:not([type='checkbox'], [type='radio']),
+      select,
+      textarea
+    ) {
+      corner-shape: var(--corner-shape);
+    }
+
+    /* Pills, circles, toggle switches, and Bag Filter map cells stay true circular/capsule geometry. */
+    .badge,
+    .priority-pill,
+    .count-pill,
+    .nav-count,
+    .r22-nav-count,
+    .r22-alias-chips > span,
+    .admin-filter-chip,
+    .r22-filter-chip,
+    .r22-unit-chip,
+    .portal-filter-chip,
+    .r22-onbehalf input,
+    .r22-onbehalf input::after,
+    .sidebar-handle,
+    .avatar,
+    .notification-dot,
+    .live-dot,
+    .admin-dirty-dot,
+    .button-spinner,
+    .sheet-grab span,
+    .bag-cell,
+    .overview-cell,
+    .bag-grid > .grid-label,
+    .pdf-toolbar,
+    .pdf-toolbar .icon-button {
+      corner-shape: round;
+    }
   }
 }

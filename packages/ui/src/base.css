@@ -28,7 +28,7 @@
     border: 1px solid var(--control-border);
     color: var(--text);
     padding: var(--space-3) var(--space-4);
-    border-radius: 7px;
+    border-radius: var(--radius-control);
     font-size: var(--type-body);
     font-weight: var(--weight-medium);
     cursor: pointer;
@@ -45,7 +45,7 @@
   textarea {
     width: 100%;
     border: 1px solid var(--control-border);
-    border-radius: 6px;
+    border-radius: var(--radius-input);
     padding: var(--space-3) var(--space-3);
     color: var(--text);
     background: var(--surface);
@@ -118,7 +118,7 @@
   .panel {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: var(--space-6);
     min-width: 0;
   }
@@ -278,7 +278,7 @@
     display: grid;
     place-items: center;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     background: var(--surface);
   }
   .theme-toggle:hover:not(:disabled) {

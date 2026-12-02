@@ -1,10 +1,11 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { and, eq, sql, desc } from 'drizzle-orm';
+import { and, eq, ne, sql, desc } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import {
   AppError,
   equipmentCodes,
   bagRoles,
+  canManageApplicationStatus,
   type Identity,
   type Grant,
   type BagRole,
@@ -153,6 +154,8 @@ export async function listApplications(actor: Identity) {
 }
 export async function setApplicationStatus(actor: Identity, id: string, status: unknown) {
   requireAdmin(actor);
+  if (!canManageApplicationStatus(actor, process.env.APP_STATUS_ADMIN_EMAILS))
+    throw new AppError(403, 'Hanya pengelola sistem yang ditentukan yang dapat mengubah status aplikasi.');
   if (
     !['bag-filter', 'consumables', 'drawings'].includes(id) ||
     (status !== 'active' && status !== 'disabled')
@@ -273,7 +276,7 @@ export async function setGrant(actor: Identity, id: string, input: unknown) {
         role: grant.role,
         equipment: JSON.stringify(grant.equipment),
       });
-    await tx.insert(audit).values(auditEntry(actor, 'grant.updated', id, { grant }));
+    await tx.insert(audit).values(auditEntry(actor, 'grant.updated', id, { appId: 'bag-filter', grant }));
   });
 }
 export async function resetPassword(actor: Identity, id: string, password: unknown) {
@@ -317,6 +320,17 @@ export async function changePassword(actor: Identity, current: unknown, replacem
     await tx.insert(audit).values(auditEntry(actor, 'user.password_changed', actor.id));
   });
 }
+export async function updateUserProfile(actor: Identity, id: string, input: Record<string, unknown>) {
+  requireAdmin(actor);
+  const name = stringField(input.name, 'Nama', 2, 100),
+    position = stringField(input.position ?? '', 'Jabatan', 0, 100);
+  await getAuthDb().transaction(async (tx) => {
+    const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
+    if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
+    await tx.update(user).set({ name, position, updatedAt: new Date() }).where(eq(user.id, id));
+    await tx.insert(audit).values(auditEntry(actor, 'user.profile_updated', id, { name, position }));
+  });
+}
 export async function updateProfile(actor: Identity, input: Record<string, unknown>) {
   const name = stringField(input.name, 'Nama', 2, 100),
     position = stringField(input.position ?? '', 'Jabatan', 0, 100);
@@ -325,20 +339,51 @@ export async function updateProfile(actor: Identity, input: Record<string, unkno
     await tx.insert(audit).values(auditEntry(actor, 'user.profile_updated', actor.id, { name, position }));
   });
 }
-export async function authAudit(actor: Identity, before?: string) {
+export type AuthAuditScope = 'all' | 'admin' | 'login';
+export type AuthAuditQuery = {
+  before?: string;
+  beforeId?: string;
+  scope?: AuthAuditScope;
+  targetId?: string;
+  limit?: number;
+};
+export async function authAudit(actor: Identity, input?: string | AuthAuditQuery) {
   requireAdmin(actor);
-  let boundary;
-  if (before) {
-    const d = new Date(before);
-    if (!Number.isFinite(d.getTime())) throw new AppError(400, 'Cursor tidak valid.');
-    boundary = sql`${audit.createdAt} < ${d}`;
+  const query: AuthAuditQuery = typeof input === 'string' ? { before: input } : (input ?? {});
+  const scope = query.scope ?? 'all';
+  if (scope !== 'all' && scope !== 'admin' && scope !== 'login')
+    throw new AppError(400, 'Filter audit tidak valid.');
+  let targetId: string | undefined;
+  if (query.targetId !== undefined && query.targetId !== '') {
+    const trimmed = query.targetId.trim();
+    if (!/^[a-zA-Z0-9-]{1,100}$/.test(trimmed)) throw new AppError(400, 'Target audit tidak valid.');
+    targetId = trimmed;
   }
+  const conditions = [];
+  if (query.before) {
+    const d = new Date(query.before);
+    if (!Number.isFinite(d.getTime())) throw new AppError(400, 'Cursor tidak valid.');
+    if (query.beforeId !== undefined && query.beforeId !== '') {
+      if (!/^[a-zA-Z0-9-]{1,36}$/.test(query.beforeId)) throw new AppError(400, 'Cursor tidak valid.');
+      conditions.push(
+        sql`(${audit.createdAt} < ${d} OR (${audit.createdAt} = ${d} AND ${audit.id} < ${query.beforeId}))`,
+      );
+    } else {
+      conditions.push(sql`${audit.createdAt} < ${d}`);
+    }
+  } else if (query.beforeId !== undefined && query.beforeId !== '') {
+    throw new AppError(400, 'Cursor tidak valid.');
+  }
+  if (scope === 'admin') conditions.push(ne(audit.action, 'session.login'));
+  else if (scope === 'login') conditions.push(eq(audit.action, 'session.login'));
+  if (targetId) conditions.push(eq(audit.targetId, targetId));
+  const limit = Math.max(1, Math.min(100, Math.trunc(query.limit ?? 50)));
   return getAuthDb()
     .select()
     .from(audit)
-    .where(boundary)
+    .where(conditions.length ? and(...conditions) : undefined)
     .orderBy(desc(audit.createdAt), desc(audit.id))
-    .limit(50);
+    .limit(limit);
 }
 export async function login(request: Request, body: Record<string, unknown>) {
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';

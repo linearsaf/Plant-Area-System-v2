@@ -148,7 +148,7 @@ type PendingOrderConfirm = {
 };
 
 export function OrderCart({ identity, type }: { identity: Identity; type: 'consume' | 'return' }) {
-  const [draft, setDraft] = useState<CartDraft>(emptyCart),
+  const [draft, setDraft] = useState<CartDraft>(() => emptyCart(type)),
     [loaded, setLoaded] = useState('');
   const [error, setError] = useState(''),
     [errorKind, setErrorKind] = useState<'validation' | 'server' | ''>(''),
@@ -383,7 +383,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
       feedback.clear();
       setSuccess(result);
       removeCart(storageKey);
-      setDraft(emptyCart());
+      setDraft(emptyCart(type));
       setTouchedHec(false);
       setTouchedRequester(false);
       setTouchedLines({});
@@ -426,7 +426,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
             className="secondary"
             onClick={() => {
               setSuccess(null);
-              setDraft(emptyCart());
+              setDraft(emptyCart(type));
               setError('');
               setErrorKind('');
             }}

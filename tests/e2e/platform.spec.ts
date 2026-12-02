@@ -1,8 +1,8 @@
 import { test, expect, type APIRequestContext, type Locator } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { getAuthDb, authSchema, resetPassword, closeAuthDb } from '@plant/auth-core';
-import { type Identity } from '@plant/contracts';
+import { getAuthDb, authSchema, resetPassword, setApplicationStatus, closeAuthDb } from '@plant/auth-core';
+import { canManageApplicationStatus, type Identity } from '@plant/contracts';
 const origin = process.env.PUBLIC_ORIGIN!,
   temporary = process.env.BOOTSTRAP_PASSWORD!,
   password = 'Browser-pilot-password-2026';
@@ -27,13 +27,18 @@ async function openInstallation(page: import('@playwright/test').Page) {
     await page.locator('.bag-cell').first().click();
   await page.locator('[data-sheet-trigger]:visible').click();
 }
+let bootstrapActor: Identity;
 test.beforeAll(async () => {
   const [admin] = await getAuthDb()
     .select()
     .from(authSchema.user)
     .where(eq(authSchema.user.email, process.env.BOOTSTRAP_EMAIL!));
   if (!admin) throw Error('Run bootstrap before browser tests.');
-  await resetPassword({ ...admin, mustChangePassword: false, grants: [] } as Identity, admin.id, temporary);
+  bootstrapActor = { ...admin, mustChangePassword: false, grants: [] } as Identity;
+  await resetPassword(bootstrapActor, admin.id, temporary);
+  await closeAuthDb();
+});
+test.afterAll(async () => {
   await closeAuthDb();
 });
 test('SSO, first password change, gateway isolation, map, batch, mobile, permissions and logout', async ({
@@ -285,7 +290,14 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'Pengguna & hak akses' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Nonaktifkan Bag Filter' })).toBeVisible();
+  await page.getByRole('button', { name: /Katalog aplikasi/ }).click();
+  const bagFilterToggle = page.getByRole('button', { name: 'Nonaktifkan Bag Filter' });
+  await expect(bagFilterToggle).toBeVisible();
+  if (canManageApplicationStatus(bootstrapActor, process.env.APP_STATUS_ADMIN_EMAILS)) {
+    await expect(bagFilterToggle).toBeEnabled();
+  } else {
+    await expect(bagFilterToggle).toBeDisabled();
+  }
   const adminRequest = page.request;
   const email = `browser-${randomUUID()}@example.test`;
   let result = await post(adminRequest, '/api/admin/users', {
@@ -377,11 +389,24 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
     'Idempotency-Key': retryKey,
   });
   expect((await repeated.json()).batchId).toBe(saved.batchId);
-  expect((await post(adminRequest, '/api/admin/applications/bag-filter', { status: 'disabled' })).ok()).toBe(
-    true,
-  );
-  expect((await viewer.request.get('/bag-filter/api/equipment')).status()).toBe(403);
-  await post(adminRequest, '/api/admin/applications/bag-filter', { status: 'active' });
+  if (canManageApplicationStatus(bootstrapActor, process.env.APP_STATUS_ADMIN_EMAILS)) {
+    expect(
+      (await post(adminRequest, '/api/admin/applications/bag-filter', { status: 'disabled' })).ok(),
+    ).toBe(true);
+    expect((await viewer.request.get('/bag-filter/api/equipment')).status()).toBe(403);
+    await post(adminRequest, '/api/admin/applications/bag-filter', { status: 'active' });
+  } else {
+    expect(
+      (await post(adminRequest, '/api/admin/applications/bag-filter', { status: 'disabled' })).status(),
+    ).toBe(403);
+    const appActor = { ...bootstrapActor, email: 'me@linearsaf.com' };
+    await setApplicationStatus(appActor, 'bag-filter', 'disabled');
+    try {
+      expect((await viewer.request.get('/bag-filter/api/equipment')).status()).toBe(403);
+    } finally {
+      await setApplicationStatus(appActor, 'bag-filter', 'active');
+    }
+  }
   await post(adminRequest, `/api/admin/users/${id}/access`, { active: false, portalAdmin: false });
   expect((await viewer.request.get('/bag-filter/api/equipment')).status()).toBe(401);
   await viewer.close();
