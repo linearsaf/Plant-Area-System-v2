@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon, Overlay } from '@plant/ui';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import type { EventBus, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
+import { detectPdfViewerProfile, shouldPruneCachedPage } from './pdf-viewer-profile';
 
 export type PdfViewerProps = {
   /** Endpoint file same-origin yang mendukung Range. */
@@ -30,9 +31,18 @@ const presets = [
   { value: '1', label: '100%' },
 ];
 type Failure = { title: string; detail: string };
+type CachedPageView = {
+  id: number;
+  div: HTMLElement;
+  renderingState: number;
+  detailView?: { renderingState: number } | null;
+  destroy: () => void;
+  pdfPage?: { cleanup: () => boolean } | null;
+};
 function describe(error: unknown): Failure {
   const name = (error as { name?: string })?.name;
   const status = (error as { status?: number })?.status;
+  const message = (error as { message?: string })?.message ?? (typeof error === 'string' ? error : '');
   if (status === 403)
     return { title: 'Akses ditolak', detail: 'Anda tidak mempunyai izin membuka file ini.' };
   if (status === 404)
@@ -44,6 +54,11 @@ function describe(error: unknown): Failure {
     return { title: 'PDF berpassword', detail: 'PDF terenkripsi tidak dapat ditampilkan.' };
   if (name === 'InvalidPDFException')
     return { title: 'PDF rusak', detail: 'File tidak dapat dibaca sebagai PDF.' };
+  if (/out of memory|memory|allocation|oom/i.test(message))
+    return {
+      title: 'Memori perangkat tidak cukup',
+      detail: 'PDF beresolusi besar melampaui batas memori browser. Coba buka di tab baru atau unduh file.',
+    };
   return { title: 'PDF belum dapat dibuka', detail: 'Periksa koneksi lalu coba lagi.' };
 }
 const clampScale = (value: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
@@ -85,11 +100,23 @@ export default function PdfViewerCore({
   useEffect(() => {
     if (!url) return;
     let cancelled = false,
-      task: PDFDocumentLoadingTask | null = null;
+      task: PDFDocumentLoadingTask | null = null,
+      doc: PDFDocumentProxy | null = null,
+      idleTimer: ReturnType<typeof setTimeout> | null = null,
+      isReady = false,
+      lastProgress = -1;
+    const abortController = new AbortController();
+    const clearIdleTimer = () => {
+      if (idleTimer !== null) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+    };
     setFailure(null);
     setReady(false);
     setProgress(0);
     (async () => {
+      const profile = detectPdfViewerProfile();
       const lib = await import('pdfjs-dist');
       // pdf_viewer.mjs reads the core library from globalThis.pdfjsLib.
       (globalThis as unknown as { pdfjsLib: typeof lib }).pdfjsLib = lib;
@@ -101,7 +128,10 @@ export default function PdfViewerCore({
       ).toString();
       const bus = new components.EventBus();
       const links = new components.PDFLinkService({ eventBus: bus });
-      const instance = new components.PDFViewer({
+      const { RenderingStates } = components;
+      const viewerOptions: ConstructorParameters<typeof components.PDFViewer>[0] & {
+        abortSignal?: AbortSignal;
+      } = {
         container: container.current,
         viewer: viewerElement.current,
         eventBus: bus,
@@ -109,14 +139,83 @@ export default function PdfViewerCore({
         // Tanpa border 9px dan padding scrollbar 40px bawaan, "Fit lebar" memakai lebar penuh viewer.
         removePageBorders: true,
         enableDetailCanvas: true,
-        maxCanvasPixels: 16_777_216,
+        maxCanvasPixels: profile.maxCanvasPixels,
+        maxCanvasDim: profile.maxCanvasDim,
+        capCanvasAreaFactor: profile.capCanvasAreaFactor,
+        minDurationToUpdateCanvas: profile.minDurationToUpdateCanvas,
+        annotationEditorMode: lib.AnnotationEditorType.DISABLE,
         enableAutoLinking: false,
         supportsPinchToZoom: true,
-      });
+        abortSignal: abortController.signal,
+      };
+      const instance = new components.PDFViewer(viewerOptions);
       links.setViewer(instance);
       viewer.current = instance;
       eventBus.current = bus;
+
+      const hasActiveRender = (inst: PDFViewer) => {
+        for (let i = 0; i < inst.pagesCount; i++) {
+          const pageView = inst.getPageView(i) as CachedPageView | undefined;
+          if (!pageView) continue;
+          if (
+            pageView.renderingState === RenderingStates.RUNNING ||
+            pageView.renderingState === RenderingStates.PAUSED ||
+            pageView.detailView?.renderingState === RenderingStates.RUNNING ||
+            pageView.detailView?.renderingState === RenderingStates.PAUSED
+          ) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const pruneCachedPages = (inst: PDFViewer) => {
+        if (profile.maxCachedNeighbors === null || !container.current) return;
+        const viewRect = container.current.getBoundingClientRect();
+        if (viewRect.height <= 0) return;
+        const current = inst.currentPageNumber || 1;
+        for (const rawView of inst.getCachedPageViews()) {
+          const pageView = rawView as CachedPageView;
+          const isRendering =
+            pageView.renderingState === RenderingStates.RUNNING ||
+            pageView.renderingState === RenderingStates.PAUSED ||
+            pageView.detailView?.renderingState === RenderingStates.RUNNING ||
+            pageView.detailView?.renderingState === RenderingStates.PAUSED;
+          const pageRect = pageView.div.getBoundingClientRect();
+          if (
+            shouldPruneCachedPage({
+              pageNumber: pageView.id,
+              currentPage: current,
+              maxNeighbors: profile.maxCachedNeighbors,
+              isRendering,
+              pageRect: { top: pageRect.top, bottom: pageRect.bottom },
+              viewRect: { top: viewRect.top, bottom: viewRect.bottom, height: viewRect.height },
+            })
+          ) {
+            pageView.destroy();
+          }
+        }
+      };
+
+      const runIdleCleanup = () => {
+        if (cancelled || !doc || hasActiveRender(instance)) return;
+        instance.cleanup();
+        // Keep loaded fonts while releasing decoded bitmaps, operator lists, and worker image cache.
+        void doc.cleanup(true).catch(() => {});
+      };
+
+      const scheduleIdleCleanup = () => {
+        clearIdleTimer();
+        if (profile.idleCleanupMs === null) return;
+        idleTimer = setTimeout(runIdleCleanup, profile.idleCleanupMs);
+      };
+
+      const renderingQueue = instance.renderingQueue as unknown as
+        { onIdle: (() => void) | null } | undefined;
+      if (renderingQueue) renderingQueue.onIdle = runIdleCleanup;
+
       bus.on('pagesinit', () => {
+        isReady = true;
         instance.currentScaleValue = 'auto';
         setPages(instance.pagesCount);
         setReady(true);
@@ -126,10 +225,58 @@ export default function PdfViewerCore({
         setPage(pageNumber);
         setPageInput(String(pageNumber));
       });
+      bus.on('pagerender', () => {
+        clearIdleTimer();
+      });
       bus.on('scalechanging', ({ scale: value, presetValue }: { scale: number; presetValue?: string }) => {
+        clearIdleTimer();
         setScale(value);
         setPreset(presetValue && presets.some((p) => p.value === presetValue) ? presetValue : '');
       });
+      bus.on('updateviewarea', () => {
+        pruneCachedPages(instance);
+        scheduleIdleCleanup();
+      });
+      bus.on(
+        'pagerendered',
+        ({
+          pageNumber,
+          cssTransform,
+          isDetailView,
+          error,
+        }: {
+          pageNumber: number;
+          cssTransform?: boolean;
+          isDetailView?: boolean;
+          error?: unknown;
+        }) => {
+          if (
+            error &&
+            (error as { name?: string })?.name !== 'RenderingCancelledException' &&
+            !isDetailView &&
+            pageNumber === instance.currentPageNumber
+          ) {
+            setFailure(describe(error));
+          }
+          pruneCachedPages(instance);
+          if (!cssTransform) scheduleIdleCleanup();
+        },
+      );
+
+      if (profile.isMobile) {
+        document.addEventListener(
+          'visibilitychange',
+          () => {
+            if (document.hidden) {
+              clearIdleTimer();
+              pruneCachedPages(instance);
+              runIdleCleanup();
+            }
+          },
+          { signal: abortController.signal },
+        );
+      }
+
       task = lib.getDocument({
         url,
         cMapUrl: ASSETS + 'cmaps/',
@@ -139,11 +286,20 @@ export default function PdfViewerCore({
         iccUrl: ASSETS + 'iccs/',
         enableXfa: false,
         withCredentials: true,
+        canvasMaxAreaInBytes: profile.canvasMaxAreaInBytes,
+        disableAutoFetch: profile.disableAutoFetch,
+        enableHWA: false,
+        ...(profile.useSystemFonts !== undefined ? { useSystemFonts: profile.useSystemFonts } : {}),
       });
       task.onProgress = ({ loaded, total }: { loaded: number; total: number }) => {
-        if (!cancelled && total) setProgress(Math.min(100, Math.round((loaded / total) * 100)));
+        if (cancelled || isReady || !total) return;
+        const pct = Math.min(100, Math.round((loaded / total) * 100));
+        if (pct !== lastProgress) {
+          lastProgress = pct;
+          setProgress(pct);
+        }
       };
-      const doc = await task.promise;
+      doc = await task.promise;
       if (cancelled) return;
       instance.setDocument(doc);
       links.setDocument(doc, null);
@@ -155,13 +311,30 @@ export default function PdfViewerCore({
     });
     return () => {
       cancelled = true;
-      viewer.current?.setDocument(null as unknown as PDFDocumentProxy);
-      viewer.current?.cleanup();
-      viewer.current = null;
+      clearIdleTimer();
+      abortController.abort();
+      const inst = viewer.current;
+      if (inst) {
+        const queue = inst.renderingQueue as unknown as { onIdle: (() => void) | null } | undefined;
+        if (queue) queue.onIdle = null;
+        for (let i = 0; i < inst.pagesCount; i++) {
+          (inst.getPageView(i) as CachedPageView | undefined)?.destroy?.();
+        }
+        inst.setDocument(null as unknown as PDFDocumentProxy);
+        inst.cleanup();
+        viewer.current = null;
+      }
       eventBus.current = null;
+      doc = null;
       // Destroying the loading task also destroys the document and its worker.
       void task?.destroy();
-      if (viewerElement.current) viewerElement.current.replaceChildren();
+      if (viewerElement.current) {
+        for (const canvas of viewerElement.current.querySelectorAll('canvas')) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+        viewerElement.current.replaceChildren();
+      }
     };
   }, [url, attempt]);
 
@@ -243,11 +416,12 @@ export default function PdfViewerCore({
       lastWidth = -1,
       lastHeight = -1;
     const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
+      const w = Math.round(entry.contentRect.width);
+      const h = Math.round(entry.contentRect.height);
       // A hidden viewer (phone "Info & Revisi" tab) has no box to fit; refit once it is shown again.
-      if (!width || !height || (width === lastWidth && height === lastHeight)) return;
-      lastWidth = width;
-      lastHeight = height;
+      if (!w || !h || (w === lastWidth && h === lastHeight)) return;
+      lastWidth = w;
+      lastHeight = h;
       cancelAnimationFrame(frameId);
       frameId = requestAnimationFrame(() => {
         const value = presetRef.current;
@@ -287,7 +461,7 @@ export default function PdfViewerCore({
     };
     const touchmove = (e: TouchEvent) => {
       const instance = viewer.current;
-      if (!start || e.touches.length !== 2 || !instance) return;
+      if (!start || start.distance < 1 || e.touches.length !== 2 || !instance) return;
       e.preventDefault();
       const target = clampScale(start.scale * (distance(e.touches) / start.distance));
       const origin: [number, number] = [
@@ -300,10 +474,12 @@ export default function PdfViewerCore({
     element.addEventListener('touchstart', touchstart, { passive: true });
     element.addEventListener('touchmove', touchmove, { passive: false });
     element.addEventListener('touchend', touchend);
+    element.addEventListener('touchcancel', touchend);
     return () => {
       element.removeEventListener('touchstart', touchstart);
       element.removeEventListener('touchmove', touchmove);
       element.removeEventListener('touchend', touchend);
+      element.removeEventListener('touchcancel', touchend);
     };
   }, [ready]);
 
@@ -603,9 +779,16 @@ export default function PdfViewerCore({
           <div className="pdf-state" role="alert">
             <strong>{failure.title}</strong>
             <p className="muted">{failure.detail}</p>
-            <button type="button" className="button secondary" onClick={() => setAttempt((v) => v + 1)}>
-              Coba lagi
-            </button>
+            <div className="detail-actions">
+              <button type="button" className="button secondary" onClick={() => setAttempt((v) => v + 1)}>
+                Coba lagi
+              </button>
+              {url && (
+                <a className="button secondary" href={url} target="_blank" rel="noopener">
+                  Buka di tab baru
+                </a>
+              )}
+            </div>
           </div>
         )}
       </div>
