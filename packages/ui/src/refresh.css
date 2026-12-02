@@ -1803,6 +1803,7 @@
       .r22-cart-head,
       .r22-override-panel,
       .pdf-frame,
+      .pdf-toolbar,
       .pdf-skeleton,
       .segmented,
       .segmented button,
@@ -1846,9 +1847,7 @@
     .sheet-grab span,
     .bag-cell,
     .overview-cell,
-    .bag-grid > .grid-label,
-    .pdf-toolbar,
-    .pdf-toolbar .icon-button {
+    .bag-grid > .grid-label {
       corner-shape: round;
     }
   }

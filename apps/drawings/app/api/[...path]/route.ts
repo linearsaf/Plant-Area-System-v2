@@ -21,6 +21,8 @@ import {
   listDrawings,
   libraryOwners,
   listMasters,
+  parseRendererTarget,
+  serveRendererResponse,
   requireContentType,
   requireDrawings,
   requireUpload,
@@ -178,6 +180,13 @@ export async function GET(request: Request, context: Context) {
       const ranged = request.headers.has('range');
       const { file, name } = await revisionFile(actor, segments[1], ranged ? 'view' : intent);
       return await serveFile(request, file, { disposition, name, cache: 'revalidate' });
+    }
+    // Mobile tile viewer: page metadata, previews and tiles rendered by the drawings-renderer sidecar.
+    if (segments.length >= 3 && segments[0] === 'revisions' && segments[2] === 'pages') {
+      const target = parseRendererTarget(segments.slice(3), params);
+      const { file } = await revisionFile(actor, segments[1], 'view');
+      if (file.kind !== 'pdf') throw new AppError(404, 'File revisi bukan PDF.');
+      return await serveRendererResponse(request, file, target);
     }
     // Pratinjau file staged milik pengunggah, sebelum dirujuk drawing. Hanya inline/view.
     if (segments.length === 3 && segments[0] === 'uploads' && segments[2] === 'file') {

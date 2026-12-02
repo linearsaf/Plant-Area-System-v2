@@ -72,6 +72,7 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
       <section className="panel" aria-label="File yang ditinjau">
         <PdfViewer
           url={rev.hasFile ? `/drawings/api/revisions/${rev.id}/file?intent=view` : null}
+          tileBaseUrl={rev.hasFile ? `/drawings/api/revisions/${rev.id}` : null}
           title={`${drawing.number ?? 'Drawing'} Rev ${rev.revisionNo}`}
           watermark="Belum final"
           height="calc(100vh - 240px)"

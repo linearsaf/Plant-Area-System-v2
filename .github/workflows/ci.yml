@@ -27,6 +27,9 @@ jobs:
       - name: Install qpdf for Drawing Database PDF optimization tests
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf
       - run: pnpm typecheck && pnpm test
+      # cargo test --locked for services/drawings-renderer runs inside its builder stage.
+      - name: Drawing renderer unit tests (Rust)
+        run: docker build --target builder services/drawings-renderer
       # Picks the browser specs this change needs (scripts/e2e-selection.ts). main and manual runs
       # get the full suite; unmapped or shared paths fall back to it too.
       - name: Select browser tests for this change
@@ -120,7 +123,7 @@ jobs:
         run: |
           if [ -f .test-runtime/stack.env ]; then
             docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml ps -a
-            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml logs --no-color --tail=160 mysql auth portal bag-filter consumables drawings nginx
+            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml logs --no-color --tail=160 mysql auth portal bag-filter consumables drawings drawings-renderer nginx
           fi
       - name: Stop test stack
         if: always()

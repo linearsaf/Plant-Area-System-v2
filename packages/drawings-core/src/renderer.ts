@@ -1,0 +1,187 @@
+// Gatekeeper for the drawings-renderer sidecar (docs/DRAWING-RUST-TILE-VIEWER-PRD.md §6).
+// The caller checks revisionFile(actor, id, 'view') first; this module only talks to the sidecar.
+// Any sidecar trouble becomes 503 RENDERER_UNAVAILABLE so the mobile viewer falls back to PDF.js.
+import { AppError } from '@plant/contracts';
+import { matchesEtag, type FileRow } from './files';
+import { withStorage, type Storage } from './storage';
+
+export type RendererFile = Pick<FileRow, 'storageKey' | 'size' | 'sha256'>;
+export type RendererTarget =
+  | { kind: 'pages' }
+  | { kind: 'preview'; page: number }
+  | { kind: 'tile'; page: number; z: number; x: number; y: number };
+/** Reads DRAWINGS_RENDERER_URL and SERVICE_TOKEN; process.env by default. */
+type RendererEnv = Record<string, string | undefined>;
+
+const METADATA_TIMEOUT_MS = 15_000,
+  IMAGE_TIMEOUT_MS = 10_000;
+const RENDERER_MAX_PAGE = 500,
+  RENDERER_MAX_ZOOM = 3,
+  RENDERER_MAX_TILE_INDEX = 255;
+
+const unavailable = () =>
+  new AppError(503, 'Renderer tile sementara tidak tersedia.', 'RENDERER_UNAVAILABLE');
+
+/** Base URL without trailing slash, or null when unset or not http(s). */
+export function rendererBaseUrl(env: RendererEnv = process.env): string | null {
+  const raw = env.DRAWINGS_RENDERER_URL?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.toString().replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+/** Path segments after `revisions/:id/pages` plus the query: `[]`, `[page, 'preview']`, `[page, 'tile']`. */
+export function parseRendererTarget(rest: string[], params: URLSearchParams): RendererTarget {
+  const int = (value: string | null | undefined, max: number, min = 0) => {
+    if (!value || !/^\d{1,4}$/.test(value)) return null;
+    const n = Number(value);
+    return n >= min && n <= max ? n : null;
+  };
+  const invalid = () => new AppError(400, 'Parameter halaman atau tile tidak valid.');
+  if (rest.length === 0) return { kind: 'pages' };
+  if (rest.length !== 2 || (rest[1] !== 'preview' && rest[1] !== 'tile'))
+    throw new AppError(404, 'Endpoint tidak ditemukan.');
+  const page = int(rest[0], RENDERER_MAX_PAGE, 1);
+  if (page === null) throw invalid();
+  if (rest[1] === 'preview') return { kind: 'preview', page };
+  const z = int(params.get('z'), RENDERER_MAX_ZOOM),
+    x = int(params.get('x'), RENDERER_MAX_TILE_INDEX),
+    y = int(params.get('y'), RENDERER_MAX_TILE_INDEX);
+  if (z === null || x === null || y === null) throw invalid();
+  return { kind: 'tile', page, z, x, y };
+}
+
+/** Deterministic per content + format version + parameters; a PDF never changes for one sha256. */
+export function rendererEtag(sha256: string, target: RendererTarget) {
+  const suffix =
+    target.kind === 'pages'
+      ? 'pages'
+      : target.kind === 'preview'
+        ? `p${target.page}-prev`
+        : `p${target.page}-z${target.z}-x${target.x}-y${target.y}`;
+  return `"${sha256}-v1-${suffix}"`;
+}
+
+function rendererPath(sha256: string, target: RendererTarget) {
+  const base = `/internal/documents/${sha256}/pages`;
+  if (target.kind === 'pages') return base;
+  if (target.kind === 'preview') return `${base}/${target.page}/preview`;
+  return `${base}/${target.page}/tile?z=${target.z}&x=${target.x}&y=${target.y}`;
+}
+
+type Sidecar = { base: string; token: string };
+function sidecar(env: RendererEnv): Sidecar {
+  const base = rendererBaseUrl(env),
+    token = env.SERVICE_TOKEN;
+  if (!base || !token) throw unavailable();
+  return { base, token };
+}
+
+async function discard(response: Response) {
+  await response.body?.cancel().catch(() => undefined);
+}
+
+async function call(url: string, init: RequestInit, timeoutMs: number) {
+  try {
+    return await fetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+  } catch {
+    throw unavailable();
+  }
+}
+
+const uploads = new Map<string, Promise<void>>();
+
+/**
+ * Streams the PDF from storage (fs or s3) to the sidecar after a cache miss. Concurrent misses for one
+ * sha256 share a single PUT. The sidecar verifies the hash before keeping the file.
+ */
+function ensureDocumentInRenderer(
+  file: RendererFile,
+  storage?: Storage,
+  env: RendererEnv = process.env,
+): Promise<void> {
+  let pending = uploads.get(file.sha256);
+  if (!pending) {
+    pending = uploadDocument(file, storage, sidecar(env)).finally(() => uploads.delete(file.sha256));
+    uploads.set(file.sha256, pending);
+  }
+  return pending;
+}
+
+async function uploadDocument(file: RendererFile, storage: Storage | undefined, { base, token }: Sidecar) {
+  const object = await withStorage((s) => s.get(file.storageKey), storage);
+  if (object.size !== file.size) {
+    await object.body.cancel().catch(() => undefined);
+    throw new AppError(503, 'File di storage tidak sesuai catatan.', 'STORAGE_UNAVAILABLE');
+  }
+  let response: Response;
+  try {
+    response = await call(
+      `${base}/internal/documents/${file.sha256}`,
+      {
+        method: 'PUT',
+        headers: {
+          'x-plant-service-token': token,
+          'content-type': 'application/pdf',
+          'content-length': String(file.size),
+        },
+        body: object.body,
+        // Required by Node fetch for a streamed request body.
+        duplex: 'half',
+      } as RequestInit,
+      METADATA_TIMEOUT_MS,
+    );
+  } catch (e) {
+    await object.body.cancel().catch(() => undefined);
+    throw e;
+  }
+  await discard(response);
+  if (response.status !== 200 && response.status !== 201) throw unavailable();
+}
+
+/**
+ * Answers pages metadata, a page preview or a tile. A matching If-None-Match returns 304 without
+ * touching the sidecar or storage. `private, no-cache` keeps every reuse behind a permission check.
+ */
+export async function serveRendererResponse(
+  request: Request,
+  file: RendererFile,
+  target: RendererTarget,
+  { storage, env = process.env }: { storage?: Storage; env?: RendererEnv } = {},
+) {
+  if (!/^[0-9a-f]{64}$/.test(file.sha256)) throw unavailable();
+  const etag = rendererEtag(file.sha256, target);
+  const headers: Record<string, string> = {
+    ETag: etag,
+    'Cache-Control': 'private, no-cache, no-transform',
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (matchesEtag(request.headers.get('if-none-match'), etag))
+    return new Response(null, { status: 304, headers });
+  const service = sidecar(env);
+  const url = service.base + rendererPath(file.sha256, target),
+    timeout = target.kind === 'pages' ? METADATA_TIMEOUT_MS : IMAGE_TIMEOUT_MS;
+  const get = () => call(url, { headers: { 'x-plant-service-token': service.token } }, timeout);
+  let response = await get();
+  if (response.status === 404) {
+    await discard(response);
+    await ensureDocumentInRenderer(file, storage, env);
+    response = await get();
+  }
+  if (!response.ok) {
+    await discard(response);
+    if (response.status === 400) throw new AppError(400, 'Halaman atau tile di luar jangkauan.');
+    if (response.status === 422) throw new AppError(422, 'PDF tidak dapat dirender.', 'FILE_INVALID');
+    // 401 (token mismatch), a second 404, 413 and 5xx are operational problems of the sidecar.
+    throw unavailable();
+  }
+  headers['Content-Type'] = target.kind === 'pages' ? 'application/json' : 'image/webp';
+  const length = response.headers.get('content-length');
+  if (length) headers['Content-Length'] = length;
+  return new Response(response.body, { status: 200, headers });
+}

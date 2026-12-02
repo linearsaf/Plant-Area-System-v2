@@ -202,6 +202,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
           {selected ? (
             <PdfViewer
               url={selected.hasFile ? fileUrl(selected) : null}
+              tileBaseUrl={selected.hasFile ? `/drawings/api/revisions/${selected.id}` : null}
               title={`${drawing.number ?? 'Drawing'} Rev ${selected.revisionNo}`}
               watermark={watermark}
               downloadUrl={isFinal ? fileUrl(selected, 'download') : undefined}

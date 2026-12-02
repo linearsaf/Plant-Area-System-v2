@@ -359,6 +359,10 @@ try {
       ]),
     );
     await execute(compose(['--profile', 'setup', 'run', '--rm', '--no-deps', 'bootstrap']));
+    // Rust tile renderer for the mobile viewer; built from services/drawings-renderer (no hot reload).
+    await execute(
+      compose(['up', '-d', '--no-deps', '--build', '--wait', '--wait-timeout', '600', 'drawings-renderer']),
+    );
     for (const app of apps)
       await execute(compose(['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '240', app]));
     await execute(compose(['up', '-d', '--no-deps', '--no-build', 'nginx']));
@@ -366,7 +370,8 @@ try {
     console.log(JSON.stringify({ event: 'development.started', origin }));
   } else if (command === 'down') await execute(compose(['down']));
   else if (command === 'status') await execute(compose(['ps', '-a']));
-  else if (command === 'logs') await execute(compose(['logs', '--tail=80', ...apps, 'nginx']));
+  else if (command === 'logs')
+    await execute(compose(['logs', '--tail=80', ...apps, 'drawings-renderer', 'nginx']));
 } catch (error) {
   // Never expose child-process diagnostics that could embed an interpolated environment.
   console.error(

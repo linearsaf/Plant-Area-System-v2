@@ -164,11 +164,15 @@ services:
       DRAWINGS_S3_FORCE_PATH_STYLE: ${DRAWINGS_S3_FORCE_PATH_STYLE:-true}
       DRAWINGS_MAX_PDF_MB: ${DRAWINGS_MAX_PDF_MB:-25}
       DRAWINGS_PDF_COMPRESSION: ${DRAWINGS_PDF_COMPRESSION:-on}
+      # Mobile tile viewer sidecar; empty disables it and phones fall back to PDF.js.
+      DRAWINGS_RENDERER_URL: ${DRAWINGS_RENDERER_URL-http://drawings-renderer:8080}
     volumes:
       # Driver fs: append-only file storage outside public/. Never removed by `down`.
       - drawings-files:/data/drawings
     depends_on:
-      { auth: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
+      auth: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      drawings-renderer: { condition: service_healthy }
     healthcheck:
       test:
         [
@@ -181,6 +185,31 @@ services:
       timeout: 8s
       retries: 3
       start_period: 30s
+  # PDF preview/tile renderer for the mobile viewer (services/drawings-renderer). Private network only:
+  # no host port, no database or S3 credentials; drawings streams PDFs to it after a cache miss.
+  drawings-renderer:
+    build: { context: ./services/drawings-renderer, dockerfile: Dockerfile }
+    image: plant-drawings-renderer:${RELEASE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    networks: [private]
+    environment:
+      PORT: 8080
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
+      CACHE_DIR: /var/cache/drawings-renderer
+      PDF_CACHE_MAX_MB: 128
+      TILE_CACHE_MAX_MB: 300
+      MAX_PDF_BYTES: 31457280
+      WEBP_QUALITY: 82
+    volumes:
+      # Disk volume, never tmpfs: tmpfs would count against the container memory limit.
+      - drawings-renderer-cache:/var/cache/drawings-renderer
+    healthcheck:
+      test: [CMD, /usr/local/bin/drawings-renderer, --healthcheck]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 10s
   # Operator tools for Drawing Database files (pnpm drawings:reconcile / drawings:storage-copy).
   # Read-only access to the fs volume; never started by `up`.
   drawings-ops:
@@ -244,3 +273,4 @@ networks:
 volumes:
   mysql-data:
   drawings-files:
+  drawings-renderer-cache:

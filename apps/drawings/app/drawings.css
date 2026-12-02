@@ -144,6 +144,50 @@
     text-align: center;
     background: var(--surfaceSunken);
   }
+  /* Mobile tile viewer: native one-finger scroll and pan, pinch and double-tap handled in script. */
+  .tile-stage-scroll {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    outline: none;
+    touch-action: pan-x pan-y;
+    overscroll-behavior: contain;
+  }
+  .tile-stage-scroll:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--focusBorder);
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+  }
+  .tile-stack {
+    position: relative;
+    transform-origin: 0 0;
+  }
+  .tile-page {
+    position: absolute;
+    overflow: hidden;
+    /* Paper stays white in light and dark themes. */
+    background-color: #fff;
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .tile-page-inner {
+    position: absolute;
+    transform-origin: center;
+  }
+  .tile-preview,
+  .tile-cell {
+    position: absolute;
+    display: block;
+    max-width: none;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    -webkit-touch-callout: none;
+  }
+  .tile-preview {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
   .pdf-state .progress-track {
     width: min(280px, 60vw);
   }
@@ -1049,9 +1093,6 @@
       width: 2.75em;
       padding-inline: var(--space-1);
     }
-    .pdf-toolbar .pdf-wide-only {
-      display: none;
-    }
     /* Touch phones zoom and pan with the fingers: the manual zoom and pan controls step aside. */
     @media (pointer: coarse) {
       .pdf-toolbar .pdf-pointer-only {
@@ -1075,9 +1116,24 @@
       }
     }
   }
-  @container (min-width: 700px) {
-    .pdf-toolbar .pdf-narrow-only {
+  /*
+   * Phone-width viewers: page controls, Rotate, Open in new tab, Print, Download and Fullscreen share
+   * one row (about 320 px of controls inside a ~350 px frame at a 390 px viewport).
+   */
+  @container (max-width: 440px) {
+    /* Printing a drawing from a phone is not a real use; keep the row for the other actions. */
+    .pdf-toolbar .pdf-print {
       display: none;
+    }
+    .pdf-toolbar .icon-button {
+      width: 36px;
+      height: 40px;
+      min-height: 40px;
+    }
+    .pdf-toolbar .pdf-page input {
+      width: 2.4em;
+      min-height: 40px;
+      padding-inline: 2px;
     }
   }
   /*
@@ -1102,13 +1158,41 @@
       max-width: calc(100% - var(--space-8, 32px));
       min-height: 0;
       padding: var(--space-1);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-pill);
-      background: color-mix(in srgb, var(--surface) 94%, transparent);
+      /* Frosted glass over the drawing, with the shared continuous (squircle) corner. */
+      border: 0;
+      border-radius: var(--radius-overlay);
+      background: color-mix(in srgb, var(--surface) 72%, transparent);
       box-shadow: var(--shadow-overlay);
-      backdrop-filter: blur(8px);
+      backdrop-filter: blur(20px) saturate(180%);
       /* Fades out quickly when a drag starts and returns a little slower once it ends. */
-      transition: opacity 240ms var(--ease-standard);
+      transition:
+        opacity 240ms var(--ease-standard),
+        transform 240ms var(--ease-standard);
+    }
+    /* Idle mouse viewers: the bar sinks and fades along the path it returns by. */
+    @media (hover: hover) and (pointer: fine) {
+      .pdf-frame[data-toolbar-idle] .pdf-toolbar {
+        opacity: 0;
+        transform: translate(-50%, var(--space-2)) scale(0.98);
+        pointer-events: none;
+        transition-duration: var(--duration-moderate);
+        transition-timing-function: var(--ease-exit);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pdf-toolbar {
+        transition: opacity var(--duration-base) var(--ease-standard);
+      }
+      .pdf-frame[data-toolbar-idle] .pdf-toolbar {
+        transform: translateX(-50%);
+      }
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      .pdf-toolbar {
+        border: 1px solid var(--borderStrong);
+        background: var(--surface);
+        backdrop-filter: none;
+      }
     }
     /* While the sheet is being dragged the bar steps back so the drawing under it stays readable. */
     .is-dragging .pdf-toolbar {
@@ -1124,7 +1208,9 @@
       width: 40px;
       height: 40px;
       min-height: 40px;
-      border-radius: var(--radius-pill);
+      border-radius: var(--radius-control);
+      /* Let the glass show through; hover and pressed states keep their fills. */
+      background: transparent;
     }
     .pdf-toolbar .pdf-page input,
     .pdf-toolbar .pdf-zoom {
@@ -1152,6 +1238,58 @@
     /* Keep the last page's bottom edge clear of the floating bar. */
     .pdf-container .pdfViewer {
       padding-bottom: 88px;
+    }
+  }
+  /*
+   * Phone fullscreen (tile viewer): the toolbar floats as glass over the sheet, and a lone tap on the
+   * sheet hides or shows it. Landscape frames of 700 px or more already float through the rule above.
+   */
+  .pdf-frame[data-viewer-mode='tile']:is(.is-fullscreen, .is-pseudo-fullscreen) .pdf-toolbar {
+    transition:
+      opacity 240ms var(--ease-standard),
+      translate 240ms var(--ease-standard),
+      scale 240ms var(--ease-standard);
+  }
+  /* Keep the last page's bottom edge clear of the floating bar. */
+  .pdf-frame[data-viewer-mode='tile']:is(.is-fullscreen, .is-pseudo-fullscreen) .tile-stage-scroll {
+    padding-bottom: 88px;
+  }
+  @container (max-width: 699px) {
+    .pdf-frame[data-viewer-mode='tile']:is(.is-fullscreen, .is-pseudo-fullscreen) .pdf-toolbar {
+      position: absolute;
+      z-index: 3;
+      right: var(--space-2);
+      bottom: max(var(--space-2), env(safe-area-inset-bottom));
+      left: var(--space-2);
+      flex-wrap: nowrap;
+      border: 0;
+      border-radius: var(--radius-overlay);
+      background: color-mix(in srgb, var(--surface) 72%, transparent);
+      box-shadow: var(--shadow-overlay);
+      backdrop-filter: blur(20px) saturate(180%);
+    }
+    .pdf-frame[data-viewer-mode='tile']:is(.is-fullscreen, .is-pseudo-fullscreen) .pdf-toolbar .icon-button {
+      background: transparent;
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      .pdf-frame[data-viewer-mode='tile']:is(.is-fullscreen, .is-pseudo-fullscreen) .pdf-toolbar {
+        border: 1px solid var(--borderStrong);
+        background: var(--surface);
+        backdrop-filter: none;
+      }
+    }
+  }
+  /* Sinks and fades along the path it returns by; reduced motion keeps only the fade. */
+  .pdf-frame[data-chrome='hidden'] .pdf-toolbar {
+    opacity: 0;
+    translate: 0 var(--space-2);
+    scale: 0.98;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pdf-frame[data-chrome='hidden'] .pdf-toolbar {
+      translate: none;
+      scale: none;
     }
   }
   @container (max-width: 319px) {
@@ -1199,8 +1337,7 @@
     .pdf-container {
       scroll-behavior: auto;
     }
-    .file-drop,
-    .pdf-toolbar {
+    .file-drop {
       transition: none;
     }
   }

@@ -348,7 +348,7 @@ export async function serveFile(
   });
 }
 
-function matchesEtag(header: string | null, etag: string) {
+export function matchesEtag(header: string | null, etag: string) {
   return !!header && header.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag);
 }
 

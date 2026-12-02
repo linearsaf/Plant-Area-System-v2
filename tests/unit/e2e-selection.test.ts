@@ -18,6 +18,15 @@ test('a drawings-only change runs the drawings spec and the cross-app audit', ()
   assert.deepEqual(s.specs, ['tests/e2e/drawings.spec.ts', 'tests/e2e/ui-audit.spec.ts']);
 });
 
+test('a drawings-renderer sidecar change runs only the drawings spec and the cross-app audit', () => {
+  const s = selectE2e(
+    ['services/drawings-renderer/src/pdf.rs', 'services/drawings-renderer/Dockerfile'],
+    specs,
+  );
+  assert.equal(s.mode, 'partial');
+  assert.deepEqual(s.specs, ['tests/e2e/drawings.spec.ts', 'tests/e2e/ui-audit.spec.ts']);
+});
+
 test('shared packages, auth, portal, infra and config run the full suite', () => {
   for (const path of [
     'packages/ui/src/refresh.css',

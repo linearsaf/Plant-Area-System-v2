@@ -31,6 +31,7 @@ export default async function Page({ params }: { params: Promise<{ revisionId: s
       </Heading>
       <PdfViewer
         url={context.hasFile ? url('view') : null}
+        tileBaseUrl={context.hasFile ? `/drawings/api/revisions/${revisionId}` : null}
         title={`${context.number ?? 'Drawing'} Rev ${context.revisionNo}`}
         height="calc(100vh - 220px)"
         watermark={

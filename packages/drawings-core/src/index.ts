@@ -91,6 +91,14 @@ export {
   type UploadKind,
   type StagedFile,
 } from './files';
+export {
+  rendererBaseUrl,
+  parseRendererTarget,
+  rendererEtag,
+  serveRendererResponse,
+  type RendererFile,
+  type RendererTarget,
+} from './renderer';
 
 /** Menolak identitas tanpa grant Drawing Database (403). */
 export function requireDrawings(actor: Identity) {
