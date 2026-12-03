@@ -1,4 +1,4 @@
-import { pageIdentity } from '@plant/server';
+import { pageIdentity, shaderArtEnabled } from '@plant/server';
 import { canDraw } from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
 import { DrawingsSummary, type DrawingQuickAction } from './summary';
@@ -47,7 +47,7 @@ export default async function Page() {
     });
   }
   return (
-    <Shell identity={identity} active="drawings">
+    <Shell identity={identity} active="drawings" backdrop={shaderArtEnabled()}>
       <Heading
         eyebrow="DOCUMENT CONTROL / DRAWING DATABASE"
         title="Drawing Database"

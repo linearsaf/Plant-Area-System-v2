@@ -126,9 +126,11 @@ async function select(page: Page, label: string, value: string) {
   await option.click();
   await expect(option).toBeHidden();
 }
-async function theme(page: Page, value: string) {
-  await page.getByRole('button', { name: 'Tema', exact: true }).click();
-  await page.getByRole('button', { name: value, exact: true }).click();
+async function theme(page: Page, value: 'Terang' | 'Gelap') {
+  const toggle = page.getByRole('button', { name: 'Tema gelap', exact: true });
+  await expect(toggle).toBeEnabled();
+  if ((await toggle.getAttribute('aria-pressed')) !== String(value === 'Gelap')) await toggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', value === 'Gelap' ? 'dark' : 'light');
 }
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
@@ -314,7 +316,7 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
   await expect(page.getByRole('button', { name: /^Keluar akun/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Menu akun', exact: true })).toBeFocused();
-  for (const value of ['Terang', 'Gelap']) {
+  for (const value of ['Terang', 'Gelap'] as const) {
     await theme(page, value);
     await sidebarContrast(page);
     await page.screenshot({

@@ -16,7 +16,6 @@ import {
   useYoloMode,
   yoloFetch,
 } from '@plant/ui';
-import { AliasInput } from './alias-input';
 import {
   formatDate,
   formatQuantity,
@@ -1854,7 +1853,7 @@ function MasterEditorSheet({
         setSubmitted(true);
         setError('');
         const f = new FormData(e.currentTarget);
-        const aliasesValue = String(f.get('aliases') ?? '');
+        const commonNameValue = String(f.get('commonName') ?? '').trim();
         if (!mmid.trim() || !description.trim() || !sapTrimmed || !unitTrimmed) {
           setError(
             'Lengkapi seluruh kolom wajib (MMID, Nama / deskripsi material, Satuan SAP, dan Satuan R22).',
@@ -1882,10 +1881,11 @@ function MasterEditorSheet({
         const body = {
           mmid: material?.mmid || mmid.trim(),
           description: description.trim(),
-          commonName: material ? material.commonName : '',
+          commonName: commonNameValue,
           unit: unitTrimmed,
           sapUnit: sapTrimmed,
-          aliases: aliasesValue,
+          // Aliases are no longer edited here; keep any that came from SAP/CSV naming imports.
+          aliases: material ? material.aliases : '',
           decimalAllowed,
           category: material ? material.category : '',
           mrpType: material ? material.mrpType : '',
@@ -2042,7 +2042,17 @@ function MasterEditorSheet({
           />
         </label>
 
-        <AliasInput initial={material?.aliases || ''} />
+        <label className="r22-span-all">
+          <span>Nama umum (opsional)</span>
+          <Input
+            name="commonName"
+            maxLength={160}
+            disabled={!!createdId}
+            defaultValue={material?.commonName || ''}
+            placeholder="Nama yang dikenal di lapangan, mis. Baut M16"
+          />
+          <small>Ditampilkan sebagai judul di Cari material. Kosongkan untuk memakai nama SAP.</small>
+        </label>
 
         <div className="r22-field">
           <label htmlFor={`${formId}-sap-unit`}>Satuan SAP (kemasan datang)</label>
@@ -2234,9 +2244,9 @@ function MasterEditorSheet({
               busy={busy}
               onClick={async (e) => {
                 const form = e.currentTarget.closest('form');
-                const aliasesValue = form
-                  ? String(new FormData(form).get('aliases') ?? '')
-                  : material.aliases;
+                const commonNameValue = form
+                  ? String(new FormData(form).get('commonName') ?? '').trim()
+                  : material.commonName;
                 setError('');
                 let normalizedPack: string | null = null;
                 if (packSize.trim()) {
@@ -2256,7 +2266,7 @@ function MasterEditorSheet({
                     body: JSON.stringify({
                       mmid: mmid.trim(),
                       description: description.trim(),
-                      aliases: aliasesValue,
+                      commonName: commonNameValue,
                       unit: unitTrimmed,
                       sapUnit: sapTrimmed || unitTrimmed,
                       packSize: normalizedPack,

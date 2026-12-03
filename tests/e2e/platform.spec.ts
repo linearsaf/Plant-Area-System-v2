@@ -84,7 +84,7 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
   ).toBe(403);
   await page.goto('/');
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Tema', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Tema gelap', exact: true })).toBeEnabled();
   await page.screenshot({ path: 'test-results/login-desktop.png', fullPage: true });
   await page.getByLabel('Email', { exact: true }).fill(process.env.BOOTSTRAP_EMAIL!);
   await page.getByLabel('Password', { exact: true }).fill(temporary);
@@ -92,13 +92,13 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
   await expect(page).toHaveURL(/\/auth\/change-password/);
   // Next may still be replacing a streamed subtree when the document URL first changes.
   await expect(page.getByLabel('Password sementara', { exact: true })).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Tema', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Tema gelap', exact: true })).toBeEnabled();
   await page.getByLabel('Password sementara', { exact: true }).fill(temporary);
   await page.locator('input[name="newPassword"]').fill(password);
   await page.getByLabel('Ulangi password baru').fill(password);
   await page.getByRole('button', { name: 'Ganti password', exact: true }).click();
   await expect(page).toHaveURL(/\/auth\/login/);
-  await expect(page.getByRole('button', { name: 'Tema', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Tema gelap', exact: true })).toBeEnabled();
   await page.getByLabel('Email', { exact: true }).fill(process.env.BOOTSTRAP_EMAIL!);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: /Masuk/ }).click();

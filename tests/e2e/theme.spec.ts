@@ -49,14 +49,12 @@ test.afterAll(async () => {
   }
 });
 
-async function choose(page: Page, value: 'light' | 'dark' | 'system') {
-  const button = page.getByRole('button', { name: 'Tema', exact: true });
+async function choose(page: Page, value: 'light' | 'dark') {
+  const button = page.getByRole('button', { name: 'Tema gelap', exact: true });
   await expect(button).toBeEnabled();
-  await button.click();
-  await page
-    .getByRole('button', { name: { light: 'Terang', dark: 'Gelap', system: 'Sistem' }[value], exact: true })
-    .click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', value);
+  if ((await button.getAttribute('aria-pressed')) !== String(value === 'dark')) await button.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', value);
+  await expect(button).toHaveAttribute('aria-pressed', String(value === 'dark'));
 }
 async function select(page: Page, name: string | RegExp, value: string) {
   const trigger = page.getByRole('combobox', { name, exact: typeof name === 'string' });
@@ -151,7 +149,7 @@ async function contrastTokens(page: Page) {
     expect(result.ratio, `${result.fg} on ${result.bg}`).toBeGreaterThanOrEqual(4.5);
 }
 
-test('theme menu, system changes, cross-tab preferences, lifecycle and unavailable storage', async ({
+test('theme toggle, system default, cross-tab preferences, lifecycle and unavailable storage', async ({
   page,
   context,
   browser,
@@ -159,11 +157,16 @@ test('theme menu, system changes, cross-tab preferences, lifecycle and unavailab
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await page.goto('/auth/login');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('button', { name: 'Tema', exact: true }).click();
-  await page.keyboard.press('Home');
-  await expect(page.getByRole('button', { name: 'Terang', exact: true })).toBeFocused();
-  await page.keyboard.press('Enter');
+  // A first visit follows the device; one press saves the opposite theme.
+  const toggle = page.getByRole('button', { name: 'Tema gelap', exact: true });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'system');
+  await expect(page.getByRole('button', { name: 'Sistem', exact: true })).toHaveCount(0);
+  await toggle.press('Enter');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'light');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toBeFocused();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   const tab = await context.newPage();
@@ -177,7 +180,10 @@ test('theme menu, system changes, cross-tab preferences, lifecycle and unavailab
     ),
   );
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await choose(page, 'system');
+  // Without a saved choice the device setting applies again.
+  await page.evaluate(() => localStorage.removeItem('plant-ui-theme'));
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'system');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -222,7 +228,7 @@ test('saved theme is applied before framework hydration', async ({ browser }) =>
     const p = await c.newPage();
     await p.goto('/auth/login');
     await expect(p.locator('html')).toHaveAttribute('data-theme', expected);
-    await expect(p.getByRole('button', { name: 'Tema', exact: true })).toBeDisabled();
+    await expect(p.getByRole('button', { name: 'Tema gelap', exact: true })).toBeDisabled();
     await c.close();
   }
 });
@@ -299,7 +305,7 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
       ...equipmentCodes.map((code) => '/bag-filter/equipment/' + code.toLowerCase()),
     ]) {
       await page.goto(path);
-      await expect(page.getByRole('button', { name: 'Tema', exact: true })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Tema gelap', exact: true })).toBeEnabled();
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       for (const width of [390, 640, 768, 1024, 1280, 1536]) {
         await page.setViewportSize({ width, height: 1000 });

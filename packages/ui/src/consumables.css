@@ -288,34 +288,6 @@
   .r22-picklist-submit p {
     margin: var(--space-2) 0 0;
   }
-  .r22-alias-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-  }
-  .r22-alias-chips > span {
-    display: inline-flex;
-    gap: var(--space-2);
-    align-items: center;
-    border-radius: var(--radius-pill);
-    background: var(--surfaceSunken);
-    padding: var(--space-1) var(--space-2);
-    font-size: var(--type-caption);
-  }
-  .r22-alias-chips button {
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--textPrimary);
-    min-width: 24px;
-    min-height: 24px;
-  }
-  .r22-alias-chips button:hover:not(:disabled) {
-    background: var(--surfaceMuted);
-    color: var(--textPrimary);
-  }
   @media (max-width: 1023px) {
     .r22-picklist .form-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -327,10 +299,6 @@
     }
     .r22-picklist-submit {
       display: grid;
-    }
-    .r22-alias-chips button {
-      min-width: 44px;
-      min-height: 44px;
     }
   }
   .r22-search {
@@ -2413,7 +2381,6 @@
     padding: 0;
     max-height: 260px;
     overflow-y: auto;
-    overscroll-behavior: contain;
     border: 1px solid var(--divider);
     border-radius: var(--radius-input);
   }

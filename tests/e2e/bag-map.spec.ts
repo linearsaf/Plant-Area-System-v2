@@ -477,8 +477,9 @@ test('touch panning, keyboard and detail navigation preserve deliberate bag sele
   const position = await viewport.evaluate((el) => el.scrollLeft);
   await page.locator('.age-buckets button').first().click();
   await expect(first).toHaveCSS('background-color', color);
-  await page.getByRole('button', { name: 'Tema', exact: true }).click();
-  await page.getByRole('button', { name: 'Gelap', exact: true }).click();
+  const themeToggle = page.getByRole('button', { name: 'Tema gelap', exact: true });
+  if ((await themeToggle.getAttribute('aria-pressed')) !== 'true') await themeToggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await viewport.evaluate((el) => el.scrollLeft)).toBe(position);
   await expect(first).toHaveAttribute('aria-pressed', 'true');
   // Empty bags intentionally use a different neutral in dark mode; their data fill stays intact.

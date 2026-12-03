@@ -77,7 +77,6 @@
   }
   .pdf-zoom {
     min-height: 44px;
-    min-width: 8.5em;
   }
   .pdf-stage {
     /* Always the 1fr row: once the wide toolbar floats (position: absolute) it leaves the grid, and
@@ -1200,36 +1199,41 @@
       pointer-events: none;
       transition-duration: 120ms;
     }
+    /* A faint seam in the text colour: light on the dark glass, dark on the light one. */
     .pdf-toolbar-group + .pdf-toolbar-group {
       padding-left: var(--space-1);
-      border-left: 1px solid var(--divider);
+      border-left: 1px solid color-mix(in srgb, var(--textPrimary) 14%, transparent);
+    }
+    /* One height for every control, and concentric corners: inner radius = bar radius − bar padding. */
+    .pdf-toolbar .icon-button,
+    .pdf-toolbar .pdf-page input,
+    .pdf-toolbar .pdf-zoom {
+      box-sizing: border-box;
+      height: 38px;
+      min-height: 38px;
+      padding-block: 0;
+      border-radius: calc(var(--radius-overlay) - var(--space-1));
     }
     .pdf-toolbar .icon-button {
-      width: 40px;
-      height: 40px;
-      min-height: 40px;
-      border-radius: var(--radius-control);
+      width: 38px;
       /* Let the glass show through; hover and pressed states keep their fills. */
       background: transparent;
     }
-    .pdf-toolbar .pdf-page input,
+    /* Sized by its longest label instead of a fixed width. */
     .pdf-toolbar .pdf-zoom {
-      min-height: 40px;
-    }
-    .pdf-toolbar .pdf-zoom {
-      min-width: 7.5em;
+      width: auto;
+      min-width: 0;
+      padding-inline: var(--space-3) var(--space-2);
     }
     @media (pointer: coarse) {
       .pdf-toolbar .icon-button,
       .pdf-toolbar .pdf-page input,
       .pdf-toolbar .pdf-zoom {
-        width: auto;
-        min-width: 44px;
         height: 44px;
         min-height: 44px;
       }
-      .pdf-toolbar .pdf-zoom {
-        min-width: 7.5em;
+      .pdf-toolbar .icon-button {
+        width: 44px;
       }
       .pdf-toolbar .pdf-page input {
         width: 3.5em;

@@ -1,11 +1,11 @@
-import { pageIdentity } from '@plant/server';
+import { pageIdentity, shaderArtEnabled } from '@plant/server';
 import { canConsume } from '@plant/contracts';
 import { Shell, Heading, StockSummary } from '@plant/ui';
 export const dynamic = 'force-dynamic';
 export default async function Page() {
   const identity = await pageIdentity('/consumables');
   return (
-    <Shell identity={identity} active="consumables">
+    <Shell identity={identity} active="consumables" backdrop={shaderArtEnabled()}>
       <Heading
         eyebrow="MATERIAL CONTROL / RUANG STOK R22"
         title="Consumable Room"

@@ -58,18 +58,19 @@ test.afterAll(async () => {
 
 for (const theme of ['light', 'dark'])
   for (const width of [1280, 390])
-    test(`theme menu separates pointer and keyboard focus in ${theme} at ${width}px`, async ({
+    test(`account menu separates pointer and keyboard focus in ${theme} at ${width}px`, async ({
       page,
       browserName,
     }) => {
+      await page.context().addCookies((await client.storageState()).cookies);
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.addInitScript((value) => localStorage.setItem('plant-ui-theme', value), theme);
-      await page.goto('/auth/login');
-      const trigger = page.getByRole('button', { name: 'Tema', exact: true }),
-        menu = page.getByRole('dialog', { name: 'Tema', exact: true }),
-        first = menu.getByRole('button', { name: 'Terang', exact: true }),
-        second = menu.getByRole('button', { name: 'Gelap', exact: true });
+      await page.goto('/');
+      const trigger = page.getByRole('button', { name: 'Menu akun', exact: true }),
+        menu = page.getByRole('dialog', { name: actor.name, exact: true }),
+        first = menu.getByRole('link', { name: 'Profil saya', exact: true }),
+        second = menu.getByRole('link', { name: 'Ganti password', exact: true });
       await expect(trigger).toBeEnabled();
       await trigger.click();
       await expect(menu).toBeVisible();
@@ -98,12 +99,15 @@ for (const theme of ['light', 'dark'])
       await expect(menu).toHaveAttribute('data-focus-input', 'keyboard');
       await page.keyboard.press('Escape');
       await expect(menu).toBeHidden();
+      // A titled menu opens on its close button; Home then reaches the first item with a ring.
       await trigger.press('Enter');
+      await expect(menu).toHaveAttribute('data-focus-input', 'keyboard');
+      expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      await page.keyboard.press('Home');
       await expect(first).toBeFocused();
       await expect(first).toHaveCSS('outline-style', 'solid');
-      await page.keyboard.press('Enter');
+      await page.keyboard.press('Escape');
       await expect(menu).toBeHidden();
-      await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'light');
       await expect(trigger).toBeFocused();
     });
 
@@ -189,15 +193,7 @@ for (const width of [1024, 1280, 1536])
         });
       }
 
-      // 1. Theme menu (bottom-end)
-      await measureMenu(
-        page,
-        page.getByRole('button', { name: 'Tema', exact: true }),
-        page.getByRole('dialog', { name: 'Tema', exact: true }),
-        'bottom-end',
-      );
-
-      // 2. Activity menu (bottom-end)
+      // 1. Activity menu (bottom-end)
       const activityBox = await measureMenu(
         page,
         page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true }),
@@ -205,7 +201,7 @@ for (const width of [1024, 1280, 1536])
         'bottom-end',
       );
 
-      // 3. Account menu (bottom-end)
+      // 2. Account menu (bottom-end)
       const accountBox = await measureMenu(
         page,
         page.getByRole('button', { name: 'Menu akun', exact: true }),
@@ -216,7 +212,7 @@ for (const width of [1024, 1280, 1536])
       // Activity and Account menus do not open at the same x coordinate
       expect(activityBox.x).not.toBe(accountBox.x);
 
-      // 4. Select dropdown (bottom)
+      // 3. Select dropdown (bottom)
       await measureMenu(
         page,
         page.getByRole('combobox', { name: 'Tahun grafik', exact: true }),
@@ -224,7 +220,7 @@ for (const width of [1024, 1280, 1536])
         'bottom',
       );
 
-      // 5. Sidebar flyout (right)
+      // 4. Sidebar flyout (right)
       const flyoutTrigger = page.getByRole('button', { name: 'Menu Bag Filter', exact: true });
       if (!(await flyoutTrigger.isVisible())) {
         await page.getByRole('button', { name: 'Ciutkan sidebar', exact: true }).click();

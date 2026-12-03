@@ -196,6 +196,9 @@ export async function fetchDirectory(app: 'drawings', roles?: readonly string[])
   if (!response.ok) throw new AppError(503, 'Direktori pengguna tidak tersedia.');
   return ((await response.json()) as { people: DirectoryPerson[] }).people;
 }
+/** The animated backdrop on summary pages: `SHADER_ART=on` turns it on; anything else keeps it off. */
+export const shaderArtEnabled = () => process.env.SHADER_ART === 'on';
+
 export async function pageIdentity(returnTo: string, allowPasswordChange = false) {
   try {
     return await fetchIdentity((await headers()).get('cookie') || '', allowPasswordChange);

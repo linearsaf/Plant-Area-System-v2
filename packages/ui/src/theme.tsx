@@ -3,7 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from './icon';
-import { Overlay } from './overlay';
 import { Select } from './fields';
 import { ConfirmationProvider } from './confirm';
 
@@ -100,12 +99,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** One click flips light/dark; a visitor with no saved choice keeps following the device. */
 export function ThemeToggle() {
   const theme = useContext(ThemeContext)!;
-  const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const choose = (value: ThemePreference) => {
-    setOpen(false);
+  const dark = theme.resolved === 'dark';
+  const toggle = () => {
+    const value: ThemePreference = dark ? 'light' : 'dark';
     const r = anchor.current?.getBoundingClientRect(),
       x = (r?.left || 0) + (r?.width || 0) / 2,
       y = (r?.top || 0) + (r?.height || 0) / 2;
@@ -131,46 +131,18 @@ export function ThemeToggle() {
     } else theme.choose(value);
   };
   return (
-    <>
-      <button
-        ref={anchor}
-        type="button"
-        className="theme-toggle icon-button"
-        aria-label="Tema"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={`Tema: ${theme.preference}`}
-        disabled={!theme.ready}
-        onClick={() => setOpen(true)}
-      >
-        <Icon name={theme.preference === 'system' ? 'monitor' : theme.resolved === 'dark' ? 'moon' : 'sun'} />
-      </button>
-      <Overlay
-        open={open}
-        onClose={() => setOpen(false)}
-        title="Tema"
-        kind="menu"
-        placement="bottom-end"
-        anchor={anchor}
-        hideTitle
-      >
-        <div className="menu-list" role="group" aria-label="Pilih tema">
-          {(['light', 'dark', 'system'] as const).map((value, i) => (
-            <button
-              type="button"
-              className="menu-item"
-              key={value}
-              aria-pressed={theme.preference === value}
-              onClick={() => choose(value)}
-            >
-              <Icon name={value === 'system' ? 'monitor' : value === 'dark' ? 'moon' : 'sun'} />
-              <span>{['Terang', 'Gelap', 'Sistem'][i]}</span>
-              {theme.preference === value && <Icon name="check" />}
-            </button>
-          ))}
-        </div>
-      </Overlay>
-    </>
+    <button
+      ref={anchor}
+      type="button"
+      className="theme-toggle icon-button"
+      aria-label="Tema gelap"
+      aria-pressed={dark}
+      title={dark ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}
+      disabled={!theme.ready}
+      onClick={toggle}
+    >
+      <Icon name={dark ? 'moon' : 'sun'} />
+    </button>
   );
 }
 

@@ -290,18 +290,17 @@ test('nested manufacturer menu dismisses without closing or losing the replaceme
   await expect(brand).toHaveText('Filtras');
 });
 
-test('outside pointer click on Tema closes the Bag Filter year menu before opening another menu', async ({
+test('outside pointer click on the theme toggle closes the Bag Filter year menu before opening another menu', async ({
   page,
 }) => {
   await start(page);
   await page.goto('/bag-filter');
-  const theme = page.getByRole('button', { name: 'Tema', exact: true });
-  for (const preference of ['Terang', 'Gelap']) {
-    const themeMenu = page.getByRole('dialog', { name: 'Tema', exact: true });
-    await theme.click();
-    await expect(themeMenu).toBeVisible();
-    await themeMenu.getByRole('button', { name: preference, exact: true }).click();
-    await expect(themeMenu).toBeHidden();
+  const theme = page.getByRole('button', { name: 'Tema gelap', exact: true });
+  const html = page.locator('html');
+  for (const mode of ['light', 'dark'] as const) {
+    await expect(theme).toBeEnabled();
+    if ((await html.getAttribute('data-theme')) !== mode) await theme.click();
+    await expect(html).toHaveAttribute('data-theme', mode);
     const trigger = page.getByRole('combobox', { name: 'Tahun grafik', exact: true });
     const year = page.getByRole('dialog', { name: 'Tahun grafik', exact: true });
     const value = await trigger.textContent();
@@ -313,10 +312,12 @@ test('outside pointer click on Tema closes the Bag Filter year menu before openi
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(trigger).toHaveText(value!);
     await expect(trigger).toBeFocused();
+    // That press only dismissed the menu; the next one flips the theme.
+    await expect(html).toHaveAttribute('data-theme', mode);
     await theme.click();
-    await expect(themeMenu).toBeVisible();
-    await expect(year).not.toBeVisible();
-    await outside(page, themeMenu);
+    await expect(html).not.toHaveAttribute('data-theme', mode);
+    await theme.click();
+    await expect(html).toHaveAttribute('data-theme', mode);
     await expect(theme).toBeFocused();
     const notification = page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true });
     await notification.click();

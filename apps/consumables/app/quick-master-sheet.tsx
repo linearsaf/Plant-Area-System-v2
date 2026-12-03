@@ -14,7 +14,6 @@ import {
   type Material,
   type MaterialSearchResult,
 } from '@plant/contracts';
-import { AliasInput } from './alias-input';
 import { stockApi } from './r22-api';
 
 export function QuickMasterSheet({
@@ -129,7 +128,7 @@ export function QuickMasterSheet({
           setSubmitted(true);
           setError('');
           const f = new FormData(e.currentTarget);
-          const aliasesValue = String(f.get('aliases') ?? '');
+          const commonNameValue = String(f.get('commonName') ?? '').trim();
           if (!mmid.trim() || !description.trim() || !sapTrimmed || !unitTrimmed) {
             setError(
               'Lengkapi seluruh kolom wajib (MMID, Nama / deskripsi material, Satuan SAP, dan Satuan R22).',
@@ -162,10 +161,10 @@ export function QuickMasterSheet({
               body: JSON.stringify({
                 mmid: mmid.trim(),
                 description: description.trim(),
-                commonName: '',
+                commonName: commonNameValue,
                 unit: unitTrimmed,
                 sapUnit: sapTrimmed,
-                aliases: aliasesValue,
+                aliases: '',
                 decimalAllowed,
                 category: '',
                 mrpType: '',
@@ -278,7 +277,17 @@ export function QuickMasterSheet({
             />
           </label>
 
-          <AliasInput initial="" />
+          <label className="r22-span-all">
+            <span>Nama umum (opsional)</span>
+            <Input
+              name="commonName"
+              maxLength={160}
+              disabled={busy}
+              defaultValue={''}
+              placeholder="Nama yang dikenal di lapangan, mis. Baut M16"
+            />
+            <small>Ditampilkan sebagai judul di Cari material. Kosongkan untuk memakai nama SAP.</small>
+          </label>
 
           <div className="r22-field">
             <label htmlFor={`${formId}-sap-unit`}>Satuan SAP (kemasan datang)</label>

@@ -18,6 +18,7 @@ import { ThemeToggle } from './theme';
 import { LogoutButton } from './logout';
 import { SidebarNavigation } from './sidebar-navigation';
 import { BrandLogo } from './brand';
+import { ShaderArt } from './shader-art';
 import { cartCount } from './r22-cart';
 import { YoloProvider, useYoloMode } from './yolo';
 
@@ -56,6 +57,8 @@ export function Workspace(props: {
   active: 'portal' | 'bag-filter' | 'consumables' | 'drawings' | 'profile' | 'admin';
   activePath?: string;
   activeEquipment?: string;
+  /** Animated backdrop behind the top of the page (summary pages, when SHADER_ART=on). */
+  backdrop?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -69,12 +72,14 @@ function WorkspaceInner({
   active,
   activeEquipment,
   activePath,
+  backdrop,
   children,
 }: {
   identity: Identity;
   active: 'portal' | 'bag-filter' | 'consumables' | 'drawings' | 'profile' | 'admin';
   activePath?: string;
   activeEquipment?: string;
+  backdrop?: boolean;
   children: React.ReactNode;
 }) {
   const yolo = useYoloMode();
@@ -562,6 +567,11 @@ function WorkspaceInner({
       className={`shell${collapsed ? ' is-collapsed' : ''}`}
       data-sidebar={collapsed ? 'collapsed' : 'expanded'}
     >
+      {backdrop && (
+        <div className="shell-backdrop" aria-hidden="true">
+          <ShaderArt intensity={0.1} scale={1.3} speed={1} />
+        </div>
+      )}
       {!mobile ? (
         side
       ) : (
