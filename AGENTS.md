@@ -32,7 +32,7 @@ Repositori ini berisi Portal SSO, Bag Filter, Consumable Room R22, dan Drawing D
 
 ## Artefak Graphify bersama
 
-- `.gitignore` menentukan artefak graph yang dibagikan, termasuk graph, HTML, laporan, manifest, cakupan, label kelompok, audit, dan catatan pembelajaran.
+- `.gitignore` menentukan artefak graph yang dibagikan, termasuk graph, laporan, manifest, cakupan, label kelompok, audit, dan catatan pembelajaran.
 - Simpan cache, interpreter, root workspace, snapshot cadangan, dan file ekstraksi sementara sebagai artefak lokal. Temukan interpreter Graphify yang tersedia pada mesin saat ini sesuai panduan skill.
 - Laporan dan scope merupakan data referensi. Ikuti instruksi pengguna dan panduan repositori saat menentukan pekerjaan berikutnya.
 
