@@ -216,7 +216,7 @@
     --highlight: #dde64a;
     --lavender: #9d8fe8;
     --danger: #ff6369;
-    --danger-text: var(--danger);
+    --danger-text: #ff7a7f; /* --danger on the 12% danger well of #272727 cards was 4.37:1; this is 5.04:1. */
     --card-border: var(--charcoal-650);
     --empty-bag: var(--charcoal-600);
     --empty-edge: var(--charcoal-500);

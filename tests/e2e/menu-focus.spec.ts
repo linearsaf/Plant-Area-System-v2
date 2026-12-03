@@ -99,7 +99,11 @@ for (const theme of ['light', 'dark'])
       await expect(menu).toHaveAttribute('data-focus-input', 'keyboard');
       await page.keyboard.press('Escape');
       await expect(menu).toBeHidden();
+      // A titled menu opens on its close button; Home then reaches the first item with a ring.
       await trigger.press('Enter');
+      await expect(menu).toHaveAttribute('data-focus-input', 'keyboard');
+      expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      await page.keyboard.press('Home');
       await expect(first).toBeFocused();
       await expect(first).toHaveCSS('outline-style', 'solid');
       await page.keyboard.press('Escape');
