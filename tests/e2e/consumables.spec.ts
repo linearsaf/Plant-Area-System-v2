@@ -166,8 +166,9 @@ test('single R22 stock: opening, persistent Consume/Return carts, print, correct
   await page.reload();
   await expect(page.getByLabel('HAC/SAC / Lokasi fungsional')).toHaveValue('452-BU1');
   await expect(page.locator('.r22-cart-table')).toContainText(mmid);
-  await page.getByRole('button', { name: 'Tema', exact: true }).click();
-  await page.getByRole('button', { name: 'Gelap', exact: true }).click();
+  const themeToggle = page.getByRole('button', { name: 'Tema gelap', exact: true });
+  if ((await themeToggle.getAttribute('aria-pressed')) !== 'true') await themeToggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByLabel('Nomor WO (opsional)')).toHaveValue('R22-BROWSER-WO');
   await page.screenshot({ path: '.test-runtime/r22-consume-1440.png', fullPage: true });

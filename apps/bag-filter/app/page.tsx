@@ -1,11 +1,11 @@
-import { pageIdentity } from '@plant/server';
+import { pageIdentity, shaderArtEnabled } from '@plant/server';
 import { Shell, Heading, Dashboard } from '@plant/ui';
 export const dynamic = 'force-dynamic';
 export default async function BagFilter() {
   const identity = await pageIdentity('/bag-filter'),
     grant = identity.grants.find((g) => g.appId === 'bag-filter');
   return (
-    <Shell identity={identity} active="bag-filter">
+    <Shell identity={identity} active="bag-filter" backdrop={shaderArtEnabled()}>
       {grant ? (
         <Dashboard equipmentCodes={grant.equipment} />
       ) : (

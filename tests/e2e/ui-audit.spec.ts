@@ -528,9 +528,9 @@ test('pill toggle thumb contrasts with its track in both themes and checked stat
   await expect(toggle).toBeEnabled();
   await expect(toggle).toBeChecked();
   for (const theme of ['light', 'dark']) {
-    await page.getByRole('button', { name: 'Tema', exact: true }).click();
-    await page.getByRole('button', { name: theme === 'dark' ? 'Gelap' : 'Terang', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Tema', exact: true })).toBeHidden();
+    const themeToggle = page.getByRole('button', { name: 'Tema gelap', exact: true });
+    if ((await themeToggle.getAttribute('aria-pressed')) !== String(theme === 'dark'))
+      await themeToggle.click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     for (const checked of [false, true]) {
       await toggle.setChecked(checked);
@@ -586,9 +586,9 @@ test('menu exit preserves focus, anchored origin and a visible intermediate pres
 }) => {
   await start(page, 'no-preference');
   await page.goto('/');
-  const trigger = page.getByRole('button', { name: 'Tema', exact: true });
+  const trigger = page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true });
   await trigger.click();
-  const menu = page.getByRole('dialog', { name: 'Tema', exact: true });
+  const menu = page.getByRole('dialog', { name: 'Aktivitas aplikasi', exact: true });
   await expect(menu).toBeVisible();
   await expect(menu).toHaveCSS('opacity', '1');
   expect(await menu.evaluate((el) => el.style.getPropertyValue('--anchor-origin'))).toMatch(
@@ -746,8 +746,8 @@ test('large browser text and accessibility media retain usable Portal, tables an
     ],
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Tema', exact: true }).click();
-  const menu = page.getByRole('dialog', { name: 'Tema', exact: true });
+  await page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: 'Aktivitas aplikasi', exact: true });
   await expect(menu).toHaveCSS('backdrop-filter', 'none');
   expect(await menu.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toContain('rgba');
   const borderContrast = await menu.evaluate((el) => {

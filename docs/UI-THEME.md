@@ -22,7 +22,7 @@ Notifikasi berarti aktivitas batch dalam scope. Penanda dibaca, riwayat halaman 
 
 Menu/select memakai panel frosted dengan keyboard dan pencarian opsional; di bawah 640 px menjadi bottom sheet. Dropdown Bag Filter (kompartemen, area kolom/baris, Brand/Pabrikan, tahun grafik termasuk ringkasan di Portal) tidak memakai kolom pencarian. Saat dibuka, opsi terpilih menerima fokus dan digulir ke area terlihat; panah, Home/End, Enter/Space, Escape dan klik luar tetap tersedia. `Select` bersama memakai `searchable=true` secara default, sehingga dropdown aplikasi lain tetap mempunyai pencarian. Input berlabel memakai focus halo, clear, textarea auto-grow/counter, serta kalender WIB dan shortcut Sekarang. Pencatatan penggantian memakai sheet kanan desktop/bottom mobile; draft dipertahankan ketika sheet atau tema berganti. Aksi destruktif mempunyai konfirmasi. Pesan berhasil memakai toast.
 
-Tema tersedia melalui menu ikon Terang/Gelap/Sistem; Sistem tetap default. Pilihan tersimpan lintas aplikasi dan tab. Inisialisasi di head mencegah kilatan tema; perubahan memakai circular view transition jika didukung dan tanpa reduced motion. Storage yang diblokir, sessionStorage, dan pemulihan halaman dari cache ditangani provider.
+Tema berganti Terang/Gelap dengan satu klik pada tombol ikon (`aria-pressed` mengikuti tema aktual). Sistem tetap default untuk pengunjung baru dan bisa dipilih lagi di Profil → Preferensi tema. Pilihan tersimpan lintas aplikasi dan tab. Inisialisasi di head mencegah kilatan tema; perubahan memakai circular view transition jika didukung dan tanpa reduced motion. Storage yang diblokir, sessionStorage, dan pemulihan halaman dari cache ditangani provider.
 
 ## Peta bag
 

@@ -26,9 +26,9 @@ const MIN_SCALE = 0.1,
   MAX_SCALE = 8;
 const ASSETS = '/drawings/pdfjs/';
 const presets = [
-  { value: 'auto', label: 'Otomatis' },
-  { value: 'page-width', label: 'Fit lebar' },
-  { value: 'page-fit', label: 'Fit halaman' },
+  { value: 'auto', label: 'Auto' },
+  { value: 'page-width', label: 'Width' },
+  { value: 'page-fit', label: 'Page' },
   { value: '1', label: '100%' },
 ];
 type Failure = { title: string; detail: string };
@@ -130,7 +130,7 @@ export default function PdfViewerCore({
         viewer: viewerElement.current,
         eventBus: bus,
         linkService: links,
-        // Tanpa border 9px dan padding scrollbar 40px bawaan, "Fit lebar" memakai lebar penuh viewer.
+        // Tanpa border 9px dan padding scrollbar 40px bawaan, "Width" memakai lebar penuh viewer.
         removePageBorders: true,
         enableDetailCanvas: true,
         maxCanvasPixels: profile.maxCanvasPixels,

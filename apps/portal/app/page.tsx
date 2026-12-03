@@ -1,4 +1,4 @@
-import { pageIdentity } from '@plant/server';
+import { pageIdentity, shaderArtEnabled } from '@plant/server';
 import { Shell, PortalHub } from '@plant/ui';
 export const dynamic = 'force-dynamic';
 const wibDateFormatter = new Intl.DateTimeFormat('id-ID', {
@@ -16,7 +16,7 @@ export default async function Portal() {
     hour < 11 ? 'Selamat pagi' : hour < 15 ? 'Selamat siang' : hour < 18 ? 'Selamat sore' : 'Selamat malam';
   const dateLabel = `${wibDateFormatter.format(new Date(now))} · WIB`;
   return (
-    <Shell identity={identity} active="portal">
+    <Shell identity={identity} active="portal" backdrop={shaderArtEnabled()}>
       <PortalHub
         identity={identity}
         greeting={`${greeting}, ${identity.name.split(' ')[0]}.`}

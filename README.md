@@ -33,7 +33,8 @@ Tidak ada registrasi publik. Akun dibuat admin melalui **Kelola akses**, dan mig
 
 Antarmuka semua aplikasi memakai design system yang sama (`@plant/ui`):
 
-- Tema **Terang/Gelap/Sistem** dari ikon Tema di topbar dan form Auth. Default mengikuti perangkat, dan pilihan tersimpan di browser untuk seluruh aplikasi.
+- Tombol tema di topbar dan form Auth: satu klik berganti **Terang/Gelap**. Pengunjung baru mengikuti tema perangkat; pilihan tersimpan di browser untuk seluruh aplikasi. Kembali ke **Sistem** melalui Profil → Preferensi tema.
+- Latar animasi WebGL di bagian atas halaman ringkasan (Portal, Bag Filter, Consumable Room, Drawing Database) dinyalakan dengan `SHADER_ART=on` di `.env` (default `off`). Animasi berhenti saat tidak terlihat dan saat reduced motion.
 - Sidebar yang dapat diciutkan, dashboard data aktual, pencarian cepat (**Ctrl/Cmd+K**), dan notifikasi aktivitas sesuai scope.
 - Form pencatatan dalam sheet.
 - Peta Bag Filter dengan skala umur lime–kuning–oranye–merah dan seleksi double ring yang tidak mengubah warna umur.

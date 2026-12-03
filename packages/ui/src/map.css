@@ -192,7 +192,6 @@
   #position-history .timeline {
     max-height: 320px;
     overflow: auto;
-    overscroll-behavior: contain;
   }
   .bag-context [role='region']:focus-visible {
     outline: 2px solid var(--focusBorder);
@@ -522,7 +521,6 @@
   .history-list {
     max-height: 560px;
     overflow: auto;
-    /* overscroll-behavior: contain; */
   }
   .bag-grid {
     max-width: 480px;
