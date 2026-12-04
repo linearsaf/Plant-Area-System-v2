@@ -26,6 +26,12 @@ export function getBagDb() {
   }
   return db;
 }
+// Drizzle returns raw MySQL DATETIME values as strings without an offset.
+// Interpret those explicitly as UTC, independent of the application host timezone.
+export const dateString = (value: Date | string) =>
+  new Date(
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2} /.test(value) ? value.replace(' ', 'T') + 'Z' : value,
+  ).toISOString();
 export async function closeBagDb() {
   await pool?.end();
   if (cache.__plantBagPool === pool) delete cache.__plantBagPool;

@@ -16,6 +16,7 @@ import {
   drawingsRoles,
   isDrawingsRole,
   type DrawingsRole,
+  mysqlCode,
 } from '@plant/contracts';
 import { getAuth, publicOrigin } from './auth';
 import { getAuthDb } from './database';
@@ -393,9 +394,8 @@ export type AuthAuditQuery = {
   targetId?: string;
   limit?: number;
 };
-export async function authAudit(actor: Identity, input?: string | AuthAuditQuery) {
+export async function authAudit(actor: Identity, query: AuthAuditQuery = {}) {
   requireAdmin(actor);
-  const query: AuthAuditQuery = typeof input === 'string' ? { before: input } : (input ?? {});
   const scope = query.scope ?? 'all';
   if (scope !== 'all' && scope !== 'admin' && scope !== 'login')
     throw new AppError(400, 'Filter audit tidak valid.');
@@ -511,9 +511,8 @@ export type DirectoryEntry = { id: string; name: string; position: string; role:
  * memilih approver, drafter dan owner). Hanya untuk endpoint internal bertoken layanan;
  * email dan status admin portal tidak ikut dikirim. Aplikasi nonaktif menghasilkan daftar kosong.
  */
-export async function appDirectory(appId: string, roles?: readonly string[]): Promise<DirectoryEntry[]> {
+export async function appDirectory(appId: string): Promise<DirectoryEntry[]> {
   if (appId !== 'drawings') throw new AppError(400, 'Direktori hanya tersedia untuk Drawing Database.');
-  if (roles?.some((r) => !isDrawingsRole(r))) throw new AppError(400, 'Role direktori tidak valid.');
   const rows = await getAuthDb()
     .select({ id: user.id, name: user.name, position: user.position, role: grants.role })
     .from(grants)
@@ -522,10 +521,6 @@ export async function appDirectory(appId: string, roles?: readonly string[]): Pr
     .where(and(eq(grants.appId, appId), eq(applications.status, 'active'), eq(user.active, true)))
     .orderBy(user.name, user.id);
   return rows
-    .filter((r): r is DirectoryEntry => isDrawingsRole(r.role) && (!roles || roles.includes(r.role)))
+    .filter((r): r is DirectoryEntry => isDrawingsRole(r.role))
     .map(({ id, name, position, role }) => ({ id, name, position, role }));
-}
-export function mysqlCode(e: unknown): string | undefined {
-  if (!e || typeof e !== 'object') return undefined;
-  return (e as { code?: string }).code ?? mysqlCode((e as { cause?: unknown }).cause);
 }

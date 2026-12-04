@@ -9,11 +9,7 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const app = params.get('app');
     if (app !== 'drawings') throw new AppError(400, 'Parameter app tidak valid.');
-    const roles = params.get('roles')?.split(',').filter(Boolean);
-    return Response.json(
-      { people: await appDirectory(app, roles) },
-      { headers: { 'Cache-Control': 'no-store' } },
-    );
+    return Response.json({ people: await appDirectory(app) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return failure(e);
   }

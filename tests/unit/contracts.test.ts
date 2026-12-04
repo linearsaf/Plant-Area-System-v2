@@ -195,7 +195,16 @@ test('permissions deny unknown roles, actions, equipment and temporary passwords
   assert.equal(hasPermission(actor, 'read'), false);
 });
 test('login return destination cannot become an external redirect', () => {
-  for (const value of ['https://evil.test', '//evil.test', '/\\evil.test', '/auth/api/sign-out', '/\r\nevil'])
+  for (const value of [
+    'https://evil.test',
+    '//evil.test',
+    '/\\evil.test',
+    '/auth/api/sign-out',
+    '/\r\nevil',
+    '/.//evil.test',
+    '/a/..//evil.test',
+    '/%2e//evil.test',
+  ])
     assert.equal(safeReturnTo(value), '/');
   assert.equal(
     safeReturnTo('/bag-filter/equipment/561-BF1?tab=history'),

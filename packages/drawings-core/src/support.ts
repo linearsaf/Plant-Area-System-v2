@@ -2,7 +2,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { z } from 'zod';
-import { AppError, IDEMPOTENCY_KEY, canonicalDocumentPayload, type Identity } from '@plant/contracts';
+import {
+  AppError,
+  IDEMPOTENCY_KEY,
+  canonicalDocumentPayload,
+  mysqlCode,
+  type Identity,
+} from '@plant/contracts';
 import { getDrawingsDb } from './database';
 import { audit, drawings, idempotency } from './schema';
 
@@ -10,10 +16,7 @@ export const db = () => getDrawingsDb();
 export type Db = ReturnType<typeof getDrawingsDb>;
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-export function mysqlCode(e: unknown): string | undefined {
-  if (!e || typeof e !== 'object') return undefined;
-  return (e as { code?: string }).code ?? mysqlCode((e as { cause?: unknown }).cause);
-}
+export { mysqlCode };
 export function mysqlMessage(e: unknown): string {
   if (!e || typeof e !== 'object') return '';
   return (

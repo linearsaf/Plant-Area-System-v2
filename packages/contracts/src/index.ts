@@ -350,7 +350,9 @@ export function safeReturnTo(value: string | null | undefined) {
   if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\r\n]/.test(value)) return '/';
   try {
     const u = new URL(value, 'https://plant.invalid');
-    if (u.origin !== 'https://plant.invalid' || u.pathname.startsWith('/auth')) return '/';
+    // Dot segments can normalize `/.//host` into a protocol-relative `//host`.
+    if (u.origin !== 'https://plant.invalid' || u.pathname.startsWith('//') || u.pathname.startsWith('/auth'))
+      return '/';
     return u.pathname + u.search + u.hash;
   } catch {
     return '/';
@@ -364,6 +366,11 @@ export class AppError extends Error {
   ) {
     super(message);
   }
+}
+/** MySQL error code (e.g. `ER_DUP_ENTRY`), also when the driver error is wrapped in `cause`. */
+export function mysqlCode(e: unknown): string | undefined {
+  if (!e || typeof e !== 'object') return undefined;
+  return (e as { code?: string }).code ?? mysqlCode((e as { cause?: unknown }).cause);
 }
 export const appCatalog = [
   {
