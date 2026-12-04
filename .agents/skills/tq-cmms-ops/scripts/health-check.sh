@@ -3,10 +3,11 @@
 # Tidak membaca rahasia (.env hanya di-grep untuk RELEASE_TAG/DRAWINGS_STORAGE_DRIVER).
 # Jalankan sebagai root (systemd) atau: sudo TQ_DOCKER=docker bash scripts/health-check.sh
 # Override hanya untuk uji di luar VPS: TQ_ROOT, TQ_PROJECT, TQ_DOCKER, TQ_HOST, TQ_HTTPS_PORT,
-# TQ_BACKEND_CERT, TQ_PUBLIC_CERT, TQ_STATE_DIR.
+# TQ_BACKEND_CERT, TQ_PUBLIC_CERT, TQ_STATE_DIR. Uji regresi: health-check.test.py.
 set -euo pipefail
 
 ROOT="${TQ_ROOT:-/opt/tq-cmms}"
+PROJECT="${TQ_PROJECT:-tq-cmms}"
 HOST="${TQ_HOST:-tq-cmms.com}"
 HTTPS_PORT="${TQ_HTTPS_PORT:-18443}"
 BACKEND_CERT="${TQ_BACKEND_CERT:-$ROOT/infra/certs/tls.crt}"
@@ -30,17 +31,12 @@ probe git_status git -c safe.directory="$ROOT" -C "$ROOT" status --porcelain
 env_key RELEASE_TAG >"$work/release_tag"
 env_key DRAWINGS_STORAGE_DRIVER >"$work/storage_driver"
 probe compose_ps dc ps -a --format json
-# Kumpulkan restart/OOM per container milik project.
-if [ -s "$work/compose_ps" ]; then
-  python3 -c '
-import json,sys
-raw=open(sys.argv[1]).read().strip()
-rows=json.loads(raw) if raw.startswith("[") else [json.loads(l) for l in raw.splitlines() if l.strip()]
-print("\n".join(r.get("Name","") for r in rows if r.get("Name")))' "$work/compose_ps" >"$work/names" 2>/dev/null || true
-  if [ -s "$work/names" ]; then
-    # shellcheck disable=SC2046
-    probe inspect "${DOCKER[@]}" inspect --format '{{.Name}} {{.RestartCount}} {{.State.OOMKilled}}' $(cat "$work/names")
-  fi
+# Metadata semua container berlabel project ini (termasuk yang tidak ada di file Compose):
+# restart/OOM dan port yang dipublikasikan. Listener host/project lain di luar cakupan.
+probe project_ids "${DOCKER[@]}" ps -aq --no-trunc --filter "label=com.docker.compose.project=$PROJECT"
+if [ -s "$work/project_ids" ]; then
+  # shellcheck disable=SC2046
+  probe inspect "${DOCKER[@]}" inspect $(cat "$work/project_ids")
 fi
 probe df df -P / /var/lib/docker "$ROOT"
 probe dfi df -Pi / /var/lib/docker "$ROOT"
@@ -58,14 +54,13 @@ for path in gateway-health auth/login; do
   probe "http_${path//\//_}" curl --cacert "$BACKEND_CERT" --resolve "$HOST:$HTTPS_PORT:127.0.0.1" \
     -sS -o /dev/null -m 10 -w '%{http_code}' "https://$HOST:$HTTPS_PORT/$path"
 done
-probe listeners sh -c "ss -lntH | awk '{print \$4}'"
 [ -e "$STATE_DIR/maintenance" ] && echo true >"$work/maintenance" || echo false >"$work/maintenance"
 
-python3 - "$work" "$HTTPS_PORT" <<'PY'
+python3 - "$work" "$PROJECT" <<'PY'
 import json, os, re, socket, sys, time
 from datetime import datetime, timezone
 
-work, https_port = sys.argv[1], sys.argv[2]
+work, project = sys.argv[1], sys.argv[2]
 def read(name):
     try:
         return open(os.path.join(work, name)).read().strip()
@@ -91,6 +86,22 @@ if dirty:
 if report["release"]["maintenance_on"]:
     warnings.append("penanda maintenance aktif; domain memberi 503")
 
+# Metadata Docker project (docker ps --filter label + docker inspect); gagal baca tidak pernah lulus.
+containers = None
+if failed("project_ids"):
+    issues.append("metadata Docker tidak terbaca: docker ps gagal: " + (err("project_ids") or "tanpa keluaran"))
+elif not read("project_ids"):
+    issues.append(f"metadata Docker: tidak ada container berlabel com.docker.compose.project={project}")
+elif failed("inspect"):
+    issues.append("metadata Docker tidak terbaca: docker inspect gagal: " + (err("inspect") or "tanpa keluaran"))
+else:
+    try:
+        containers = json.loads(read("inspect"))
+        assert isinstance(containers, list) and containers
+    except (ValueError, AssertionError):
+        containers = None
+        issues.append("metadata Docker tidak terbaca: keluaran docker inspect bukan daftar JSON")
+
 # Services
 services = []
 raw = read("compose_ps")
@@ -98,11 +109,8 @@ if failed("compose_ps") or not raw:
     issues.append("dc ps gagal: " + (err("compose_ps") or "tanpa keluaran"))
 else:
     rows = json.loads(raw) if raw.startswith("[") else [json.loads(l) for l in raw.splitlines() if l.strip()]
-    restarts = {}
-    for line in read("inspect").splitlines():
-        parts = line.split()
-        if len(parts) == 3:
-            restarts[parts[0].lstrip("/")] = (int(parts[1]), parts[2] == "true")
+    restarts = {c.get("Name", "").lstrip("/"): (c.get("RestartCount"), (c.get("State") or {}).get("OOMKilled"))
+                for c in containers or []}
     jobs = {"migrate", "bootstrap", "drawings-ops"}
     for r in rows:
         name, svc = r.get("Name", ""), r.get("Service", "")
@@ -232,17 +240,32 @@ for key, path, want in (("http_gateway-health", "/gateway-health", "204"), ("htt
         issues.append(f"backend {path} memberi {code or 'gagal'} (harus {want}) {err(key)}".strip())
 report["backend_http"] = http
 
-# Port binding: gateway project hanya loopback, tidak ada MySQL/Next di host
-bad = []
-for addr in read("listeners").splitlines():
-    host, _, port = addr.rpartition(":")
-    if port in (https_port, "18080") and host not in ("127.0.0.1",):
-        bad.append(addr)
-    if port in ("3306", "3000", "3001", "3002", "3003", "3004"):
-        bad.append(addr)
+# Port yang dipublikasikan container project. Acuan: ports nginx di infra/deploy/compose.vps.yaml;
+# health-check.test.py menurunkan fixture lulusnya dari file itu. Port expose internal (tanpa host) diabaikan.
+EXPECTED_PORTS = {"nginx": {"127.0.0.1:18080->80/tcp", "127.0.0.1:18443->443/tcp"}}
+def published(c):
+    # Berjalan: port aktual. Berhenti: binding yang akan dipakai saat start. HostIp kosong = semua interface.
+    running = (c.get("State") or {}).get("Running")
+    ports = ((c.get("NetworkSettings") or {}).get("Ports") if running else (c.get("HostConfig") or {}).get("PortBindings")) or {}
+    out = set()
+    for target, binds in ports.items():
+        for b in binds or []:
+            ip = b.get("HostIp") or "0.0.0.0"
+            out.add(f"{'[' + ip + ']' if ':' in ip else ip}:{b.get('HostPort') or '?'}->{target}")
+    return out
+bad = None
+if containers is not None:
+    bad, seen = [], set()
+    for c in containers:
+        svc = ((c.get("Config") or {}).get("Labels") or {}).get("com.docker.compose.service") or c.get("Name", "?").lstrip("/")
+        want, have = EXPECTED_PORTS.get(svc, set()), published(c)
+        seen.add(svc)
+        bad += [f"{svc} {b} (tidak diharapkan)" for b in sorted(have - want)]
+        bad += [f"{svc} {b} (hilang)" for b in sorted(want - have)]
+    bad += [f"{svc} {b} (hilang)" for svc in sorted(set(EXPECTED_PORTS) - seen) for b in sorted(EXPECTED_PORTS[svc])]
+    if bad:
+        issues.append("port publikasi tq-cmms tidak sesuai compose.vps.yaml: " + ", ".join(bad))
 report["listeners_flagged"] = bad
-if bad:
-    issues.append("binding tidak semestinya: " + ", ".join(bad))
 
 report["issues"], report["warnings"] = issues, warnings
 report["status"] = "CRIT" if issues else ("WARN" if warnings else "OK")
