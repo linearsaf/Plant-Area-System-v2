@@ -146,7 +146,8 @@ async function uploadDocument(file: RendererFile, storage: Storage | undefined, 
 
 /**
  * Answers pages metadata, a page preview or a tile. A matching If-None-Match returns 304 without
- * touching the sidecar or storage. `private, no-cache` keeps every reuse behind a permission check.
+ * touching the sidecar or storage. The bytes never change for one ETag, so the browser may reuse them for
+ * an hour without asking: a revoked permission takes at most that long to hide an already-seen image.
  */
 export async function serveRendererResponse(
   request: Request,
@@ -158,7 +159,7 @@ export async function serveRendererResponse(
   const etag = rendererEtag(file.sha256, target);
   const headers: Record<string, string> = {
     ETag: etag,
-    'Cache-Control': 'private, no-cache, no-transform',
+    'Cache-Control': 'private, max-age=3600, no-transform',
     'X-Content-Type-Options': 'nosniff',
   };
   if (matchesEtag(request.headers.get('if-none-match'), etag))
@@ -184,4 +185,31 @@ export async function serveRendererResponse(
   const length = response.headers.get('content-length');
   if (length) headers['Content-Length'] = length;
   return new Response(response.body, { status: 200, headers });
+}
+
+const WARM_QUEUE_MAX = 20;
+let warming: Promise<void> = Promise.resolve(),
+  warmQueued = 0;
+
+/**
+ * Best-effort: renders page 1 into the sidecar cache so the first Library visitor gets a cached
+ * thumbnail. One warm-up at a time, so the single PDFium worker keeps room for real viewers; never
+ * throws. The returned promise settles when this warm-up is done (or dropped).
+ */
+export function warmRendererPreview(
+  file: RendererFile,
+  options: { storage?: Storage; env?: RendererEnv } = {},
+): Promise<void> {
+  // shortcut: drops warm-ups past 20 queued (bulk imports); warm a large import with a dedicated script.
+  if (warmQueued >= WARM_QUEUE_MAX) return Promise.resolve();
+  warmQueued++;
+  warming = warming
+    .then(() =>
+      serveRendererResponse(new Request('http://warm.invalid/'), file, { kind: 'preview', page: 1 }, options),
+    )
+    // The sidecar caches the image before answering; the bytes are not needed here.
+    .then((response) => response.body?.cancel())
+    .catch(() => undefined)
+    .finally(() => void warmQueued--);
+  return warming;
 }

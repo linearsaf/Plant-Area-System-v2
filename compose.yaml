@@ -198,8 +198,8 @@ services:
       PORT: 8080
       SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
       CACHE_DIR: /var/cache/drawings-renderer
-      PDF_CACHE_MAX_MB: 128
-      TILE_CACHE_MAX_MB: 300
+      PDF_CACHE_MAX_MB: 512
+      TILE_CACHE_MAX_MB: 1024
       MAX_PDF_BYTES: 31457280
       WEBP_QUALITY: 82
     volumes:

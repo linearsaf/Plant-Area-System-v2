@@ -477,7 +477,7 @@ test.describe('mobile touch', () => {
     const response = await tile;
     expect(response.status()).toBe(200);
     expect(response.headers()['content-type']).toBe('image/webp');
-    expect(response.headers()['cache-control']).toBe('private, no-cache, no-transform');
+    expect(response.headers()['cache-control']).toBe('private, max-age=3600, no-transform');
     await expect(frame.locator('img.tile-cell').first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
     expect(await toolbarOverlaps(page)).toBe(false);
@@ -502,7 +502,7 @@ test('tile endpoints check permission before the renderer and validate their par
   const meta = await pages.json();
   expect(meta.pageCount).toBe(1);
   expect(meta.pages[0].levels).toHaveLength(4);
-  expect(pages.headers()['cache-control']).toBe('private, no-cache, no-transform');
+  expect(pages.headers()['cache-control']).toBe('private, max-age=3600, no-transform');
   const etag = pages.headers()['etag']!;
   expect((await viewer.api.get(base, { headers: { 'If-None-Match': etag } })).status()).toBe(304);
   expect((await outsider.api.get(base, { headers: { 'If-None-Match': etag } })).status()).toBe(403);
