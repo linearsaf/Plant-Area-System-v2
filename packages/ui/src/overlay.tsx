@@ -333,7 +333,11 @@ export function Overlay({
           (e.target as HTMLElement).matches('input,textarea,[role="combobox"],select')
         )
           return;
-        if (kind === 'sheet' && onNavigate && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
+        if (
+          (kind === 'sheet' || kind === 'dialog') &&
+          onNavigate &&
+          ['ArrowUp', 'ArrowDown'].includes(e.key)
+        ) {
           e.preventDefault();
           e.stopPropagation();
           onNavigate(e.key === 'ArrowUp' ? -1 : 1);

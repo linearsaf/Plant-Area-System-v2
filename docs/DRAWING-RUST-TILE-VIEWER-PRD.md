@@ -297,7 +297,7 @@ PDFium tidak thread-safe. Oleh karena itu arsitektur worker harus terisolasi:
      - Tile: `"${file.sha256}-v1-p${page}-z${z}-x${x}-y${y}"`
    - Cek `If-None-Match` (sama seperti `serveFile` di `packages/drawings-core/src/files.ts`) -> **balas `304 Not Modified` langsung** tanpa menghubungi sidecar maupun storage.
    - Wajib kirim header:
-     - `Cache-Control: private, no-cache, no-transform` (menjamin izin akses selalu divalidasi ulang ketika role/void berubah)
+     - `Cache-Control: private, no-cache, no-transform` untuk `pages` dan URL tanpa `?v=`; `private, max-age=3600, no-transform` untuk `preview`/`tile` dengan `?v=` (viewer memakai 16 karakter awal `sha256` dari `pages`, Library memakai `updatedAt` drawing). File di balik URL revisi bisa berganti (draft diganti, resubmit, stamp issued), jadi hanya URL berversi yang boleh dipakai ulang; perubahan role/void berlaku paling lambat 1 jam untuk gambar yang sudah dimuat browser
      - `X-Content-Type-Options: nosniff`
      - `ETag`
    - Re-export fungsi & tipe dari `packages/drawings-core/src/index.ts`.
@@ -389,7 +389,7 @@ Komponen React `'use client'` khusus mobile/touch dengan root `.pdf-frame[data-v
      - `build: { context: ./services/drawings-renderer, dockerfile: Dockerfile }`
      - `image: plant-drawings-renderer:${RELEASE_TAG:-local}`
      - `networks: [private]` (tanpa port host, tanpa akses internet/DB/S3)
-     - `environment`: `PORT: 8080`, `SERVICE_TOKEN`, `CACHE_DIR: /var/cache/drawings-renderer`, `PDF_CACHE_MAX_MB: 128`, `TILE_CACHE_MAX_MB: 300`, `MAX_PDF_BYTES: 31457280`, `WEBP_QUALITY: 82`
+     - `environment`: `PORT: 8080`, `SERVICE_TOKEN`, `CACHE_DIR: /var/cache/drawings-renderer`, `PDF_CACHE_MAX_MB: 512`, `TILE_CACHE_MAX_MB: 1024`, `MAX_PDF_BYTES: 31457280`, `WEBP_QUALITY: 82`
      - `volumes`: `drawings-renderer-cache:/var/cache/drawings-renderer` (**volume disk Docker, BUKAN `tmpfs`**)
      - `healthcheck`: `["CMD", "/usr/local/bin/drawings-renderer", "--healthcheck"]`
    - Pada service `drawings`:

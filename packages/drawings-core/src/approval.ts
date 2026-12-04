@@ -49,6 +49,7 @@ import { parsePdfDocument, serialPdfJob, stampPdf, type StampSlot } from './pdf'
 import { pdfCompressionEnabled } from './config';
 import { optimizePdfWithQpdf } from './pdf-compress';
 import { storageKey, withStorage } from './storage';
+import { warmRendererPreview } from './renderer';
 import { notify } from './notifications';
 import { closeRequestForDrawing, requestTasks } from './requests';
 import { createHash } from 'node:crypto';
@@ -450,6 +451,8 @@ async function prepareIssued(
     await withStorage((s) =>
       s.put(key, finalFile.path, { size: finalFile.bytes.length, contentType: 'application/pdf', sha256 }),
     );
+    // The stamped PDF is what the Library shows once Completed; a rolled-back approval only wastes a render.
+    void warmRendererPreview({ storageKey: key, size: finalFile.bytes.length, sha256 });
     return {
       fileId,
       key,

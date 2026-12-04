@@ -10,6 +10,7 @@ import { detectImage } from './pdf';
 import { processPdf } from './pdf-compress';
 import { processImage, webpName, withImageSlot, type ProcessedFile } from './images';
 import { storageKey, thumbKey, withStorage, type ByteRange, type Storage } from './storage';
+import { warmRendererPreview } from './renderer';
 
 export type UploadKind = 'pdf' | 'image';
 export type StagedFile = {
@@ -197,6 +198,7 @@ export async function stageUpload(
       await removeObjects();
       throw e;
     }
+    if (kind === 'pdf') void warmRendererPreview(row);
     if (Date.now() - lastCleanup > 3_600_000) {
       lastCleanup = Date.now();
       void cleanupStagedFiles().catch(() => undefined);

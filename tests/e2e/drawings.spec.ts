@@ -468,7 +468,9 @@ test.describe('mobile touch', () => {
     await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
     expect(await toolbarOverlaps(page)).toBe(false);
     // Double-tap zooms to 2.75x; the sharper level arrives as 512 px WebP tiles over the preview.
-    const tile = page.waitForResponse((r) => /\/pages\/1\/tile\?z=\d&x=\d+&y=\d+$/.test(r.url()));
+    const tile = page.waitForResponse((r) =>
+      /\/pages\/1\/tile\?z=\d&x=\d+&y=\d+&v=[0-9a-f]{16}$/.test(r.url()),
+    );
     const box = (await frame.locator('.tile-page').first().boundingBox())!;
     const point = { x: box.x + box.width / 2, y: box.y + Math.min(box.height, 400) / 2 };
     await page.touchscreen.tap(point.x, point.y);
@@ -477,7 +479,7 @@ test.describe('mobile touch', () => {
     const response = await tile;
     expect(response.status()).toBe(200);
     expect(response.headers()['content-type']).toBe('image/webp');
-    expect(response.headers()['cache-control']).toBe('private, no-cache, no-transform');
+    expect(response.headers()['cache-control']).toBe('private, max-age=3600, no-transform');
     await expect(frame.locator('img.tile-cell').first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
     expect(await toolbarOverlaps(page)).toBe(false);

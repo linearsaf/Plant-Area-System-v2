@@ -96,6 +96,7 @@ export {
   parseRendererTarget,
   rendererEtag,
   serveRendererResponse,
+  warmRendererPreview,
   type RendererFile,
   type RendererTarget,
 } from './renderer';

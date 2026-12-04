@@ -11,6 +11,7 @@ import {
   rendererEtag,
   serveRendererResponse,
   storageKey,
+  warmRendererPreview,
   type RendererFile,
 } from '@plant/drawings-core';
 import { AppError } from '@plant/contracts';
@@ -96,12 +97,13 @@ test('base URL and target parsing validate their input', () => {
   );
 });
 
-test('cache hit streams the sidecar image with private revalidation headers', async () => {
+test('cache hit streams the sidecar image; only a versioned image URL may be reused without asking', async () => {
   const calls = stubFetch(() => webp());
-  const response = await serveRendererResponse(request(), file, tile, { storage, env });
+  const versioned = new Request(request().url + '&v=abc');
+  const response = await serveRendererResponse(versioned, file, tile, { storage, env });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'image/webp');
-  assert.equal(response.headers.get('cache-control'), 'private, no-cache, no-transform');
+  assert.equal(response.headers.get('cache-control'), 'private, max-age=3600, no-transform');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(response.headers.get('etag'), `"${file.sha256}-v1-p1-z3-x4-y2"`);
   assert.equal(calls.length, 1);
@@ -111,6 +113,9 @@ test('cache hit streams the sidecar image with private revalidation headers', as
   );
   assert.equal(calls[0].headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
   assert.equal((await response.arrayBuffer()).byteLength, 16);
+  // The file behind a revision URL can change: without ?v= the browser must revalidate.
+  const plain = await serveRendererResponse(request(), file, tile, { storage, env });
+  assert.equal(plain.headers.get('cache-control'), 'private, no-cache, no-transform');
 });
 
 test('parallel cache misses share one PUT, then every request retries once', async () => {
@@ -186,4 +191,37 @@ test('missing configuration, network errors, timeouts and 5xx become 503 RENDERE
     serveRendererResponse(request(), file, tile, { storage, env }),
     (e: unknown) => e instanceof AppError && e.status === 400,
   );
+});
+
+test('preview warm-up runs one at a time, uploads on a miss, never throws and drops past the queue cap', async () => {
+  let stored = false,
+    active = 0,
+    maxActive = 0;
+  const calls = stubFetch(async (call) => {
+    if (call.method === 'PUT') {
+      stored = true;
+      return new Response(null, { status: 201 });
+    }
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, 5));
+    active--;
+    return stored ? webp() : new Response('{}', { status: 404 });
+  });
+  await Promise.all(Array.from({ length: 3 }, () => warmRendererPreview(file, { storage, env })));
+  assert.equal(maxActive, 1);
+  assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
+  assert.ok(calls.every((c) => c.method === 'PUT' || c.url.endsWith(`/${file.sha256}/pages/1/preview`)));
+  // Renderer down or unconfigured: settles quietly.
+  stubFetch(() => Promise.reject(new TypeError('fetch failed')));
+  await warmRendererPreview(file, { storage, env });
+  await warmRendererPreview(file, { storage, env: {} });
+  // Past 20 queued, further warm-ups are dropped without contacting the sidecar.
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const slow = stubFetch(async () => (await gate, webp()));
+  const queued = Array.from({ length: 25 }, () => warmRendererPreview(file, { storage, env }));
+  release();
+  await Promise.all(queued);
+  assert.equal(slow.length, 20);
 });
