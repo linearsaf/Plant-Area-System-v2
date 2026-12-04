@@ -63,7 +63,7 @@ def daily_text(now=None):
     icon = {"OK": "✅", "WARN": "⚠️", "CRIT": "🔴"}.get(status, "❔")
     if REPORT.exists() and REPORT.stat().st_mtime >= LATEST.stat().st_mtime:
         return f"{icon} TQ-CMMS health 07:00\n{REPORT.read_text().strip()}"
-    lines = [f"{icon} TQ-CMMS health 07:00: {status} (ringkasan agy tidak tersedia)"]
+    lines = [f"{icon} TQ-CMMS health 07:00: {status} (ringkasan tidak tersedia)"]
     lines += [f"- ISSUE: {i}" for i in report.get("issues", [])]
     lines += [f"- WARNING: {w}" for w in report.get("warnings", [])]
     return "\n".join(lines)

@@ -236,12 +236,12 @@ Akun bootstrap adalah admin portal, admin Consumable Room, admin Drawing Databas
 
 VPS ini memakai **Nginx host yang sudah ada**. Runbook memakai override khusus agar gateway Docker hanya membuka port loopback dan tidak berebut port 80/443 dengan website lain.
 
-| Keperluan                                | Panduan                                                                                                                                                 |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Instalasi di VPS                         | [Runbook VPS](docs/deployment/VPS-TQ-CMMS.md) dan [handover OpenClaw](docs/deployment/OPENCLAW-HANDOVER.md)                                             |
-| Membawa data aktual dari Docker lokal    | [Migrasi/backup restore](docs/deployment/DATABASE-LOCAL-TO-VPS.md) dan [prompt OpenClaw khusus database](docs/deployment/OPENCLAW-DATABASE-HANDOVER.md) |
-| Pengembangan PC/Mac sampai pembaruan VPS | [Alur development ke VPS](docs/deployment/DEVELOPMENT-TO-VPS.md)                                                                                        |
-| Operasional harian oleh agen di VPS      | Skill Antigravity CLI [`tq-cmms-ops`](.agents/skills/tq-cmms-ops/SKILL.md) dan [setup agy](.agents/skills/tq-cmms-ops/references/setup-agy.md)          |
+| Keperluan                                | Panduan                                                                                                                                                    |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Instalasi di VPS                         | [Runbook VPS](docs/deployment/VPS-TQ-CMMS.md) dan [handover OpenClaw](docs/deployment/OPENCLAW-HANDOVER.md)                                                |
+| Membawa data aktual dari Docker lokal    | [Migrasi/backup restore](docs/deployment/DATABASE-LOCAL-TO-VPS.md) dan [prompt OpenClaw khusus database](docs/deployment/OPENCLAW-DATABASE-HANDOVER.md)    |
+| Pengembangan PC/Mac sampai pembaruan VPS | [Alur development ke VPS](docs/deployment/DEVELOPMENT-TO-VPS.md)                                                                                           |
+| Operasional harian oleh agen di VPS      | Skill [`tq-cmms-ops`](.agents/skills/tq-cmms-ops/SKILL.md) untuk agent CLI apa pun dan [setup agent](.agents/skills/tq-cmms-ops/references/setup-agent.md) |
 
 Restore mempertahankan ketiga database, akun, dan izin; jalur ini tidak memakai bootstrap atau impor master ulang.
 

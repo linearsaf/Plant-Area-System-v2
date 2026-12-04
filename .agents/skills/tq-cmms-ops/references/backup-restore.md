@@ -21,7 +21,7 @@ Tujuan yang disepakati: OneDrive `backup-vps`, terenkripsi (`age` dengan recipie
 
 - Verifikasi: salinan remote terbaru cocok dengan nama/ukuran/checksum ciphertext lokal, dan umurnya ≤ 26 jam. Bila `HANDOVER-RESULT.md` tidak memuat perintah verifikasi remote, status offsite PENDING; minta pemilik melengkapinya.
 - Mekanisme tidak ditemukan atau gagal → status `BACKUP_OFFSITE_PENDING`. Laporkan ke pemilik dan jangan klaim "backup lengkap". Membuat mekanisme baru butuh tujuan, credential, dan recipient dari pemilik.
-- Jadwal harian (WIB): 01:00 dump sidecar → ±01:30 offsite DB terenkripsi → 02:00 `tq-cmms-drawings-offsite` → 02:30 `tq-cmms-offsite-prune` → 07:00 health + Telegram. Pemasangan: [setup-agy.md](setup-agy.md) §4.
+- Jadwal harian (WIB): 01:00 dump sidecar → ±01:30 offsite DB terenkripsi → 02:00 `tq-cmms-drawings-offsite` → 02:30 `tq-cmms-offsite-prune` → 07:00 health + Telegram. Pemasangan: [setup-monitoring.md](setup-monitoring.md) §2.
 - File drawing (driver `s3`): `drawings-offsite.py` menjalankan `rclone copy --immutable --size-only` dari `r2:<bucket>/files` (token R2 Object Read only) ke `onedrive:backup-vps/drawings-files`, tanpa enkripsi (keputusan pemilik), tidak pernah menghapus. Status: `/var/lib/tq-cmms/drawings-offsite.json`. `IMMUTABLE_CHANGED` berarti objek dengan key sama berubah: selidiki, jangan timpa.
 - Retensi: `offsite-prune.py` menghapus hanya folder `tq-cmms-<stamp>Z` lebih tua dari 90 hari dan selalu menyisakan 7 batch terbaru; `drawings-files/` dan folder lain tidak disentuh. Cek dulu dengan `--dry-run`. Status: `/var/lib/tq-cmms/offsite-prune.json`.
 - Arsip konfigurasi terenkripsi (`.env`, `infra/certs/`, `.deploy/`) ikut offsite setelah perubahan rahasia/sertifikat.

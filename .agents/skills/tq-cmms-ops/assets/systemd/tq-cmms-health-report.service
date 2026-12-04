@@ -1,7 +1,7 @@
-# Ringkasan health oleh Antigravity CLI headless (mode plan, tanpa tool). Dipicu OnSuccess dari record.
-# Ganti DEPLOY_USER dan path agy saat memasang (setup-agy.md).
+# Ringkasan health harian (read-only). Dipicu OnSuccess dari record.
+# Ganti DEPLOY_USER saat memasang; TQ_SUMMARY_CMD opsional (setup-monitoring.md §1).
 [Unit]
-Description=tq-cmms health summary via agy (read-only)
+Description=tq-cmms health summary (read-only)
 # Kirim ringkasan ke Telegram; bila report gagal, notify.py memakai daftar mentah dari latest.json.
 OnSuccess=tq-cmms-health-notify.service
 OnFailure=tq-cmms-health-notify.service
@@ -10,7 +10,8 @@ OnFailure=tq-cmms-health-notify.service
 Type=oneshot
 User=DEPLOY_USER
 WorkingDirectory=/opt/tq-cmms
-Environment=TQ_AGY=/home/DEPLOY_USER/.local/bin/agy
+# Kosong = daftar mentah tanpa agent. Isi = perintah agent CLI headless read-only, prompt jadi argumen terakhir.
+Environment=TQ_SUMMARY_CMD=
 ExecStart=/bin/bash /opt/tq-cmms/.agents/skills/tq-cmms-ops/scripts/health-report.sh
 TimeoutStartSec=420
 Nice=10

@@ -1,31 +1,18 @@
-# Setup awal Antigravity CLI di VPS
+# Setup monitoring, Telegram, dan offsite
 
-Dikerjakan sekali oleh pemilik, atau oleh agy dengan persetujuan pemilik di setiap langkah `sudo`. Prasyaratnya: checkout `/opt/tq-cmms` berada pada SHA yang sudah memuat `.agents/skills/tq-cmms-ops/` dan sudah ada di `origin/main`. Penggantian SHA mengikuti [update-release.md](update-release.md). Bila hanya skill yang berubah, tidak perlu build.
+Dikerjakan sekali oleh pemilik, atau oleh agent dengan persetujuan pemilik di setiap langkah `sudo`. Tidak bergantung pada agent CLI mana yang dipakai. Prasyaratnya: checkout `/opt/tq-cmms` berada pada SHA yang sudah memuat `.agents/skills/tq-cmms-ops/` dan sudah ada di `origin/main`. Penggantian SHA mengikuti [update-release.md](update-release.md). Bila hanya skill yang berubah, tidak perlu build.
 
-## 1. Agy dan workspace
+## 1. Timer health read-only
 
-- Agy dipasang dan login di **akun deployment** (pemilik `/opt/tq-cmms`), bukan root. Catat `command -v agy`.
-- Agy selalu dijalankan dari `/opt/tq-cmms`. Skill workspace dibaca dari `.agents/skills/`, dan `AGENTS.md` di root mengarahkan ke skill ini.
-- Cek dengan `/skills`: `tq-cmms-ops` harus tampil. Setelah `git checkout` SHA baru, jalankan `/skills reload`.
-
-## 2. Izin
-
-1. Backup settings lama bila ada: `cp ~/.gemini/antigravity-cli/settings.json{,.bak-$(date +%F)}`.
-2. Gabungkan isi `assets/agy-settings.example.json` ke `~/.gemini/antigravity-cli/settings.json` di bawah `permissions`. Kunci lain yang sudah ada tetap dipertahankan.
-3. Urutan prioritas Antigravity adalah Deny > Ask > Allow. Karena `command(sudo)` dan `command(regex:.*docker .*)` ada di `ask`, setiap perintah Docker/sudo tetap meminta persetujuan dalam sesi interaktif. Inilah yang dimaksud: operasi yang mengubah state selalu terlihat oleh pemilik.
-4. Verifikasi deny tanpa efek samping: minta agy menjalankan `echo git stash`. Perintah itu harus ditolak. Bila lolos, sintaks regex atau pencocokan berbeda di versi agy terpasang. Sesuaikan aturannya dan uji lagi.
-5. `--dangerously-skip-permissions` tidak dipakai di VPS ini.
-
-Daftar deny hanyalah jaring pengaman mekanis. Batas lengkapnya tetap di SKILL.md.
-
-## 3. Timer health read-only
+`SUMMARY_CMD` opsional: perintah agent CLI headless dalam mode read-only/tanpa tool, path absolut, dengan prompt sebagai argumen terakhir (mis. `/home/<akun>/.local/bin/<agent> <flag mode read-only> -p`). Kosongkan untuk mengirim daftar mentah tanpa agent.
 
 ```bash
 cd /opt/tq-cmms
-DEPLOY_USER=$(stat -c %U /opt/tq-cmms); AGY_PATH=$(sudo -u "$DEPLOY_USER" -i command -v agy)
+DEPLOY_USER=$(stat -c %U /opt/tq-cmms)
+SUMMARY_CMD=''   # opsional, lihat di atas
 S=.agents/skills/tq-cmms-ops/assets/systemd
 sudo install -m 0644 "$S/tq-cmms-health-record.service" "$S/tq-cmms-health-record.timer" /etc/systemd/system/
-sed -e "s|^User=DEPLOY_USER|User=$DEPLOY_USER|" -e "s|^Environment=TQ_AGY=.*|Environment=TQ_AGY=$AGY_PATH|" \
+sed -e "s|^User=DEPLOY_USER|User=$DEPLOY_USER|" -e "s|^Environment=TQ_SUMMARY_CMD=.*|Environment=\"TQ_SUMMARY_CMD=$SUMMARY_CMD\"|" \
   "$S/tq-cmms-health-report.service" | sudo tee /etc/systemd/system/tq-cmms-health-report.service >/dev/null
 sudo systemd-analyze verify /etc/systemd/system/tq-cmms-health-*.service /etc/systemd/system/tq-cmms-health-record.timer
 sudo systemctl daemon-reload
@@ -44,15 +31,15 @@ Setup selesai bila keempat hal berikut terpenuhi:
 - Timer terdaftar.
 - Website lain tidak terdampak (unit hanya membaca).
 
-Bila agy gagal di unit report, misalnya karena login atau PATH, script menulis daftar mentah. Periksa `.deploy/ops-log/health-report.err`.
+Bila agent gagal di unit report, misalnya karena login atau PATH, script menulis daftar mentah. Periksa `.deploy/ops-log/health-report.err`. Ganti agent ringkasan cukup dengan memasang ulang unit report dengan `SUMMARY_CMD` baru, lalu `sudo systemctl daemon-reload`.
 
 Timer health berjalan sekali sehari, 07:00 WIB tepat (`OnCalendar=*-*-* 07:00:00 Asia/Jakarta`).
 
-## 4. Telegram, file drawing ke OneDrive, retensi 90 hari
+## 2. Telegram, file drawing ke OneDrive, retensi 90 hari
 
 Keputusan pemilik (Desember 2026): ringkasan health 07:00 dan alert perubahan status dikirim ke Telegram; file drawing R2 disalin harian ke OneDrive tanpa enkripsi; batch DB terenkripsi di OneDrive disimpan 90 hari. Langkah `sudo` dan pembuatan kredensial dikerjakan pemilik.
 
-1. **Kredensial Telegram**: `notify.py` menumpang bot agy-telegram dan membaca `/root/.config/agy-telegram/.env` (0600, root): `TELEGRAM_BOT_TOKEN`, lalu `TELEGRAM_CHAT_ID` bila diisi, selain itu ID pertama `TELEGRAM_ALLOWED_USER_IDS`. Hanya `sendMessage`, jadi tidak bentrok dengan long polling bot; rotasi token cukup di file itu. File itu milik bot yang sudah terpasang; nilainya tidak ditempel ke chat. Cukup cek izinnya:
+1. **Kredensial Telegram**: `notify.py` menumpang bot Telegram yang sudah terpasang di VPS dan membaca `/root/.config/agy-telegram/.env` (0600, root; nama folder mengikuti bot itu): `TELEGRAM_BOT_TOKEN`, lalu `TELEGRAM_CHAT_ID` bila diisi, selain itu ID pertama `TELEGRAM_ALLOWED_USER_IDS`. Hanya `sendMessage`, jadi tidak bentrok dengan long polling bot; rotasi token cukup di file itu. Nilainya tidak ditempel ke chat. Cukup cek izinnya:
    ```bash
    sudo stat -c '%a %U' /root/.config/agy-telegram/.env   # harus 600 root
    ```
@@ -69,8 +56,8 @@ Keputusan pemilik (Desember 2026): ringkasan health 07:00 dan alert perubahan st
    ```bash
    S=.agents/skills/tq-cmms-ops/assets/systemd
    sudo install -m 0644 "$S"/tq-cmms-health-record.{service,timer} "$S"/tq-cmms-health-notify.service      "$S"/tq-cmms-alert@.service "$S"/tq-cmms-drawings-offsite.{service,timer} "$S"/tq-cmms-offsite-prune.{service,timer}      /etc/systemd/system/
-   # Report service memakai template DEPLOY_USER/agy seperti langkah 3.
-   sed -e "s|^User=DEPLOY_USER|User=$DEPLOY_USER|" -e "s|^Environment=TQ_AGY=.*|Environment=TQ_AGY=$AGY_PATH|"      "$S/tq-cmms-health-report.service" | sudo tee /etc/systemd/system/tq-cmms-health-report.service >/dev/null
+   # Report service memakai template DEPLOY_USER/TQ_SUMMARY_CMD seperti §1.
+   sed -e "s|^User=DEPLOY_USER|User=$DEPLOY_USER|" -e "s|^Environment=TQ_SUMMARY_CMD=.*|Environment=\"TQ_SUMMARY_CMD=$SUMMARY_CMD\"|"      "$S/tq-cmms-health-report.service" | sudo tee /etc/systemd/system/tq-cmms-health-report.service >/dev/null
    for u in tq-cmms-monitor tq-cmms-offsite-monitor tq-cmms-drawings-offsite tq-cmms-offsite-prune; do
      sudo install -D -m 0644 "$S/50-tq-cmms-alert.conf" "/etc/systemd/system/$u.service.d/50-tq-cmms-alert.conf"
    done
@@ -92,14 +79,11 @@ Keputusan pemilik (Desember 2026): ringkasan health 07:00 dan alert perubahan st
 
 Alert hanya dikirim saat status unit berubah (OK→GAGAL dan pulih). State tersimpan di `/var/lib/tq-cmms/alerts/`. Bila Telegram gagal, state tidak diperbarui sehingga percobaan berikutnya mengirim lagi.
 
-## 5. Catat di HANDOVER-RESULT
+## 3. Catat di HANDOVER-RESULT
 
 Tambahkan ke `.deploy/HANDOVER-RESULT.md`:
 
-- Operator: Antigravity CLI.
-- Akun deployment.
-- Path agy dan versinya (`agy --version`).
-- Lokasi settings.
 - Nama timer.
+- `TQ_SUMMARY_CMD` yang dipasang (atau "kosong").
 - Mekanisme offsite yang aktif (DB: `tq-cmms-offsite`; file drawing: `tq-cmms-drawings-offsite`; retensi: `tq-cmms-offsite-prune`).
 - Release rollback yang tersedia.
