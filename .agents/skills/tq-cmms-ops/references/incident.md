@@ -7,7 +7,7 @@ Prinsipnya **fail-closed**: data dan bukti diamankan dulu, layanan dikembalikan 
 ## Urutan pertama
 
 1. Ambil snapshot health. Simpan bukti ke `.deploy/ops-log/evidence/<UTC-stamp>/` (umask 077): `dc ps -a`, `dc logs --tail=200 --no-color <layanan>`, `sudo docker inspect --format '{{.Name}} {{.State.Status}} {{.State.OOMKilled}} {{.RestartCount}}' <container>`, `git status --short`, dan `git diff` bila ada perubahan lokal. Saring log sebelum disimpan: `... | grep -viE 'cookie|token|password|secret|authorization|@'`.
-2. Bila data berisiko rusak atau tulis harus berhenti: `sudo touch /var/lib/tq-cmms/maintenance`. Saat MySQL masih hidup, ambil backup baru (`RUN_ONCE=true`) sebagai titik pemulihan keadaan sekarang.
+2. Bila data berisiko rusak atau tulis harus berhenti: `sudo python3 .agents/skills/tq-cmms-ops/scripts/maintenance.py on 60 "Pemeriksaan sistem"` (ETA belum pasti → perkiraan wajar, perbarui setiap kali molor). Saat MySQL masih hidup, ambil backup baru (`RUN_ONCE=true`) sebagai titik pemulihan keadaan sekarang.
 3. Cocokkan gejala dengan tabel runbook §16 dan bagian di bawah.
 4. Pulihkan dalam lingkup gerbang insiden di SKILL.md. Untuk yang di luar lingkup, tulis rencana dan tunggu pemilik.
 5. Laporan memuat kronologi (UTC/WIB), bukti, tindakan, status domain, dan risiko yang tersisa.
