@@ -5,6 +5,7 @@ import {
   EmptyState,
   Icon,
   Input,
+  Overlay,
   Select,
   TableSkeleton,
   Toast,
@@ -86,6 +87,12 @@ export function Library({
   const [deleteIds, setDeleteIds] = useState<string[]>([]);
   const [deleteError, setDeleteError] = useState('');
   const [toast, setToast] = useState('');
+  const [quick, setQuick] = useState<DrawingListItem | null>(null);
+  const quickIndex = quick ? items.findIndex((d) => d.id === quick.id) : -1;
+  const stepQuick = (direction: -1 | 1) => {
+    const next = quickIndex >= 0 ? items[quickIndex + direction] : undefined;
+    if (next) setQuick(next);
+  };
   const [reloadNonce, setReloadNonce] = useState(0);
   const restore = useRef<ReturnPoint | null>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -404,16 +411,13 @@ export function Library({
                 <th scope="col">Drawing Number</th>
                 <th scope="col">Rev</th>
                 <th scope="col">Drawing Name</th>
-                {hasLegacy && (
-                  <th scope="col" className="flag-col">
-                    Sumber
-                  </th>
-                )}
                 <th scope="col">HAC/SAC</th>
-                <th scope="col">Discipline</th>
                 {showStatus && <th scope="col">Status</th>}
                 <th scope="col">Drawn by</th>
                 <th scope="col">{tab === 'released' ? 'Terbit' : 'Diperbarui'}</th>
+                <th scope="col">
+                  <span className="sr-only">Quick view</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -439,27 +443,17 @@ export function Library({
                     <a href={`/drawings/library/${d.id}`} className="code-text row-link">
                       {d.number || 'Tanpa nomor'}
                     </a>
+                    {d.source === 'legacy' && (
+                      <span className="legacy-dot" title="Legacy Ready">
+                        <span className="sr-only">Legacy Ready</span>
+                      </span>
+                    )}
                   </td>
                   <td data-cell="rev">{d.revisionNo}</td>
                   <td data-cell="title">
                     {d.title || '–'}
                     {d.revising && <small className="muted block">Revisi berikutnya sedang diproses</small>}
                   </td>
-                  {/* Kolom sendiri agar badge sejajar; di layar sempit menjadi titik di sudut kanan atas. */}
-                  {hasLegacy && (
-                    <td data-cell="flag">
-                      {d.source === 'legacy' && (
-                        <>
-                          <span className="legacy-inline">
-                            <LegacyBadge />
-                          </span>
-                          <span className="legacy-dot" title="Legacy Ready">
-                            <span className="sr-only">Legacy Ready</span>
-                          </span>
-                        </>
-                      )}
-                    </td>
-                  )}
                   <td className="code-text meta-first" data-cell="meta">
                     {d.hac}
                     {d.otherHacs.length > 0 && (
@@ -469,7 +463,6 @@ export function Library({
                       </span>
                     )}
                   </td>
-                  <td data-cell="extra">{d.discipline ?? '–'}</td>
                   {showStatus && (
                     <td data-cell="status">
                       <DrawingStatusBadge status={d.status} voided={d.voided} />
@@ -478,6 +471,17 @@ export function Library({
                   <td data-cell="meta">{d.owner.name}</td>
                   <td data-cell="meta">
                     <WibDate value={tab === 'released' ? d.releasedAt : d.updatedAt} />
+                  </td>
+                  <td data-cell="view">
+                    <button
+                      type="button"
+                      className="icon-button ghost"
+                      aria-label={`Quick view ${d.number || d.title || 'drawing'}`}
+                      title="Quick view"
+                      onClick={() => setQuick(d)}
+                    >
+                      <Icon name="eye" />
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -509,6 +513,9 @@ export function Library({
                 />
               )}
               <a href={`/drawings/library/${d.id}`} className="drawing-card">
+                <span className="drawing-card-thumb">
+                  <PagePreview key={d.revisionId} revisionId={d.revisionId} alt="" lazy />
+                </span>
                 <strong className="code-text">
                   {d.number || 'Tanpa nomor'} · Rev {d.revisionNo}
                 </strong>
@@ -534,6 +541,60 @@ export function Library({
           </Button>
         </div>
       )}
+      <Overlay
+        open={!!quick}
+        onClose={() => setQuick(null)}
+        title={quick ? `${quick.number || 'Tanpa nomor'} · Rev ${quick.revisionNo}` : 'Quick view'}
+        kind="dialog"
+        className="drawing-quick-dialog"
+        onNavigate={stepQuick}
+      >
+        {quick && (
+          <div className="drawing-quick">
+            <PagePreview
+              key={quick.revisionId}
+              revisionId={quick.revisionId}
+              alt={`Halaman 1 ${quick.number || quick.title || 'drawing'}`}
+            />
+            <div className="drawing-quick-meta">
+              <div className="drawing-quick-actions">
+                <a className="button secondary" href={`/drawings/library/${quick.id}`} onClick={remember}>
+                  Buka detail
+                </a>
+                <button
+                  type="button"
+                  className="icon-button ghost quick-up"
+                  aria-label="Drawing sebelumnya"
+                  title="Sebelumnya (↑)"
+                  disabled={quickIndex <= 0}
+                  onClick={() => stepQuick(-1)}
+                >
+                  <Icon name="chevron" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button ghost quick-down"
+                  aria-label="Drawing berikutnya"
+                  title="Berikutnya (↓)"
+                  disabled={quickIndex < 0 || quickIndex >= items.length - 1}
+                  onClick={() => stepQuick(1)}
+                >
+                  <Icon name="chevron" />
+                </button>
+              </div>
+              <p>{quick.title || '–'}</p>
+              <p className="muted code-text">{[quick.hac, ...quick.otherHacs].join(', ')}</p>
+              <p className="muted">
+                {quick.discipline ?? 'Tanpa discipline'} · {quick.owner.name}
+              </p>
+              <span className="drawing-card-badges">
+                <DrawingStatusBadge status={quick.status} voided={quick.voided} />
+                {quick.source === 'legacy' && <LegacyBadge />}
+              </span>
+            </div>
+          </div>
+        )}
+      </Overlay>
       <YoloConfirmDialog
         open={!!deletePreview}
         onClose={() => !yoloBusy && setDeletePreview(null)}
@@ -568,6 +629,28 @@ export function Library({
       />
       {toast && <Toast message={toast} onDismiss={() => setToast('')} />}
     </section>
+  );
+}
+
+/** Halaman 1 dari sidecar renderer; renderer mati, belum ada file, atau bukan PDF → ikon. */
+function PagePreview({ revisionId, alt, lazy }: { revisionId: string; alt: string; lazy?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (failed)
+    return (
+      <span className="page-preview is-empty">
+        <Icon name="drawing" />
+        <small>Pratinjau tidak tersedia</small>
+      </span>
+    );
+  return (
+    <img
+      className="page-preview"
+      src={`/drawings/api/revisions/${revisionId}/pages/1/preview`}
+      alt={alt}
+      loading={lazy ? 'lazy' : undefined}
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
   );
 }
 

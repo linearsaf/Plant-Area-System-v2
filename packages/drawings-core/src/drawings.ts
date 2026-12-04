@@ -550,6 +550,7 @@ export async function listDrawings(actor: Identity, params: URLSearchParams): Pr
       .select({
         d: drawings,
         discipline: disciplines.name,
+        revisionId: revisions.id,
         revisionNo: revisions.revisionNo,
         status: revisions.status,
       })
@@ -568,7 +569,7 @@ export async function listDrawings(actor: Identity, params: URLSearchParams): Pr
   ]);
   const page = rows.slice(0, PAGE);
   const others = await otherHacsOf(page.map((r) => r.d.id));
-  const items: DrawingListItem[] = page.map(({ d, discipline, revisionNo, status }) => ({
+  const items: DrawingListItem[] = page.map(({ d, discipline, revisionId, revisionNo, status }) => ({
     id: d.id,
     number: d.number,
     title: d.title,
@@ -577,6 +578,7 @@ export async function listDrawings(actor: Identity, params: URLSearchParams): Pr
     discipline,
     owner: { id: d.ownerId, name: d.ownerName },
     source: d.source as 'standard' | 'legacy',
+    revisionId,
     revisionNo,
     status: status as RevisionStatus,
     revising: !!d.releasedRevisionId && d.currentRevisionId !== d.releasedRevisionId,

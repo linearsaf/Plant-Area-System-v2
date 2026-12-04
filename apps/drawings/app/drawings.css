@@ -343,8 +343,25 @@
     white-space: normal;
     min-width: 20rem;
   }
-  .stack-table td[data-cell='flag'] .legacy-dot {
-    display: none;
+  .stack-table td[data-cell='num'] .legacy-dot {
+    margin-left: var(--space-2);
+  }
+  /* Quick view sits above the row-wide link overlay; compact so rows keep their height. */
+  .stack-table td[data-cell='view'] {
+    width: 1%;
+    padding-block: 2px;
+    vertical-align: middle;
+  }
+  .stack-table td[data-cell='view'] .icon-button {
+    position: relative;
+    z-index: 1;
+  }
+  @media (pointer: fine) {
+    .stack-table td[data-cell='view'] .icon-button {
+      width: 32px;
+      height: 32px;
+      min-height: 32px;
+    }
   }
   .count-pill {
     display: inline-flex;
@@ -369,7 +386,12 @@
     vertical-align: -1px;
   }
   .legacy-legend {
-    display: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-3) 0 0;
+    color: var(--textSecondary);
+    font-size: var(--type-caption);
   }
   /* Tab and filter counters: same quiet pill as the sidebar's task count. */
   .tab-count {
@@ -515,17 +537,6 @@
       margin-left: auto;
       align-self: center;
     }
-    .stack-table td[data-cell='flag'] {
-      order: 4;
-      display: block;
-      flex: none;
-      margin-left: auto;
-      align-self: center;
-    }
-    /* With a status badge present, the badge takes the push to the right and the dot follows it. */
-    .stack-table td[data-cell='flag']:has(~ td[data-cell='status']) {
-      margin-left: 0;
-    }
     .stack-table td:empty {
       display: none;
     }
@@ -544,11 +555,9 @@
       flex: none;
       font-size: var(--type-footnote);
     }
-    .stack-table td[data-cell='extra'] {
+    /* Rows open the record (with the tile viewer); quick view is for wide tables only. */
+    .stack-table td[data-cell='view'] {
       display: none;
-    }
-    .stack-table td[data-cell='flag'] .legacy-dot {
-      display: inline-block;
     }
     /* One metadata line: HAC/SAC · Drawn by · date. */
     .stack-table td[data-cell='meta']:not(.meta-first)::before {
@@ -567,20 +576,11 @@
       content: attr(data-label) ' ';
       color: var(--textSecondary);
     }
-    .stack-table .legacy-inline,
     .stack-table .date-time {
       display: none;
     }
     .stack-table td[data-cell='meta'] .count-pill {
       height: 16px;
-    }
-    .legacy-legend {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      margin: var(--space-3) 0 0;
-      color: var(--textSecondary);
-      font-size: var(--type-caption);
     }
   }
   .block {
@@ -600,6 +600,7 @@
   }
   .drawing-card {
     display: grid;
+    align-content: start;
     gap: var(--space-1);
     padding: var(--space-4);
     border: 1px solid var(--border);
@@ -615,6 +616,87 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1);
+  }
+  /* Page 1 preview, full-bleed at the top of the card; A-series landscape ratio, portrait letterboxed. */
+  .drawing-card-thumb {
+    display: block;
+    aspect-ratio: 1.414;
+    margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--space-2);
+    overflow: hidden;
+    border-bottom: 1px solid var(--border);
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    background: var(--surfaceSunken);
+  }
+  .page-preview {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .page-preview.is-empty {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: var(--space-1);
+    color: var(--textSecondary);
+  }
+  .page-preview.is-empty svg {
+    width: 28px;
+    height: 28px;
+  }
+  /* Centered quick view: drawing on the left, metadata column on the right; stacked when narrow. */
+  .overlay-dialog.drawing-quick-dialog {
+    width: min(1040px, calc(100vw - 32px));
+  }
+  .drawing-quick-dialog .overlay-content {
+    padding: var(--space-4);
+  }
+  .drawing-quick {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 240px;
+    gap: var(--space-4);
+    align-items: start;
+  }
+  .drawing-quick-meta {
+    display: grid;
+    gap: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+  .drawing-quick p {
+    margin: 0;
+  }
+  .drawing-quick .page-preview {
+    aspect-ratio: 1.414;
+    height: auto;
+    max-height: calc(92dvh - 120px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surfaceSunken);
+  }
+  .drawing-quick-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-bottom: var(--space-2);
+  }
+  .drawing-quick-actions .button {
+    margin-right: auto;
+  }
+  /* Global button:disabled paints a sunken fill; at the list ends the arrow should just fade. */
+  .drawing-quick-actions .icon-button:disabled {
+    background: transparent;
+    opacity: 0.35;
+  }
+  .drawing-quick-actions .quick-up svg {
+    transform: rotate(-90deg);
+  }
+  .drawing-quick-actions .quick-down svg {
+    transform: rotate(90deg);
+  }
+  @media (max-width: 720px) {
+    .drawing-quick {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   /*
    * Summary chart: both series are filled greens, so the shared stroke (needed by Consumable Room's

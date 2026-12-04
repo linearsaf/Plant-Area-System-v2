@@ -189,6 +189,8 @@ export type DrawingListItem = {
   discipline: string | null;
   owner: PersonRef;
   source: 'standard' | 'legacy';
+  /** Revisi yang ditampilkan di baris ini (Rev dan Status); dipakai untuk pratinjau halaman 1. */
+  revisionId: string;
   revisionNo: string;
   status: RevisionStatus;
   /** Ada revisi berikutnya yang sedang diproses (tanpa rincian bagi viewer). */
