@@ -3,7 +3,7 @@
 # Menambahkan ringkasan ke .deploy/ops-log/health-YYYY-MM.md. Bila TQ_SUMMARY_CMD diisi (agent CLI
 # headless apa pun, read-only, prompt sebagai argumen terakhir), snapshot diberikan di dalam prompt
 # sehingga agent tidak membutuhkan tool. Kosong, atau status OK: tanpa agent. Bagian terbaru juga ditulis ke
-# .deploy/ops-log/health-latest.md, yang dikirim notify.py daily ke Telegram.
+# .deploy/ops-log/health-latest.md, yang dikirim notify.py daily ke Telegram. Uji: health-report.test.sh.
 set -euo pipefail
 ROOT="${TQ_ROOT:-/opt/tq-cmms}"
 STATE_DIR="${TQ_STATE_DIR:-/var/lib/tq-cmms}"

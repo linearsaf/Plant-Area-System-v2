@@ -56,8 +56,7 @@ Keputusan pemilik (Desember 2026): ringkasan health 07:00 dan alert perubahan st
    ```bash
    S=.agents/skills/tq-cmms-ops/assets/systemd
    sudo install -m 0644 "$S"/tq-cmms-health-record.{service,timer} "$S"/tq-cmms-health-notify.service      "$S"/tq-cmms-alert@.service "$S"/tq-cmms-drawings-offsite.{service,timer} "$S"/tq-cmms-offsite-prune.{service,timer}      /etc/systemd/system/
-   # Report service memakai template DEPLOY_USER/TQ_SUMMARY_CMD seperti §1.
-   sed -e "s|^User=DEPLOY_USER|User=$DEPLOY_USER|" -e "s|^Environment=TQ_SUMMARY_CMD=.*|Environment=\"TQ_SUMMARY_CMD=$SUMMARY_CMD\"|"      "$S/tq-cmms-health-report.service" | sudo tee /etc/systemd/system/tq-cmms-health-report.service >/dev/null
+   # tq-cmms-health-report.service sudah dipasang di §1 (butuh DEPLOY_USER); jalankan §1 dulu.
    for u in tq-cmms-monitor tq-cmms-offsite-monitor tq-cmms-drawings-offsite tq-cmms-offsite-prune; do
      sudo install -D -m 0644 "$S/50-tq-cmms-alert.conf" "/etc/systemd/system/$u.service.d/50-tq-cmms-alert.conf"
    done
