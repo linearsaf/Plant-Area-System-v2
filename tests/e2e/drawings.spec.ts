@@ -468,7 +468,9 @@ test.describe('mobile touch', () => {
     await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
     expect(await toolbarOverlaps(page)).toBe(false);
     // Double-tap zooms to 2.75x; the sharper level arrives as 512 px WebP tiles over the preview.
-    const tile = page.waitForResponse((r) => /\/pages\/1\/tile\?z=\d&x=\d+&y=\d+$/.test(r.url()));
+    const tile = page.waitForResponse((r) =>
+      /\/pages\/1\/tile\?z=\d&x=\d+&y=\d+&v=[0-9a-f]{16}$/.test(r.url()),
+    );
     const box = (await frame.locator('.tile-page').first().boundingBox())!;
     const point = { x: box.x + box.width / 2, y: box.y + Math.min(box.height, 400) / 2 };
     await page.touchscreen.tap(point.x, point.y);
@@ -502,7 +504,7 @@ test('tile endpoints check permission before the renderer and validate their par
   const meta = await pages.json();
   expect(meta.pageCount).toBe(1);
   expect(meta.pages[0].levels).toHaveLength(4);
-  expect(pages.headers()['cache-control']).toBe('private, max-age=3600, no-transform');
+  expect(pages.headers()['cache-control']).toBe('private, no-cache, no-transform');
   const etag = pages.headers()['etag']!;
   expect((await viewer.api.get(base, { headers: { 'If-None-Match': etag } })).status()).toBe(304);
   expect((await outsider.api.get(base, { headers: { 'If-None-Match': etag } })).status()).toBe(403);

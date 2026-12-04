@@ -514,7 +514,7 @@ export function Library({
               )}
               <a href={`/drawings/library/${d.id}`} className="drawing-card">
                 <span className="drawing-card-thumb">
-                  <PagePreview key={d.revisionId} revisionId={d.revisionId} alt="" lazy />
+                  <PagePreview key={d.revisionId} item={d} alt="" lazy />
                 </span>
                 <strong className="code-text">
                   {d.number || 'Tanpa nomor'} · Rev {d.revisionNo}
@@ -553,7 +553,7 @@ export function Library({
           <div className="drawing-quick">
             <PagePreview
               key={quick.revisionId}
-              revisionId={quick.revisionId}
+              item={quick}
               alt={`Halaman 1 ${quick.number || quick.title || 'drawing'}`}
             />
             <div className="drawing-quick-meta">
@@ -633,7 +633,7 @@ export function Library({
 }
 
 /** Halaman 1 dari sidecar renderer; renderer mati, belum ada file, atau bukan PDF → ikon. */
-function PagePreview({ revisionId, alt, lazy }: { revisionId: string; alt: string; lazy?: boolean }) {
+function PagePreview({ item, alt, lazy }: { item: DrawingListItem; alt: string; lazy?: boolean }) {
   const [failed, setFailed] = useState(false);
   if (failed)
     return (
@@ -645,7 +645,8 @@ function PagePreview({ revisionId, alt, lazy }: { revisionId: string; alt: strin
   return (
     <img
       className="page-preview"
-      src={`/drawings/api/revisions/${revisionId}/pages/1/preview`}
+      // Replacing the file or completing the revision bumps updatedAt, so a new URL skips the cached image.
+      src={`/drawings/api/revisions/${item.revisionId}/pages/1/preview?v=${Date.parse(item.updatedAt)}`}
       alt={alt}
       loading={lazy ? 'lazy' : undefined}
       decoding="async"

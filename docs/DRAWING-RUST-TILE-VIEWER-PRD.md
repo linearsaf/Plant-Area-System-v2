@@ -104,7 +104,7 @@ sequenceDiagram
         D->>R: GET /internal/documents/{sha256}/pages
     end
     R-->>D: 200 application/json (pages, dimensi pt, preview & tile levels z=0..3)
-    D-->>B: 200 application/json (ETag + Cache-Control: private, max-age=3600, no-transform)
+    D-->>B: 200 application/json (ETag + Cache-Control: private, no-cache, no-transform)
 
     B->>D: GET .../pages/1/preview (lazy saat mendekati viewport)
     D->>R: GET /internal/documents/{sha256}/pages/1/preview
@@ -297,7 +297,7 @@ PDFium tidak thread-safe. Oleh karena itu arsitektur worker harus terisolasi:
      - Tile: `"${file.sha256}-v1-p${page}-z${z}-x${x}-y${y}"`
    - Cek `If-None-Match` (sama seperti `serveFile` di `packages/drawings-core/src/files.ts`) -> **balas `304 Not Modified` langsung** tanpa menghubungi sidecar maupun storage.
    - Wajib kirim header:
-     - `Cache-Control: private, max-age=3600, no-transform` (isi per ETag tidak pernah berubah; perubahan role/void berlaku paling lambat 1 jam untuk gambar yang sudah dimuat browser, setelah itu izin divalidasi ulang lewat 304)
+     - `Cache-Control: private, no-cache, no-transform` untuk `pages` dan URL tanpa `?v=`; `private, max-age=3600, no-transform` untuk `preview`/`tile` dengan `?v=` (viewer memakai 16 karakter awal `sha256` dari `pages`, Library memakai `updatedAt` drawing). File di balik URL revisi bisa berganti (draft diganti, resubmit, stamp issued), jadi hanya URL berversi yang boleh dipakai ulang; perubahan role/void berlaku paling lambat 1 jam untuk gambar yang sudah dimuat browser
      - `X-Content-Type-Options: nosniff`
      - `ETag`
    - Re-export fungsi & tipe dari `packages/drawings-core/src/index.ts`.

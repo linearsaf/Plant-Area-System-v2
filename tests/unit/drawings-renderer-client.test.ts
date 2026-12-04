@@ -97,9 +97,10 @@ test('base URL and target parsing validate their input', () => {
   );
 });
 
-test('cache hit streams the sidecar image with private revalidation headers', async () => {
+test('cache hit streams the sidecar image; only a versioned image URL may be reused without asking', async () => {
   const calls = stubFetch(() => webp());
-  const response = await serveRendererResponse(request(), file, tile, { storage, env });
+  const versioned = new Request(request().url + '&v=abc');
+  const response = await serveRendererResponse(versioned, file, tile, { storage, env });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'image/webp');
   assert.equal(response.headers.get('cache-control'), 'private, max-age=3600, no-transform');
@@ -112,6 +113,9 @@ test('cache hit streams the sidecar image with private revalidation headers', as
   );
   assert.equal(calls[0].headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
   assert.equal((await response.arrayBuffer()).byteLength, 16);
+  // The file behind a revision URL can change: without ?v= the browser must revalidate.
+  const plain = await serveRendererResponse(request(), file, tile, { storage, env });
+  assert.equal(plain.headers.get('cache-control'), 'private, no-cache, no-transform');
 });
 
 test('parallel cache misses share one PUT, then every request retries once', async () => {
@@ -152,7 +156,7 @@ test('matching If-None-Match answers 304 without contacting the sidecar', async 
     { storage, env: {} },
   );
   assert.equal(response.status, 304);
-  assert.equal(response.headers.get('cache-control'), 'private, max-age=3600, no-transform');
+  assert.equal(response.headers.get('cache-control'), 'private, no-cache, no-transform');
   assert.equal(calls.length, 0);
   assert.equal(rendererEtag(file.sha256, { kind: 'preview', page: 2 }), `"${file.sha256}-v1-p2-prev"`);
 });

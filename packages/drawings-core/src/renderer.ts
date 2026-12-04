@@ -146,8 +146,10 @@ async function uploadDocument(file: RendererFile, storage: Storage | undefined, 
 
 /**
  * Answers pages metadata, a page preview or a tile. A matching If-None-Match returns 304 without
- * touching the sidecar or storage. The bytes never change for one ETag, so the browser may reuse them for
- * an hour without asking: a revoked permission takes at most that long to hide an already-seen image.
+ * touching the sidecar or storage. The file behind a revision URL can change (draft replaced, resubmit,
+ * issued stamp), so only a URL versioned by the client (`?v=`, a content or change marker) may be reused
+ * for an hour without asking; a revoked permission takes at most that long to hide an already-seen image.
+ * Unversioned URLs, `pages` included, revalidate every time.
  */
 export async function serveRendererResponse(
   request: Request,
@@ -159,7 +161,10 @@ export async function serveRendererResponse(
   const etag = rendererEtag(file.sha256, target);
   const headers: Record<string, string> = {
     ETag: etag,
-    'Cache-Control': 'private, max-age=3600, no-transform',
+    'Cache-Control':
+      target.kind !== 'pages' && new URL(request.url).searchParams.has('v')
+        ? 'private, max-age=3600, no-transform'
+        : 'private, no-cache, no-transform',
     'X-Content-Type-Options': 'nosniff',
   };
   if (matchesEtag(request.headers.get('if-none-match'), etag))

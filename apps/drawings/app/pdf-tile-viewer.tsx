@@ -409,7 +409,7 @@ export default function PdfTileViewer({
                       {mounted && (
                         <img
                           className="tile-preview"
-                          src={`${tileBaseUrl}/pages/${info.page}/preview`}
+                          src={`${tileBaseUrl}/pages/${info.page}/preview?v=${meta.sha256.slice(0, 16)}`}
                           alt=""
                           decoding="async"
                           draggable={false}
@@ -421,7 +421,7 @@ export default function PdfTileViewer({
                         <img
                           key={t.key}
                           className="tile-cell"
-                          src={`${tileBaseUrl}/pages/${info.page}/tile?z=${overlay.z}&x=${t.x}&y=${t.y}`}
+                          src={`${tileBaseUrl}/pages/${info.page}/tile?z=${overlay.z}&x=${t.x}&y=${t.y}&v=${meta.sha256.slice(0, 16)}`}
                           alt=""
                           decoding="async"
                           draggable={false}
