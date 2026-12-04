@@ -73,10 +73,7 @@ export const recordId = z
   .string({ error: 'ID tidak valid.' })
   .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,35}$/, 'ID tidak valid.');
 
-export function code(e: unknown): string | undefined {
-  if (!e || typeof e !== 'object') return;
-  return (e as { code?: string }).code || code((e as { cause?: unknown }).cause);
-}
+export { mysqlCode as code } from '@plant/contracts';
 
 export function search(value: string, columns: SQL[]) {
   if (value.length > 200) throw new AppError(400, 'Pencarian maksimal 200 karakter.');

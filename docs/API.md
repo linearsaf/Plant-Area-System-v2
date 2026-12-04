@@ -183,7 +183,7 @@ POST yang membuat data atau memindahkan status wajib `Idempotency-Key` (8–128 
 
 Kode galat khusus: `VERSION_CONFLICT`, `INVALID_TRANSITION`, `NOT_ASSIGNEE`, `MAKER_CHECKER`, `FILE_REQUIRED`, `FILE_INVALID`, `STORAGE_UNAVAILABLE`, `DUPLICATE_NUMBER`, `DUPLICATE_REVISION`, `IDEMPOTENCY_KEY`, `IDEMPOTENCY_CONFLICT`, `VALIDATION`. Tidak ada endpoint hapus untuk drawing, revisi, keputusan, request atau audit.
 
-Auth: `GET /auth/internal/directory?app=drawings&roles=` (token layanan, diblokir gateway) mengembalikan `{people:[{id,name,position,role}]}` pengguna aktif ber-grant pada aplikasi aktif; email tidak disertakan. Grant: `POST /api/admin/users/:id/grants/drawings` body `{grant:{appId:"drawings",role}}` atau `{grant:null}`; field lain ditolak 400.
+Auth: `GET /auth/internal/directory?app=drawings` (token layanan, diblokir gateway) mengembalikan `{people:[{id,name,position,role}]}` pengguna aktif ber-grant pada aplikasi aktif; email tidak disertakan. Grant: `POST /api/admin/users/:id/grants/drawings` body `{grant:{appId:"drawings",role}}` atau `{grant:null}`; field lain ditolak 400.
 
 ## YOLO-MODE (`/yolo/*`)
 

@@ -1,9 +1,9 @@
 [Unit]
-Description=tq-cmms health snapshot setiap 6 jam
+Description=tq-cmms health snapshot harian 07:00 WIB tepat
 
 [Timer]
-OnCalendar=*-*-* 00/6:15:00
-RandomizedDelaySec=300
+OnCalendar=*-*-* 07:00:00 Asia/Jakarta
+AccuracySec=1s
 Persistent=true
 
 [Install]

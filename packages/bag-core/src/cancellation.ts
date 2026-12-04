@@ -5,10 +5,11 @@ import {
   cancellationSchema,
   getEquipment,
   hasPermission,
+  mysqlCode,
   type Identity,
   type BatchCancellation,
 } from '@plant/contracts';
-import { getBagDb } from './database';
+import { getBagDb, dateString } from './database';
 import { batches, batchCancellations, bagAudit } from './schema';
 
 export type CancellationColumns = {
@@ -19,20 +20,12 @@ export type CancellationColumns = {
 };
 export function cancellationMetadata(row: CancellationColumns): BatchCancellation | null {
   if (!row.cancelledAt) return null;
-  const value = row.cancelledAt;
   return {
     reason: row.cancellationReason!,
     actorId: row.cancelledById!,
     actorName: row.cancelledByName!,
-    cancelledAt: new Date(
-      typeof value === 'string' && /^\d{4}-\d{2}-\d{2} /.test(value) ? value.replace(' ', 'T') + 'Z' : value,
-    ).toISOString(),
+    cancelledAt: dateString(row.cancelledAt),
   };
-}
-function errorCode(error: unknown): string | undefined {
-  return error && typeof error === 'object'
-    ? (error as { code?: string }).code || errorCode((error as { cause?: unknown }).cause)
-    : undefined;
 }
 export async function cancelReplacement(
   actor: Identity,
@@ -115,7 +108,7 @@ export async function cancelReplacement(
       { isolationLevel: 'read committed' },
     );
   } catch (error) {
-    if (errorCode(error) === 'ER_DUP_ENTRY') {
+    if (mysqlCode(error) === 'ER_DUP_ENTRY') {
       const [existing] = await db.select().from(batchCancellations).where(match);
       if (existing) return result(existing, true);
     }

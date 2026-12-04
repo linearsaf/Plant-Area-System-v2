@@ -1,0 +1,15 @@
+# Retensi 90 hari batch tq-cmms-* di onedrive:backup-vps; drawings-files/ tidak disentuh.
+# Lock sendiri: job offsite memakai flock -n, jadi lock bersama bisa membuat upload gagal. Prune tidak
+# pernah menyentuh 7 batch terbaru, termasuk batch yang sedang diunggah.
+[Unit]
+Description=tq-cmms OneDrive offsite 90-day retention
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/usr/bin/flock -n /run/lock/tq-cmms-offsite-prune.lock /usr/bin/python3 /opt/tq-cmms/.agents/skills/tq-cmms-ops/scripts/offsite-prune.py
+TimeoutStartSec=30min
+Nice=10

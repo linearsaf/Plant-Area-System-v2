@@ -55,7 +55,7 @@ docker compose run --rm -e RUN_ONCE=true backup
 docker compose logs --tail=10 backup
 ```
 
-Jadwal adalah setiap86400detik sejak container dimulai. Pantau `backup.complete` dan usia file terbaru; buat alarm bila tidak ada backup sukses dalam26jam. Kegagalan dump membuat container keluar dan restart sesuai kebijakan Compose. Salin backup terenkripsi ke storage organisasi di luar server utama setiap hari; folder lokal saja tidak melindungi kegagalan disk/server.
+Container membuat dump saat mulai, lalu setiap hari pukul 01:00 WIB (18:00 UTC). Pantau `backup.complete` dan usia file terbaru; buat alarm bila tidak ada backup sukses dalam 26 jam. Kegagalan dump membuat container keluar dan restart sesuai kebijakan Compose. Salin backup terenkripsi ke storage organisasi di luar server utama setiap hari; folder lokal saja tidak melindungi kegagalan disk/server. Di VPS produksi, job offsite host mengenkripsi dump dengan `age` dan mengunggahnya ke OneDrive (`onedrive:backup-vps`), dengan retensi 90 hari (selalu menyisakan 7 batch terbaru); lihat skill `tq-cmms-ops`.
 
 ## Restore
 
@@ -212,7 +212,7 @@ Rilis ini menambah container `drawings` (port internal 3000, dev 3004), database
 
 **Memori.** `mem_limit 768m`, `--max-old-space-size=512` (VPS override). Pengukuran 14 November 2026 pada PDF vektor 24,2 MB/40 halaman: validasi + stamp tiga slot menaikkan RSS sekitar 60 MB dan heap puncak 52 MB; pemrosesan PDF dijalankan satu per satu per proses. PDF dengan sangat banyak objek kecil dapat lebih berat; pantau `docker stats` pada minggu pertama.
 
-**Backup.** Layanan `backup` menyertakan `plant_drawings` bila database tersebut ada, dan pada driver `fs` mengarsipkan volume `drawings-files` setiap hari ke `backups/drawings-files-<stamp>.tar.gz` (retensi 14 hari, read-only mount). File bersifat append-only, sehingga restore database ke waktu T tetap konsisten dengan arsip file yang lebih baru. Pada driver `s3` gunakan versioning dan retensi bucket. Arsip file bisa besar; simpan salinan di luar host bersama dump. `scripts/database-backup.mjs` dan `scripts/database-snapshot.ts` juga mencakup `plant_drawings`.
+**Backup.** Layanan `backup` menyertakan `plant_drawings` bila database tersebut ada, dan pada driver `fs` mengarsipkan volume `drawings-files` setiap hari ke `backups/drawings-files-<stamp>.tar.gz` (retensi 14 hari, read-only mount). File bersifat append-only, sehingga restore database ke waktu T tetap konsisten dengan arsip file yang lebih baru. Pada driver `s3` sidecar tidak membuat arsip file. R2 tidak punya versioning, jadi di VPS produksi job host `tq-cmms-drawings-offsite` (02:00 WIB) menyalin `r2:<bucket>/files` ke `onedrive:backup-vps/drawings-files` dengan `rclone copy --immutable` memakai token R2 read-only: tidak pernah menghapus di tujuan dan disimpan selamanya. Arsip file `fs` bisa besar; simpan salinan di luar host bersama dump. `scripts/database-backup.mjs` dan `scripts/database-snapshot.ts` juga mencakup `plant_drawings`.
 
 **Restore.** Pulihkan dump seperti biasa (database ikut dibuat), provision user runtime `plant_drawings` di server tujuan (`pnpm drawings:provision` atau job `migrate`), lalu ekstrak arsip file ke volume `drawings-files` dengan pemilik `node` (UID 1000):
 
@@ -220,6 +220,13 @@ Rilis ini menambah container `drawings` (port internal 3000, dev 3004), database
 docker run --rm -v plant-area-v2_drawings-files:/data/drawings -v "$PWD/backups:/backups:ro" alpine \
   sh -c 'tar -C /data/drawings -xzf /backups/drawings-files-<stamp>.tar.gz && chown -R 1000:1000 /data/drawings'
 docker compose --profile ops run --rm drawings-ops drawings:reconcile --hash
+```
+
+Pada driver `s3`, salin balik file dari OneDrive ke bucket dengan remote rclone yang memakai token R2 **Object Read & Write** sementara (tambahkan `no_check_bucket = true`), lalu cabut token itu dan jalankan rekonsiliasi:
+
+```sh
+rclone copy onedrive:backup-vps/drawings-files r2-restore:<bucket>/files --immutable --size-only
+docker compose -f compose.yaml -f infra/deploy/compose.drawings-s3.yaml --profile ops run --rm drawings-ops drawings:reconcile --hash
 ```
 
 **Rekonsiliasi dan penyalinan storage.** `drawings:reconcile [--hash]` membandingkan `drawing_files` dengan storage secara read-only (hilang, ukuran/hash beda, objek tak dikenal, objek yatim yang tersisa); exit 1 bila ada file yang dirujuk hilang atau berbeda. `drawings:storage-copy [--dry-run]` menyalin `fs` → `s3`, memverifikasi SHA-256 dengan membaca ulang target, tidak menimpa objek berbeda, dan aman diulang. Keduanya dijalankan lewat `docker compose --profile ops run --rm drawings-ops <script>` (tambahkan override `compose.drawings-s3.yaml` untuk akses keluar ke penyedia).

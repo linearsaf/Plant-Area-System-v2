@@ -8,10 +8,11 @@ import {
   getEquipment,
   positionKey,
   equipmentPositions,
+  mysqlCode,
   type Identity,
   type Position,
 } from '@plant/contracts';
-import { getBagDb } from './database';
+import { getBagDb, dateString } from './database';
 import { equipmentTable, coordinates, batches, installations, bagAudit, batchCancellations } from './schema';
 import { cancellationMetadata, type CancellationColumns } from './cancellation';
 export { cancelReplacement } from './cancellation';
@@ -30,17 +31,6 @@ export function canonicalReplacement(input: unknown) {
     installedAt: new Date(parsed.data.installedAt).toISOString(),
     positions: [...parsed.data.positions].sort((a, b) => positionKey(a).localeCompare(positionKey(b))),
   };
-}
-// Drizzle returns raw MySQL DATETIME values as strings without an offset.
-// Interpret those explicitly as UTC, independent of the application host timezone.
-const dateString = (value: Date | string) =>
-  new Date(
-    typeof value === 'string' && /^\d{4}-\d{2}-\d{2} /.test(value) ? value.replace(' ', 'T') + 'Z' : value,
-  ).toISOString();
-function codeOf(error: unknown): string | undefined {
-  return error && typeof error === 'object'
-    ? (error as { code?: string }).code || codeOf((error as { cause?: unknown }).cause)
-    : undefined;
 }
 export async function createReplacement(
   actor: Pick<Identity, 'id' | 'name'>,
@@ -116,7 +106,7 @@ export async function createReplacement(
       { isolationLevel: 'read committed' },
     );
   } catch (e) {
-    if (codeOf(e) === 'ER_DUP_ENTRY') {
+    if (mysqlCode(e) === 'ER_DUP_ENTRY') {
       const [existing] = await db.select().from(batches).where(match);
       if (existing) {
         const [cancelled] = await db

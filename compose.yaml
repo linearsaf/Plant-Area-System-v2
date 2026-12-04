@@ -260,10 +260,11 @@ services:
     environment:
       MYSQL_PWD: ${MYSQL_ROOT_PASSWORD}
       MYSQL_HOST: mysql
+      DRAWINGS_STORAGE_DRIVER: ${DRAWINGS_STORAGE_DRIVER:-fs}
     volumes:
       - ./infra/mysql/backup.sh:/scripts/backup.sh:ro
       - ./backups:/backups
-      # Read-only: archived daily for the Drawing Database fs storage driver.
+      # Read-only: archived daily for the Drawing Database fs storage driver only.
       - drawings-files:/drawings-files:ro
     networks: [private]
     depends_on: { mysql: { condition: service_healthy } }

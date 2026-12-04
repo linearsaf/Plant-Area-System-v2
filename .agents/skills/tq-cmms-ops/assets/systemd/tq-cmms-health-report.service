@@ -2,6 +2,9 @@
 # Ganti DEPLOY_USER dan path agy saat memasang (setup-agy.md).
 [Unit]
 Description=tq-cmms health summary via agy (read-only)
+# Kirim ringkasan ke Telegram; bila report gagal, notify.py memakai daftar mentah dari latest.json.
+OnSuccess=tq-cmms-health-notify.service
+OnFailure=tq-cmms-health-notify.service
 
 [Service]
 Type=oneshot

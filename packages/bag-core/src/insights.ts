@@ -18,7 +18,7 @@ import {
   type PortalTone,
   type Position,
 } from '@plant/contracts';
-import { getBagDb } from './database';
+import { getBagDb, dateString } from './database';
 
 const allowed = (codes: EquipmentCode[]) => equipment.filter((e) => codes.includes(e.code));
 const scope = (codes: string[]) =>
@@ -26,10 +26,6 @@ const scope = (codes: string[]) =>
     codes.map((code) => sql`${code}`),
     sql`, `,
   );
-const iso = (value: Date | string) =>
-  value instanceof Date
-    ? value.toISOString()
-    : new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z').toISOString();
 export async function activity(codes: EquipmentCode[], query = '', limit = 12) {
   if (query.length > 200) throw new AppError(400, 'Pencarian maksimal 200 karakter.');
   const catalog = allowed(codes);
@@ -53,7 +49,11 @@ export async function activity(codes: EquipmentCode[], query = '', limit = 12) {
       installedAt: Date | string;
       createdAt: Date | string;
     }[]
-  ).map((row) => ({ ...row, installedAt: iso(row.installedAt), createdAt: iso(row.createdAt) }));
+  ).map((row) => ({
+    ...row,
+    installedAt: dateString(row.installedAt),
+    createdAt: dateString(row.createdAt),
+  }));
 }
 export async function dashboard(codes: EquipmentCode[], year: number, now = Date.now()) {
   const currentYear = new Date(now + 7 * 3600000).getUTCFullYear();
@@ -102,7 +102,7 @@ export async function dashboard(codes: EquipmentCode[], year: number, now = Date
       compartment: number | string;
       installedAt: Date | string;
     }[]) {
-      const installedAt = iso(p.installedAt),
+      const installedAt = dateString(p.installedAt),
         hours = ageHours(installedAt, now)!;
       const bucket = ageBucket(hours);
       distribution[bucket]++;
@@ -232,7 +232,7 @@ export async function portalSummary(actor: Identity, now = Date.now()): Promise<
       sql`SELECT equipment_code AS equipmentCode,installed_at AS installedAt FROM (SELECT equipment_code,installed_at,ROW_NUMBER() OVER(PARTITION BY equipment_code,side,compartment,col,row_no ORDER BY installed_at DESC,id DESC) AS rn FROM installations i WHERE equipment_code IN (${list}) AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)) r WHERE rn=1`,
     );
     for (const p of current as unknown as { equipmentCode: EquipmentCode; installedAt: Date | string }[]) {
-      const hours = ageHours(iso(p.installedAt), now)!;
+      const hours = ageHours(dateString(p.installedAt), now)!;
       distribution[ageBucket(hours)]++;
       const target = perEquipment.find((e) => e.code === p.equipmentCode)!;
       target.installed++;
@@ -255,7 +255,7 @@ export async function portalSummary(actor: Identity, now = Date.now()): Promise<
       sql`SELECT installed_at AS installedAt FROM replacement_batches b WHERE equipment_code IN (${list}) AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id) AND installed_at >= ${new Date(weeks[0].startMs)} AND installed_at < ${new Date(weeks[11].endMs)} AND installed_at <= ${new Date(now + 60000)}`,
     );
     for (const b of batches as unknown as { installedAt: Date | string }[]) {
-      const t = Date.parse(iso(b.installedAt));
+      const t = Date.parse(dateString(b.installedAt));
       const targetWeek = weeks.find((w) => t >= w.startMs && t < w.endMs);
       if (targetWeek) weekCounts[targetWeek.start]++;
     }

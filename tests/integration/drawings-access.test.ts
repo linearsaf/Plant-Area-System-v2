@@ -76,13 +76,6 @@ test('directory lists active drawings users with role filter and omits email', a
   assert.ok(ids.has(leader.id) && ids.has(approver.id));
   assert.ok(!ids.has(inactive.id) && !ids.has(consumer.id));
   for (const p of all) assert.deepEqual(Object.keys(p).sort(), ['id', 'name', 'position', 'role']);
-  const approvers = await appDirectory('drawings', ['approver', 'admin']);
-  assert.ok(approvers.some((p) => p.id === approver.id));
-  assert.ok(approvers.every((p) => p.role === 'approver' || p.role === 'admin'));
-  await assert.rejects(
-    appDirectory('drawings', ['operator']),
-    (e) => e instanceof AppError && e.status === 400,
-  );
   await assert.rejects(appDirectory('consumables'), (e) => e instanceof AppError && e.status === 400);
 });
 
