@@ -21,7 +21,7 @@ Host ini **bersama**: Nginx host, Docker Engine, journal, dan disk juga melayani
 | Job (bukan runtime)               | `migrate`, `bootstrap` (profile setup), `drawings-ops` (profile ops)                                                 |
 | Image                             | `plant-{tools,auth,portal,bag-filter,consumables,drawings,drawings-renderer}:<RELEASE_TAG>`                          |
 | Gateway                           | `127.0.0.1:18080/18443` saja; Nginx host memegang 80/443 dan sertifikat publik                                       |
-| Maintenance                       | `sudo touch /var/lib/tq-cmms/maintenance` (503 hanya domain ini) / `sudo rm --` file itu                             |
+| Maintenance                       | `sudo python3 .agents/skills/tq-cmms-ops/scripts/maintenance.py on <menit> "<alasan singkat>"` / `... off` / `... status` — 503 + halaman ETA hanya domain ini. ETA molor → jalankan `on` lagi |
 | Privat (jangan dicetak/di-commit) | `.env`, `.deploy/`, `infra/certs/tls.key`, `backups/`, `/srv/tq-cmms-private/`                                       |
 | Catatan ops                       | `.deploy/HANDOVER-RESULT.md` (keadaan deployment), `.deploy/ops-log/YYYY-MM.md` (log kerja)                          |
 | Health terjadwal                  | `/var/lib/tq-cmms/health/latest.json`                                                                                |

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pemeliharaan sistem · TQ CMMS</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fafafa; --card: #fff; --text: #171717; --muted: #737373; --border: #e4e4e4; --accent: #8cc233; --accent-ink: #547820; --track: #f3f3f3; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141617; --card: #1e2123; --text: #f5f7f8; --muted: #a3a3a3; --border: #33383b; --accent: #a6d44b; --accent-ink: #c1e375; --track: #2a2e30; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+  main { width: 100%; max-width: 460px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 32px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; margin-bottom: 28px; }
+  .brand svg { width: 28px; height: 28px; }
+  .ink { fill: var(--text); } .acc { fill: var(--accent); }
+  h1 { font-size: 24px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; }
+  p { margin: 0; color: var(--muted); }
+  #reason { color: var(--text); margin-top: 16px; }
+  .eta { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
+  .eta-label { font-size: 13px; color: var(--muted); }
+  .eta-time { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 2px 0; }
+  .bar { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin-top: 14px; }
+  .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .6s ease; }
+  .foot { margin-top: 24px; font-size: 13px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 1px; animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } .bar span { transition: none; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <svg viewBox="0 0 24000 24000" aria-hidden="true"><path class="ink" d="M10837.33 5741.94c-400.23,382.72 -758.53,808.39 -1067.24,1269.41l-31.47 46.98 -3002.19 0 0 10793.03 -2761.74 0 0 -10793.03 -3739.98 0 0 -2522.61 12241.33 0 -321.55 195.29c-475.23,288.6 -916.85,628.1 -1317.16,1010.93z"/><path class="acc" d="M15626.59 13546.03c-272.28,-270.79 -409.06,-626.62 -410.03,-982.89 -0.99,-355.89 133.82,-712.24 404.62,-984.52l0 -0.39 0.23 0.18c270.75,-272.15 626.49,-408.86 982.65,-409.82 355.92,-0.99 712.26,133.82 984.52,404.6l0.39 0 -0.17 0.2 5830.7 5822.95c272.28,270.79 409.07,626.62 410.04,982.89 0.96,355.89 -133.85,712.29 -404.63,984.54 -270.79,272.28 -626.66,409.07 -982.91,410.04 -355.91,0.94 -712.24,-133.85 -984.52,-404.65l-5830.89 -5823.13z"/><path class="ink" d="M18225.15 17596.19c-333.17,108.46 -678.77,191.95 -1034.56,248.1 -348.49,55.03 -704.23,83.61 -1064.91,83.61 -1863.81,0 -3551.28,-752.34 -4772.89,-1968.68 -1221.83,-1216.55 -1977.53,-2897.04 -1977.53,-4753.04 0,-1855.93 755.7,-3536.41 1977.53,-4752.92 1221.64,-1216.34 2909.12,-1968.67 4772.89,-1968.67 1863.66,0 3551.07,752.37 4772.64,1968.69 1221.76,1216.53 1977.46,2896.95 1977.46,4752.9 0,596.37 -78.26,1175.18 -225.09,1726.74 -151.32,568.47 -375.91,1107.83 -663.05,1607.42l-68.39 118.94 -2098.79 -2095.98 19.38 -61.03c66.11,-208.23 117.14,-425.29 151.67,-649.68 33.56,-218.15 51,-442.21 51,-670.74 0,-1153.84 -446.05,-2198.16 -1167.09,-2953.75 -719.71,-754.21 -1713.9,-1220.73 -2811.78,-1220.73 -1097.98,0 -2092.23,466.5 -2812,1220.68 -721.11,755.58 -1167.18,1799.92 -1167.18,2953.8 0,1154.01 446.07,2198.44 1167.13,2954.06 719.76,754.22 1714.03,1220.75 2812.05,1220.75 44.87,0.15 88.91,-0.64 133.82,-1.71l2190.97 2188.06 -163.28 53.18z"/></svg>
+    TQ CMMS
+  </div>
+  <h1>Sistem sedang dalam pemeliharaan</h1>
+  <p>Kami sedang melakukan pemeliharaan agar layanan tetap aman dan lancar. Data Anda tetap aman.</p>
+  <p id="reason" hidden></p>
+  <section class="eta" id="eta" hidden aria-live="polite">
+    <div class="eta-label" id="eta-label">Perkiraan selesai</div>
+    <div class="eta-time" id="eta-time"></div>
+    <p id="eta-left"></p>
+    <div class="bar" id="bar" hidden><span id="bar-fill"></span></div>
+  </section>
+  <p class="foot"><span class="dot" aria-hidden="true"></span>Halaman ini akan terbuka kembali otomatis setelah pemeliharaan selesai.</p>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const fmt = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false });
+  const day = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long' });
+  let status = null;
+
+  function left(ms) {
+    const m = Math.ceil(ms / 60000);
+    if (m < 60) return m + ' menit lagi';
+    const h = Math.floor(m / 60), r = m % 60;
+    return h + ' jam' + (r ? ' ' + r + ' menit' : '') + ' lagi';
+  }
+
+  function render() {
+    if (!status) return;
+    if (status.reason) { $('reason').textContent = status.reason; $('reason').hidden = false; }
+    const until = Date.parse(status.until), since = Date.parse(status.since), now = Date.now();
+    if (!until) { $('eta').hidden = true; return; }
+    $('eta').hidden = false;
+    const sameDay = day.format(until) === day.format(now);
+    $('eta-time').textContent = fmt.format(until).replace(':', '.') + ' WIB' + (sameDay ? '' : ', ' + day.format(until));
+    if (until > now) {
+      $('eta-label').textContent = 'Perkiraan selesai';
+      $('eta-left').textContent = 'Sekitar ' + left(until - now) + '.';
+    } else {
+      $('eta-label').textContent = 'Perkiraan semula';
+      $('eta-left').textContent = 'Pemeliharaan sedikit lebih lama dari perkiraan. Kami masih mengerjakannya.';
+    }
+    if (since && since < until) {
+      $('bar').hidden = false;
+      $('bar-fill').style.width = Math.min(100, Math.max(2, (now - since) / (until - since) * 100)) + '%';
+    }
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch('/__maintenance.json', { cache: 'no-store' });
+      if (res.status === 404) { // flag removed: maintenance finished
+        if (location.pathname === '/__maintenance.html') location.replace('/'); else location.reload();
+        return;
+      }
+      if (res.ok) { const text = await res.text(); status = text.trim() ? JSON.parse(text) : {}; }
+    } catch (_) { /* network blip or empty/invalid flag: keep last state */ }
+    render();
+  }
+
+  poll();
+  setInterval(poll, 30000);
+  setInterval(render, 15000);
+})();
+</script>
+</body>
+</html>
