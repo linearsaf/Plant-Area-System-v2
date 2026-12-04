@@ -47,6 +47,11 @@ probe dfi df -Pi / /var/lib/docker "$ROOT"
 probe meminfo grep -E '^(MemAvailable|MemTotal|SwapFree):' /proc/meminfo
 probe backup_db sh -c "ls -1t '$ROOT'/backups/plant-*.sql.gz 2>/dev/null | head -1 | xargs -r stat -c '%Y %s %n'"
 probe backup_files sh -c "ls -1t '$ROOT'/backups/drawings-files-*.tar.gz 2>/dev/null | head -1 | xargs -r stat -c '%Y %s %n'"
+# Status offsite (offsite-run.py di .deploy) dan job skill ini; hanya field status/waktu yang dipakai.
+probe offsite_last cat "$ROOT/.deploy/offsite-last-attempt.json"
+probe offsite_active sh -c "cat \"\$(cat '$ROOT/.deploy/active-offsite-path')/state.json\""
+probe drawings_offsite cat "$STATE_DIR/drawings-offsite.json"
+probe offsite_prune cat "$STATE_DIR/offsite-prune.json"
 probe cert_backend openssl x509 -noout -enddate -in "$BACKEND_CERT"
 probe cert_public openssl x509 -noout -enddate -in "$PUBLIC_CERT"
 for path in gateway-health auth/login; do
@@ -158,9 +163,46 @@ def backup(name, label, required):
     if age_h > 26:
         (issues if required else warnings).append(f"backup {label} terbaru berumur {age_h} jam (> 26)")
     return {"file": os.path.basename(path), "age_hours": age_h, "size_bytes": int(size)}
-report["backup"] = {"database": backup("backup_db", "database", True),
-                    # Arsip file hanya dibuat bila volume fs berisi; ketiadaannya cukup warning.
-                    "drawings_files": backup("backup_files", "drawings-files", False)}
+report["backup"] = {"database": backup("backup_db", "database", True)}
+if report["release"]["storage_driver"] != "s3":
+    # Arsip file hanya dibuat bila volume fs berisi; ketiadaannya cukup warning.
+    report["backup"]["drawings_files"] = backup("backup_files", "drawings-files", False)
+
+def status_file(name):
+    try:
+        return json.loads(read(name)) if read(name) else None
+    except ValueError:
+        return None
+def age_hours(value):
+    try:
+        return round((now - datetime.fromisoformat(value).timestamp()) / 3600, 1)
+    except (TypeError, ValueError):
+        return None
+
+# Offsite OneDrive: dump DB terenkripsi (offsite-run.py), file drawing R2 (drawings-offsite.py), retensi.
+active, last = status_file("offsite_active"), status_file("offsite_last")
+offsite_age = age_hours((active or {}).get("completedAt"))
+report["offsite"] = {"database_age_hours": offsite_age, "last_attempt": (last or {}).get("status")}
+if offsite_age is None or offsite_age > 26:
+    issues.append(f"offsite DB OneDrive terakhir terverifikasi {offsite_age if offsite_age is not None else '?'} jam lalu (> 26)")
+if (last or {}).get("status") == "FAILED":
+    issues.append("percobaan offsite DB terakhir gagal: " + str(last.get("safeFailure", ""))[:120])
+if report["release"]["storage_driver"] == "s3":
+    files = status_file("drawings_offsite")
+    files_age = age_hours((files or {}).get("completedAt"))
+    report["offsite"]["drawings_files"] = files and {k: files.get(k) for k in ("status", "sourceObjects", "destObjects", "destBytes")} | {"age_hours": files_age}
+    if not files:
+        issues.append("salinan file drawing R2 -> OneDrive belum pernah berjalan")
+    elif files.get("status") != "OK":
+        issues.append("salinan file drawing R2 -> OneDrive gagal: " + str(files.get("safeFailure", ""))[:120])
+    elif files_age is None or files_age > 26:
+        issues.append(f"salinan file drawing R2 -> OneDrive berumur {files_age} jam (> 26)")
+prune = status_file("offsite_prune")
+report["offsite"]["prune"] = prune and {"status": prune.get("status"), "age_hours": age_hours(prune.get("completedAt"))}
+if not prune:
+    warnings.append("retensi 90 hari OneDrive belum pernah berjalan")
+elif prune.get("status") != "OK":
+    warnings.append("retensi 90 hari OneDrive gagal: " + str(prune.get("safeFailure", ""))[:120])
 
 # Certificates
 def cert(name, label):

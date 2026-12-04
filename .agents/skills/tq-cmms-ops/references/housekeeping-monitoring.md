@@ -4,9 +4,10 @@ Sumber: `docs/deployment/VPS-TQ-CMMS.md` §11 (renewal, rotasi sertifikat backen
 
 ## Health check
 
-- Snapshot terjadwal: `/var/lib/tq-cmms/health/latest.json` (dari `tq-cmms-health-record.service`).
+- Snapshot terjadwal: `/var/lib/tq-cmms/health/latest.json` (dari `tq-cmms-health-record.service`, sekali sehari tepat 07:00 WIB). Ringkasan agy (`.deploy/ops-log/health-latest.md`) atau daftar mentah dikirim ke Telegram oleh `tq-cmms-health-notify.service`.
+- Alert cepat: unit `tq-cmms-monitor`, `tq-cmms-offsite-monitor`, `tq-cmms-drawings-offsite`, `tq-cmms-offsite-prune` memakai drop-in `50-tq-cmms-alert.conf` → `tq-cmms-alert@<unit>.service` (`notify.py unit`). Pesan dikirim hanya saat status berganti OK↔GAGAL; state di `/var/lib/tq-cmms/alerts/`. Uji: `sudo python3 .agents/skills/tq-cmms-ops/scripts/notify.py --self-test`.
 - Snapshot baru: `sudo systemctl start tq-cmms-health-record.service`, lalu baca `latest.json`. Bila unit belum terpasang: `sudo TQ_DOCKER=docker bash .agents/skills/tq-cmms-ops/scripts/health-check.sh`.
-- Isi JSON: `status` (OK/WARN/CRIT), `issues`, `warnings`, release/SHA/dirty, layanan (state/health/restart/OOM), disk/inode, memori, umur backup, sisa hari sertifikat, kode HTTP backend loopback, binding port yang menyimpang.
+- Isi JSON: `status` (OK/WARN/CRIT), `issues`, `warnings`, release/SHA/dirty, layanan (state/health/restart/OOM), disk/inode, memori, umur backup, `offsite` (umur dan status offsite DB, salinan file drawing `s3`, prune 90 hari), sisa hari sertifikat, kode HTTP backend loopback, binding port yang menyimpang.
 - `/gateway-health` 204 saja tidak membuktikan Auth/database sehat. Lihat health container dan `/auth/login` 200.
 
 Ringkasan health untuk pemilik: status, lalu setiap `issues` dengan tindakan yang diusulkan, lalu `warnings`. Sertakan angka dari JSON.

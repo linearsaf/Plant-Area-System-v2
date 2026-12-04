@@ -1,0 +1,10 @@
+# Ringkasan health harian ke Telegram. Dipicu tq-cmms-health-report.service (berhasil/gagal)
+# dan tq-cmms-health-record.service (gagal).
+[Unit]
+Description=tq-cmms daily health summary to Telegram
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/tq-cmms/.agents/skills/tq-cmms-ops/scripts/notify.py daily
+TimeoutStartSec=60

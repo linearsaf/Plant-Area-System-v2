@@ -5,6 +5,8 @@ Description=tq-cmms health snapshot (read-only)
 After=docker.service
 Wants=docker.service
 OnSuccess=tq-cmms-health-report.service
+# Snapshot gagal tetap memberi kabar harian.
+OnFailure=tq-cmms-health-notify.service
 
 [Service]
 Type=oneshot

@@ -4,7 +4,7 @@ Sumber: `docs/deployment/VPS-TQ-CMMS.md` §14, `docs/OPERATIONS.md` "Backup hari
 
 ## Yang dibuat sidecar `backup`
 
-`infra/mysql/backup.sh` membuat dump seluruh database (`plant_drawings` ikut bila ada) ke `backups/plant-<UTC>.sql.gz`. Dengan driver `fs` ia juga membuat `backups/drawings-files-<UTC>.tar.gz`. Retensi lokal 14 hari, setiap 86.400 detik sejak container start. File berisi hash password dan sesi, jadi bersifat rahasia (root, 0600).
+`infra/mysql/backup.sh` membuat dump seluruh database (`plant_drawings` ikut bila ada) ke `backups/plant-<UTC>.sql.gz`. Dengan driver `fs` ia juga membuat `backups/drawings-files-<UTC>.tar.gz`; dengan driver `s3` tidak ada tar (file drawing disalin job `tq-cmms-drawings-offsite`, lihat Offsite). Retensi lokal 14 hari. Dump dibuat saat container start, lalu setiap hari 01:00 WIB. File berisi hash password dan sesi, jadi bersifat rahasia (root, 0600).
 
 ## Backup sesuai permintaan
 
@@ -21,6 +21,9 @@ Tujuan yang disepakati: OneDrive `backup-vps`, terenkripsi (`age` dengan recipie
 
 - Verifikasi: salinan remote terbaru cocok dengan nama/ukuran/checksum ciphertext lokal, dan umurnya ≤ 26 jam. Bila `HANDOVER-RESULT.md` tidak memuat perintah verifikasi remote, status offsite PENDING; minta pemilik melengkapinya.
 - Mekanisme tidak ditemukan atau gagal → status `BACKUP_OFFSITE_PENDING`. Laporkan ke pemilik dan jangan klaim "backup lengkap". Membuat mekanisme baru butuh tujuan, credential, dan recipient dari pemilik.
+- Jadwal harian (WIB): 01:00 dump sidecar → ±01:30 offsite DB terenkripsi → 02:00 `tq-cmms-drawings-offsite` → 02:30 `tq-cmms-offsite-prune` → 07:00 health + Telegram. Pemasangan: [setup-agy.md](setup-agy.md) §4.
+- File drawing (driver `s3`): `drawings-offsite.py` menjalankan `rclone copy --immutable --size-only` dari `r2:<bucket>/files` (token R2 Object Read only) ke `onedrive:backup-vps/drawings-files`, tanpa enkripsi (keputusan pemilik), tidak pernah menghapus. Status: `/var/lib/tq-cmms/drawings-offsite.json`. `IMMUTABLE_CHANGED` berarti objek dengan key sama berubah: selidiki, jangan timpa.
+- Retensi: `offsite-prune.py` menghapus hanya folder `tq-cmms-<stamp>Z` lebih tua dari 90 hari dan selalu menyisakan 7 batch terbaru; `drawings-files/` dan folder lain tidak disentuh. Cek dulu dengan `--dry-run`. Status: `/var/lib/tq-cmms/offsite-prune.json`.
 - Arsip konfigurasi terenkripsi (`.env`, `infra/certs/`, `.deploy/`) ikut offsite setelah perubahan rahasia/sertifikat.
 
 ## Restore drill (target terpisah)
@@ -42,7 +45,7 @@ Keputusan pemilik. Urutan (`OPERATIONS.md` "Restore" langkah 1–7):
 4. Verifikasi jumlah dan rekonsiliasi.
 5. `DELETE FROM plant_auth.sessions` pada target.
 6. Provision user runtime (`drawings:provision` dan seterusnya).
-7. Ekstrak `drawings-files-*.tar.gz` dengan `chown 1000:1000`.
+7. File drawing: driver `fs` → ekstrak `drawings-files-*.tar.gz` dengan `chown 1000:1000`; driver `s3` → bila bucket kehilangan objek, `rclone copy onedrive:backup-vps/drawings-files <remote token Read & Write sementara>:<bucket>/files --immutable --size-only`, cabut token itu, lalu `drawings:reconcile --hash` (`OPERATIONS.md` "Drawing Database: Restore").
 8. Migrasi bila image memerlukannya.
 9. Start Auth → aplikasi → gateway.
 10. Smoke test.

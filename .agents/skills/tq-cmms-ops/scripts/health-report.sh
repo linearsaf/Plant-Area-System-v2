@@ -2,7 +2,8 @@
 # Dipanggil tq-cmms-health-report.service (akun deployment) setelah snapshot health.
 # Menambahkan ringkasan ke .deploy/ops-log/health-YYYY-MM.md. Snapshot diberikan ke agy
 # di dalam prompt, jadi agy tidak membutuhkan tool apa pun (mode plan, read-only).
-# Status OK hanya dicatat satu baris tanpa memanggil agy.
+# Status OK hanya dicatat satu baris tanpa memanggil agy. Bagian terbaru juga ditulis ke
+# .deploy/ops-log/health-latest.md, yang dikirim notify.py daily ke Telegram.
 set -euo pipefail
 ROOT="${TQ_ROOT:-/opt/tq-cmms}"
 STATE_DIR="${TQ_STATE_DIR:-/var/lib/tq-cmms}"
@@ -13,6 +14,7 @@ latest="$STATE_DIR/health/latest.json"
 umask 077
 mkdir -p "$ROOT/.deploy/ops-log"
 log="$ROOT/.deploy/ops-log/health-$(date -u +%Y-%m).md"
+section="$ROOT/.deploy/ops-log/health-latest.md"
 status="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$latest")"
 stamp="$(TZ=Asia/Jakarta date '+%Y-%m-%d %H:%M')"
 
@@ -27,7 +29,7 @@ PY
 }
 
 {
-  printf '\n## %s WIB — health terjadwal: %s\n' "$stamp" "$status"
+  printf '## %s WIB — health terjadwal: %s\n' "$stamp" "$status"
   if [ "$status" = OK ]; then
     printf 'Semua pemeriksaan lulus (%s).\n' "$(readlink "$latest" || basename "$latest")"
   else
@@ -42,4 +44,6 @@ $(cat "$latest")"
       fallback
     fi
   fi
-} >>"$log"
+} >"$section.tmp"
+mv "$section.tmp" "$section"
+{ echo; cat "$section"; } >>"$log"

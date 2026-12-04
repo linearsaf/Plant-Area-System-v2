@@ -1,0 +1,9 @@
+[Unit]
+Description=tq-cmms drawing files to OneDrive daily 02:00 WIB (after the 01:00 DB dump is offsite)
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Jakarta
+Persistent=true
+
+[Install]
+WantedBy=timers.target

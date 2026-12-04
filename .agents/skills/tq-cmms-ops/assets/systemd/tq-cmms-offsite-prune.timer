@@ -1,0 +1,9 @@
+[Unit]
+Description=tq-cmms OneDrive offsite retention daily 02:30 WIB
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Jakarta
+Persistent=true
+
+[Install]
+WantedBy=timers.target
