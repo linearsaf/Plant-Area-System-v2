@@ -10,7 +10,7 @@ import {
   closeAuthDb,
   authSchema,
 } from '@plant/auth-core';
-import { equipmentCodes, type Identity } from '@plant/contracts';
+import { equipmentCodes, type Identity, type InventoryItem } from '@plant/contracts';
 
 const email = `interactions-${randomUUID()}@example.test`,
   password = randomUUID() + randomUUID();
@@ -135,6 +135,31 @@ async function readable(control: Locator) {
     expect(sample.ratio, `Hovered text: ${sample.text}`).toBeGreaterThanOrEqual(4.5);
 }
 
+const zeroStock: InventoryItem = {
+  id: randomUUID(),
+  mmid: 'HOVER-ZERO',
+  description: 'Material stok nol',
+  commonName: 'Material stok nol',
+  unit: 'PCS',
+  sapUnit: 'PCS',
+  aliases: '',
+  decimalAllowed: false,
+  conversionReviewed: true,
+  category: 'Uji UI',
+  mrpType: '',
+  critical: true,
+  packSize: null,
+  active: true,
+  version: 1,
+  sourceBatch: null,
+  sourceDate: null,
+  inventoryId: randomUUID(),
+  rack: 'A-0',
+  quantity: '0',
+  initialized: true,
+  inventoryActive: true,
+  inventoryVersion: 1,
+};
 for (const theme of ['light', 'dark'])
   test(`hover contrast remains readable in ${theme}`, async ({ page }) => {
     await start(page, theme);
@@ -146,10 +171,15 @@ for (const theme of ['light', 'dark'])
     await page.keyboard.press('Escape');
     await page.goto('/bag-filter');
     await readable(page.locator('.equipment-subgroup'));
+    // One critical zero-stock row, so an empty test database still covers the warning text on hover.
+    await page.route('**/consumables/api/inventory?*', (route) =>
+      route.fulfill({ json: { items: [zeroStock], nextCursor: null } }),
+    );
     await page.goto('/consumables/stock');
     await readable(page.getByRole('group', { name: 'Filter kondisi stok' }).getByRole('button').first());
-    const rows = page.locator('.stock-table-row');
-    if (await rows.count()) await readable(rows.first());
+    await expect(page.locator('.stock-table-row .r22-qty-zero')).toBeVisible();
+    await readable(page.locator('.stock-table-row').first());
+    await page.unroute('**/consumables/api/inventory?*');
     await page.goto('/consumables/history');
     await readable(page.getByRole('combobox', { name: 'Jenis', exact: true }));
     await page.goto('/consumables/manage');

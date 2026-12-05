@@ -177,7 +177,7 @@
         "accentFillSoft": "primary-200",
         "positiveText": "primary-700",
         "negativeText": "secondary-700",
-        "warningText": "secondary-700",
+        "warningText": "secondary-800",
         "selectionRing": "gray-950",
         "selectionGap": "gray-0",
         "focusBorder": "primary-600",
