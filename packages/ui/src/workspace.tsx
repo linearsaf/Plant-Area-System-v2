@@ -157,7 +157,7 @@ function WorkspaceInner({
     label,
     href,
     icon: 'drawing',
-    group: 'Drawing Database',
+    group: 'Drawing Control',
     ...(key === 'tasks' ? { count: drawingTasks, countLabel: `${drawingTasks} tugas menunggu` } : {}),
   }));
   const drawingsGrant = drawingLinks.length > 0;
@@ -201,13 +201,13 @@ function WorkspaceInner({
   });
   const [materialResults, setMaterialResults] = useState<LinkItem[]>([]);
   const links: LinkItem[] = [
-    { label: 'Portal', href: '/', icon: 'home', group: 'Halaman' },
+    { label: 'Beranda', href: '/', icon: 'home', group: 'Halaman' },
     ...(grant ? [{ label: 'Bag Filter', href: '/bag-filter', icon: 'grid' as const, group: 'Halaman' }] : []),
     ...(stockGrant
       ? [{ label: 'Consumable Room', href: '/consumables', icon: 'grid' as const, group: 'Halaman' }]
       : []),
     ...(drawingLinks.length
-      ? [{ label: 'Drawing Database', href: '/drawings', icon: 'drawing' as const, group: 'Halaman' }]
+      ? [{ label: 'Drawing Control', href: '/drawings', icon: 'drawing' as const, group: 'Halaman' }]
       : []),
     { label: 'Profil saya', href: '/profile', icon: 'user', group: 'Halaman' },
     ...(identity.portalAdmin
@@ -501,14 +501,14 @@ function WorkspaceInner({
       label: `${item.wo || 'Tanpa WO'} · ${item.equipmentCode}`,
       href: batchLink(item),
       icon: 'clock' as const,
-      group: item.appId === 'consumables' ? 'Transaksi material' : 'Batch',
+      group: item.appId === 'consumables' ? 'Transaksi material' : 'Penggantian bag',
       detail: `${item.reason} · ${item.positionCount} ${item.unit || 'bag'}`,
     })),
   ];
   const side = (
     <aside ref={sidebar} className="sidebar" aria-label="Sidebar">
       <div className="sidebar-brand-row">
-        <a href="/" className="brand" aria-label="TQ-CMMS — Kembali ke portal">
+        <a href="/" className="brand" aria-label="TQ-CMMS — Kembali ke Beranda">
           <BrandLogo compact={collapsed && !mobile} />
         </a>
         {mobile && (
@@ -811,7 +811,7 @@ function WorkspaceInner({
                   <span>
                     <strong>{item.title}</strong>
                     {item.reason && <small>{item.reason}</small>}
-                    <small>Drawing Database · {formatDate(item.createdAt)} WIB</small>
+                    <small>Drawing Control · {formatDate(item.createdAt)} WIB</small>
                   </span>
                 </a>
               ) : (

@@ -437,7 +437,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
   return (
     <div className="drawing-detail">
       <section className="panel">
-        <h2>Permintaan</h2>
+        <h2>Detail request</h2>
         <dl className="meta-list">
           <dt>Status</dt>
           <dd>

@@ -115,7 +115,7 @@ export function AuditPanel({
             {scope === 'admin'
               ? 'Menampilkan perubahan akun, grant aplikasi, reset password, dan status aplikasi.'
               : scope === 'login'
-                ? 'Menampilkan riwayat login ke portal.'
+                ? 'Menampilkan riwayat masuk ke TQ-CMMS.'
                 : 'Menampilkan seluruh aktivitas administrasi dan login.'}
           </small>
         </div>

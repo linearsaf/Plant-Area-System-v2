@@ -1,14 +1,14 @@
 /** Nama aksi audit dalam bahasa pengguna; kode mentah tetap tampil sebagai cadangan. */
 export const actionLabels: Record<string, string> = {
   'drawing.created': 'Membuat drawing',
-  'drawing.legacy_uploaded': 'Upload Old Drawing',
+  'drawing.legacy_uploaded': 'Unggah Legacy Ready',
   'drawing.updated': 'Mengubah draft',
   'drawing.corrected': 'Mengoreksi metadata',
   'drawing.voided': 'Membatalkan drawing',
   'drawing.owner_transferred': 'Mengalihkan owner',
   'file.downloaded': 'Mengunduh Final Drawing',
   'file.printed': 'Mencetak Final Drawing',
-  'revision.submitted': 'Submit to Check',
+  'revision.submitted': 'Kirim ke Check',
   'revision.check_approved': 'Check disetujui',
   'revision.check_rejected': 'Check ditolak',
   'revision.l1_approved': 'Approval L1 disetujui',

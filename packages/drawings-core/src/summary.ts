@@ -85,7 +85,7 @@ export async function drawingsDashboard(
   yearValue: number | undefined,
   people: DirectoryPerson[] | null,
 ): Promise<DrawingsDashboard> {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const currentYear = wibYear();
   const year = yearValue ?? currentYear;
   if (!Number.isInteger(year) || year < 2000 || year > currentYear)
@@ -129,7 +129,7 @@ export async function drawingsPortalSummary(
   people: DirectoryPerson[] | null,
   now = Date.now(),
 ): Promise<PortalSummary> {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const weeks = wibWeekStarts(now, 12);
   const [c, rows, recent, tasks] = await Promise.all([
     counts(actor),
@@ -203,7 +203,7 @@ export async function drawingsPortalSummary(
       href: '/drawings/tasks',
     });
   const action = canDraw(actor, 'drawing.create')
-    ? { label: 'Create Drawing', href: '/drawings/new', icon: 'plus' as const }
+    ? { label: 'Buat drawing', href: '/drawings/new', icon: 'plus' as const }
     : canDraw(actor, 'request.create')
       ? { label: 'Drawing Request', href: '/drawings/requests/new', icon: 'drawing' as const }
       : undefined;
@@ -238,7 +238,7 @@ export async function drawingsPortalSummary(
 
 /** Lonceng aktivitas shell: notifikasi terbaru milik actor. */
 export async function drawingsActivity(actor: Identity): Promise<{ items: NotificationItem[] }> {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const rows = await db()
     .select()
     .from(notifications)
@@ -260,7 +260,7 @@ export async function drawingsActivity(actor: Identity): Promise<{ items: Notifi
 
 /** Pencarian cepat shell (Ctrl/Cmd+K): drawing yang boleh dilihat dan request dalam cakupan. */
 export async function drawingsDiscovery(actor: Identity, q: string) {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const term = q.trim().slice(0, 60);
   if (term.length < 2) return { drawings: [], requests: [] };
   const pattern = `%${likeEscape(term)}%`;

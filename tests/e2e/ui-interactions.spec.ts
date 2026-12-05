@@ -80,7 +80,7 @@ test('account-menu logout revokes access from Portal, Bag Filter and Consumables
     await page.getByRole('button', { name: 'Menu akun', exact: true }).click();
     const menu = page.getByRole('dialog', { name: actor.name, exact: true });
     await expect(menu.getByRole('link', { name: 'Profil saya' })).toBeVisible();
-    await menu.getByRole('button', { name: /^Keluar akun/ }).click();
+    await menu.getByRole('button', { name: 'Keluar', exact: true }).click();
     await page.waitForURL('**/auth/login');
     expect((await page.request.get('/bag-filter/api/equipment')).status()).toBe(401);
     expect((await page.request.get('/consumables/api/inventory')).status()).toBe(401);
@@ -188,7 +188,7 @@ for (const theme of ['light', 'dark'])
     for (const tab of await tabs.all()) await readable(tab);
     await page.mouse.move(0, 0);
     await page.getByRole('button', { name: 'Menu akun', exact: true }).click();
-    await readable(page.getByRole('button', { name: /^Keluar akun/ }));
+    await readable(page.getByRole('button', { name: 'Keluar', exact: true }));
     await outside(page, page.getByRole('dialog', { name: actor.name, exact: true }));
     await expect(page.getByRole('button', { name: 'Menu akun', exact: true })).toBeFocused();
   });

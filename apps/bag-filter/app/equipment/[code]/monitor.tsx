@@ -232,10 +232,10 @@ export default function BagMonitor({
       ),
     }));
     setCancelTarget(null);
-    setNotice('Record sudah dibatalkan. Riwayat dan jejak audit tetap tersimpan.');
+    setNotice('Catatan sudah dibatalkan. Riwayat dan jejak audit tetap tersimpan.');
     setError('');
     requestAnimationFrame(() => historyHeading.current?.focus({ preventScroll: true }));
-    void reload().catch(() => setError('Record sudah dibatalkan, tetapi tampilan belum diperbarui.'));
+    void reload().catch(() => setError('Catatan sudah dibatalkan, tetapi tampilan belum diperbarui.'));
   }
   useEffect(() => {
     const abort = new AbortController();
@@ -438,7 +438,7 @@ export default function BagMonitor({
       const result = await response.json();
       if (!response.ok) throw Error(result.error || 'Penggantian gagal disimpan.');
       setNotice(
-        `${result.count} posisi tersimpan dalam satu batch${result.replayed ? ' (permintaan sebelumnya sudah tersimpan)' : ''}.`,
+        `${result.count} posisi tersimpan dalam satu catatan${result.replayed ? ' (permintaan sebelumnya sudah tersimpan)' : ''}.`,
       );
       setSheetOpen(false);
       dispatchSelection({ type: 'reset' });
@@ -573,7 +573,7 @@ export default function BagMonitor({
   return (
     <>
       <nav className="breadcrumbs">
-        <a href="/">Portal</a>
+        <a href="/">Beranda</a>
         <span>/</span>
         <a href="/bag-filter">Bag Filter</a>
         <span>/</span>
@@ -582,7 +582,7 @@ export default function BagMonitor({
       <Heading
         eyebrow="Equipment process / Bag Filter"
         title={eq.code}
-        description="Peta umur bag cloth, penggantian, dan riwayat per posisi."
+        description="Peta umur bag, penggantian, dan riwayat per posisi."
       >
         <span
           className="badge"
@@ -752,8 +752,8 @@ export default function BagMonitor({
           <section className="panel" id="bag-detail">
             <div className="section-head">
               <div>
-                <p className="eyebrow">Peta bag cloth</p>
-                <h2>Detail Comp. {currentComp}</h2>
+                <p className="eyebrow">Peta bag</p>
+                <h2>Detail Komp. {currentComp}</h2>
               </div>
               <span className="badge">{side}</span>
             </div>
@@ -774,7 +774,7 @@ export default function BagMonitor({
                 >
                   {compartments.map((c) => (
                     <option key={c.value} value={c.value}>
-                      Comp. {c.label}
+                      Komp. {c.label}
                     </option>
                   ))}
                 </Select>
@@ -1026,7 +1026,7 @@ export default function BagMonitor({
                       {selectedGroups.map((group) => (
                         <details className="selection-group" key={`${group.side}-${group.compartment}`}>
                           <summary>
-                            <span>Comp. {displayCompartment(group, eq)}</span>
+                            <span>Komp. {displayCompartment(group, eq)}</span>
                             <strong>{group.positions.length} bag</strong>
                             <Icon name="chevron" />
                           </summary>
@@ -1118,13 +1118,13 @@ export default function BagMonitor({
                 ) : (
                   <p className="read-only">
                     Anda dapat membaca status dan history equipment. Hak pencatatan diberikan oleh admin
-                    portal.
+                    sistem.
                   </p>
                 )}
               </section>
               <div className="batch-capacity">
                 <div>
-                  <span>Ukuran batch</span>
+                  <span>Bag dipilih</span>
                   <span>{selected.length} / 500</span>
                 </div>
                 <div className="capacity-track">
@@ -1140,13 +1140,13 @@ export default function BagMonitor({
             </Overlay>
             <section className="panel" id="position-history">
               <p className="eyebrow">Riwayat koordinat</p>
-              <h2>{focused ? `Comp. ${positionLabel(focused, eq)}` : 'Pilih satu posisi'}</h2>
+              <h2>{focused ? `Komp. ${positionLabel(focused, eq)}` : 'Pilih satu posisi'}</h2>
               {coordinateHistory}
             </section>
             <section className="panel" id="work-history">
               <div className="section-head">
                 <div>
-                  <p className="eyebrow">Record penggantian</p>
+                  <p className="eyebrow">Catatan penggantian</p>
                   <h2 ref={historyHeading} tabIndex={-1}>
                     Riwayat pekerjaan
                   </h2>
@@ -1450,7 +1450,7 @@ export default function BagMonitor({
               role="tooltip"
               style={{ left: hovered.x, top: hovered.y }}
             >
-              <strong>Comp. {positionLabel(hovered.position, eq)}</strong>
+              <strong>Komp. {positionLabel(hovered.position, eq)}</strong>
               <small>{hours === null ? 'Belum tercatat' : Math.floor(hours / 24) + ' hari'}</small>
               {installed && (
                 <>

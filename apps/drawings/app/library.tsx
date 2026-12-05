@@ -416,7 +416,7 @@ export function Library({
                 <th scope="col">Drawn by</th>
                 <th scope="col">{tab === 'released' ? 'Terbit' : 'Diperbarui'}</th>
                 <th scope="col">
-                  <span className="sr-only">Quick view</span>
+                  <span className="sr-only">Lihat cepat</span>
                 </th>
               </tr>
             </thead>
@@ -476,8 +476,8 @@ export function Library({
                     <button
                       type="button"
                       className="icon-button ghost"
-                      aria-label={`Quick view ${d.number || d.title || 'drawing'}`}
-                      title="Quick view"
+                      aria-label={`Lihat cepat ${d.number || d.title || 'drawing'}`}
+                      title="Lihat cepat"
                       onClick={() => setQuick(d)}
                     >
                       <Icon name="eye" />
@@ -544,7 +544,7 @@ export function Library({
       <Overlay
         open={!!quick}
         onClose={() => setQuick(null)}
-        title={quick ? `${quick.number || 'Tanpa nomor'} · Rev ${quick.revisionNo}` : 'Quick view'}
+        title={quick ? `${quick.number || 'Tanpa nomor'} · Rev ${quick.revisionNo}` : 'Lihat cepat'}
         kind="dialog"
         className="drawing-quick-dialog"
         onNavigate={stepQuick}

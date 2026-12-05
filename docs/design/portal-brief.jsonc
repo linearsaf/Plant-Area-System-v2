@@ -84,7 +84,7 @@
   "heading": {
     "component": "Heading (packages/ui) dengan slot kanan",
     "eyebrow": {
-      "text": "TQ-CMMS / Portal",
+      "text": "TQ-CMMS / Beranda",
       "style": "sentence case, sama dengan Bag Filter ('Equipment process / Bag Filter')",
     },
     "title": "Ringkasan pekerjaan",

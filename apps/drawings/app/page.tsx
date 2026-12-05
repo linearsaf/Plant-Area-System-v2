@@ -8,8 +8,8 @@ export default async function Page() {
   const actions: DrawingQuickAction[] = [];
   if (canDraw(identity, 'drawing.create')) {
     actions.push({
-      label: 'Create Drawing',
-      sub: 'Buat revisi drawing baru',
+      label: 'Buat drawing',
+      sub: 'Mulai drawing baru sebagai draft',
       href: '/drawings/new',
       icon: 'plus',
     });
@@ -17,15 +17,15 @@ export default async function Page() {
   if (canDraw(identity, 'request.create')) {
     actions.push({
       label: 'Drawing Request baru',
-      sub: 'Ajukan permintaan gambar teknik',
+      sub: 'Ajukan drawing yang belum ada',
       href: '/drawings/requests/new',
       icon: 'list',
     });
   }
   if (canDraw(identity, 'drawing.legacy_upload')) {
     actions.push({
-      label: 'Upload Old Drawing',
-      sub: 'Unggah arsip Legacy Ready',
+      label: 'Unggah Legacy Ready',
+      sub: 'Arsipkan drawing lama tanpa approval digital',
       href: '/drawings/legacy',
       icon: 'upload',
     });
@@ -49,8 +49,8 @@ export default async function Page() {
   return (
     <Shell identity={identity} active="drawings">
       <Heading
-        eyebrow="Document control / Drawing Database"
-        title="Drawing Database"
+        eyebrow="Engineering / Drawing Control"
+        title="Drawing Control"
         description="Final Drawing, revisi yang sedang diproses, dan tugas yang menunggu tindakan Anda."
       />
       {canDraw(identity, 'read') ? (

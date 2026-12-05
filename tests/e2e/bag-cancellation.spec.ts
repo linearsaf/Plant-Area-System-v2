@@ -102,7 +102,7 @@ test('admin cancellation preserves draft, retries a lost response once, refreshe
   await recording.getByLabel('WO Number (opsional)').fill('DRAFT-WO');
   await recording.getByRole('button', { name: 'Tutup Pencatatan penggantian' }).click();
   const row = page.locator(`[data-batch-id="${wrong}"]`);
-  const dialog = page.getByRole('dialog', { name: 'Batalkan record', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Batalkan catatan', exact: true });
   for (const theme of ['light', 'dark'])
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -112,18 +112,18 @@ test('admin cancellation preserves draft, retries a lost response once, refreshe
           new StorageEvent('storage', { key: 'plant-ui-theme', newValue: value, storageArea: localStorage }),
         );
       }, theme);
-      await row.getByRole('button', { name: 'Batalkan record', exact: true }).click();
+      await row.getByRole('button', { name: 'Batalkan catatan', exact: true }).click();
       await expect(dialog).toContainText('421-BF1');
       await expect(dialog).toContainText('3 bag');
-      await expect(dialog.getByRole('button', { name: 'Batalkan record', exact: true })).toBeDisabled();
+      await expect(dialog.getByRole('button', { name: 'Batalkan catatan', exact: true })).toBeDisabled();
       await expect(page.getByRole('region', { name: 'Pilihan bag', exact: true })).toBeHidden();
       await dialog.screenshot({ path: `test-results/cancellation-${theme}-${width}.png` });
       expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
-      await expect(row.getByRole('button', { name: 'Batalkan record', exact: true })).toBeFocused();
+      await expect(row.getByRole('button', { name: 'Batalkan catatan', exact: true })).toBeFocused();
     }
-  await row.getByRole('button', { name: 'Batalkan record', exact: true }).click();
+  await row.getByRole('button', { name: 'Batalkan catatan', exact: true }).click();
   await dialog.getByLabel('Alasan pembatalan').fill('Salah equipment, seharusnya 422-BF1');
   const url = `**/api/equipment/421-BF1/batches/${wrong}/cancel`;
   const keys: string[] = [];
@@ -138,21 +138,21 @@ test('admin cancellation preserves draft, retries a lost response once, refreshe
       await route.fulfill({ response });
     }
   });
-  await dialog.getByRole('button', { name: 'Batalkan record', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Batalkan catatan', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('Koneksi terputus');
   // The transaction has committed, but a failed refresh must not invite another cancellation.
   await page.route('**/api/equipment/421-BF1/state', (route) =>
     route.fulfill({ status: 503, json: { error: 'Injected refresh failure' } }),
   );
-  await dialog.getByRole('button', { name: 'Batalkan record', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Batalkan catatan', exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(keys.length).toBe(2);
   expect(keys[0]).toBe(keys[1]);
   await expect(page.getByRole('main').locator('.notice[role="alert"]')).toContainText(
-    'Record sudah dibatalkan, tetapi tampilan belum diperbarui',
+    'Catatan sudah dibatalkan, tetapi tampilan belum diperbarui',
   );
   await expect(row).toContainText('Dibatalkan');
-  await expect(row.getByRole('button', { name: 'Batalkan record' })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Batalkan catatan' })).toHaveCount(0);
   await page.unroute('**/api/equipment/421-BF1/state');
   await page.getByRole('button', { name: 'Muat ulang data', exact: true }).click();
   await expect(page.getByRole('main').locator('.notice[role="alert"]')).toHaveCount(0);
@@ -178,7 +178,7 @@ test('admin cancellation preserves draft, retries a lost response once, refreshe
   // The audit log may already hold other cancellations; look for this one by its reason.
   await expect(
     page
-      .getByRole('cell', { name: /Pembatalan record/ })
+      .getByRole('cell', { name: /Pembatalan catatan/ })
       .filter({ hasText: 'Salah equipment' })
       .first(),
   ).toBeVisible();
@@ -204,7 +204,7 @@ test('direct cancellation API enforces roles, scope, origin, spoofed identity an
     if (user !== 3) {
       await other.goto(`/bag-filter/equipment/421-bf1?batch=${batch}`);
       await expect(other.locator(`[data-batch-id="${batch}"]`)).toBeVisible();
-      await expect(other.getByRole('button', { name: 'Batalkan record', exact: true })).toHaveCount(0);
+      await expect(other.getByRole('button', { name: 'Batalkan catatan', exact: true })).toHaveCount(0);
     }
     await context.close();
   }
@@ -242,16 +242,16 @@ test('direct cancellation API enforces roles, scope, origin, spoofed identity an
   await page.goto(`/bag-filter/equipment/421-bf1?batch=${batch}`);
   await page
     .locator(`[data-batch-id="${batch}"]`)
-    .getByRole('button', { name: 'Batalkan record', exact: true })
+    .getByRole('button', { name: 'Batalkan catatan', exact: true })
     .click();
-  const dialog = page.getByRole('dialog', { name: 'Batalkan record', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Batalkan catatan', exact: true });
   await dialog.getByLabel('Alasan pembatalan').fill('Grant revoked while open');
   await setGrant(owner, users[0].id, {
     appId: 'bag-filter',
     role: 'viewer',
     equipment: ['421-BF1', '422-BF1'],
   });
-  await dialog.getByRole('button', { name: 'Batalkan record', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Batalkan catatan', exact: true }).click();
   await expect(dialog.getByRole('alert')).toBeVisible();
   expect(
     (await page.request.get(`/bag-filter/api/equipment/421-BF1/batches?q=${batch}`).then((x) => x.json()))

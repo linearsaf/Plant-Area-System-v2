@@ -110,7 +110,11 @@ export async function idempotent<T, P = undefined>(
   },
 ): Promise<{ status: number; body: T; replayed: boolean }> {
   if (!key || !IDEMPOTENCY_KEY.test(key))
-    throw new AppError(400, 'Idempotency-Key wajib, 8–128 karakter [A-Za-z0-9._:-].', 'IDEMPOTENCY_KEY');
+    throw AppError.technical(
+      400,
+      'Idempotency-Key wajib, 8–128 karakter [A-Za-z0-9._:-].',
+      'IDEMPOTENCY_KEY',
+    );
   const hash = createHash('sha256')
     .update(action + '\0' + canonicalDocumentPayload({ payload: payload as Record<string, unknown> }))
     .digest('hex');
@@ -175,7 +179,7 @@ export function decodeCursor(value: string | null) {
   const [at, id] = Buffer.from(value, 'base64url').toString('utf8').split('|');
   const time = new Date(at);
   if (!id || !/^[0-9a-f-]{36}$/.test(id) || !Number.isFinite(time.getTime()))
-    throw new AppError(400, 'Cursor tidak valid.');
+    throw AppError.technical(400, 'Cursor tidak valid.');
   return { at: time, id };
 }
 /** Tanggal WIB `YYYY-MM-DD` → awal hari dalam UTC. */

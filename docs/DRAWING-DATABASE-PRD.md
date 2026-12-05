@@ -1,5 +1,7 @@
 # Drawing Database v1 — PRD dan prompt implementasi
 
+> Catatan Desember 2026: nama tampilan aplikasi kini **Drawing Control**, halaman Portal tampil sebagai **Beranda**, dan role admin portal tampil sebagai **Admin sistem**. Isi dokumen di bawah dipertahankan sebagai riwayat; id, route `/drawings` dan nama database tidak berubah.
+
 Disusun 14 November 2026 untuk TQ-CMMS (Plant Area System v2). Status: diimplementasikan pada branch `feat/drawing-database` (Fase 1–6, November 2026); hasil aktual di [VALIDATION](VALIDATION.md). Area dihapus atas keputusan pemilik 15 November 2026. Drawing Database menjadi aplikasi operasional kelima pada `/drawings`, memakai SSO, grant, UI dan pola operasional yang sama dengan Bag Filter dan Consumable Room.
 
 Sumber penyusunan:

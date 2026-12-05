@@ -182,7 +182,7 @@ export async function createLegacyDrawing(
   options: { drawnByName?: string } = {},
 ) {
   if (!canDraw(actor, 'drawing.legacy_upload'))
-    throw new AppError(403, 'Anda tidak dapat mengunggah Old Drawing.');
+    throw new AppError(403, 'Anda tidak dapat mengunggah Legacy Ready.');
   const data = parse(legacyCreateSchema, input);
   let ownerName = actor.name;
   if (options.drawnByName !== undefined) {
@@ -264,7 +264,7 @@ export async function createLegacyDrawing(
  * dengan alasan (§4.4). Mengganti file draft yang belum pernah di-submit membersihkan file lama.
  */
 export async function updateDrawing(actor: Identity, id: string, input: unknown) {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const { expectedVersion, reason, ...changes } = parse(drawingUpdateSchema, input);
   const metadata = drawingMetadataFields.filter((k) => changes[k] !== undefined);
   // HAC lain adalah metadata juga, tetapi disimpan di tabel relasi, bukan di baris drawing.
@@ -534,9 +534,9 @@ async function countLibrary(actor: Identity, tab: LibraryTab, params: URLSearchP
 }
 /** Drawing Library dengan filter dan pagination cursor di server (§9). */
 export async function listDrawings(actor: Identity, params: URLSearchParams): Promise<DrawingPage> {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const tab = (params.get('tab') || 'released') as LibraryTab;
-  if (!libraryTabs.includes(tab)) throw new AppError(400, 'Tab tidak dikenal.');
+  if (!libraryTabs.includes(tab)) throw AppError.technical(400, 'Tab tidak dikenal.');
   if (tab === 'wip' && wipScope(actor) === 'none')
     throw new AppError(403, 'Anda tidak dapat melihat drawing dalam proses.');
   if (tab === 'void' && drawingsRole(actor) !== 'admin')
@@ -603,7 +603,7 @@ export async function listDrawings(actor: Identity, params: URLSearchParams): Pr
  * bukan owner id: Old Drawing arsip menyimpan Drawn by sebagai teks dengan owner = pengunggah.
  */
 export async function libraryOwners(actor: Identity): Promise<{ names: string[] }> {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const scope = wipScope(actor);
   const visible =
     drawingsRole(actor) === 'admin'
@@ -656,7 +656,7 @@ async function revisionSummaries(rows: RevisionRow[]): Promise<Map<string, Revis
 }
 
 export async function loadVisible(actor: Identity, id: string) {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new AppError(404, 'Drawing tidak ditemukan.');
   const [d] = await db().select().from(drawings).where(eq(drawings.id, id));
   // Not visible and not existing answer the same, so URLs do not reveal hidden drawings.
@@ -752,7 +752,7 @@ export async function drawingTimeline(actor: Identity, id: string, cursorValue: 
 
 /** Audit seluruh Drawing Database untuk admin. */
 export async function auditList(actor: Identity, cursorValue: string | null) {
-  if (!canDraw(actor, 'admin.manage')) throw new AppError(403, 'Audit hanya untuk Admin Drawing Database.');
+  if (!canDraw(actor, 'admin.manage')) throw new AppError(403, 'Audit hanya untuk Admin Drawing Control.');
   const cursor = decodeCursor(cursorValue);
   const rows = await db()
     .select()
@@ -779,7 +779,7 @@ export async function auditList(actor: Identity, cursorValue: string | null) {
 
 /** Saran HAC/SAC dari nilai yang ada; tanpa hak WIP hanya dari Final Drawing. */
 export async function hacSuggestions(actor: Identity, q: string) {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const prefix = q.trim().toUpperCase().replace(/^TQ\./, '').slice(0, 40);
   const seeAll = canSeeWip(actor, { ownerId: '' });
   const rows = await db()
@@ -817,8 +817,8 @@ export type FileIntent = 'view' | 'download' | 'print';
  * selain itu). Download dan print hanya untuk Completed dan dicatat pada audit; `view` tidak.
  */
 export async function revisionFile(actor: Identity, revisionId: string, intent: FileIntent, audit = true) {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
-  if (!['view', 'download', 'print'].includes(intent)) throw new AppError(400, 'Intent tidak dikenal.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
+  if (!['view', 'download', 'print'].includes(intent)) throw AppError.technical(400, 'Intent tidak dikenal.');
   if (!/^[0-9a-f-]{36}$/.test(revisionId)) throw new AppError(404, 'Revisi tidak ditemukan.');
   const [rev] = await db().select().from(revisions).where(eq(revisions.id, revisionId));
   const [d] = rev ? await db().select().from(drawings).where(eq(drawings.id, rev.drawingId)) : [];
@@ -827,7 +827,7 @@ export async function revisionFile(actor: Identity, revisionId: string, intent: 
   if (intent !== 'view' && rev.status !== 'completed')
     throw new AppError(
       409,
-      'Download dan print hanya untuk Final Drawing (Completed).',
+      'Unduh dan cetak hanya untuk Final Drawing yang sudah selesai.',
       'INVALID_TRANSITION',
     );
   if (intent !== 'view' && d.voidedAt)
@@ -856,7 +856,7 @@ export async function revisionFile(actor: Identity, revisionId: string, intent: 
 
 /** Konteks ringkas satu revisi untuk viewer penuh; aturan izin sama dengan file revisi. */
 export async function revisionContext(actor: Identity, revisionId: string) {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   if (!/^[0-9a-f-]{36}$/.test(revisionId)) throw new AppError(404, 'Revisi tidak ditemukan.');
   const [rev] = await db().select().from(revisions).where(eq(revisions.id, revisionId));
   const [d] = rev ? await db().select().from(drawings).where(eq(drawings.id, rev.drawingId)) : [];

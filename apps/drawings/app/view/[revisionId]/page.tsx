@@ -39,7 +39,7 @@ export default async function Page({ params }: { params: Promise<{ revisionId: s
             : context.status === 'obsolete'
               ? 'Obsolete'
               : context.status === 'cancelled'
-                ? 'Cancelled'
+                ? 'Dibatalkan'
                 : 'Belum final'
         }
         downloadUrl={final ? url('download') : undefined}

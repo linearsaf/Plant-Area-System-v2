@@ -48,9 +48,9 @@ const toItem = (r: typeof notifications.$inferSelect): NotificationItem => ({
   createdAt: r.createdAt.toISOString(),
 });
 export async function listNotifications(actor: Identity, params: URLSearchParams) {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const filter = params.get('filter') || 'all';
-  if (filter !== 'all' && filter !== 'unread') throw new AppError(400, 'Filter tidak dikenal.');
+  if (filter !== 'all' && filter !== 'unread') throw AppError.technical(400, 'Filter tidak dikenal.');
   const cursor = decodeCursor(params.get('cursor'));
   const limit = Math.min(50, Math.max(1, Number(params.get('limit')) || 50));
   const rows = await db()
@@ -84,7 +84,7 @@ export async function listNotifications(actor: Identity, params: URLSearchParams
 }
 /** Menandai notifikasi milik actor sebagai dibaca (ID tertentu atau semuanya). */
 export async function markNotificationsRead(actor: Identity, input: unknown) {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const data = parse(notificationReadSchema, input);
   const [result] = await db()
     .update(notifications)

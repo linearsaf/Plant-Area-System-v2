@@ -20,7 +20,7 @@ const RENDERER_MAX_PAGE = 500,
   RENDERER_MAX_TILE_INDEX = 255;
 
 const unavailable = () =>
-  new AppError(503, 'Renderer tile sementara tidak tersedia.', 'RENDERER_UNAVAILABLE');
+  AppError.technical(503, 'Renderer tile sementara tidak tersedia.', 'RENDERER_UNAVAILABLE');
 
 /** Base URL without trailing slash, or null when unset or not http(s). */
 export function rendererBaseUrl(env: RendererEnv = process.env): string | null {
@@ -42,7 +42,7 @@ export function parseRendererTarget(rest: string[], params: URLSearchParams): Re
     const n = Number(value);
     return n >= min && n <= max ? n : null;
   };
-  const invalid = () => new AppError(400, 'Parameter halaman atau tile tidak valid.');
+  const invalid = () => AppError.technical(400, 'Parameter halaman atau tile tidak valid.');
   if (rest.length === 0) return { kind: 'pages' };
   if (rest.length !== 2 || (rest[1] !== 'preview' && rest[1] !== 'tile'))
     throw new AppError(404, 'Endpoint tidak ditemukan.');
@@ -117,7 +117,7 @@ async function uploadDocument(file: RendererFile, storage: Storage | undefined, 
   const object = await withStorage((s) => s.get(file.storageKey), storage);
   if (object.size !== file.size) {
     await object.body.cancel().catch(() => undefined);
-    throw new AppError(503, 'File di storage tidak sesuai catatan.', 'STORAGE_UNAVAILABLE');
+    throw AppError.technical(503, 'File di storage tidak sesuai catatan.', 'STORAGE_UNAVAILABLE');
   }
   let response: Response;
   try {
@@ -181,7 +181,7 @@ export async function serveRendererResponse(
   }
   if (!response.ok) {
     await discard(response);
-    if (response.status === 400) throw new AppError(400, 'Halaman atau tile di luar jangkauan.');
+    if (response.status === 400) throw AppError.technical(400, 'Halaman atau tile di luar jangkauan.');
     if (response.status === 422) throw new AppError(422, 'PDF tidak dapat dirender.', 'FILE_INVALID');
     // 401 (token mismatch), a second 404, 413 and 5xx are operational problems of the sidecar.
     throw unavailable();

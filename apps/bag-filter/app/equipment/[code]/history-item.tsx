@@ -81,7 +81,7 @@ export const HistoryItem = memo(function HistoryItem({
               disabled={busy}
               onClick={(event) => actions.cancel(batch, event.currentTarget)}
             >
-              Batalkan record
+              Batalkan catatan
             </button>
           )}
           {yoloActive && (

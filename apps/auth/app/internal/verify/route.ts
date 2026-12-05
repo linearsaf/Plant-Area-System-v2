@@ -12,7 +12,7 @@ export async function GET(request: Request) {
     if (app === 'consumables' && !canConsume(identity, 'read'))
       throw new AppError(403, 'Akses Consumable Room belum diberikan.');
     if (app === 'drawings' && !canDraw(identity, 'read'))
-      throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+      throw new AppError(403, 'Akses Drawing Control belum diberikan.');
     if (app === 'bag-filter' && !hasPermission(identity, 'read'))
       throw new AppError(403, 'Akses Bag Filter belum diberikan.');
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });

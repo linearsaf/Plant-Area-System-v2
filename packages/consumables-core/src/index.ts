@@ -238,7 +238,7 @@ export async function postMovement(actor: Identity, kind: MoveKind, body: unknow
   } as Record<string, unknown> & { materialId: string; locationId: string };
   requireStock(actor, kind === 'issue' ? 'issue' : kind === 'receipt' ? 'receive' : 'manage');
   if (!key || !/^[A-Za-z0-9._:-]{8,128}$/.test(key))
-    throw new AppError(400, 'Idempotency-Key wajib, 8–128 karakter.');
+    throw AppError.technical(400, 'Idempotency-Key wajib, 8–128 karakter.');
   const canonical = JSON.stringify(
     Object.fromEntries(Object.entries({ kind, ...input }).sort(([a], [b]) => a.localeCompare(b))),
   );

@@ -93,7 +93,7 @@ function pageCursor(value: string | null) {
     if (typeof v.sort !== 'string' || v.sort.length > 200 || !recordId.safeParse(v.id).success) throw Error();
     return v as { sort: string; id: string };
   } catch {
-    throw new AppError(400, 'Cursor tidak valid.');
+    throw AppError.technical(400, 'Cursor tidak valid.');
   }
 }
 export async function page<T extends { id: string }>(
@@ -108,7 +108,8 @@ export async function page<T extends { id: string }>(
   const count = params.get('limit') ? Number(params.get('limit')) : 50;
   if (!Number.isInteger(count) || count < 1 || count > 50) throw new AppError(400, 'Limit harus 1–50.');
   if (c) {
-    if (dateSort && !Number.isFinite(Date.parse(c.sort))) throw new AppError(400, 'Cursor tidak valid.');
+    if (dateSort && !Number.isFinite(Date.parse(c.sort)))
+      throw AppError.technical(400, 'Cursor tidak valid.');
     const s = dateSort ? utcSql(new Date(c.sort)) : c.sort;
     conditions.push(
       dateSort

@@ -308,7 +308,7 @@ export async function portalSummary(actor: Identity, now = Date.now()): Promise<
         href: `/bag-filter/equipment/${e.code.toLowerCase()}?age=${bagAgeScaleDays}`,
       })),
     activity: {
-      unitSingular: 'batch',
+      unitSingular: 'catatan',
       weeks: weeks.map((w) => ({ start: w.start, count: weekCounts[w.start] })),
     },
     recent: recentRows.slice(0, 5).map((item) => ({

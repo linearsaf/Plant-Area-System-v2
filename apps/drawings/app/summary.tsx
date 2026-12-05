@@ -75,7 +75,7 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
         </Button>
       </div>
     ) : (
-      <div className="dashboard-grid" role="status" aria-label="Memuat ringkasan Drawing Database">
+      <div className="dashboard-grid" role="status" aria-label="Memuat ringkasan Drawing Control">
         <div className="dashboard-main">
           <div className="panel skeleton drawings-loading-hero" />
         </div>
@@ -119,7 +119,7 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
     );
   }
   return (
-    <section className="drawings-summary" aria-label="Ringkasan Drawing Database" aria-busy={busy}>
+    <section className="drawings-summary" aria-label="Ringkasan Drawing Control" aria-busy={busy}>
       {error && (
         <p className="notice error" role="alert">
           {error}
@@ -156,7 +156,7 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
                   </Select>
                 </label>
               </div>
-              <p className="muted">Per kuartal berdasarkan waktu revisi Completed (WIB).</p>
+              <p className="muted">Per kuartal berdasarkan waktu revisi selesai (WIB).</p>
               <QuarterlyChart
                 year={data.year}
                 quarters={data.series.map((q) => ({ quarter: q.quarter, values: [q.released, q.legacy] }))}

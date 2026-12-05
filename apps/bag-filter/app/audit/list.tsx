@@ -17,7 +17,7 @@ type Event = {
   };
 };
 const actionLabels: Record<string, string> = {
-  'bag.batch_cancelled': 'Pembatalan record',
+  'bag.batch_cancelled': 'Pembatalan catatan',
   'bag.batch_created': 'Pencatatan penggantian',
   'yolo.batch.deleted': 'Hapus batch permanen (YOLO)',
   'yolo.batch.updated': 'Edit paksa batch (YOLO)',
@@ -69,7 +69,7 @@ export default function AuditList() {
               <th>Bag</th>
               <th>WO</th>
               <th>Brand/Pabrikan</th>
-              <th>Batch</th>
+              <th>Catatan</th>
             </tr>
           </thead>
           <tbody>

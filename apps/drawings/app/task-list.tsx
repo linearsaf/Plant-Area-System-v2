@@ -7,13 +7,13 @@ import { ToneBadge } from './status-badge';
 
 const groups: { kind: TaskKind; title: string; hint: string }[] = [
   { kind: 'rejected', title: 'Perlu diperbaiki', hint: 'Revisi ditolak dan kembali kepada Anda.' },
-  { kind: 'draft', title: 'Draft', hint: 'Lengkapi lalu Submit to Check.' },
+  { kind: 'draft', title: 'Draft', hint: 'Lengkapi lalu kirim ke Check.' },
   {
     kind: 'request_assignment',
     title: 'Request ditugaskan',
     hint: 'Terima atau tolak Drawing Request yang ditugaskan kepada Anda.',
   },
-  { kind: 'waiting_check', title: 'Waiting Check', hint: 'Periksa drawing dan susun approval plan.' },
+  { kind: 'waiting_check', title: 'Menunggu Check', hint: 'Periksa drawing dan susun approval plan.' },
   {
     kind: 'request_review',
     title: 'Request menunggu review',

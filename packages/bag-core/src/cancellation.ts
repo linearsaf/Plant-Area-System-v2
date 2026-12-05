@@ -38,7 +38,7 @@ export async function cancelReplacement(
   if (!hasPermission(actor, 'cancel', code))
     throw new AppError(403, 'Pembatalan memerlukan admin Bag Filter dalam cakupan equipment.');
   if (!key || !/^[A-Za-z0-9._:-]{8,128}$/.test(key))
-    throw new AppError(400, 'Idempotency-Key diperlukan (8–128 karakter).');
+    throw AppError.technical(400, 'Idempotency-Key diperlukan (8–128 karakter).');
   const parsed = cancellationSchema.safeParse(input);
   if (!parsed.success) throw new AppError(400, 'Alasan pembatalan wajib diisi, maksimal 500 karakter.');
   const hash = createHash('sha256')
@@ -69,7 +69,7 @@ export async function cancelReplacement(
           .from(batches)
           .where(and(eq(batches.id, batchId), eq(batches.equipmentCode, code)))
           .for('update');
-        if (!batch) throw new AppError(404, 'Batch tidak ditemukan pada equipment ini.');
+        if (!batch) throw new AppError(404, 'Catatan tidak ditemukan pada equipment ini.');
         const [replayed] = await tx.select().from(batchCancellations).where(match);
         if (replayed) return result(replayed, true);
         const [cancelled] = await tx
@@ -77,7 +77,7 @@ export async function cancelReplacement(
           .from(batchCancellations)
           .where(eq(batchCancellations.batchId, batchId));
         if (cancelled)
-          throw new AppError(409, 'Record sudah dibatalkan. Muat ulang riwayat.', 'BATCH_ALREADY_CANCELLED');
+          throw new AppError(409, 'Catatan sudah dibatalkan. Muat ulang riwayat.', 'BATCH_ALREADY_CANCELLED');
         const row = {
           batchId,
           reason: parsed.data.reason,

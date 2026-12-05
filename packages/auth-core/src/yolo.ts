@@ -73,7 +73,7 @@ export async function yoloPreviewDeleteUsers(actor: Identity, rawIds: unknown): 
     .where(and(eq(user.portalAdmin, true), eq(user.active, true)));
   const remainingAdmins = activeAdmins.filter((a) => !ids.includes(a.id));
   if (remainingAdmins.length === 0) {
-    throw new AppError(409, 'Admin portal aktif terakhir tidak dapat dihapus.');
+    throw new AppError(409, 'Admin sistem aktif terakhir tidak dapat dihapus.');
   }
 
   const [sessionCountRow] = await db
@@ -127,7 +127,7 @@ export async function yoloDeleteUsers(actor: Identity, rawIds: unknown) {
     const targets = await tx.select().from(user).where(inArray(user.id, ids)).for('update');
     if (targets.length !== ids.length) throw new AppError(404, 'Sebagian pengguna tidak ditemukan.');
     if (activeAdmins.filter((a) => !ids.includes(a.id)).length === 0) {
-      throw new AppError(409, 'Admin portal aktif terakhir tidak dapat dihapus.');
+      throw new AppError(409, 'Admin sistem aktif terakhir tidak dapat dihapus.');
     }
     const targetGrants = await tx.select().from(grants).where(inArray(grants.userId, ids));
 
@@ -211,7 +211,7 @@ export async function yoloUpdateUser(actor: Identity, id: string, input: Record<
       const nextActive = updates.active ?? target.active;
       const nextPortalAdmin = updates.portalAdmin ?? target.portalAdmin;
       if (target.portalAdmin && target.active && (!nextActive || !nextPortalAdmin) && admins.length <= 1) {
-        throw new AppError(409, 'Admin portal aktif terakhir tidak dapat dinonaktifkan.');
+        throw new AppError(409, 'Admin sistem aktif terakhir tidak dapat dinonaktifkan.');
       }
 
       const now = new Date();
@@ -505,7 +505,7 @@ export async function authYoloDeleteTableRows(actor: Identity, table: string, in
         const selected = new Set(targets.map((u) => u.id));
         if (selected.has(actor.id)) throw new AppError(409, 'Akun yang sedang login tidak dapat dihapus.');
         if (activeAdmins.every((a) => selected.has(a.id)))
-          throw new AppError(409, 'Admin portal aktif terakhir tidak dapat dihapus.');
+          throw new AppError(409, 'Admin sistem aktif terakhir tidak dapat dihapus.');
       }
     }
     const result = await deleteWorkbenchRows(authWorkbenchTables, exec, table, input);

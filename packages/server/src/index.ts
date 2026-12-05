@@ -14,6 +14,23 @@ import {
 } from '@plant/contracts';
 
 export function failure(error: unknown) {
+  if (error instanceof AppError && error.technical) {
+    const requestId = crypto.randomUUID();
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        event: 'request.rejected',
+        requestId,
+        status: error.status,
+        code: error.code,
+        message: error.message,
+      }),
+    );
+    return Response.json(
+      { error: 'Permintaan belum dapat diproses. Coba lagi.', code: error.code, requestId },
+      { status: error.status, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
   if (error instanceof AppError)
     return Response.json(
       { error: error.message, code: error.code },
@@ -40,15 +57,15 @@ export function verifyOrigin(request: Request) {
     origin !== process.env.PUBLIC_ORIGIN ||
     request.headers.get('sec-fetch-site') === 'cross-site'
   )
-    throw new AppError(403, 'Origin tidak diizinkan.');
+    throw AppError.technical(403, 'Origin tidak diizinkan.');
 }
 export async function readJson(request: Request, maxBytes = 128_000): Promise<Record<string, unknown>> {
   if (!request.headers.get('content-type')?.startsWith('application/json'))
-    throw new AppError(415, 'Gunakan application/json.');
+    throw AppError.technical(415, 'Gunakan application/json.');
   if (Number(request.headers.get('content-length') || 0) > maxBytes)
     throw new AppError(413, 'Permintaan terlalu besar.');
   const reader = request.body?.getReader();
-  if (!reader) throw new AppError(400, 'Body diperlukan.');
+  if (!reader) throw AppError.technical(400, 'Body diperlukan.');
   const chunks: Uint8Array[] = [];
   let size = 0;
   while (true) {
@@ -66,7 +83,7 @@ export async function readJson(request: Request, maxBytes = 128_000): Promise<Re
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error();
     return parsed as Record<string, unknown>;
   } catch {
-    throw new AppError(400, 'JSON tidak valid.');
+    throw AppError.technical(400, 'JSON tidak valid.');
   }
 }
 const DRAIN_LIMIT = 64 * 1024 * 1024;
@@ -82,10 +99,10 @@ export async function readBinaryBody(
   { maxBytes, directory = tmpdir() }: { maxBytes: number; directory?: string },
 ): Promise<BinaryBody> {
   const declared = request.headers.get('content-length');
-  if (!declared || !/^\d{1,12}$/.test(declared)) throw new AppError(411, 'Content-Length diperlukan.');
+  if (!declared || !/^\d{1,12}$/.test(declared)) throw AppError.technical(411, 'Content-Length diperlukan.');
   const expected = Number(declared);
   const reader = request.body?.getReader();
-  if (!reader) throw new AppError(400, 'Body diperlukan.');
+  if (!reader) throw AppError.technical(400, 'Body diperlukan.');
   // Closing the socket while a proxy still streams the body turns a 413 into a 502 at the
   // gateway. Discard (never store) a bounded oversized body before answering.
   const reject = async (error: AppError) => {
@@ -128,7 +145,7 @@ export async function readBinaryBody(
       hash.update(value);
       await handle.write(value);
     }
-    if (size !== expected) throw new AppError(400, 'Ukuran body tidak sesuai.', 'FILE_INVALID');
+    if (size !== expected) throw AppError.technical(400, 'Ukuran body tidak sesuai.', 'FILE_INVALID');
   } catch (e) {
     await handle.close().catch(() => undefined);
     await rm(path, { force: true });
@@ -152,7 +169,7 @@ export function verifyInternal(request: Request) {
 export async function fetchIdentity(cookie: string, allowPasswordChange = false): Promise<Identity> {
   const base = process.env.AUTH_INTERNAL_URL,
     token = process.env.SERVICE_TOKEN;
-  if (!base || !token) throw new AppError(503, 'Konfigurasi autentikasi belum tersedia.');
+  if (!base || !token) throw AppError.technical(503, 'Konfigurasi autentikasi belum tersedia.');
   let response: Response;
   try {
     response = await fetch(
@@ -180,7 +197,7 @@ export type DirectoryPerson = { id: string; name: string; position: string; role
 export async function fetchDirectory(app: 'drawings'): Promise<DirectoryPerson[]> {
   const base = process.env.AUTH_INTERNAL_URL,
     token = process.env.SERVICE_TOKEN;
-  if (!base || !token) throw new AppError(503, 'Konfigurasi autentikasi belum tersedia.');
+  if (!base || !token) throw AppError.technical(503, 'Konfigurasi autentikasi belum tersedia.');
   let response: Response;
   try {
     response = await fetch(`${base}/auth/internal/directory?app=${app}`, {
@@ -230,7 +247,7 @@ export async function proxyAuthManagement(request: Request, path: string) {
   if (request.method !== 'GET') verifyOrigin(request);
   const identity = await apiIdentity(request);
   if (path.startsWith('admin/') && !identity.portalAdmin)
-    throw new AppError(403, 'Akses admin portal diperlukan.');
+    throw new AppError(403, 'Akses admin sistem diperlukan.');
   const isYoloPath = path.startsWith('admin/yolo/');
   if (isYoloPath) {
     if (!identity.yoloAdmin || !isYoloAdmin(identity, process.env.YOLO_ADMIN_EMAILS))

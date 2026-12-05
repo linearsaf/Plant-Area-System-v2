@@ -18,7 +18,7 @@ function buildAuth() {
   if (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length < 32)
     throw new Error('AUTH_SECRET minimal 32 karakter.');
   return betterAuth({
-    appName: 'Plant Area System',
+    appName: 'TQ-CMMS',
     secret: process.env.AUTH_SECRET,
     baseURL: publicOrigin(),
     basePath: '/auth/api',

@@ -98,7 +98,7 @@ export function WorkflowPanel({
           {!l2Step && l1Step && (
             <>
               <dt>Final Approval</dt>
-              <dd className="muted">Tidak dipakai; Approval L1 langsung menghasilkan Completed.</dd>
+              <dd className="muted">Tidak dipakai; Approval L1 langsung menyelesaikan revisi.</dd>
             </>
           )}
         </dl>
@@ -116,7 +116,7 @@ export function WorkflowPanel({
             onClick={async () => {
               if (
                 !(await confirm('Kirim revisi ini ke Check? Revisi tidak dapat diedit selama ditinjau.', {
-                  confirmLabel: 'Submit to Check',
+                  confirmLabel: 'Kirim ke Check',
                 }))
               )
                 return;
@@ -124,7 +124,7 @@ export function WorkflowPanel({
               await run('POST', `revisions/${current.id}/submit`, {}, 'Revisi dikirim ke Check.');
             }}
           >
-            Submit to Check
+            Kirim ke Check
           </Button>
         )}
         {reviewable && (
@@ -270,7 +270,7 @@ export function WorkflowPanel({
           )}
           <p className="fine">
             Final Drawing Rev {drawing.released?.revisionNo} tetap berlaku dan dapat dibuka sampai revisi baru
-            Completed.
+            selesai.
           </p>
           <label>
             Revision Number
@@ -309,7 +309,7 @@ export function WorkflowPanel({
               {error}
             </p>
           )}
-          <p className="fine">Revisi menjadi Cancelled. Data dan file tetap tersimpan.</p>
+          <p className="fine">Revisi menjadi Dibatalkan. Data dan file tetap tersimpan.</p>
           <label>
             Alasan pembatalan
             <Textarea

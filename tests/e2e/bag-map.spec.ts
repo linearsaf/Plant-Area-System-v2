@@ -252,8 +252,8 @@ test('active ages, compact detail workspace, inset selection and one recording a
     .filter({ hasText: '15B H1' })
     .first();
   await coordinate.click();
-  await expect(page.locator('.overview-title[aria-current="true"]')).toHaveText('Comp. 15B');
-  await expect(page.locator('#position-history')).toContainText('Comp. 15B H1');
+  await expect(page.locator('.overview-title[aria-current="true"]')).toHaveText('Komp. 15B');
+  await expect(page.locator('#position-history')).toContainText('Komp. 15B H1');
   await page.getByRole('button', { name: /≥ 1260 hari/ }).click();
   await expect(kpi.locator('[data-age-range]')).toHaveText('8–1.678 hari');
 });
@@ -459,7 +459,7 @@ test('touch panning, keyboard and detail navigation preserve deliberate bag sele
 
   await page.getByRole('button', { name: 'Buka detail kompartemen 2A', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Detail Comp. 2A', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Detail Komp. 2A', exact: true })).toBeVisible();
 
   await viewport.focus();
   await page.keyboard.press('Home');
@@ -488,7 +488,7 @@ test('touch panning, keyboard and detail navigation preserve deliberate bag sele
   await page.keyboard.press('End');
   await expect(next).toBeDisabled();
   await page.getByRole('button', { name: 'Buka detail kompartemen 15B', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Detail Comp. 15B', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Detail Komp. 15B', exact: true })).toBeVisible();
   await expect(page.locator('.selection-bar strong')).toHaveText('1 posisi dipilih');
   await page.locator('.bag-cell').first().click();
   await expect(page.locator('.selection-bar strong')).toHaveText('2 posisi dipilih');
@@ -557,7 +557,7 @@ test('touch selects without tooltips and the existing history preserves mouse, k
       await expect(first).toHaveAttribute('aria-pressed', 'true');
       await page.waitForTimeout(600); // Covers the 500 ms hover delay and focus produced by a native tap.
       await expect(tooltip).toHaveCount(0);
-      await expect(panel.getByRole('heading')).toHaveText('Comp. 1A A17');
+      await expect(panel.getByRole('heading')).toHaveText('Komp. 1A A17');
       await expect(panel).toContainText('674 hari');
       expect((await first.boundingBox())!.y).toBeCloseTo(before!.y, 1);
       await tap(second);
@@ -642,7 +642,7 @@ test('touch selects without tooltips and the existing history preserves mouse, k
     await tap(first);
     await expect(page.locator('.selection-bar')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Pilih banyak', exact: true })).toHaveCount(0);
-    await expect(panel.getByRole('heading')).toHaveText('Comp. 1A A17');
+    await expect(panel.getByRole('heading')).toHaveText('Komp. 1A A17');
     await expect(panel).toContainText('Filtras');
     await expect(page.getByRole('button', { name: 'Lihat info', exact: true })).toHaveCount(0);
   } finally {
@@ -674,7 +674,7 @@ test('one compartment selector covers both sides without search and keeps select
         await trigger.click();
         const menu = page.getByRole('dialog', { name: 'Kompartemen', exact: true });
         await expect(menu.getByRole('textbox')).toHaveCount(0);
-        await expect(menu.getByRole('option')).toHaveText(labels.map((label) => `Comp. ${label}`));
+        await expect(menu.getByRole('option')).toHaveText(labels.map((label) => `Komp. ${label}`));
         await expect(menu.getByRole('option', { selected: true })).toBeFocused();
         await page.keyboard.press('End');
         await expect(menu.getByRole('option').last()).toBeFocused();
@@ -682,10 +682,10 @@ test('one compartment selector covers both sides without search and keeps select
         await expect(menu).toBeHidden();
         await expect(trigger).toBeFocused();
         await expect(
-          page.getByRole('heading', { name: `Detail Comp. ${labels.at(-1)}`, exact: true }),
+          page.getByRole('heading', { name: `Detail Komp. ${labels.at(-1)}`, exact: true }),
         ).toBeVisible();
         await expect(page.locator('.overview-title[aria-current="true"]')).toHaveText(
-          `Comp. ${labels.at(-1)}`,
+          `Komp. ${labels.at(-1)}`,
         );
         await expect(page.locator('.bag-grid .row-number').first()).toHaveText('1');
         await expect(page.locator('.selection-bar strong')).toHaveText('1 posisi dipilih');
@@ -699,12 +699,12 @@ test('one compartment selector covers both sides without search and keeps select
         await sheet.getByRole('button', { name: 'Area bag', exact: true }).click();
         await expect(sheet.getByRole('combobox', { name: 'Sisi area', exact: true })).toHaveCount(0);
         const area = sheet.getByRole('combobox', { name: 'Kompartemen area', exact: true });
-        await expect(area).toHaveText(`Comp. ${labels.at(-1)}`);
+        await expect(area).toHaveText(`Komp. ${labels.at(-1)}`);
         await area.click();
         const areaMenu = page.getByRole('dialog', { name: 'Kompartemen area', exact: true });
         await expect(areaMenu.getByRole('textbox')).toHaveCount(0);
         await expect(areaMenu.getByRole('option')).toHaveCount(eq.compartments);
-        await areaMenu.getByRole('option', { name: `Comp. ${labels[0]}`, exact: true }).click();
+        await areaMenu.getByRole('option', { name: `Komp. ${labels[0]}`, exact: true }).click();
         await expect(sheet.locator('[data-preview="total"]')).toHaveText(String(eq.bagsPerCompartment + 1));
         for (const name of ['Kolom dari', 'Kolom sampai', 'Baris dari', 'Baris sampai']) {
           await sheet.getByRole('combobox', { name, exact: true }).click();
@@ -818,7 +818,7 @@ test('210-day age spectrum keeps seven categories, exact filters and matching da
   if (side !== 'Timur' || compartment !== 1) {
     const label = config.sides.find((s) => s.name === side)!.labels[compartment - 1];
     await page.getByRole('combobox', { name: 'Kompartemen', exact: true }).click();
-    await page.getByRole('option', { name: `Comp. ${label}`, exact: true }).click();
+    await page.getByRole('option', { name: `Komp. ${label}`, exact: true }).click();
   }
   for (const [index, label] of labels.entries()) {
     const filter = page.locator('.age-buckets').getByRole('button', { name: label, exact: true });
@@ -991,7 +991,7 @@ test('summary shows operational metrics, priority, WO status and a keyboard map 
   await expect(page.locator('.kpi-rail')).toContainText('Mendekati batas');
   await expect(page.locator('.kpi-rail a[href*="age=1050"]')).toContainText('185');
   await expect(page.locator('.wo-card')).toContainText(formatPercent((1000 / 4019) * 100));
-  await expect(page.locator('.wo-card')).toContainText('30 batch tanpa WO');
+  await expect(page.locator('.wo-card')).toContainText('30 catatan tanpa WO');
   await expect(page.locator('.gauge-card .display-md')).toHaveText(
     formatPercent(((17650 - 4094) / 17650) * 100),
   );
@@ -1001,7 +1001,7 @@ test('summary shows operational metrics, priority, WO status and a keyboard map 
   await expect(critical.nth(1)).toHaveAttribute('href', /421-bf1\?compartment=2B&age=1050/);
   await expect(page.locator('.chart-legend')).toContainText('Pabrikan belum diisi');
   await expect(page.locator('.chart-legend')).not.toContainText('Belum tercatat');
-  await expect(critical.first().locator('.compartment-name')).toHaveText('562-BF1 · Comp. 3');
+  await expect(critical.first().locator('.compartment-name')).toHaveText('562-BF1 · Komp. 3');
   await expect(critical.first().locator('.compartment-meta')).toContainText('Terpasang 9 Mei 2022');
   await expect(critical.first()).toContainText('136/136 kritis');
   await expect(critical.nth(1)).toContainText('12/136 mendekati');

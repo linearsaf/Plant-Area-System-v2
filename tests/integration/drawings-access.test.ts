@@ -88,7 +88,7 @@ test('drawings-v1 activates planned app, grants only active bootstrap once and p
     await connection.query(`USE \`${name}\``);
     await migrate(drizzle(connection), { migrationsFolder: 'packages/auth-core/migrations' });
     await connection.query(
-      "INSERT INTO applications(id,name,status,path) VALUES ('bag-filter','Bag Filter','active','/bag-filter'),('consumables','Consumable Room','active','/consumables'),('drawings','Drawing Database','planned',NULL)",
+      "INSERT INTO applications(id,name,status,path) VALUES ('bag-filter','Bag Filter','active','/bag-filter'),('consumables','Consumable Room','active','/consumables'),('drawings','Drawing Control','planned',NULL)",
     );
     const bootstrap = randomUUID(),
       other = randomUUID();

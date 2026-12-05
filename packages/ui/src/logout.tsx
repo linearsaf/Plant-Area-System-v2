@@ -24,12 +24,12 @@ export function LogoutButton() {
             clearYoloMode();
             window.location.assign('/auth/login');
           } catch {
-            setError('Logout gagal. Coba lagi.');
+            setError('Gagal keluar. Coba lagi.');
             setBusy(false);
           }
         }}
       >
-        {busy ? 'Keluar…' : 'Keluar akun ↗'}
+        {busy ? 'Keluar…' : 'Keluar'}
       </button>
       {error && (
         <p role="alert" className="error-text">

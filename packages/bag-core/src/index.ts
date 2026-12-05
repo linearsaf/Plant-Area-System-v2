@@ -38,7 +38,7 @@ export async function createReplacement(
   key: string | null,
 ) {
   if (!key || !/^[A-Za-z0-9._:-]{8,128}$/.test(key))
-    throw new AppError(400, 'Idempotency-Key diperlukan (8–128 karakter).');
+    throw AppError.technical(400, 'Idempotency-Key diperlukan (8–128 karakter).');
   const value = canonicalReplacement(input),
     db = getBagDb();
   const hash = createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -49,7 +49,7 @@ export async function createReplacement(
     if (cancelled)
       throw new AppError(
         409,
-        'Batch pencatatan ini sudah dibatalkan. Gunakan pencatatan baru bila diperlukan.',
+        'Catatan penggantian ini sudah dibatalkan. Buat catatan baru bila diperlukan.',
         'BATCH_CANCELLED',
       );
     return { batchId: record.id, count: record.positionCount, replayed: true };
@@ -209,7 +209,7 @@ function cursor(value: string | null): Cursor | null {
       throw Error();
     return p;
   } catch {
-    throw new AppError(400, 'Cursor tidak valid.');
+    throw AppError.technical(400, 'Cursor tidak valid.');
   }
 }
 const likeText = (value: string) => `%${value.replace(/[\\%_]/g, '\\$&')}%`;
@@ -293,7 +293,7 @@ export async function positionHistory(code: string, p: Position, after: string |
   const eq = getEquipment(code);
   if (!eq) throw new AppError(404, 'Equipment tidak ditemukan.');
   const c = cursor(after);
-  if (c && !/^\d+$/.test(c.id)) throw new AppError(400, 'Cursor koordinat tidak valid.');
+  if (c && !/^\d+$/.test(c.id)) throw AppError.technical(400, 'Cursor koordinat tidak valid.');
   const boundary = c
     ? sql`WHERE (r.installed_at < ${new Date(c.at)} OR (r.installed_at=${new Date(c.at)} AND r.id < ${c.id}))`
     : sql``;

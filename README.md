@@ -2,7 +2,7 @@
 
 [![Platform checks](https://github.com/linearsaf/Plant-Area-System-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/linearsaf/Plant-Area-System-v2/actions/workflows/ci.yml)
 
-Platform web untuk operasi area pabrik: satu portal dengan single sign-on dan tiga aplikasi kerja, yaitu pencatatan Bag Filter, stok Consumable Room R22, dan Drawing Database.
+Platform web untuk operasi area pabrik: satu portal dengan single sign-on dan tiga aplikasi kerja, yaitu pencatatan Bag Filter, stok Consumable Room R22, dan Drawing Control.
 
 Dibangun dengan Node.js 26, Next.js 16, React 19, Better Auth, MySQL 8.4, Drizzle ORM, dan Nginx, lalu dijalankan sebagai layanan terpisah lewat Docker Compose.
 
@@ -23,11 +23,11 @@ Dibangun dengan Node.js 26, Next.js 16, React 19, Better Auth, MySQL 8.4, Drizzl
 
 | Aplikasi         | Path           | Fungsi                                                                                                 |
 | ---------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
-| Portal           | `/`            | Pintu masuk SSO, ringkasan tiap aplikasi, dan **Kelola akses** untuk akun, role, dan scope             |
+| Beranda (Portal) | `/`            | Pintu masuk SSO, ringkasan tiap aplikasi, dan **Kelola akses** untuk akun, role, dan scope             |
 | Auth             | `/auth`        | Login, sesi, penggantian password, dan direktori pengguna internal                                     |
 | Bag Filter       | `/bag-filter`  | Peta dan riwayat penggantian bag untuk enam equipment (561, 562, 421, 422, L61, L62)                   |
 | Consumable Room  | `/consumables` | Stok R22: Consume/Return, Penerimaan Picklist, riwayat, dan bukti cetak                                |
-| Drawing Database | `/drawings`    | Drawing Library, alur Check dan approval dengan stamp, revisi, Drawing Request, dan PDF viewer in-page |
+| Drawing Control  | `/drawings`    | Drawing Library, alur Check dan approval dengan stamp, revisi, Drawing Request, dan PDF viewer in-page |
 
 Tidak ada registrasi publik. Akun dibuat admin melalui **Kelola akses**, dan migrasi tidak membuat transaksi demo.
 
@@ -127,14 +127,14 @@ Buka **https://localhost:9443**. Sertifikat localhost bersifat self-signed dan b
 
 **Perintah sehari-hari.**
 
-| Perintah          | Fungsi                                                                                                                                                                 |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev:up`     | Menjalankan runtime. Diperlukan lagi setelah perubahan dependency atau migrasi, untuk membangun ulang tools dan menjalankan migrator                                   |
-| `pnpm dev:down`   | Menghentikan runtime tanpa menghapus volume                                                                                                                            |
-| `pnpm dev:status` | Menampilkan status layanan                                                                                                                                             |
-| `pnpm dev:logs`   | Menampilkan log terakhir                                                                                                                                               |
-| `pnpm dev:smoke`  | Memverifikasi SSO, keenam peta Bag Filter, Consumable Room, health dan rute Drawing Database, WebSocket HMR (`/…/_next/hmr`), tema, dan mobile terhadap `plant-v2-dev` |
-| `pnpm dev:setup`  | Menyiapkan runtime. Setup ulang mempertahankan kredensial dan sertifikat                                                                                               |
+| Perintah          | Fungsi                                                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev:up`     | Menjalankan runtime. Diperlukan lagi setelah perubahan dependency atau migrasi, untuk membangun ulang tools dan menjalankan migrator                                  |
+| `pnpm dev:down`   | Menghentikan runtime tanpa menghapus volume                                                                                                                           |
+| `pnpm dev:status` | Menampilkan status layanan                                                                                                                                            |
+| `pnpm dev:logs`   | Menampilkan log terakhir                                                                                                                                              |
+| `pnpm dev:smoke`  | Memverifikasi SSO, keenam peta Bag Filter, Consumable Room, health dan rute Drawing Control, WebSocket HMR (`/…/_next/hmr`), tema, dan mobile terhadap `plant-v2-dev` |
+| `pnpm dev:setup`  | Menyiapkan runtime. Setup ulang mempertahankan kredensial dan sertifikat                                                                                              |
 
 Source `apps/*/app` dan `packages/*/src` mendukung hot reload.
 
@@ -178,7 +178,7 @@ docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.ya
 
 Buka **https://localhost:8443**. Sertifikat pengujian tidak dipercaya browser secara otomatis. Kredensial bootstrap lokal ada di `.test-runtime/stack.env`; file ini diabaikan version control.
 
-Stack uji memuat layanan S3-compatible (`s3`, SeaweedFS) untuk uji driver `s3` Drawing Database; jalankan `up -d --wait mysql s3` sebelum suite integrasi.
+Stack uji memuat layanan S3-compatible (`s3`, SeaweedFS) untuk uji driver `s3` Drawing Control; jalankan `up -d --wait mysql s3` sebelum suite integrasi.
 
 ### Suite integrasi, E2E, dan operasi
 
@@ -191,7 +191,7 @@ node --env-file=.test-runtime/host.env --import tsx scripts/test-gateway-recover
 ```
 
 - Suite browser mengubah password akun pilot menjadi nilai khusus fixture di `tests/e2e/platform.spec.ts`.
-- Tes operasi me-restart MySQL, Bag Filter, Consumable Room, dan Drawing Database (termasuk persistensi file volume), menghentikan sementara Auth, dan membuat server restore sementara pada project uji. Jangan menjalankannya saat pengujian browser masih berlangsung.
+- Tes operasi me-restart MySQL, Bag Filter, Consumable Room, dan Drawing Control (termasuk persistensi file volume), menghentikan sementara Auth, dan membuat server restore sementara pada project uji. Jangan menjalankannya saat pengujian browser masih berlangsung.
 - Laporan browser ada di `playwright-report/` dan screenshot di `test-results/`; keduanya lokal dan tidak dikomit.
 - Untuk mengembalikan keadaan kosong, gunakan script reset hanya pada database uji lalu jalankan bootstrap lagi. Ini menghapus akun dan transaksi uji.
 
@@ -226,7 +226,7 @@ Hasil pemeriksaan aktual tiap rilis dicatat di [hasil validasi](docs/VALIDATION.
 4. Buka `PUBLIC_ORIGIN`, login dengan akun bootstrap, dan ganti password sementara. Setelah itu buat akun dan scope melalui **Kelola akses**.
 5. Hapus `BOOTSTRAP_PASSWORD` dari `.env` dan simpan password baru di pengelola password organisasi.
 
-Akun bootstrap adalah admin portal, admin Consumable Room, admin Drawing Database, serta admin Bag Filter untuk enam equipment (semuanya BF1). Bootstrap yang dijalankan ulang tidak mengubah akun yang sudah ada. Untuk upgrade dari katalog empat equipment, ikuti bagian migrasi equipment di [panduan operasional](docs/OPERATIONS.md).
+Akun bootstrap adalah admin sistem, admin Consumable Room, admin Drawing Control, serta admin Bag Filter untuk enam equipment (semuanya BF1). Bootstrap yang dijalankan ulang tidak mengubah akun yang sudah ada. Untuk upgrade dari katalog empat equipment, ikuti bagian migrasi equipment di [panduan operasional](docs/OPERATIONS.md).
 
 > [!CAUTION]
 > Jangan memakai `docker compose down -v` pada deployment berisi data.
@@ -293,11 +293,11 @@ pnpm consumables:reconcile
 
 Impor master tidak membawa saldo SAP. Saldo R22 dikonfirmasi melalui hitung fisik; detail format CSV dan aturan replay ada di runbook R22.
 
-### Drawing Database v1
+### Drawing Control v1
 
 Aplikasi kelima pada `/drawings`:
 
-- Drawing Library, Create Drawing, dan Upload Old Drawing (Legacy Ready).
+- Drawing Library, Buat drawing, dan Unggah Legacy Ready.
 - Check dan approval L1/Final dengan stamp di halaman 1.
 - Revisi baru tanpa mematikan Final Drawing yang berlaku.
 - Drawing Request, Tugas saya, notifikasi in-app, dan ringkasan.
@@ -305,7 +305,7 @@ Aplikasi kelima pada `/drawings`:
 
 Role Viewer, Drafter, Draft Leader, Approver L1, Head, dan Admin diberikan lewat **Kelola akses**. Pembuat drawing tidak dapat memutus Check/Approval atas drawing sendiri.
 
-Persyaratan ada di [PRD Drawing Database](docs/DRAWING-DATABASE-PRD.md), kontrak di [API](docs/API.md#drawing-database-v1), operasi di [OPERATIONS](docs/OPERATIONS.md#drawing-database-instalasi-upgrade-dan-operasi), dan rilis di [runbook](docs/deployment/DRAWING-DATABASE-RELEASE.md).
+Persyaratan ada di [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md), kontrak di [API](docs/API.md#drawing-control-v1), operasi di [OPERATIONS](docs/OPERATIONS.md#drawing-database-instalasi-upgrade-dan-operasi), dan rilis di [runbook](docs/deployment/DRAWING-DATABASE-RELEASE.md).
 
 Perintah operator:
 
@@ -320,19 +320,19 @@ Impor arsip massal (`drawings:import-legacy`) membaca `manifest.csv`, `conversio
 
 ## Dokumentasi
 
-| Dokumen                                              | Isi                                                         |
-| ---------------------------------------------------- | ----------------------------------------------------------- |
-| [PRD v2](docs/PRD-v2.md)                             | Tujuan platform, akun dan akses, Bag Filter, dan arsitektur |
-| [PRD Consumable Room](docs/CONSUMABLE-ROOM-PRD.md)   | Persyaratan Consumable Room R22                             |
-| [PRD Drawing Database](docs/DRAWING-DATABASE-PRD.md) | Persyaratan Drawing Database                                |
-| [Kontrak API](docs/API.md)                           | Endpoint dan bentuk data tiap aplikasi                      |
-| [Tema UI](docs/UI-THEME.md)                          | Shell, komponen, peta bag, dan aturan kontras               |
-| [Panduan operasional](docs/OPERATIONS.md)            | Topologi, health, backup, restore, dan prosedur upgrade     |
-| [Runbook deployment](docs/deployment/)               | VPS, migrasi database, R22, dan rilis Drawing Database      |
-| [Rencana implementasi](docs/IMPLEMENTATION-PLAN.md)  | Struktur dan keputusan implementasi                         |
-| [Audit](docs/AUDIT.md)                               | Audit baseline dan penanganannya di v2                      |
-| [Hasil validasi](docs/VALIDATION.md)                 | Pemeriksaan aktual per rilis                                |
-| [Panduan agen](AGENTS.md)                            | Aturan kerja untuk agen AI di repositori ini                |
+| Dokumen                                             | Isi                                                         |
+| --------------------------------------------------- | ----------------------------------------------------------- |
+| [PRD v2](docs/PRD-v2.md)                            | Tujuan platform, akun dan akses, Bag Filter, dan arsitektur |
+| [PRD Consumable Room](docs/CONSUMABLE-ROOM-PRD.md)  | Persyaratan Consumable Room R22                             |
+| [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md) | Persyaratan Drawing Control                                 |
+| [Kontrak API](docs/API.md)                          | Endpoint dan bentuk data tiap aplikasi                      |
+| [Tema UI](docs/UI-THEME.md)                         | Shell, komponen, peta bag, dan aturan kontras               |
+| [Panduan operasional](docs/OPERATIONS.md)           | Topologi, health, backup, restore, dan prosedur upgrade     |
+| [Runbook deployment](docs/deployment/)              | VPS, migrasi database, R22, dan rilis Drawing Control       |
+| [Rencana implementasi](docs/IMPLEMENTATION-PLAN.md) | Struktur dan keputusan implementasi                         |
+| [Audit](docs/AUDIT.md)                              | Audit baseline dan penanganannya di v2                      |
+| [Hasil validasi](docs/VALIDATION.md)                | Pemeriksaan aktual per rilis                                |
+| [Panduan agen](AGENTS.md)                           | Aturan kerja untuk agen AI di repositori ini                |
 
 ## Keamanan dan data
 

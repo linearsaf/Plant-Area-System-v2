@@ -119,7 +119,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
       ? selected.status === 'obsolete'
         ? 'Obsolete'
         : selected.status === 'cancelled'
-          ? 'Cancelled'
+          ? 'Dibatalkan'
           : 'Belum final'
       : drawing.voided
         ? 'Dibatalkan'
@@ -365,7 +365,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
                   </div>
                   <small className="muted">
                     {r.completedAt
-                      ? `Completed ${formatWib(r.completedAt)}`
+                      ? `Selesai ${formatWib(r.completedAt)}`
                       : `Dibuat ${formatWib(r.createdAt)}`}{' '}
                     · {r.pageCount ? `${r.pageCount} halaman` : 'Belum ada file'}
                   </small>
