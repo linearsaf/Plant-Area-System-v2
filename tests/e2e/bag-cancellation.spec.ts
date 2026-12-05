@@ -175,7 +175,13 @@ test('admin cancellation preserves draft, retries a lost response once, refreshe
   await expect(timeline).toContainText('Dibatalkan');
   await expect(timeline.getByText('Terpasang sekarang', { exact: true })).toHaveCount(1);
   await page.goto('/bag-filter/audit');
-  await expect(page.getByRole('cell', { name: /Pembatalan record/ })).toContainText('Salah equipment');
+  // The audit log may already hold other cancellations; look for this one by its reason.
+  await expect(
+    page
+      .getByRole('cell', { name: /Pembatalan record/ })
+      .filter({ hasText: 'Salah equipment' })
+      .first(),
+  ).toBeVisible();
 });
 
 test('direct cancellation API enforces roles, scope, origin, spoofed identity and revoked grant', async ({
