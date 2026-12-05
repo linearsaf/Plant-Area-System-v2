@@ -126,7 +126,7 @@ test('dashboard and activity use current installations and exact equipment scope
   assert.equal(viewerSummary.metrics[0].key, 'older1260');
   assert.equal(viewerSummary.metrics[1].key, 'neverInstalled');
   assert.equal(viewerSummary.activity.weeks.length, 12);
-  assert.equal(viewerSummary.activity.unitSingular, 'batch');
+  assert.equal(viewerSummary.activity.unitSingular, 'catatan');
   assert.ok(viewerSummary.recent.length <= 5);
   assert.ok(viewerSummary.recent.every((r) => r.title === 'Penggantian L61-BF1'));
   assert.ok(viewerSummary.recent.every((r) => r.unit === 'bag'));
