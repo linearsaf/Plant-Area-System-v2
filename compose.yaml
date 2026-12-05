@@ -9,7 +9,6 @@ x-runtime: &runtime
     SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
     YOLO_ADMIN_EMAILS: ${YOLO_ADMIN_EMAILS:-}
     ALLOW_PORTAL_ADMIN_APP_STATUS: ${ALLOW_PORTAL_ADMIN_APP_STATUS:-no}
-    SHADER_ART: ${SHADER_ART:-off}
     NODE_ENV: production
   healthcheck:
     test:

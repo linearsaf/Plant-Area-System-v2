@@ -217,9 +217,9 @@ export async function drawingsPortalSummary(
       unit: 'drawing',
       caption: c.final
         ? c.inProgress
-          ? `${c.inProgress.toLocaleString('id-ID')} drawing lain sedang diproses.`
-          : 'Semua drawing aktif sudah terbit.'
-        : 'Belum ada Final Drawing.',
+          ? `${c.inProgress.toLocaleString('id-ID')} drawing lain sedang diproses`
+          : 'Semua drawing aktif sudah terbit'
+        : 'Belum ada Final Drawing',
       href: '/drawings/library',
     },
     metrics: metrics.slice(0, 2),

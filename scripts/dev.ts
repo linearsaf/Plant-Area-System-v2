@@ -128,10 +128,6 @@ async function extendEnvironment() {
     stack += (stack.endsWith('\n') ? '' : '\n') + `ALLOW_PORTAL_ADMIN_APP_STATUS=no\n`;
     stackChanged = true;
   }
-  if (!has(stack, 'SHADER_ART')) {
-    stack += (stack.endsWith('\n') ? '' : '\n') + `SHADER_ART=on\n`;
-    stackChanged = true;
-  }
   if (stackChanged) await writeFile(stackPath, stack, { mode: 0o600 });
   if (!(await exists(hostPath))) return;
   const values: Record<string, string> = Object.fromEntries(
@@ -209,7 +205,6 @@ async function setup() {
       BOOTSTRAP_PASSWORD: randomBytes(24).toString('hex'),
       YOLO_ADMIN_EMAILS: 'developer@example.test',
       ALLOW_PORTAL_ADMIN_APP_STATUS: 'no',
-      SHADER_ART: 'on',
     };
     for (const key of secrets) values[key] = randomBytes(32).toString('hex');
     await writeFile(`${directory}/stack.env`, render(values), { flag: 'wx', mode: 0o600 });

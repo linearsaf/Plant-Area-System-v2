@@ -84,11 +84,11 @@
   "heading": {
     "component": "Heading (packages/ui) dengan slot kanan",
     "eyebrow": {
-      "text": "TQ-CMMS / PORTAL",
-      "style": "sama persis dengan eyebrow Bag Filter ('EQUIPMENT PROCESS / BAG FILTER')",
+      "text": "TQ-CMMS / Portal",
+      "style": "sentence case, sama dengan Bag Filter ('Equipment process / Bag Filter')",
     },
-    "title": "{Selamat pagi|siang|sore|malam}, {nama depan}.",
-    "description": "Ringkasan pekerjaan dan perhatian di area Anda.",
+    "title": "Ringkasan pekerjaan",
+    "description": "Catatan kerja, hal yang perlu ditindak dan aktivitas terbaru di area Anda",
     "rightSlot": {
       "content": "Senin, 9 Nov 2026 · WIB",
       "position": "kanan atas, sejajar eyebrow — posisi yang sama dengan 'Data aktual' di Bag Filter",
@@ -101,7 +101,7 @@
   "hero": {
     "component": "section.panel.hero-chart-card > .chart-panel + .kpi-rail (class Bag Filter, shadow --shadow-panel dari chart ke rail)",
     "chartPanel": {
-      "eyebrow": "CATATAN PEKERJAAN",
+      "eyebrow": "Catatan pekerjaan",
       "display": { "class": "display-xl", "value": "total catatan 12 minggu", "unitSmall": "catatan" },
       "subtitle": "12 minggu terakhir · Senin–Minggu (WIB)",
       "definitionTooltip": "Satu catatan = satu batch penggantian Bag Filter atau satu dokumen Consumable Room yang final. Batch yang dibatalkan tidak dihitung.",
@@ -222,9 +222,9 @@
   // ───────────────────────── RAIL ─────────────────────────
   "rail": {
     "quickActions": {
-      "component": "section.feature-widget (class Bag Filter) + .feature-contours statis",
-      "eyebrow": "AKSI CEPAT",
-      "rows": "maksimal 3 aksi dari summary.action, urut appCatalog; tiap baris: ikon 20px + label (--type-headline, --weight-semibold) + nama aplikasi (--type-caption) + panah; tinggi ≥ 48px; pemisah 1px color-mix(ink 12%)",
+      "component": "section.feature-widget (class Bag Filter, lime rata 400→500 tanpa bayangan berwarna) + .feature-contours statis",
+      "eyebrow": "Aksi cepat",
+      "rows": "maksimal 3 aksi dari summary.action, urut appCatalog; tiap baris: ikon 20px + label (--type-headline, --weight-medium) + nama aplikasi (--type-caption) + panah; tinggi ≥ 48px; pemisah 1px color-mix(ink 12%)",
       "textColor": "--gray-950 di kedua tema",
       "forbidden": ["tilt/perspective", "tagline", "angka besar", "lebih dari 3 baris"],
       "press": "baris memakai highlight background color-mix(ink 8%) saat :active, tanpa scale",

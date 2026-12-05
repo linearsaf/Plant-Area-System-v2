@@ -233,7 +233,7 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
           {actions.length > 0 && (
             <section className="feature-widget drawings-quick-actions">
               <div className="feature-contours" aria-hidden="true" />
-              <p className="eyebrow">AKSI CEPAT</p>
+              <p className="eyebrow">Aksi cepat</p>
               <div className="drawings-quick-list">
                 {actions.map((item) => (
                   <a key={item.href} className="drawings-quick-row" href={item.href}>

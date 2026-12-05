@@ -1501,8 +1501,7 @@
   .feature-widget.drawings-quick-actions .eyebrow {
     margin: 0;
     color: var(--gray-950);
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.05em;
+    font-weight: var(--weight-medium);
   }
   .drawings-quick-list {
     display: flex;

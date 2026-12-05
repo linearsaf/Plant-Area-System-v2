@@ -155,6 +155,10 @@
     gap: var(--space-4);
     min-width: 0;
   }
+  /* The grid gap alone sets the card rhythm; drop the generic .panel + .panel margin. */
+  .dashboard-main > .panel {
+    margin: 0;
+  }
   .hero-chart-card {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 240px;
@@ -343,12 +347,13 @@
     width: 14px;
     height: 14px;
   }
+  /* Metrics sit together from the top instead of spreading over the rail's full height. */
   .kpi-rail {
     padding: var(--space-6);
     display: flex;
     flex-direction: column;
-    justify-content: space-around;
-    gap: var(--space-10);
+    justify-content: flex-start;
+    gap: var(--space-6);
     background: var(--surfaceMuted);
   }
   .metric-block > span {
@@ -541,14 +546,9 @@
     position: relative;
     overflow: hidden;
     padding: var(--space-6);
-    background: radial-gradient(
-      ellipse at top left,
-      var(--primary-400),
-      var(--primary-500) 55%,
-      var(--primary-600)
-    );
+    background: linear-gradient(180deg, var(--primary-400), var(--primary-500));
     color: var(--gray-950);
-    box-shadow: 0 14px 28px -16px color-mix(in srgb, var(--primary-700) 55%, transparent);
+    /* Eases the Bag Filter priority card back after its pointer tilt. */
     transition: transform var(--duration-base) var(--ease-standard);
   }
   .feature-widget .eyebrow {
@@ -583,7 +583,7 @@
     background: repeating-radial-gradient(
       ellipse at 70% 35%,
       transparent 0 24px,
-      rgba(255, 255, 255, 0.12) 25px 26px,
+      rgba(255, 255, 255, 0.08) 25px 26px,
       transparent 27px 40px
     );
     transform: rotate(-25deg);
@@ -701,14 +701,13 @@
       padding: var(--space-5);
     }
     .kpi-rail {
-      flex-direction: row;
-      gap: var(--space-6);
-      justify-content: flex-start;
-      overflow: auto;
-      padding: var(--space-5);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-3);
+      padding: var(--space-4) var(--space-5);
     }
     .metric-block {
-      min-width: 140px;
+      min-width: 0;
     }
     .metric-block > strong {
       font-size: var(--type-large);
@@ -728,6 +727,14 @@
     .dashboard-rail {
       grid-template-columns: 1fr;
     }
+    /* Phone, every summary page: the lime action card comes right under the heading. */
+    .dashboard-grid > .dashboard-main,
+    .dashboard-grid > .dashboard-rail {
+      display: contents;
+    }
+    .dashboard-grid > .dashboard-rail > .feature-widget {
+      order: -1;
+    }
     .progress-list {
       grid-template-columns: 1fr;
     }
@@ -738,61 +745,27 @@
       grid-column: 1;
     }
   }
+  @media (max-width: 479px) {
+    .kpi-rail .metric-block > strong {
+      font-size: var(--type-title);
+      line-height: var(--leading-title);
+    }
+    /* Portal stacks its rail vertically, so its figures keep full size. */
+    .portal-hub .kpi-rail .metric-block > strong {
+      font-size: var(--type-large);
+      line-height: var(--leading-large);
+    }
+  }
   @media (min-width: 640px) and (max-width: 767px) {
     .two-columns {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
-  /* WebGL field (ShaderArt): the canvas fills its box and stays under the box's own content. */
-  .shader-art {
-    position: relative;
-    contain: paint;
-    isolation: isolate;
-  }
-  .shader-art > canvas {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    display: block;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-  }
-  .shader-art > canvas[hidden] {
-    display: none;
-  }
   .portal-hub {
     display: grid;
     gap: var(--space-4);
     min-width: 0;
-  }
-  /* Summary pages (Shell backdrop, SHADER_ART=on): the field spans the whole canvas column (the
-     shell, under the opaque sidebar, so wide screens past the workspace's max width are covered
-     too), fills the top half of the screen, scrolls away with the page and fades out before the
-     cards take over. */
-  .shell:has(.shell-backdrop) {
-    position: relative;
-    isolation: isolate;
-  }
-  /* The mobile topbar is already sticky above the content; the desktop one needs a layer. */
-  @media (min-width: 768px) {
-    .shell:has(.shell-backdrop) .topbar {
-      position: relative;
-      z-index: 1;
-    }
-  }
-  .shell-backdrop {
-    position: absolute;
-    z-index: -1;
-    inset: 0 0 auto;
-    height: 50vh;
-    height: 50svh;
-    pointer-events: none;
-    mask-image: linear-gradient(#000 45%, transparent);
-  }
-  .shell-backdrop > .shader-art {
-    height: 100%;
   }
   .portal-hub .heading {
     margin-bottom: 0;
@@ -1093,8 +1066,7 @@
   .portal-quick-actions .eyebrow {
     margin: 0;
     color: var(--gray-950);
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.05em;
+    font-weight: var(--weight-medium);
   }
   .portal-action-list {
     display: flex;
@@ -1139,7 +1111,7 @@
   .portal-action-label {
     font-size: var(--type-headline);
     line-height: var(--leading-headline);
-    font-weight: var(--weight-semibold);
+    font-weight: var(--weight-medium);
     color: var(--gray-950);
   }
   .portal-action-app {
@@ -1253,9 +1225,10 @@
 
   .portal-feed-filters {
     display: flex;
-    flex-wrap: wrap;
     gap: var(--space-2);
     margin-bottom: var(--space-3);
+    overflow-x: auto;
+    scrollbar-width: thin;
   }
   .portal-filter-chip {
     min-height: 32px;
@@ -1267,6 +1240,8 @@
     font-size: var(--type-caption);
     font-weight: var(--weight-medium);
     cursor: pointer;
+    flex: none;
+    white-space: nowrap;
   }
   /* Compact on desktop; touch gets the 44 px target used across the platform. */
   @media (pointer: coarse) {
@@ -1296,14 +1271,35 @@
     white-space: nowrap;
   }
 
-  @media (max-width: 1365px) {
+  .portal-hub .hero-chart-card .bar-chart {
+    container-type: inline-size;
+  }
+  @container (max-width: 720px) {
     .portal-hub .hero-chart-card .bar-slots > .bar-slot:nth-last-child(even) > small {
       visibility: hidden;
+    }
+  }
+  /* Two columns below 1536 px: an odd last card spans the row instead of leaving a hole. */
+  @media (min-width: 768px) and (max-width: 1535px) {
+    .portal-app-grid.cols-3 > :last-child:nth-child(odd),
+    .portal-planned-grid.cols-3 > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
     }
   }
   @media (max-width: 767px) {
     .portal-hub .hero-chart-card .bar-slots > .bar-slot:nth-child(-n + 4) {
       display: none;
+    }
+    .portal-hub .portal-planned {
+      order: 1;
+    }
+    .portal-hub .kpi-rail {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+    }
+    .portal-hub .kpi-rail .metric-block {
+      min-width: 0;
     }
     .portal-app-card {
       padding: var(--space-5);
@@ -1352,6 +1348,11 @@
     color: var(--info-text);
     font-size: var(--type-footnote);
     line-height: var(--leading-footnote);
+  }
+  @media (max-width: 767px) {
+    .unrecorded-banner {
+      margin-bottom: var(--space-3);
+    }
   }
   .unrecorded-banner > svg {
     width: 16px;

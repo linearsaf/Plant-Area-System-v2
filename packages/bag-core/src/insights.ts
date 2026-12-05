@@ -272,7 +272,7 @@ export async function portalSummary(actor: Identity, now = Date.now()): Promise<
       total,
       unit: 'posisi',
       caption:
-        total > 0 ? `${pct} posisi mempunyai catatan pemasangan aktif.` : 'Belum ada posisi bag tercatat.',
+        total > 0 ? `${pct} posisi mempunyai catatan pemasangan aktif` : 'Belum ada posisi bag tercatat',
       href: '/bag-filter',
     },
     metrics: [

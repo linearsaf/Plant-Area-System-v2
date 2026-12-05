@@ -104,7 +104,7 @@ test('active ages, compact detail workspace, inset selection and one recording a
   await expect(kpi).toContainText('Belum ada pemasangan tercatat');
   const annual = page.getByRole('main').locator('[data-kpi="replacements"]');
   const year = new Date(Date.now() + 7 * 3600000).getUTCFullYear();
-  await expect(annual).toContainText(`PENGGANTIAN BAG ${year}`);
+  await expect(annual).toContainText(`Penggantian bag ${year}`);
   await expect(annual.locator('[data-replacement-total]')).toHaveText('0 bag');
   await expect(annual.locator('[data-previous-replacements]')).toContainText(`${year - 1}: 0 bag`);
   await expect(page.getByRole('button', { name: 'Catat penggantian', exact: true })).toHaveCount(0);
@@ -1008,7 +1008,7 @@ test('summary shows operational metrics, priority, WO status and a keyboard map 
   // Prioritas memakai urutan yang sama dengan Beban umur kritis (porsi kritis tertinggi).
   const priority = page.locator('.priority-widget');
   await expect(priority).toContainText('L62-BF1');
-  await expect(priority.locator('.priority-pill')).toHaveText('PRIORITAS TERTINGGI');
+  await expect(priority.locator('.priority-pill')).toHaveText('Prioritas tertinggi');
   await expect(priority.getByRole('link', { name: 'Buka peta' })).toHaveAttribute('href', /age=1260/);
   await expect(page.getByRole('button', { name: 'Equipment berikutnya' })).toHaveCount(0);
   const rows = page.locator('.activity-row');

@@ -64,7 +64,7 @@ export function PortalAppCard({
   const progressRatio = total > 0 ? Math.min(1, Math.max(0, value / total)) : 0;
   const caption =
     headline?.caption ??
-    (total === 0 ? `Belum ada ${app.name} tercatat.` : `${value} ${headline?.unit ?? ''}`);
+    (total === 0 ? `Belum ada ${app.name} tercatat` : `${value} ${headline?.unit ?? ''}`);
 
   return (
     <section
@@ -183,7 +183,8 @@ export function PortalActivityChart({
   states: Record<string, AppSummaryState>;
 }) {
   const weeks = useMemo(() => wibWeekStarts(Date.now(), 12), []);
-  const [activeSlot, setActiveSlot] = useState<number>(11); // Default to current week (last slot)
+  // null until the user picks a week; until then the latest week with records is shown.
+  const [pickedSlot, setActiveSlot] = useState<number | null>(null);
 
   // Determine series config per app
   const seriesConfig = useMemo(() => {
@@ -243,6 +244,8 @@ export function PortalActivityChart({
   const maxVal = Math.max(...slots.map((s) => s.total), 1);
   const { maximum: max, ticks } = countScale(maxVal);
 
+  const latestWithData = slots.map((s) => s.total > 0).lastIndexOf(true);
+  const activeSlot = pickedSlot ?? (latestWithData >= 0 ? latestWithData : slots.length - 1);
   const activeSlotData = slots[activeSlot] ?? slots[slots.length - 1];
 
   const currentWeekTotal = slots[11]?.total ?? 0;
@@ -255,7 +258,7 @@ export function PortalActivityChart({
     <div className="chart-panel">
       <div className="section-head">
         <div>
-          <p className="eyebrow">CATATAN PEKERJAAN</p>
+          <p className="eyebrow">Catatan pekerjaan</p>
           <strong
             className="display-xl"
             title="Satu catatan = satu batch penggantian Bag Filter atau satu dokumen Consumable Room yang final. Batch yang dibatalkan tidak dihitung."
@@ -306,16 +309,18 @@ export function PortalActivityChart({
                 onKeyDown={(e) => {
                   if (e.key === 'ArrowLeft') {
                     e.preventDefault();
-                    setActiveSlot((prev) => Math.max(0, prev - 1));
+                    setActiveSlot(Math.max(0, activeSlot - 1));
                   } else if (e.key === 'ArrowRight') {
                     e.preventDefault();
-                    setActiveSlot((prev) => Math.min(slots.length - 1, prev + 1));
+                    setActiveSlot(Math.min(slots.length - 1, activeSlot + 1));
                   }
                 }}
               >
                 <span className="bar-stack">
                   {slot.total > 0 ? (
-                    slot.segments.map((seg) => (
+                    slot.segments
+                      .filter((seg) => seg.count > 0)
+                      .map((seg) => (
                       <i
                         key={seg.appId}
                         className={isActive ? 'hatched' : ''}
@@ -505,15 +510,13 @@ export function PortalKpiRail({
           const smallText =
             grp.items.length > 1 ? `di ${grp.items.length} equipment · ${grp.appName}` : grp.appName;
           return (
-            <article className="metric-block" key={grp.key}>
-              <a href={grp.primaryHref} className="metric-block-link">
-                <span>{grp.label}</span>
-                <strong className={grp.totalValue > 0 ? 'negative-text' : ''}>
-                  <AnimatedNumber value={grp.totalValue} />
-                </strong>
-                <small>{smallText}</small>
-              </a>
-            </article>
+            <a key={grp.key} href={grp.primaryHref} className="metric-block metric-block-link">
+              <span>{grp.label}</span>
+              <strong className={grp.totalValue > 0 ? 'negative-text' : ''}>
+                <AnimatedNumber value={grp.totalValue} />
+              </strong>
+              <small>{smallText}</small>
+            </a>
           );
         })
       )}
@@ -542,7 +545,7 @@ export function PortalKpiRail({
                 if (appItems.length === 0) return null;
                 return (
                   <div key={app.id} className="portal-attention-overlay-group">
-                    <p className="eyebrow">{app.name.toUpperCase()}</p>
+                    <p className="eyebrow">{app.name}</p>
                     <ul className="portal-attention-overlay-list">
                       {appItems.map((item) => (
                         <li key={item.key}>
@@ -606,7 +609,7 @@ export function PortalQuickActions({
     if (anyLoading && canHaveActions) {
       return (
         <section className="feature-widget portal-quick-actions" aria-label="Aksi cepat">
-          <p className="eyebrow">AKSI CEPAT</p>
+          <p className="eyebrow">Aksi cepat</p>
           <div className="feature-contours" aria-hidden="true" />
           <div className="portal-action-list" role="status" aria-label="Memuat aksi cepat">
             <div className="portal-action-row" style={{ opacity: 0.6 }}>
@@ -624,7 +627,7 @@ export function PortalQuickActions({
 
   return (
     <section className="feature-widget portal-quick-actions" aria-label="Aksi cepat">
-      <p className="eyebrow">AKSI CEPAT</p>
+      <p className="eyebrow">Aksi cepat</p>
       <div className="feature-contours" aria-hidden="true" />
       <div className="portal-action-list">
         {actions.map((act) => (
@@ -766,15 +769,7 @@ export function PortalActivityFeed({
   );
 }
 
-export function PortalHub({
-  identity,
-  greeting,
-  dateLabel,
-}: {
-  identity: Identity;
-  greeting: string;
-  dateLabel: string;
-}) {
+export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLabel: string }) {
   const [fixture, setFixture] = useState<PortalTestFixture | null>(null);
   const [states, setStates] = useState<Record<string, AppSummaryState>>({});
   const controllersRef = useRef<Record<string, AbortController>>({});
@@ -880,9 +875,9 @@ export function PortalHub({
     <div className="portal-hub">
       <div className="heading portal-heading">
         <div>
-          <p className="eyebrow">TQ-CMMS / PORTAL</p>
-          <h1>{greeting}</h1>
-          <p className="muted">Ringkasan pekerjaan dan perhatian di area Anda.</p>
+          <p className="eyebrow">TQ-CMMS / Portal</p>
+          <h1>Ringkasan pekerjaan</h1>
+          <p className="muted">Catatan kerja, hal yang perlu ditindak dan aktivitas terbaru di area Anda</p>
         </div>
         <time className="portal-date-slot">{dateLabel}</time>
       </div>

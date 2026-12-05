@@ -178,7 +178,7 @@ export function AdminConsole({
   return (
     <div className="admin-console">
       <Heading
-        eyebrow="ADMINISTRASI"
+        eyebrow="Administrasi"
         title="Pengguna & hak akses"
         description="Kelola akun, peran aplikasi, dan status akses operasional."
       >

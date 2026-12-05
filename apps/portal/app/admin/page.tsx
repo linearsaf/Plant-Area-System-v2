@@ -19,7 +19,7 @@ export default async function Admin() {
       ) : (
         <>
           <Heading
-            eyebrow="ADMINISTRASI"
+            eyebrow="Administrasi"
             title="Pengguna & hak akses"
             description="Kelola akun, peran aplikasi, dan status akses operasional."
           />

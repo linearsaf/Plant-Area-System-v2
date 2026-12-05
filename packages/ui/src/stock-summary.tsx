@@ -338,7 +338,7 @@ export function StockSummary({ identity }: { identity?: Identity }) {
         <aside className="dashboard-rail stock-rail" aria-label="Aksi dan aktivitas material">
           <section className="feature-widget stock-action-card stock-quick-actions">
             <div className="feature-contours" aria-hidden="true" />
-            <p className="eyebrow">AKSI CEPAT</p>
+            <p className="eyebrow">Aksi cepat</p>
             <div className="stock-quick-list">
               {quickActions.map((item, idx) => (
                 <a

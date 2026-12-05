@@ -8,7 +8,7 @@ export default async function Audit() {
   return (
     <Shell identity={identity} active="bag-filter" activePath="/bag-filter/audit">
       <Heading
-        eyebrow="BAG FILTER / AUDIT"
+        eyebrow="Bag Filter / Audit"
         title="Jejak pencatatan"
         description="Aktivitas penggantian sesuai cakupan equipment Anda."
       />

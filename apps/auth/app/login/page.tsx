@@ -15,7 +15,7 @@ export default async function Login({
           <BrandLogo />
         </a>
         <div>
-          <p className="eyebrow">MAINTENANCE · CONNECTED</p>
+          <p className="eyebrow">Maintenance · Connected</p>
           <h1>
             Satu akses.
             <br />
@@ -24,7 +24,7 @@ export default async function Login({
           <p>Masuk ke portal untuk membuka aplikasi maintenance sesuai tanggung jawab Anda.</p>
           <div className="auth-lines" aria-hidden="true" />
         </div>
-        <small>TQ-CMMS / TUBAN OPERATIONS</small>
+        <small>TQ-CMMS / Tuban operations</small>
       </aside>
       <section className="auth-form">
         <div className="auth-form-header">
@@ -33,7 +33,7 @@ export default async function Login({
           </a>
           <ThemeToggle />
         </div>
-        <p className="eyebrow">SELAMAT DATANG</p>
+        <p className="eyebrow">Selamat datang</p>
         <h2>Masuk ke portal</h2>
         <p className="muted">Gunakan akun yang diberikan oleh admin.</p>
         {query.changed === '1' && (

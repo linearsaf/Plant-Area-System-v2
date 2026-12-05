@@ -176,7 +176,7 @@ function EquipmentCards({ codes, data }: { codes: EquipmentCode[]; data: Data | 
               <a key={e.code} href={mapHref(e.code)} className="equipment-card">
                 <div className="card-top">
                   <div>
-                    <p className="eyebrow">BAG FILTER</p>
+                    <p className="eyebrow">Bag Filter</p>
                     <h2>{e.code}</h2>
                   </div>
                   <span>↗</span>
@@ -270,7 +270,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
   }, [year, revision]);
   const heading = (
     <Heading
-      eyebrow="EQUIPMENT PROCESS / BAG FILTER"
+      eyebrow="Equipment process / Bag Filter"
       title="Bag Filter"
       description="Pantau umur bag dan telusuri penggantian di setiap koordinat."
     >
@@ -361,7 +361,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
             <div className="chart-panel">
               <div className="section-head">
                 <div>
-                  <p className="eyebrow">PEMASANGAN BAG</p>
+                  <p className="eyebrow">Pemasangan bag</p>
                   <strong className="display-xl">
                     <AnimatedNumber value={data.periodTotal} />
                     <small> bag</small>
@@ -757,7 +757,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
             <p className="eyebrow">
               <span className="priority-pill">
                 <i aria-hidden="true" />
-                PRIORITAS TERTINGGI
+                Prioritas tertinggi
               </span>
             </p>
             <div className="feature-contours" aria-hidden="true" />

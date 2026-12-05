@@ -13,7 +13,7 @@ export default async function ChangePassword() {
         <BrandLogo />
       </a>
       <section className="panel">
-        <p className="eyebrow">KEAMANAN AKUN</p>
+        <p className="eyebrow">Keamanan akun</p>
         <h1>{identity.mustChangePassword ? 'Buat password Anda' : 'Ganti password'}</h1>
         <p>
           {identity.mustChangePassword
