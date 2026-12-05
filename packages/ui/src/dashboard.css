@@ -762,55 +762,10 @@
     }
   }
 
-  /* WebGL field (ShaderArt): the canvas fills its box and stays under the box's own content. */
-  .shader-art {
-    position: relative;
-    contain: paint;
-    isolation: isolate;
-  }
-  .shader-art > canvas {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    display: block;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-  }
-  .shader-art > canvas[hidden] {
-    display: none;
-  }
   .portal-hub {
     display: grid;
     gap: var(--space-4);
     min-width: 0;
-  }
-  /* Summary pages (Shell backdrop, SHADER_ART=on): the field spans the whole canvas column (the
-     shell, under the opaque sidebar, so wide screens past the workspace's max width are covered
-     too), fills the top half of the screen, scrolls away with the page and fades out before the
-     cards take over. */
-  .shell:has(.shell-backdrop) {
-    position: relative;
-    isolation: isolate;
-  }
-  /* The mobile topbar is already sticky above the content; the desktop one needs a layer. */
-  @media (min-width: 768px) {
-    .shell:has(.shell-backdrop) .topbar {
-      position: relative;
-      z-index: 1;
-    }
-  }
-  .shell-backdrop {
-    position: absolute;
-    z-index: -1;
-    inset: 0 0 auto;
-    height: 50vh;
-    height: 50svh;
-    pointer-events: none;
-    mask-image: linear-gradient(#000 45%, transparent);
-  }
-  .shell-backdrop > .shader-art {
-    height: 100%;
   }
   .portal-hub .heading {
     margin-bottom: 0;
