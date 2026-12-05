@@ -580,7 +580,7 @@ export default function BagMonitor({
         <strong>{eq.code}</strong>
       </nav>
       <Heading
-        eyebrow="EQUIPMENT PROCESS / BAG FILTER"
+        eyebrow="Equipment process / Bag Filter"
         title={eq.code}
         description="Peta umur bag cloth, penggantian, dan riwayat per posisi."
       >
@@ -626,7 +626,7 @@ export default function BagMonitor({
       <Toast message={notice} onDismiss={() => setNotice('')} />
       <div className="stats equipment-stats">
         <article className="stat" data-kpi="capacity">
-          <span>KOMPARTEMEN</span>
+          <span>Kompartemen</span>
           <strong>{eq.compartments}</strong>
           <small className="equipment-stat-meta">
             <span>
@@ -638,7 +638,7 @@ export default function BagMonitor({
           </small>
         </article>
         <article className="stat" data-kpi="active-age">
-          <span>UMUR BAG AKTIF</span>
+          <span>Umur bag aktif</span>
           <strong data-age-range>
             {ages.min === null || ages.max === null ? (
               '—'
@@ -657,7 +657,7 @@ export default function BagMonitor({
           </small>
         </article>
         <article className="stat" data-kpi="replacements">
-          <span>PENGGANTIAN BAG {data.yearlyReplacements.year}</span>
+          <span>Penggantian bag {data.yearlyReplacements.year}</span>
           <strong data-replacement-total>
             {data.yearlyReplacements.total.toLocaleString('id-ID')} <small>bag</small>
           </strong>
@@ -679,7 +679,7 @@ export default function BagMonitor({
         <style>{overviewFilterRules}</style>
         <div className="section-head">
           <div>
-            <p className="eyebrow">{eq.code} / SELURUH EQUIPMENT</p>
+            <p className="eyebrow">{eq.code} / Seluruh equipment</p>
             <h2>Peta kompartemen</h2>
           </div>
           <span className="badge">{eq.compartments} comp.</span>
@@ -752,7 +752,7 @@ export default function BagMonitor({
           <section className="panel" id="bag-detail">
             <div className="section-head">
               <div>
-                <p className="eyebrow">PETA BAG CLOTH</p>
+                <p className="eyebrow">Peta bag cloth</p>
                 <h2>Detail Comp. {currentComp}</h2>
               </div>
               <span className="badge">{side}</span>
@@ -993,7 +993,7 @@ export default function BagMonitor({
                     {displayError}
                   </p>
                 )}
-                <p className="eyebrow">PENCATATAN PENGGANTIAN</p>
+                <p className="eyebrow">Pencatatan penggantian</p>
                 <h2>{writable ? `${selected.length} posisi dipilih` : 'Akses baca'}</h2>
                 {writable ? (
                   <>
@@ -1139,14 +1139,14 @@ export default function BagMonitor({
               </div>
             </Overlay>
             <section className="panel" id="position-history">
-              <p className="eyebrow">RIWAYAT KOORDINAT</p>
+              <p className="eyebrow">Riwayat koordinat</p>
               <h2>{focused ? `Comp. ${positionLabel(focused, eq)}` : 'Pilih satu posisi'}</h2>
               {coordinateHistory}
             </section>
             <section className="panel" id="work-history">
               <div className="section-head">
                 <div>
-                  <p className="eyebrow">RECORD PENGGANTIAN</p>
+                  <p className="eyebrow">Record penggantian</p>
                   <h2 ref={historyHeading} tabIndex={-1}>
                     Riwayat pekerjaan
                   </h2>

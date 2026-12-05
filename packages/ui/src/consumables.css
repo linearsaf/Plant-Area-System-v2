@@ -1344,8 +1344,7 @@
   .feature-widget.stock-quick-actions .eyebrow {
     margin: 0;
     color: var(--gray-950);
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.05em;
+    font-weight: var(--weight-medium);
   }
   .stock-quick-list {
     display: flex;
@@ -1712,12 +1711,6 @@
   }
   .page-content:has(.stock-table) .section-title > div {
     min-width: 0;
-  }
-  .stock-dashboard,
-  .stock-dashboard .dashboard-main,
-  .stock-dashboard .dashboard-row,
-  .stock-dashboard .stock-rail {
-    gap: var(--space-8);
   }
   .stock-summary .section-head {
     flex-wrap: wrap;

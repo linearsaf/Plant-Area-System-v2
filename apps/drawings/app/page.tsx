@@ -49,7 +49,7 @@ export default async function Page() {
   return (
     <Shell identity={identity} active="drawings" backdrop={shaderArtEnabled()}>
       <Heading
-        eyebrow="DOCUMENT CONTROL / DRAWING DATABASE"
+        eyebrow="Document control / Drawing Database"
         title="Drawing Database"
         description="Final Drawing, revisi yang sedang diproses, dan tugas yang menunggu tindakan Anda."
       />

@@ -7,7 +7,7 @@ export default async function Profile() {
   return (
     <Shell identity={identity} active="profile">
       <Heading
-        eyebrow="AKUN SAYA"
+        eyebrow="Akun saya"
         title="Profil & keamanan"
         description="Informasi profil tidak mengubah hak akses aplikasi."
       />

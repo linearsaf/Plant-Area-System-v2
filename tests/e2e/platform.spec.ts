@@ -102,7 +102,7 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
   await page.getByLabel('Email', { exact: true }).fill(process.env.BOOTSTRAP_EMAIL!);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: /Masuk/ }).click();
-  await expect(page.getByRole('heading', { name: /Selamat (pagi|siang|sore|malam)/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ringkasan pekerjaan' })).toBeVisible();
   await page.screenshot({ path: 'test-results/portal-desktop.png', fullPage: true });
   const cookies = await page.context().cookies();
   const cookie = cookies.find((c) => c.name.includes('session_token'));

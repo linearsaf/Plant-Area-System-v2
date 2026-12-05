@@ -605,7 +605,7 @@ export async function stockPortalSummary(actor: Identity, now = Date.now()): Pro
       value: available,
       total: operational,
       unit: 'material',
-      caption: operational > 0 ? `${pct}% material dikelola mempunyai stok.` : 'Belum ada material dikelola.',
+      caption: operational > 0 ? `${pct}% material dikelola mempunyai stok` : 'Belum ada material dikelola',
       href: '/consumables/stock',
     },
     metrics: [
