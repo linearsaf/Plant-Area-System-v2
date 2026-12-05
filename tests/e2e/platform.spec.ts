@@ -54,6 +54,10 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
   expect(unauth.headers().location).toContain(
     'returnTo=%2Fbag-filter%2Fequipment%2F561-bf1%3Ftab%3Dhistory%26search%3Dbag',
   );
+  // pageIdentity's redirect must not get the Auth app's basePath twice (/auth/auth/login).
+  await page.goto('/auth/change-password');
+  await expect(page).toHaveURL(`${origin}/auth/login?returnTo=%2F`);
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
   for (const internal of [
     '/auth/internal/session',
     '/auth/internal/verify',

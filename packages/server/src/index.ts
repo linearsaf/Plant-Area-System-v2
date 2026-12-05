@@ -201,9 +201,12 @@ export async function pageIdentity(returnTo: string, allowPasswordChange = false
   try {
     return await fetchIdentity((await headers()).get('cookie') || '', allowPasswordChange);
   } catch (e) {
+    // Next prefixes the calling app's basePath onto path redirects; an absolute URL is left as-is.
+    const auth = (path: string) => new URL(path, process.env.PUBLIC_ORIGIN).href;
     if (e instanceof AppError && e.status === 401)
-      redirect(`/auth/login?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`);
-    if (e instanceof AppError && e.code === 'PASSWORD_CHANGE_REQUIRED') redirect('/auth/change-password');
+      redirect(auth(`/auth/login?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`));
+    if (e instanceof AppError && e.code === 'PASSWORD_CHANGE_REQUIRED')
+      redirect(auth('/auth/change-password'));
     throw e;
   }
 }

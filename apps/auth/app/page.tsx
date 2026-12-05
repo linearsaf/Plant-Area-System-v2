@@ -1,4 +1,4 @@
 import { redirect } from 'next/navigation';
 export default function Page() {
-  redirect('/auth/login');
+  redirect('/login'); // basePath '/auth' is added by Next
 }
