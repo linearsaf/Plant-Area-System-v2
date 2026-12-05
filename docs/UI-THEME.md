@@ -47,6 +47,7 @@ Form pencatatan menampilkan kelompok kompartemen beserta jumlah bag dalam `detai
 ## Kontras dan adaptasi yang disengaja
 
 - Gray-500 di atas canvas gray-100 hanya 4,27:1. Caption pada canvas memakai gray-600/700; gray-500 digunakan pada surface putih. Dark mode memakai tingkat yang lebih terang.
+- Secondary-700 di atas `--surfaceSunken` gray-100 (baris tabel saat hover/terpilih) hanya 4,34:1. `--warningText` light memakai secondary-800 (6,2:1 di atas gray-100); dark tetap secondary-300.
 - Putih di atas danger light hanya 3,91:1; tombol danger memakai teks ink yang memenuhi kontras. Pesan error mempertahankan penanda error dan teks gelap/terang yang terbaca.
 - Gray-950 tidak mencapai 4,5:1 dekat ujung merah skala continuous. Teks sel dipilih dari luminansi aktual, memakai gray-1000 atau putih; switch terjadi ketika pasangan lain lebih terbaca, bukan batas umur 900 yang kaku. Sel tua tetap ditandai notch.
 - Ukuran sel overview menyesuaikan lebar/jumlah kompartemen pada kontainer luas. Pada kontainer di bawah 960 px, peta memakai satu kanvas scroll horizontal dengan kompartemen berukuran tetap; detail menyediakan target sentuh 44 px. Tidak menimbulkan scroll horizontal pada halaman.
