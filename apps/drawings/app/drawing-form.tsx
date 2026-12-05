@@ -299,7 +299,11 @@ export function DrawingForm({
       )}
       <div className="form-actions">
         <Button className="primary" busy={busy}>
-          {mode === 'create' ? 'Save Draft' : mode === 'legacy' ? 'Upload Old Drawing' : 'Simpan perubahan'}
+          {mode === 'create'
+            ? 'Simpan draft'
+            : mode === 'legacy'
+              ? 'Unggah Legacy Ready'
+              : 'Simpan perubahan'}
         </Button>
         <a
           className="button secondary"

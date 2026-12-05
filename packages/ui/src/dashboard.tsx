@@ -554,7 +554,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                   </div>
                   <p className="fine">
                     {n(wo.bagsWithWo)} dari {n(wo.bags)} bag dipasang dengan WO
-                    {wo.batchesWithoutWo ? ` · ${n(wo.batchesWithoutWo)} batch tanpa WO` : ''}.
+                    {wo.batchesWithoutWo ? ` · ${n(wo.batchesWithoutWo)} catatan tanpa WO` : ''}.
                   </p>
                 </>
               ) : (
@@ -578,7 +578,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                           })}
                         >
                           <span className="compartment-name">
-                            <span className="code-text">{c.equipmentCode}</span> · Comp. {c.label}
+                            <span className="code-text">{c.equipmentCode}</span> · Komp. {c.label}
                           </span>
                           <small className="compartment-meta">
                             {c.older1260 ? (
@@ -644,6 +644,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
             </section>
             <section className="panel gauge-card">
               <h2>Indeks kesehatan bag</h2>
+              <p className="fine">Persentase bag terpasang yang berumur di bawah {n(bagAgeScaleDays)} hari</p>
               <svg
                 viewBox="0 0 240 150"
                 role="img"
@@ -697,13 +698,15 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
               <strong className="display-md">{data.installed ? formatPercent(health) : '—'}</strong>
               <p className="fine">
                 {data.installed
-                  ? `${n(healthy)} dari ${n(data.installed)} bag terpasang di bawah ${n(bagAgeScaleDays)} hari`
+                  ? `${n(healthy)} dari ${n(data.installed)} bag terpasang`
                   : 'Belum ada bag terpasang.'}
               </p>
             </section>
             <section className="panel progress-card">
               <h2>Beban umur kritis</h2>
-              <p className="fine">Bag kritis dan porsinya dari bag terpasang</p>
+              <p className="fine">
+                Bag ≥ {n(bagAgeScaleDays)} hari per equipment dan porsinya dari bag terpasang
+              </p>
               <div className="age-load-legend" aria-hidden="true">
                 <span>
                   <i style={{ background: ageStops[ageStops.length - 1].color }} />≥ {n(bagAgeScaleDays)} hari
@@ -831,7 +834,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
               ) : (
                 <div className="empty">
                   <Icon name="clock" />
-                  <p>Belum ada aktivitas batch.</p>
+                  <p>Belum ada aktivitas penggantian.</p>
                 </div>
               )}
             </div>

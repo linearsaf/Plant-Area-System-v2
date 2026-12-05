@@ -28,7 +28,7 @@ import {
 const DATABASES: readonly { id: YoloDatabaseId; label: string; dbName: string; base: string }[] = [
   { id: 'auth', label: 'Auth & Portal', dbName: 'plant_auth', base: '/api/admin/yolo' },
   { id: 'consumables', label: 'Consumable Room', dbName: 'plant_consumables', base: '/consumables/api/yolo' },
-  { id: 'drawings', label: 'Drawing Database', dbName: 'plant_drawings', base: '/drawings/api/yolo' },
+  { id: 'drawings', label: 'Drawing Control', dbName: 'plant_drawings', base: '/drawings/api/yolo' },
   { id: 'bag-filter', label: 'Bag Filter', dbName: 'plant_bag_filter', base: '/bag-filter/api/yolo' },
 ];
 

@@ -60,7 +60,7 @@ export const OverviewCompartment = memo(function OverviewCompartment({
       aria-label={`Buka detail kompartemen ${display}`}
       onClick={() => actions.show(band, local)}
     >
-      <span className="overview-title-full">Comp. </span>
+      <span className="overview-title-full">Komp. </span>
       {display}
     </button>
   );

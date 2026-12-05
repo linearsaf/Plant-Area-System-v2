@@ -64,7 +64,7 @@ export const BAG_ROLE_LABELS: Record<BagRole, string> = {
 export const BAG_ROLE_DESCRIPTIONS: Record<BagRole, string> = {
   viewer: 'Membaca peta umur bag, ringkasan, dan riwayat equipment dalam cakupan.',
   operator: 'Mencatat penggantian bag dan membaca data equipment dalam cakupan.',
-  admin: 'Hak operator ditambah audit Bag Filter dan pembatalan batch dalam cakupan.',
+  admin: 'Hak operator ditambah audit Bag Filter dan pembatalan catatan penggantian dalam cakupan.',
 };
 
 export const CONSUMABLES_ROLE_LABELS: Record<ConsumablesRole, string> = {
@@ -397,12 +397,12 @@ export function buildCredentialCopyText(name: string, email: string, password: s
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'user.created': 'Membuat pengguna baru',
   'user.profile_updated': 'Memperbarui profil',
-  'user.access_updated': 'Mengubah status & admin portal',
+  'user.access_updated': 'Mengubah status & admin sistem',
   'grant.updated': 'Mengubah hak akses aplikasi',
   'user.password_reset': 'Mereset password sementara',
   'user.password_changed': 'Mengganti password sendiri',
   'application.status_updated': 'Mengubah status aplikasi',
-  'session.login': 'Login ke portal',
+  'session.login': 'Masuk ke TQ-CMMS',
   'bootstrap.created': 'Inisialisasi admin bootstrap',
   'yolo.user.deleted': 'Hapus pengguna permanen (YOLO)',
   'yolo.user.updated': 'Edit paksa pengguna (YOLO)',
@@ -474,7 +474,7 @@ export function formatAuditDetails(
   if (event.action === 'user.access_updated') {
     const activeText = typeof parsed.active === 'boolean' ? (parsed.active ? 'Aktif' : 'Nonaktif') : '';
     const adminText =
-      typeof parsed.portalAdmin === 'boolean' ? `Admin portal: ${parsed.portalAdmin ? 'Ya' : 'Tidak'}` : '';
+      typeof parsed.portalAdmin === 'boolean' ? `Admin sistem: ${parsed.portalAdmin ? 'Ya' : 'Tidak'}` : '';
     return [activeText ? `Status: ${activeText}` : '', adminText].filter(Boolean).join(' · ');
   }
 
@@ -502,7 +502,7 @@ export function formatAuditDetails(
     return 'Password diperbarui pengguna';
   }
   if (event.action === 'session.login') {
-    return 'Masuk ke portal';
+    return 'Masuk ke TQ-CMMS';
   }
 
   const keys = Object.keys(parsed);

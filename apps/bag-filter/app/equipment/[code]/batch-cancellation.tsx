@@ -81,7 +81,7 @@ export function BatchCancellationDialog({
       const data = await response.json();
       if (!response.ok) {
         if (data.code === 'BATCH_ALREADY_CANCELLED') onConflict();
-        throw Error(data.error || 'Record belum dapat dibatalkan.');
+        throw Error(data.error || 'Catatan belum dapat dibatalkan.');
       }
       retry.current = null;
       onCancelled(data.batchId, data.cancellation);
@@ -102,7 +102,7 @@ export function BatchCancellationDialog({
       onClose={() => {
         if (!pending.current) onClose();
       }}
-      title="Batalkan record"
+      title="Batalkan catatan"
       kind="dialog"
       anchor={anchor}
       className="batch-cancellation-dialog"
@@ -110,8 +110,8 @@ export function BatchCancellationDialog({
       {batch && (
         <form className="form-stack cancellation-form" onSubmit={submit}>
           <p className="fine cancellation-explanation">
-            Seluruh batch dibatalkan. Kondisi bag dihitung kembali dari pemasangan yang masih sah. Record dan
-            jejak audit tetap disimpan.
+            Seluruh posisi dalam catatan ini dibatalkan. Kondisi bag dihitung kembali dari pemasangan yang
+            masih sah. Catatan dan jejak audit tetap disimpan.
           </p>
           <dl className="cancellation-summary">
             <div>
@@ -171,7 +171,7 @@ export function BatchCancellationDialog({
               Kembali
             </button>
             <Button className="danger" busy={busy} disabled={!reason.trim()}>
-              Batalkan record
+              Batalkan catatan
             </Button>
           </div>
         </form>

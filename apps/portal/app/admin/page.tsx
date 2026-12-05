@@ -25,7 +25,7 @@ export default async function Admin() {
           />
           <section className="panel">
             <h2>Akses belum diberikan</h2>
-            <p>Halaman ini hanya tersedia untuk admin portal.</p>
+            <p>Halaman ini hanya tersedia untuk admin sistem.</p>
           </section>
         </>
       )}

@@ -151,30 +151,30 @@ test('permission matrix matches PRD §3', () => {
 
 test('sidebar navigation follows role (PRD §9)', () => {
   const labels = (role: DrawingsRole) => drawingsNavigation(as(role)).map((n) => n.label);
-  assert.deepEqual(labels('viewer'), ['Ringkasan', 'Drawing Library', 'Drawing Requests']);
+  assert.deepEqual(labels('viewer'), ['Ringkasan', 'Drawing Library', 'Drawing Request']);
   assert.deepEqual(labels('drafter'), [
     'Ringkasan',
     'Drawing Library',
     'Tugas saya',
-    'Drawing Requests',
-    'Create Drawing',
+    'Drawing Request',
+    'Buat drawing',
   ]);
   assert.deepEqual(labels('leader'), [
     'Ringkasan',
     'Drawing Library',
     'Tugas saya',
-    'Drawing Requests',
-    'Upload Old Drawing',
+    'Drawing Request',
+    'Unggah Legacy Ready',
   ]);
   for (const role of ['approver', 'head'] as const)
-    assert.deepEqual(labels(role), ['Ringkasan', 'Drawing Library', 'Tugas saya', 'Drawing Requests']);
+    assert.deepEqual(labels(role), ['Ringkasan', 'Drawing Library', 'Tugas saya', 'Drawing Request']);
   assert.deepEqual(labels('admin'), [
     'Ringkasan',
     'Drawing Library',
     'Tugas saya',
-    'Drawing Requests',
-    'Create Drawing',
-    'Upload Old Drawing',
+    'Drawing Request',
+    'Buat drawing',
+    'Unggah Legacy Ready',
     'Pengelolaan',
     'Audit',
   ]);

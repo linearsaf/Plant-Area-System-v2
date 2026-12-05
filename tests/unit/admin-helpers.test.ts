@@ -18,7 +18,7 @@ import {
 const sampleApps: ManagedApplication[] = [
   { id: 'bag-filter', name: 'Bag Filter', status: 'active' },
   { id: 'consumables', name: 'Consumable Room', status: 'disabled' },
-  { id: 'drawings', name: 'Drawing Database', status: 'active' },
+  { id: 'drawings', name: 'Drawing Control', status: 'active' },
 ];
 
 const sampleUsers: ManagedUser[] = [
@@ -199,7 +199,7 @@ test('formatAuditTarget and formatAuditDetails resolve app names, legacy Bag Fil
       { action: 'user.access_updated', details: JSON.stringify({ active: true, portalAdmin: false }) },
       sampleApps,
     ),
-    'Status: Aktif · Admin portal: Tidak',
+    'Status: Aktif · Admin sistem: Tidak',
   );
 });
 

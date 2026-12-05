@@ -153,7 +153,7 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
                 </Select>
               </label>
               <p className="fine">
-                Tanpa Final Approval, persetujuan Approval L1 langsung menjadikan revisi Completed.
+                Tanpa Final Approval, persetujuan Approval L1 langsung menyelesaikan revisi.
               </p>
             </>
           )}

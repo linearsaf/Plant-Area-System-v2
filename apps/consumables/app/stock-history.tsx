@@ -198,8 +198,8 @@ export function StockHistory({ identity }: { identity: Identity }) {
                     {l}
                   </option>
                 ))}
-                <option value="opening">Saldo awal · ledger</option>
-                <option value="adjustment">Koreksi · ledger</option>
+                <option value="opening">Saldo awal</option>
+                <option value="adjustment">Koreksi</option>
               </Select>
             </label>
             <label>

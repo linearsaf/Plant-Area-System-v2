@@ -9,7 +9,7 @@ export default async function Page() {
   return (
     <Shell identity={identity} active="drawings" activePath="/drawings/requests">
       <Heading
-        eyebrow="Drawing Requests"
+        eyebrow="Drawing Request"
         title="Drawing Request baru"
         description="Ajukan drawing baru. Draft Leader meninjau lalu menugaskan ke Drafter."
       />

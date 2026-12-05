@@ -38,7 +38,7 @@ const STATUS_CHIPS: readonly { value: UserStatusFilter; label: string }[] = [
   { value: 'all', label: 'Semua' },
   { value: 'active', label: 'Aktif' },
   { value: 'inactive', label: 'Nonaktif' },
-  { value: 'admin', label: 'Admin portal' },
+  { value: 'admin', label: 'Admin sistem' },
   { value: 'no-access', label: 'Belum ada akses' },
   { value: 'must-change', label: 'Wajib ganti password' },
 ];
@@ -211,7 +211,7 @@ export function AdminConsole({
             <span className="skeleton admin-kpi-skeleton" aria-hidden="true" />
           )}
           <small>
-            {ready ? `${kpis.portalAdmins} admin portal · ${kpis.inactive} nonaktif` : 'Memuat ringkasan…'}
+            {ready ? `${kpis.portalAdmins} admin sistem · ${kpis.inactive} nonaktif` : 'Memuat ringkasan…'}
           </small>
         </div>
 
@@ -361,7 +361,7 @@ export function AdminConsole({
                 <option value="all">Semua aplikasi</option>
                 <option value="bag-filter">Bag Filter</option>
                 <option value="consumables">Consumable Room</option>
-                <option value="drawings">Drawing Database</option>
+                <option value="drawings">Drawing Control</option>
                 <option value="none">Tanpa akses aplikasi</option>
               </Select>
             </label>
@@ -489,7 +489,7 @@ export function AdminConsole({
                       <span className={`badge ${u.active ? 'success' : 'neutral'}`}>
                         {u.active ? 'Aktif' : 'Nonaktif'}
                       </span>
-                      {u.portalAdmin && <span className="badge neutral">Admin portal</span>}
+                      {u.portalAdmin && <span className="badge neutral">Admin sistem</span>}
                       {u.mustChangePassword && <span className="badge orange">Wajib ganti password</span>}
                     </span>
                   </span>

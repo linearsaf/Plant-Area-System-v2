@@ -172,7 +172,7 @@ export async function createDocument(
     }>;
   };
   if (!key || !/^[A-Za-z0-9._:-]{8,128}$/.test(key))
-    throw new AppError(400, 'Idempotency-Key wajib, 8–128 karakter.');
+    throw AppError.technical(400, 'Idempotency-Key wajib, 8–128 karakter.');
   if (new Set(input.lines.map((l) => l.materialId)).size !== input.lines.length)
     throw new AppError(400, 'Material duplikat dalam dokumen.');
   const hash = createHash('sha256')
@@ -199,7 +199,7 @@ export async function createDocument(
           .from(locations)
           .where(eq(locations.id, input.locationId))
           .for('update');
-        if (!location) throw new AppError(404, 'Konfigurasi R22 belum tersedia. Jalankan migrasi.');
+        if (!location) throw AppError.technical(404, 'Konfigurasi R22 belum tersedia. Jalankan migrasi.');
         const uniqueMaterialIds = Array.from(new Set(input.lines.map((l) => l.materialId))).sort();
         const lockedMaterials = new Map<string, typeof materials.$inferSelect>();
         for (const id of uniqueMaterialIds) {
@@ -584,7 +584,7 @@ export async function searchMaterials(actor: Identity, p: URLSearchParams, catal
   if (!q) return { items: [] };
   const escaped = q.replace(/[\\%_]/g, '\\$&');
   const [l] = await db().select().from(locations).where(eq(locations.id, location));
-  if (!l?.active) throw new AppError(409, 'Konfigurasi R22 belum tersedia.');
+  if (!l?.active) throw AppError.technical(409, 'Konfigurasi R22 belum tersedia.');
 
   const conditions = [
     sql`m.active=1`,

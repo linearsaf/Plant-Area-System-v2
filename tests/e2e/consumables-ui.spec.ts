@@ -196,7 +196,7 @@ for (const value of ['light', 'dark']) {
           }),
         );
         expect(rowsFit, `${path}: application menus stay within the drawer width`).toBeTruthy();
-        for (const label of ['Portal', 'Bag Filter', 'Consumable Room']) {
+        for (const label of ['Beranda', 'Bag Filter', 'Consumable Room']) {
           const link = nav.getByRole('link', {
             name: label === 'Bag Filter' ? /^Bag Filter\s*\d*$/ : label,
             exact: true,
@@ -249,7 +249,7 @@ for (const value of ['light', 'dark']) {
         await expect(drawer.getByRole('link', { name: 'Kelola akses', exact: true })).toBeInViewport({
           ratio: 0.99,
         });
-        await expect(drawer.getByRole('button', { name: /^Keluar akun/ })).toHaveCount(0);
+        await expect(drawer.getByRole('button', { name: 'Keluar', exact: true })).toHaveCount(0);
         await expect(drawer.locator('.session-card, .session-compact')).toHaveCount(0);
         await nav.evaluate((el) => {
           el.scrollTop = 0;
@@ -313,7 +313,7 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
   await expect(page.locator('.quarter-details')).toContainText('1.179 transaksi');
   await expect(page.getByRole('button', { name: 'Detail sesi aktif', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Menu akun', exact: true }).click();
-  await expect(page.getByRole('button', { name: /^Keluar akun/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keluar', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Menu akun', exact: true })).toBeFocused();
   for (const value of ['Terang', 'Gelap'] as const) {
@@ -358,7 +358,7 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
         await page.getByRole('button', { name: 'Buka navigasi' }).click();
         const drawer = page.getByRole('dialog', { name: 'Navigasi', exact: true });
         await expect(drawer.getByRole('link', { name: 'Consume Order', exact: true })).toBeVisible();
-        await expect(drawer.getByRole('button', { name: 'Keluar akun' })).toHaveCount(0);
+        await expect(drawer.getByRole('button', { name: 'Keluar', exact: true })).toHaveCount(0);
         await page.keyboard.press('Escape');
       }
     }
@@ -520,7 +520,7 @@ test('sidebar and action card follow consumable roles while portal controls rema
     ).toBeVisible();
   }
   await page.getByRole('button', { name: 'Menu akun', exact: true }).click();
-  await page.getByRole('button', { name: /^Keluar akun/ }).click();
+  await page.getByRole('button', { name: 'Keluar', exact: true }).click();
   await page.waitForURL('**/auth/login');
   expect((await page.request.get('/consumables/api/dashboard')).status()).toBe(401);
   expect((await page.request.get('/bag-filter/api/dashboard')).status()).toBe(401);

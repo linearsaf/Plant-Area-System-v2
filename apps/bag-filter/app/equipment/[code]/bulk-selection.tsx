@@ -153,7 +153,7 @@ function BulkSelectionForm({
                             >
                               <input
                                 type="checkbox"
-                                aria-label={`Comp. ${label}`}
+                                aria-label={`Komp. ${label}`}
                                 aria-describedby={blocked ? quotaId : undefined}
                                 checked={checked}
                                 disabled={busy || blocked}
@@ -190,7 +190,7 @@ function BulkSelectionForm({
                     >
                       {options.map((c) => (
                         <option key={c.value} value={c.value}>
-                          Comp. {c.label}
+                          Komp. {c.label}
                         </option>
                       ))}
                     </Select>
@@ -257,7 +257,7 @@ function BulkSelectionForm({
                   </label>
                 </div>
                 <p className="fine">
-                  Comp. {displayCompartment({ side, compartment }, eq)} · {eq.columns[columnFrom - 1]}–
+                  Komp. {displayCompartment({ side, compartment }, eq)} · {eq.columns[columnFrom - 1]}–
                   {eq.columns[columnTo - 1]} · baris {rowFrom}–{rowTo} · {items.length} bag. Titik awal dan
                   akhir boleh terbalik.
                 </p>

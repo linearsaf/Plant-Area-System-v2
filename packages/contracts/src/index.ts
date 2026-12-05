@@ -359,12 +359,19 @@ export function safeReturnTo(value: string | null | undefined) {
   }
 }
 export class AppError extends Error {
+  /** Protocol or setup detail: `failure()` logs the message and sends users a generic one. */
+  technical = false;
   constructor(
     public status: number,
     message: string,
     public code = 'REQUEST_FAILED',
   ) {
     super(message);
+  }
+  static technical(status: number, message: string, code = 'TECHNICAL') {
+    const error = new AppError(status, message, code);
+    error.technical = true;
+    return error;
   }
 }
 /** MySQL error code (e.g. `ER_DUP_ENTRY`), also when the driver error is wrapped in `cause`. */
@@ -394,7 +401,7 @@ export const appCatalog = [
   {
     id: 'drawings',
     icon: 'drawing',
-    name: 'Drawing Database',
+    name: 'Drawing Control',
     description: 'Request, pemeriksaan, dan revisi drawing.',
     path: '/drawings',
     portalSummary: '/drawings/api/portal-summary',

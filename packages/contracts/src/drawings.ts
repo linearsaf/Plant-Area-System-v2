@@ -19,7 +19,7 @@ export const drawingsRoleLabels: Record<DrawingsRole, string> = {
 export const drawingsRoleDescriptions: Record<DrawingsRole, string> = {
   viewer: 'Membaca, print dan download Final Drawing; membuat Drawing Request',
   drafter: 'Membuat drawing, mengedit dan submit draft miliknya, menjawab assignment',
-  leader: 'Check, menyusun approval plan, review request, Upload Old Drawing',
+  leader: 'Check, menyusun approval plan, review request, unggah Legacy Ready',
   approver: 'Approval level 1 untuk revisi yang ditugaskan; membuat Drawing Request',
   head: 'Final Approval untuk revisi yang ditugaskan; membuat Drawing Request',
   admin: 'Seluruh hak operasional, void, master, audit; tetap tunduk pada maker-checker',
@@ -193,9 +193,9 @@ const navigation: { key: string; label: string; path: string; action: DrawingsAc
   { key: 'summary', label: 'Ringkasan', path: '', action: 'final.read' },
   { key: 'library', label: 'Drawing Library', path: '/library', action: 'final.read' },
   { key: 'tasks', label: 'Tugas saya', path: '/tasks', action: 'tasks' },
-  { key: 'requests', label: 'Drawing Requests', path: '/requests', action: 'final.read' },
-  { key: 'new', label: 'Create Drawing', path: '/new', action: 'drawing.create' },
-  { key: 'legacy', label: 'Upload Old Drawing', path: '/legacy', action: 'drawing.legacy_upload' },
+  { key: 'requests', label: 'Drawing Request', path: '/requests', action: 'final.read' },
+  { key: 'new', label: 'Buat drawing', path: '/new', action: 'drawing.create' },
+  { key: 'legacy', label: 'Unggah Legacy Ready', path: '/legacy', action: 'drawing.legacy_upload' },
   { key: 'manage', label: 'Pengelolaan', path: '/manage', action: 'admin.manage' },
   { key: 'audit', label: 'Audit', path: '/audit', action: 'admin.manage' },
 ];

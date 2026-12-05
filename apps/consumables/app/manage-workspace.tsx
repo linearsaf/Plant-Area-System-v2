@@ -812,7 +812,7 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
       <Overlay
         open={!!overrideItem}
         onClose={() => !overrideBusy && setOverrideItem(null)}
-        title={overrideItem ? `Override saldo R22 · ${overrideItem.mmid}` : 'Override saldo R22'}
+        title={overrideItem ? `Timpa saldo R22 · ${overrideItem.mmid}` : 'Timpa saldo R22'}
       >
         {overrideItem && (
           <form

@@ -89,7 +89,7 @@ export async function setAppGrant(actor: Identity, id: string, appId: string, in
     },
     drawings: {
       roles: drawingsRoles as readonly string[],
-      error: 'Role Drawing Database tidak valid. Grant hanya berisi satu role tanpa scope.',
+      error: 'Role Drawing Control tidak valid. Grant hanya berisi satu role tanpa scope.',
     },
   } as const;
   if (appId !== 'consumables' && appId !== 'drawings') throw new AppError(400, 'Aplikasi tidak dikenal.');
@@ -127,7 +127,7 @@ export async function identityForCookie(cookie: string, allowPasswordChange = fa
     headers: new Headers({ cookie }),
     query: { disableCookieCache: true },
   });
-  if (!current) throw new AppError(401, 'Silakan login.', 'UNAUTHENTICATED');
+  if (!current) throw new AppError(401, 'Silakan masuk.', 'UNAUTHENTICATED');
   const db = getAuthDb();
   const [u] = await db.select().from(user).where(eq(user.id, current.user.id));
   if (!u?.active) throw new AppError(401, 'Akun tidak aktif.', 'UNAUTHENTICATED');
@@ -174,7 +174,7 @@ export async function identityForCookie(cookie: string, allowPasswordChange = fa
 }
 export function requireAdmin(actor: Identity) {
   if (!actor.portalAdmin || actor.mustChangePassword)
-    throw new AppError(403, 'Akses admin portal diperlukan.');
+    throw new AppError(403, 'Akses admin sistem diperlukan.');
 }
 function assertCanManageYoloTarget(actor: Identity, targetEmail: string) {
   if (!canManageYoloTarget(actor, targetEmail, process.env.YOLO_ADMIN_EMAILS)) {
@@ -286,7 +286,7 @@ export async function updateUserAccess(actor: Identity, id: string, input: Recor
     if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
     assertCanManageYoloTarget(actor, target.email);
     if (target.portalAdmin && target.active && (!active || !portalAdmin) && admins.length <= 1)
-      throw new AppError(409, 'Admin portal aktif terakhir tidak dapat dinonaktifkan.');
+      throw new AppError(409, 'Admin sistem aktif terakhir tidak dapat dinonaktifkan.');
     await tx.update(user).set({ active, portalAdmin, updatedAt: new Date() }).where(eq(user.id, id));
     if (!active || target.portalAdmin !== portalAdmin) await tx.delete(session).where(eq(session.userId, id));
     await tx.insert(audit).values(auditEntry(actor, 'user.access_updated', id, { active, portalAdmin }));
@@ -408,9 +408,9 @@ export async function authAudit(actor: Identity, query: AuthAuditQuery = {}) {
   const conditions = [];
   if (query.before) {
     const d = new Date(query.before);
-    if (!Number.isFinite(d.getTime())) throw new AppError(400, 'Cursor tidak valid.');
+    if (!Number.isFinite(d.getTime())) throw AppError.technical(400, 'Cursor tidak valid.');
     if (query.beforeId !== undefined && query.beforeId !== '') {
-      if (!/^[a-zA-Z0-9-]{1,36}$/.test(query.beforeId)) throw new AppError(400, 'Cursor tidak valid.');
+      if (!/^[a-zA-Z0-9-]{1,36}$/.test(query.beforeId)) throw AppError.technical(400, 'Cursor tidak valid.');
       conditions.push(
         sql`(${audit.createdAt} < ${d} OR (${audit.createdAt} = ${d} AND ${audit.id} < ${query.beforeId}))`,
       );
@@ -418,7 +418,7 @@ export async function authAudit(actor: Identity, query: AuthAuditQuery = {}) {
       conditions.push(sql`${audit.createdAt} < ${d}`);
     }
   } else if (query.beforeId !== undefined && query.beforeId !== '') {
-    throw new AppError(400, 'Cursor tidak valid.');
+    throw AppError.technical(400, 'Cursor tidak valid.');
   }
   if (scope === 'admin') conditions.push(ne(audit.action, 'session.login'));
   else if (scope === 'login') conditions.push(eq(audit.action, 'session.login'));
@@ -512,7 +512,7 @@ export type DirectoryEntry = { id: string; name: string; position: string; role:
  * email dan status admin portal tidak ikut dikirim. Aplikasi nonaktif menghasilkan daftar kosong.
  */
 export async function appDirectory(appId: string): Promise<DirectoryEntry[]> {
-  if (appId !== 'drawings') throw new AppError(400, 'Direktori hanya tersedia untuk Drawing Database.');
+  if (appId !== 'drawings') throw new AppError(400, 'Direktori hanya tersedia untuk Drawing Control.');
   const rows = await getAuthDb()
     .select({ id: user.id, name: user.name, position: user.position, role: grants.role })
     .from(grants)

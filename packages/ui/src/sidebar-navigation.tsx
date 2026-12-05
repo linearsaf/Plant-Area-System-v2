@@ -75,7 +75,7 @@ export function SidebarNavigation({
       ? [
           {
             id: 'drawings' as const,
-            label: 'Drawing Database',
+            label: 'Drawing Control',
             icon: 'drawing' as const,
             items: drawingLinks,
           },
@@ -107,12 +107,12 @@ export function SidebarNavigation({
         <a
           href="/"
           aria-current={activeHref === '/' ? 'page' : undefined}
-          title={compact ? 'Portal' : undefined}
+          title={compact ? 'Beranda' : undefined}
         >
           <span className="nav-icon">
             <Icon name="home" />
           </span>
-          <span className="sidebar-label">Portal</span>
+          <span className="sidebar-label">Beranda</span>
         </a>
         {apps.map((app) => {
           const current = context === app.id,

@@ -502,6 +502,10 @@
   .gauge-card > .fine {
     margin: var(--space-2) 0 0;
   }
+  .gauge-card > h2 + .fine {
+    margin-top: var(--space-1);
+    text-align: left;
+  }
   .progress-list {
     display: grid;
     gap: var(--space-5);
@@ -597,6 +601,16 @@
   .activity-scroll {
     overflow: auto;
     max-height: 560px;
+  }
+  /* Hidden until scrolled: workspace.tsx sets [data-scrolling] while the list moves. */
+  .activity-scroll,
+  .portal-feed-filters {
+    --scrollbar-thumb: transparent;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  .activity-scroll[data-scrolling],
+  .portal-feed-filters[data-scrolling] {
+    --scrollbar-thumb: var(--borderStrong);
   }
   .activity-row {
     display: flex;

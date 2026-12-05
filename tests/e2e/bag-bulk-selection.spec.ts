@@ -87,14 +87,14 @@ async function openBulk(page: Page) {
 async function addFull(page: Page, labels: string[]) {
   const sheet = await openBulk(page);
   for (const label of labels)
-    await sheet.getByRole('checkbox', { name: `Comp. ${label}`, exact: true }).check();
+    await sheet.getByRole('checkbox', { name: `Komp. ${label}`, exact: true }).check();
   await sheet.getByRole('button', { name: 'Tambahkan pilihan', exact: true }).click();
   await expect(sheet).toBeHidden();
 }
 async function area(page: Page, compartment: string, toColumn: string, toRow: string) {
   const sheet = await openBulk(page);
   await sheet.getByRole('button', { name: 'Area bag', exact: true }).click();
-  await choose(page, 'Kompartemen area', `Comp. ${compartment}`);
+  await choose(page, 'Kompartemen area', `Komp. ${compartment}`);
   await choose(page, 'Kolom sampai', toColumn);
   await choose(page, 'Baris sampai', toRow);
   return sheet;
@@ -107,13 +107,13 @@ test('408 + 42 mixed selection, grouped review, undo and a lost save response pr
   await page.goto('/bag-filter/equipment/422-bf1');
   const first = await openBulk(page);
   for (const label of ['1A', '2A', '3A'])
-    await first.getByRole('checkbox', { name: `Comp. ${label}`, exact: true }).check();
-  await expect(first.getByRole('checkbox', { name: 'Comp. 4A', exact: true })).toBeDisabled();
+    await first.getByRole('checkbox', { name: `Komp. ${label}`, exact: true }).check();
+  await expect(first.getByRole('checkbox', { name: 'Komp. 4A', exact: true })).toBeDisabled();
   await expect(first.getByRole('status')).toContainText('92 bag tersisa');
-  await expect(first.getByRole('checkbox', { name: 'Comp. 3A', exact: true })).toBeEnabled();
-  await first.getByRole('checkbox', { name: 'Comp. 3A', exact: true }).uncheck();
-  await expect(first.getByRole('checkbox', { name: 'Comp. 4A', exact: true })).toBeEnabled();
-  await first.getByRole('checkbox', { name: 'Comp. 3A', exact: true }).check();
+  await expect(first.getByRole('checkbox', { name: 'Komp. 3A', exact: true })).toBeEnabled();
+  await first.getByRole('checkbox', { name: 'Komp. 3A', exact: true }).uncheck();
+  await expect(first.getByRole('checkbox', { name: 'Komp. 4A', exact: true })).toBeEnabled();
+  await first.getByRole('checkbox', { name: 'Komp. 3A', exact: true }).check();
   await expect(first.locator('[data-preview="added"]')).toHaveText('408');
   await first.screenshot({ path: 'test-results/bulk-full-408-desktop.png' });
   await first.getByRole('button', { name: 'Tambahkan pilihan', exact: true }).click();
@@ -125,8 +125,8 @@ test('408 + 42 mixed selection, grouped review, undo and a lost save response pr
   await block.getByRole('button', { name: 'Tambahkan pilihan', exact: true }).click();
   await expect(page.locator('.selection-bar strong')).toHaveText('450 posisi dipilih');
   const repeated = await openBulk(page);
-  await expect(repeated.getByRole('checkbox', { name: 'Comp. 1A', exact: true })).not.toBeChecked();
-  await repeated.getByRole('checkbox', { name: 'Comp. 1A', exact: true }).check();
+  await expect(repeated.getByRole('checkbox', { name: 'Komp. 1A', exact: true })).not.toBeChecked();
+  await repeated.getByRole('checkbox', { name: 'Komp. 1A', exact: true }).check();
   await expect(repeated.locator('[data-preview="overlap"]')).toHaveText('136');
   await expect(repeated.locator('[data-preview="added"]')).toHaveText('0');
   await expect(repeated.getByRole('button', { name: 'Tambahkan pilihan', exact: true })).toBeDisabled();
@@ -240,7 +240,7 @@ test('mobile bulk picker handles every equipment, side labels, reversed areas, c
       ).toBeVisible();
       await sheet.getByRole('button', { name: 'Area bag', exact: true }).click();
       await expect(sheet.getByRole('combobox', { name: 'Sisi area', exact: true })).toHaveCount(0);
-      await choose(page, 'Kompartemen area', `Comp. ${eq.sides[1].labels[1]}`);
+      await choose(page, 'Kompartemen area', `Komp. ${eq.sides[1].labels[1]}`);
       await choose(page, 'Kolom dari', eq.columns[7]);
       await choose(page, 'Kolom sampai', eq.columns[0]);
       await choose(page, 'Baris dari', String(eq.rows));
@@ -253,7 +253,7 @@ test('mobile bulk picker handles every equipment, side labels, reversed areas, c
         `${eq.bagsPerCompartment * 3} posisi dipilih`,
       );
       const cancelled = await openBulk(page);
-      await cancelled.getByRole('checkbox', { name: `Comp. ${eq.sides[0].labels[0]}`, exact: true }).check();
+      await cancelled.getByRole('checkbox', { name: `Komp. ${eq.sides[0].labels[0]}`, exact: true }).check();
       await cancelled.getByRole('button', { name: 'Batal', exact: true }).click();
       await expect(page.locator('.selection-bar strong')).toHaveText(
         `${eq.bagsPerCompartment * 3} posisi dipilih`,
@@ -294,7 +294,7 @@ test('exactly 500 succeeds, 501 preserves selection and undo; viewer and out-of-
   await expect(over.getByRole('button', { name: 'Tambahkan pilihan', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(page.locator('.selection-bar strong')).toHaveText('500 posisi dipilih');
-  await choose(page, 'Kompartemen', 'Comp. 4A');
+  await choose(page, 'Kompartemen', 'Komp. 4A');
   await page.locator('.bag-cell').filter({ hasText: 'H17' }).click();
   await expect(page.locator('.selection-bar strong')).toHaveText('500 posisi dipilih');
   await expect(page.getByRole('main').getByRole('alert')).toContainText('sebanyak 1 bag');
@@ -376,28 +376,28 @@ test('capacity feedback and bounded sheet layout stay clear on desktop, small mo
       expect(geometry.ratio).toBeCloseTo(2, 1);
       expect(geometry.fillsFooter).toBe(true);
       for (const label of ['1A', '2A', '3A'])
-        await sheet.getByRole('checkbox', { name: `Comp. ${label}`, exact: true }).check();
-      await expect(sheet.getByRole('checkbox', { name: 'Comp. 4A', exact: true })).toBeDisabled();
-      await expect(sheet.getByRole('checkbox', { name: 'Comp. 3A', exact: true })).toBeEnabled();
+        await sheet.getByRole('checkbox', { name: `Komp. ${label}`, exact: true }).check();
+      await expect(sheet.getByRole('checkbox', { name: 'Komp. 4A', exact: true })).toBeDisabled();
+      await expect(sheet.getByRole('checkbox', { name: 'Komp. 3A', exact: true })).toBeEnabled();
       await expect(sheet.getByRole('status')).toContainText('92 bag tersisa');
       await body.evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
-      await expect(sheet.getByRole('checkbox', { name: 'Comp. 15B', exact: true })).toBeInViewport();
+      await expect(sheet.getByRole('checkbox', { name: 'Komp. 15B', exact: true })).toBeInViewport();
       await expect(sheet.locator('.bulk-scroll-frame')).toHaveAttribute('data-scroll-end', 'false');
       await sheet.screenshot({
         path: `test-results/bulk-polish-${theme}-${viewport.width}-${viewport.height}.png`,
       });
       const footerBefore = (await sheet.locator('.bulk-footer').boundingBox())!.height;
       await sheet.getByRole('button', { name: 'Area bag', exact: true }).click();
-      await choose(page, 'Kompartemen area', 'Comp. 4A');
+      await choose(page, 'Kompartemen area', 'Komp. 4A');
       await expect(sheet.locator('[data-preview="total"]')).toHaveText('136');
       // Apply an existing 408-bag base, then preview a full fourth compartment in area mode.
       await sheet.getByRole('button', { name: 'Kompartemen penuh', exact: true }).click();
       await sheet.getByRole('button', { name: 'Tambahkan pilihan', exact: true }).click();
       const overflow = await openBulk(page);
       await overflow.getByRole('button', { name: 'Area bag', exact: true }).click();
-      await choose(page, 'Kompartemen area', 'Comp. 4A');
+      await choose(page, 'Kompartemen area', 'Komp. 4A');
       await expect(overflow.locator('[data-preview="total"]')).toHaveText('544');
       await expect(overflow.getByRole('alert')).toHaveText('Lebih 44 bag. Perkecil area.');
       await expect(overflow.getByRole('button', { name: 'Tambahkan pilihan', exact: true })).toBeDisabled();

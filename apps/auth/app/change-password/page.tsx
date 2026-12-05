@@ -9,7 +9,7 @@ export default async function ChangePassword() {
       <div className="auth-theme">
         <ThemeToggle />
       </div>
-      <a href="/" className="password-brand" aria-label="TQ-CMMS — Kembali ke portal">
+      <a href="/" className="password-brand" aria-label="TQ-CMMS — Kembali ke Beranda">
         <BrandLogo />
       </a>
       <section className="panel">

@@ -16,7 +16,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   });
   return (
     <Shell identity={identity} active="drawings" activePath="/drawings/requests">
-      <Heading eyebrow="Drawing Requests" title={request.number} description={`HAC/SAC ${request.hac}`}>
+      <Heading eyebrow="Drawing Request" title={request.number} description={`HAC/SAC ${request.hac}`}>
         <a className="button secondary" href="/drawings/requests">
           Kembali ke daftar
         </a>

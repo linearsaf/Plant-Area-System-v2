@@ -17,7 +17,7 @@ export default async function BagFilter() {
           />
           <section className="panel">
             <h2>Akses belum diberikan</h2>
-            <p>Hubungi admin portal untuk akses Bag Filter.</p>
+            <p>Hubungi admin sistem untuk akses Bag Filter.</p>
           </section>
         </>
       )}

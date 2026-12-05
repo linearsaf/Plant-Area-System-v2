@@ -426,7 +426,7 @@ async function prepareIssued(
     return Buffer.from(await new Response(object.body).arrayBuffer());
   });
   if (createHash('sha256').update(source).digest('hex') !== working.sha256)
-    throw new AppError(503, 'File kerja di storage tidak sesuai catatan.', 'STORAGE_UNAVAILABLE');
+    throw AppError.technical(503, 'File kerja di storage tidak sesuai catatan.', 'STORAGE_UNAVAILABLE');
   const fileId = randomUUID(),
     key = storageKey(fileId, 'pdf', at);
   const directory = await mkdtemp(join(tmpdir(), 'plant-issued-'));
@@ -589,7 +589,7 @@ export async function decideApproval(
           {
             recipientId: d.ownerId,
             kind: 'drawing.completed',
-            title: `${label} Completed`,
+            title: `${label} selesai`,
             body: 'Final Drawing terbit dan dapat dibuka semua role.',
             href: `/drawings/library/${d.id}`,
             sourceKey: `revision:${rev.id}:completed`,

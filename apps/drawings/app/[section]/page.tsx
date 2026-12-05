@@ -27,19 +27,19 @@ const pages: Record<string, { title: string; description: string }> = {
     description: 'Draft, pemeriksaan, dan approval yang menunggu tindakan Anda.',
   },
   requests: {
-    title: 'Drawing Requests',
-    description: 'Permintaan drawing baru beserta status review dan pengerjaannya.',
+    title: 'Drawing Request',
+    description: 'Drawing Request beserta status review dan pengerjaannya.',
   },
   new: {
-    title: 'Create Drawing',
-    description: 'Buat drawing baru sebagai draft, lalu Submit to Check dari halaman detail.',
+    title: 'Buat drawing',
+    description: 'Buat drawing baru sebagai draft, lalu kirim ke Check dari halaman detail.',
   },
   legacy: {
-    title: 'Upload Old Drawing',
+    title: 'Unggah Legacy Ready',
     description:
       'Unggah drawing lama langsung sebagai Final Drawing berlabel Legacy Ready, tanpa approval digital.',
   },
-  manage: { title: 'Pengelolaan', description: 'Kelola master Discipline Drawing Database.' },
+  manage: { title: 'Pengelolaan', description: 'Kelola master Discipline Drawing Control.' },
   audit: {
     title: 'Audit',
     description: 'Telusuri perubahan drawing, revisi, file dan master beserta pencatatnya.',
@@ -63,7 +63,7 @@ export default async function Page({
   const actor = { id: identity.id, name: identity.name };
   return (
     <Shell identity={identity} active="drawings" activePath={`/drawings/${section}`}>
-      <Heading eyebrow="Drawing Database" title={page.title} description={page.description}>
+      <Heading eyebrow="Drawing Control" title={page.title} description={page.description}>
         {section === 'requests' && allowed && canDraw(identity, 'request.create') && (
           <a className="button primary" href="/drawings/requests/new">
             Request baru
@@ -71,7 +71,7 @@ export default async function Page({
         )}
         {section === 'library' && allowed && canOpenDrawingsSection(identity, 'new') && (
           <a className="button primary" href="/drawings/new">
-            Create Drawing
+            Buat drawing
           </a>
         )}
       </Heading>

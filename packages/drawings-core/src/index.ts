@@ -103,7 +103,7 @@ export {
 
 /** Menolak identitas tanpa grant Drawing Database (403). */
 export function requireDrawings(actor: Identity) {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
 }
 
 /** Readiness database: memastikan migrasi `plant_drawings` sudah dijalankan. */

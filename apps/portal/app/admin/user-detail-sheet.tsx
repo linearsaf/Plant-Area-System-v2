@@ -293,11 +293,11 @@ export function UserDetailSheet({
     } else if (user.portalAdmin !== portalAdminState) {
       const ok = await confirm(
         portalAdminState
-          ? `Berikan hak Admin portal kepada ${user.name}? Pengguna akan dapat mengelola seluruh akun dan status aplikasi, dan sesi saat ini akan direset.`
-          : `Cabut hak Admin portal dari ${user.name}? Seluruh sesi pengguna akan dicabut.`,
+          ? `Berikan hak Admin sistem kepada ${user.name}? Pengguna akan dapat mengelola seluruh akun dan status aplikasi, dan sesi saat ini akan direset.`
+          : `Cabut hak Admin sistem dari ${user.name}? Seluruh sesi pengguna akan dicabut.`,
         {
-          title: portalAdminState ? 'Berikan hak Admin portal?' : 'Cabut hak Admin portal?',
-          confirmLabel: portalAdminState ? 'Berikan Admin portal' : 'Cabut Admin portal',
+          title: portalAdminState ? 'Berikan hak Admin sistem?' : 'Cabut hak Admin sistem?',
+          confirmLabel: portalAdminState ? 'Berikan Admin sistem' : 'Cabut Admin sistem',
           variant: portalAdminState ? 'primary' : 'danger',
         },
       );
@@ -401,7 +401,7 @@ export function UserDetailSheet({
               <span className={`badge ${user.active ? 'success' : 'neutral'}`}>
                 {user.active ? 'Aktif' : 'Nonaktif'}
               </span>
-              {user.portalAdmin && <span className="badge neutral">Admin portal</span>}
+              {user.portalAdmin && <span className="badge neutral">Admin sistem</span>}
               {user.mustChangePassword && <span className="badge orange">Wajib ganti password</span>}
             </div>
           </div>
@@ -641,7 +641,7 @@ export function UserDetailSheet({
                         <Icon name="drawing" />
                       </span>
                       <div>
-                        <h3>Drawing Database</h3>
+                        <h3>Drawing Control</h3>
                         <small className="muted">
                           {drwCurrent
                             ? `Saat ini: ${drawingsRoleLabels[drwCurrent.role]}`
@@ -656,15 +656,15 @@ export function UserDetailSheet({
 
                   {appStatusMap.drawings === 'disabled' && (
                     <p className="admin-app-disabled-note">
-                      Aplikasi Drawing Database sedang dinonaktifkan secara global. Grant tetap tersimpan.
+                      Aplikasi Drawing Control sedang dinonaktifkan secara global. Grant tetap tersimpan.
                     </p>
                   )}
 
                   <label>
-                    Role Drawing Database
+                    Role Drawing Control
                     <Select
                       searchable={false}
-                      aria-label="Role Drawing Database"
+                      aria-label="Role Drawing Control"
                       value={draft.drawingsRole}
                       onChange={(e) => {
                         setDraft((prev) => ({
@@ -685,7 +685,7 @@ export function UserDetailSheet({
                   <p className="fine">
                     {draft.drawingsRole
                       ? `${drawingsRoleDescriptions[draft.drawingsRole]}. Pembuat drawing tidak dapat melakukan Check atau Approval atas drawing sendiri.`
-                      : 'Status admin portal dan jabatan tidak otomatis memberi hak di Drawing Database.'}
+                      : 'Status admin sistem dan jabatan tidak otomatis memberi hak di Drawing Control.'}
                   </p>
                   {grantErrors.drawings && (
                     <p className="error-text" role="alert">
@@ -806,14 +806,14 @@ export function UserDetailSheet({
                     onChange={(e) => setPortalAdminState(e.target.checked)}
                   />
                   <span>
-                    <strong>Admin portal</strong>
+                    <strong>Admin sistem</strong>
                     <small>Dapat mengelola pengguna, hak akses aplikasi, dan status aplikasi.</small>
                   </span>
                 </label>
 
                 {isLastActiveAdmin ? (
                   <p className="fine muted">
-                    Admin portal aktif terakhir tidak dapat dinonaktifkan atau dicabut perannya.
+                    Admin sistem aktif terakhir tidak dapat dinonaktifkan atau dicabut perannya.
                   </p>
                 ) : isSelf && (!activeState || !portalAdminState) ? (
                   <p className="notice error" role="status">
@@ -822,7 +822,7 @@ export function UserDetailSheet({
                   </p>
                 ) : (
                   <p className="fine muted">
-                    Menonaktifkan akun atau mengubah status Admin portal akan langsung mengakhiri semua sesi
+                    Menonaktifkan akun atau mengubah status Admin sistem akan langsung mengakhiri semua sesi
                     pengguna.
                   </p>
                 )}

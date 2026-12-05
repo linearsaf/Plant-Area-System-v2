@@ -6,14 +6,14 @@ export async function provisionDrawings() {
     await provision();
   } catch {
     throw Error(
-      'Provisioning Drawing Database gagal. Periksa URL, kredensial dan hak migrasi; detail koneksi tidak dicatat.',
+      'Provisioning Drawing Control gagal. Periksa URL, kredensial dan hak migrasi; detail koneksi tidak dicatat.',
     );
   }
 }
 async function provision() {
   const runtime = process.env.DRAWINGS_DATABASE_URL,
     migration = process.env.DRAWINGS_MIGRATION_DATABASE_URL;
-  if (!runtime || !migration) throw Error('URL database Drawing Database diperlukan.');
+  if (!runtime || !migration) throw Error('URL database Drawing Control diperlukan.');
   const r = new URL(runtime),
     m = new URL(migration),
     password = decodeURIComponent(r.password);
@@ -25,7 +25,7 @@ async function provision() {
     (r.port || '3306') !== (m.port || '3306') ||
     !/^[A-Za-z0-9_-]{24,128}$/.test(password)
   )
-    throw Error('Konfigurasi provisioning Drawing Database tidak valid.');
+    throw Error('Konfigurasi provisioning Drawing Control tidak valid.');
   const c = await mysql.createConnection({
     host: m.hostname,
     port: Number(m.port) || 3306,
@@ -63,7 +63,7 @@ export async function migrateDrawingsCatalog(c: mysql.Connection) {
     );
     if (!done.length) {
       await c.query(
-        "INSERT INTO applications(id,name,status,path) VALUES ('drawings','Drawing Database','active','/drawings') ON DUPLICATE KEY UPDATE name=VALUES(name),path=VALUES(path),status=IF(status='planned','active',status)",
+        "INSERT INTO applications(id,name,status,path) VALUES ('drawings','Drawing Control','active','/drawings') ON DUPLICATE KEY UPDATE name=VALUES(name),path=VALUES(path),status=IF(status='planned','active',status)",
       );
       const [people] = await c.query<mysql.RowDataPacket[]>(
         "SELECT DISTINCT u.id,u.name FROM users u JOIN auth_audit a ON a.target_id=u.id AND a.action='bootstrap.created' WHERE u.active=1 AND u.portal_admin=1",

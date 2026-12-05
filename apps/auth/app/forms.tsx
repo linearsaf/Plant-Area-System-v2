@@ -20,10 +20,10 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
             body: JSON.stringify(data),
           });
           const result = await response.json();
-          if (!response.ok) throw Error(result.error || 'Login gagal.');
+          if (!response.ok) throw Error(result.error || 'Gagal masuk.');
           window.location.assign(safeReturnTo(returnTo));
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Login gagal.');
+          setError(err instanceof Error ? err.message : 'Gagal masuk.');
           setBusy(false);
         }
       }}

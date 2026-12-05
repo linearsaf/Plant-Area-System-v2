@@ -22,15 +22,15 @@ export const revisionStatuses = [
 export type RevisionStatus = (typeof revisionStatuses)[number];
 export const revisionStatusLabels: Record<RevisionStatus, string> = {
   draft: 'Draft',
-  waiting_check: 'Waiting Check',
-  check_rejected: 'Check Rejected',
-  waiting_approval_1: 'Waiting Approval L1',
-  approval_1_rejected: 'Approval L1 Rejected',
-  waiting_approval_2: 'Waiting Final Approval',
-  approval_2_rejected: 'Final Approval Rejected',
-  completed: 'Completed',
-  obsolete: 'Obsolete',
-  cancelled: 'Cancelled',
+  waiting_check: 'Menunggu Check',
+  check_rejected: 'Check ditolak',
+  waiting_approval_1: 'Menunggu Approval L1',
+  approval_1_rejected: 'Approval L1 ditolak',
+  waiting_approval_2: 'Menunggu Final Approval',
+  approval_2_rejected: 'Final Approval ditolak',
+  completed: 'Selesai',
+  obsolete: 'Tidak berlaku',
+  cancelled: 'Dibatalkan',
 };
 export const editableRevisionStatuses: readonly RevisionStatus[] = [
   'draft',

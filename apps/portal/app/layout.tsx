@@ -11,7 +11,7 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'Portal | TQ-CMMS',
+  title: 'Beranda | TQ-CMMS',
   description: 'TQ-CMMS — Maintenance Tuban',
   robots: { index: false, follow: false },
   icons: { icon: brandIcon() },

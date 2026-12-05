@@ -18,7 +18,7 @@ async function parse<T>(response: Response): Promise<T> {
     const b = (body ?? {}) as { error?: string; code?: string };
     throw new ApiError(
       b.error ||
-        (response.status === 401 ? 'Sesi berakhir. Silakan login kembali.' : 'Permintaan gagal. Coba lagi.'),
+        (response.status === 401 ? 'Sesi berakhir. Silakan masuk kembali.' : 'Permintaan gagal. Coba lagi.'),
       response.status,
       b.code,
     );

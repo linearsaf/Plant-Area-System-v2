@@ -12,7 +12,7 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'Drawing Database | TQ-CMMS',
+  title: 'Drawing Control | TQ-CMMS',
   description: 'TQ-CMMS — Maintenance Tuban',
   robots: { index: false, follow: false },
   icons: { icon: brandIcon('/drawings') },

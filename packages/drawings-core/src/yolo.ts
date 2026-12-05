@@ -1068,7 +1068,7 @@ export const drawingsYoloUtilities: readonly YoloUtilityMeta[] = [
   {
     id: 'clear-idempotency',
     label: 'Bersihkan kunci idempotensi (drawing_idempotency)',
-    description: 'Menghapus seluruh cache replay Idempotency-Key pada Drawing Database.',
+    description: 'Menghapus seluruh cache replay Idempotency-Key pada Drawing Control.',
     destructive: true,
   },
 ];

@@ -69,14 +69,14 @@ export function fileNameFromHeader(value: string | null, kind: UploadKind) {
   try {
     name = decodeURIComponent(value ?? '');
   } catch {
-    throw new AppError(400, 'X-File-Name tidak valid.');
+    throw AppError.technical(400, 'X-File-Name tidak valid.');
   }
   name = name
     .split(/[\\/]/)
     .pop()!
     .replace(/[\u0000-\u001f\u007f"<>|*?:]/g, '')
     .trim();
-  if (!name) throw new AppError(400, 'X-File-Name diperlukan.');
+  if (!name) throw AppError.technical(400, 'X-File-Name diperlukan.');
   if (kind === 'pdf' && !/\.pdf$/i.test(name)) name += '.pdf';
   if (name.length > 200) {
     const extension = /\.[A-Za-z0-9]{1,8}$/.exec(name)?.[0] ?? '';
@@ -333,7 +333,7 @@ export async function serveFile(
   const object = await withStorage((s) => s.get(file.storageKey, range ?? undefined), storage);
   if (object.size !== file.size) {
     await object.body.cancel().catch(() => undefined);
-    throw new AppError(503, 'File di storage tidak sesuai catatan.', 'STORAGE_UNAVAILABLE');
+    throw AppError.technical(503, 'File di storage tidak sesuai catatan.', 'STORAGE_UNAVAILABLE');
   }
   if (!range)
     return new Response(object.body, {

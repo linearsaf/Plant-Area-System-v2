@@ -137,10 +137,10 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
     const top = page.locator('.overview-band[aria-label="Sisi A"]');
     const bottom = page.locator('.overview-band[aria-label="Sisi B"]');
     await expect(top.locator('.overview-title')).toHaveText(
-      Array.from({ length: 15 }, (_, i) => `Comp. ${i + 1}A`),
+      Array.from({ length: 15 }, (_, i) => `Komp. ${i + 1}A`),
     );
     await expect(bottom.locator('.overview-title')).toHaveText(
-      Array.from({ length: 15 }, (_, i) => `Comp. ${i + 1}B`),
+      Array.from({ length: 15 }, (_, i) => `Komp. ${i + 1}B`),
     );
     await expect(top.locator('.overview-cell').first()).toHaveAttribute('aria-label', '1A A17');
     await expect(top.locator('.overview-cell').last()).toHaveAttribute('aria-label', '15A H1');
@@ -167,10 +167,10 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
     const top = page.locator('.overview-band[aria-label="Sisi Timur"]');
     const bottom = page.locator('.overview-band[aria-label="Sisi Barat"]');
     await expect(top.locator('.overview-title')).toHaveText(
-      Array.from({ length: 8 }, (_, i) => `Comp. ${i + 1}`),
+      Array.from({ length: 8 }, (_, i) => `Komp. ${i + 1}`),
     );
     await expect(bottom.locator('.overview-title')).toHaveText(
-      Array.from({ length: 8 }, (_, i) => `Comp. ${16 - i}`),
+      Array.from({ length: 8 }, (_, i) => `Komp. ${16 - i}`),
     );
     await expect(top.locator('.overview-cell').first()).toHaveAttribute('aria-label', '1 A16');
     await expect(top.locator('.overview-cell').last()).toHaveAttribute('aria-label', '8 H1');

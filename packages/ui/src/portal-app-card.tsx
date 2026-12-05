@@ -261,7 +261,7 @@ export function PortalActivityChart({
           <p className="eyebrow">Catatan pekerjaan</p>
           <strong
             className="display-xl"
-            title="Satu catatan = satu batch penggantian Bag Filter atau satu dokumen Consumable Room yang final. Batch yang dibatalkan tidak dihitung."
+            title="Satu catatan = satu catatan penggantian Bag Filter atau satu dokumen Consumable Room yang final. Catatan yang dibatalkan tidak dihitung."
           >
             <AnimatedNumber value={totalCatatan12Minggu} />
             <small> catatan</small>
@@ -321,15 +321,15 @@ export function PortalActivityChart({
                     slot.segments
                       .filter((seg) => seg.count > 0)
                       .map((seg) => (
-                      <i
-                        key={seg.appId}
-                        className={isActive ? 'hatched' : ''}
-                        style={{
-                          height: `${(seg.count / max) * 100}%`,
-                          background: isActive ? seg.color : 'var(--placeholder)',
-                        }}
-                      />
-                    ))
+                        <i
+                          key={seg.appId}
+                          className={isActive ? 'hatched' : ''}
+                          style={{
+                            height: `${(seg.count / max) * 100}%`,
+                            background: isActive ? seg.color : 'var(--placeholder)',
+                          }}
+                        />
+                      ))
                   ) : (
                     <i className="empty-bar" />
                   )}
@@ -875,7 +875,7 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
     <div className="portal-hub">
       <div className="heading portal-heading">
         <div>
-          <p className="eyebrow">TQ-CMMS / Portal</p>
+          <p className="eyebrow">TQ-CMMS / Beranda</p>
           <h1>Ringkasan pekerjaan</h1>
           <p className="muted">Catatan kerja, hal yang perlu ditindak dan aktivitas terbaru di area Anda</p>
         </div>
@@ -911,7 +911,7 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
             </div>
           ) : (
             <div className="panel empty portal-no-access">
-              Belum ada akses aplikasi. Hubungi admin portal untuk menentukan peran dan cakupan Anda.
+              Belum ada akses aplikasi. Hubungi admin sistem untuk menentukan peran dan cakupan Anda.
             </div>
           )}
 

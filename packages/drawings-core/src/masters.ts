@@ -31,7 +31,7 @@ export async function listMasters(): Promise<DrawingsMasters> {
 
 function requireAdmin(actor: Identity) {
   if (!canDraw(actor, 'admin.manage'))
-    throw new AppError(403, 'Hanya Admin Drawing Database yang dapat mengelola master.');
+    throw new AppError(403, 'Hanya Admin Drawing Control yang dapat mengelola master.');
 }
 
 export async function createMaster(actor: Identity, kind: MasterKind, input: unknown) {
