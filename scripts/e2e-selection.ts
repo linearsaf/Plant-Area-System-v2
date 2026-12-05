@@ -19,6 +19,8 @@ const areaPaths: Record<Area, RegExp[]> = {
 /** Paths that cannot change what a browser sees. Unit and integration tests still run for them. */
 const noBrowserImpact: RegExp[] = [
   /^docs\//,
+  // Agent skills (production ops runbooks and scripts) never ship to the browser.
+  /^\.agents\//,
   /^graphify-out\//,
   /^tests\/unit\//,
   /^tests\/integration\//,

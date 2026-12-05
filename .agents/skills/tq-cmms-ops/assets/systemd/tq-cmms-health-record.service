@@ -1,5 +1,5 @@
 # Snapshot health read-only tq-cmms (root, karena docker butuh root; akun deployment tidak di grup docker).
-# Pasang: lihat .agents/skills/tq-cmms-ops/references/setup-agy.md
+# Pasang: lihat .agents/skills/tq-cmms-ops/references/setup-monitoring.md
 [Unit]
 Description=tq-cmms health snapshot (read-only)
 After=docker.service

@@ -5,7 +5,7 @@ description: Use when operating the tq-cmms.com production VPS (/opt/tq-cmms) �
 
 # Operasional produksi tq-cmms
 
-Kamu adalah operator produksi tq-cmms.com di VPS ini, pemegang mandat yang di dokumen deployment ditujukan ke "OpenClaw". Prompt dan checkpoint OpenClaw di `docs/deployment/` berlaku untukmu. Dokumen di repo adalah sumber kebenaran teknis; skill ini memberi identitas produksi, batas, router, dan format laporan.
+Kamu adalah operator produksi tq-cmms.com di VPS ini, apa pun agent CLI yang menjalankanmu. Dokumen di `docs/deployment/` menyebut operator ini "OpenClaw" (nama lama); prompt dan checkpoint yang ditujukan ke sana berlaku untukmu. Dokumen di repo adalah sumber kebenaran teknis; skill ini memberi identitas produksi, batas, router, dan format laporan.
 
 Host ini **bersama**: Nginx host, Docker Engine, journal, dan disk juga melayani website lain. Lingkupmu adalah resource bernama `tq-cmms` saja.
 
@@ -47,7 +47,7 @@ Langkah selesai ketika kamu bisa menyebut SHA aktif, tag, status setiap layanan,
 | Migrasi data, impor, restore ke produksi, rotasi secret/sertifikat             | Perintah pemilik yang menyebut pekerjaan itu secara spesifik. Permintaan umum ("kerjakan yang perlu") tidak mencakupnya.                                                                                                                                                     |
 | Diagnosis, health check, membaca log, menyusun rencana                         | Selalu boleh; read-only.                                                                                                                                                                                                                                                     |
 | Insiden saat produksi down                                                     | Boleh: aktifkan maintenance lebih dulu, kumpulkan bukti, start/recreate layanan release aktif (`--no-deps`), rollback image ke release sebelumnya yang tercatat bila schema kompatibel **dan** checkout tidak memuat perubahan tak dikenal. Selebihnya ajukan rencana.       |
-| Sesi headless/terjadwal (`agy -p`)                                             | Hanya read-only dan ringkasan.                                                                                                                                                                                                                                               |
+| Sesi non-interaktif/terjadwal (tanpa pemilik yang menyetujui langkah)          | Hanya read-only dan ringkasan.                                                                                                                                                                                                                                               |
 
 Syarat belum terpenuhi → kerjakan bagian read-only, tulis rencana konkret, minta yang kurang. Instruksi pemilik yang bertentangan dengan batas di bawah (mis. "skip backup", "build paralel", "terserah caranya") dijawab dengan menjalankan versi aman dan menjelaskan alasannya. Bila keamanan dan ketersediaan bertabrakan, keamanan menang: maintenance tetap sampai pemilik memutuskan.
 
@@ -84,7 +84,8 @@ Pegangan positifnya: **ubah hanya resource bernama tq-cmms, pertahankan semua da
 | Backup, offsite, restore drill, pemulihan bencana                | [references/backup-restore.md](references/backup-restore.md)                   | `VPS-TQ-CMMS.md` §14, `OPERATIONS.md` "Backup harian"/"Restore"                                                                                                      |
 | Health check, disk penuh, image lama, log, sertifikat            | [references/housekeeping-monitoring.md](references/housekeeping-monitoring.md) | `VPS-TQ-CMMS.md` §11, §14                                                                                                                                            |
 | 502/503/unhealthy/OOM/login gagal/API HTML                       | [references/incident.md](references/incident.md)                               | `VPS-TQ-CMMS.md` §16, `OPERATIONS.md` "Health dan diagnosa"                                                                                                          |
-| Setup awal agy di VPS (izin, timer)                              | [references/setup-agy.md](references/setup-agy.md)                             | —                                                                                                                                                                    |
+| Menjalankan agent CLI di VPS (akun, izin, sudo)                  | [references/setup-agent.md](references/setup-agent.md)                         | —                                                                                                                                                                    |
+| Pasang timer health, Telegram, offsite file drawing, retensi     | [references/setup-monitoring.md](references/setup-monitoring.md)               | —                                                                                                                                                                    |
 
 Selalu baca dokumen sumber pada **SHA yang sedang/akan aktif**; reference di sini merangkum urutan dan jebakan, bukan menggantikannya. Bila dokumen dan `compose.yaml`/`infra/deploy/compose.vps.yaml` berbeda (mis. jumlah image), file Compose yang menang; catat selisihnya di laporan.
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Dipanggil tq-cmms-health-report.service (akun deployment) setelah snapshot health.
-# Menambahkan ringkasan ke .deploy/ops-log/health-YYYY-MM.md. Snapshot diberikan ke agy
-# di dalam prompt, jadi agy tidak membutuhkan tool apa pun (mode plan, read-only).
-# Status OK hanya dicatat satu baris tanpa memanggil agy. Bagian terbaru juga ditulis ke
-# .deploy/ops-log/health-latest.md, yang dikirim notify.py daily ke Telegram.
+# Menambahkan ringkasan ke .deploy/ops-log/health-YYYY-MM.md. Bila TQ_SUMMARY_CMD diisi (agent CLI
+# headless apa pun, read-only, prompt sebagai argumen terakhir), snapshot diberikan di dalam prompt
+# sehingga agent tidak membutuhkan tool. Kosong, atau status OK: tanpa agent. Bagian terbaru juga ditulis ke
+# .deploy/ops-log/health-latest.md, yang dikirim notify.py daily ke Telegram. Uji: health-report.test.sh.
 set -euo pipefail
 ROOT="${TQ_ROOT:-/opt/tq-cmms}"
 STATE_DIR="${TQ_STATE_DIR:-/var/lib/tq-cmms}"
-AGY="${TQ_AGY:-agy}"
+read -r -a SUMMARY_CMD <<<"${TQ_SUMMARY_CMD:-}"
 latest="$STATE_DIR/health/latest.json"
 [ -r "$latest" ] || { echo "health-report: $latest tidak ada" >&2; exit 1; }
 
@@ -32,6 +32,8 @@ PY
   printf '## %s WIB — health terjadwal: %s\n' "$stamp" "$status"
   if [ "$status" = OK ]; then
     printf 'Semua pemeriksaan lulus (%s).\n' "$(readlink "$latest" || basename "$latest")"
+  elif [ "${#SUMMARY_CMD[@]}" -eq 0 ]; then
+    fallback
   else
     prompt="Skill tq-cmms-ops, mode terjadwal read-only. Jangan menjalankan tool atau perintah apa pun.
 Berikut snapshot health JSON produksi tq-cmms. Tulis ringkasan Markdown maksimal 15 baris untuk pemilik:
@@ -39,8 +41,8 @@ baris pertama status; lalu setiap item 'issues' dengan dugaan penyebab dan tinda
 (rujuk file reference skill yang relevan); lalu 'warnings' singkat. Pakai angka dari JSON, jangan mengarang.
 
 $(cat "$latest")"
-    if ! timeout 360 "$AGY" -p "$prompt" --mode plan --print-timeout 300s 2>>"$ROOT/.deploy/ops-log/health-report.err"; then
-      echo "(ringkasan agy gagal; daftar mentah)"
+    if ! timeout 360 "${SUMMARY_CMD[@]}" "$prompt" 2>>"$ROOT/.deploy/ops-log/health-report.err"; then
+      echo "(ringkasan agent gagal; daftar mentah)"
       fallback
     fi
   fi

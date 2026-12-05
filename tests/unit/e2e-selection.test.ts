@@ -55,7 +55,13 @@ test('an unmapped path runs everything, even next to app-only changes', () => {
 
 test('documentation and non-browser tests skip the browser suite', () => {
   const s = selectE2e(
-    ['docs/PRD-v2.md', 'README.md', 'tests/unit/drawings.test.ts', 'tests/integration/platform.test.ts'],
+    [
+      'docs/PRD-v2.md',
+      'README.md',
+      'tests/unit/drawings.test.ts',
+      'tests/integration/platform.test.ts',
+      '.agents/skills/tq-cmms-ops/scripts/health-check.sh',
+    ],
     specs,
   );
   assert.equal(s.mode, 'none');
