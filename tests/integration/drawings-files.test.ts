@@ -11,6 +11,7 @@ import sharp from 'sharp';
 import {
   S3Storage,
   cleanupStagedFiles,
+  yoloPurgeOrphanFiles,
   closeDrawingsDb,
   drawingsSchema,
   getDrawingsDb,
@@ -327,4 +328,23 @@ test('stageUpload with compress=false stores exact original PDF bytes', async ()
     .from(drawingsSchema.audit)
     .where(eq(drawingsSchema.audit.targetId, staged.fileId));
   assert.equal(JSON.parse(event.details).compressed, false);
+});
+
+test('online orphan purge spares an upload between storage write and database commit', async (t) => {
+  const owner = person('drafter');
+  const previous = process.env.YOLO_ADMIN_EMAILS;
+  process.env.YOLO_ADMIN_EMAILS = owner.email;
+  t.after(() => {
+    if (previous === undefined) delete process.env.YOLO_ADMIN_EMAILS;
+    else process.env.YOLO_ADMIN_EMAILS = previous;
+  });
+  const admin = { ...owner, portalAdmin: true, yoloAdmin: true };
+  const bytes = await samplePdf();
+  const staged = await stageUpload(owner, 'pdf', 'keep.pdf', 'application/pdf', await body(bytes));
+  const path = join(dir, 'store', storageKey(randomUUID(), 'pdf'));
+  await writeFile(path, bytes);
+  await yoloPurgeOrphanFiles(admin);
+  await access(path);
+  const kept = await stagedFileForOwner(owner, staged.fileId);
+  await access(join(dir, 'store', kept.storageKey));
 });

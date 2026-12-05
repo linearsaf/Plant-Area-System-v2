@@ -1,3 +1,4 @@
+import { drizzle } from 'drizzle-orm/mysql2';
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import {
@@ -9,7 +10,8 @@ import {
   updateWorkbenchRow,
   type Identity,
   type YoloImpactPreview,
-  type YoloSqlExecutor,
+  workbenchExecutor,
+  workbenchTransaction,
   type YoloTableSpec,
   type YoloUtilityMeta,
   type YoloUtilityResult,
@@ -21,20 +23,6 @@ export function requireYoloActor(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
     throw new AppError(403, 'Akses YOLO-MODE hanya untuk developer yang terdaftar di YOLO_ADMIN_EMAILS.');
   }
-}
-
-function authExecutor(): YoloSqlExecutor {
-  const pool = getAuthPool();
-  return {
-    async query<T>(sqlText: string, params: unknown[] = []) {
-      const [rows] = await pool.query(sqlText, params);
-      return rows as T[];
-    },
-    async execute(sqlText: string, params: unknown[] = []) {
-      const [res] = await pool.query(sqlText, params);
-      return { affectedRows: (res as { affectedRows?: number }).affectedRows ?? 0 };
-    },
-  };
 }
 
 function normalizeIds(raw: unknown, max = 50): string[] {
@@ -309,12 +297,12 @@ export const authWorkbenchTables: readonly YoloTableSpec[] = [
     columns: [
       { name: 'id', type: 'string', nullable: false, primaryKey: true, readOnly: true },
       { name: 'name', type: 'string', nullable: false, maxLength: 100 },
-      { name: 'email', type: 'string', nullable: false, maxLength: 254 },
+      { name: 'email', readOnly: true, type: 'string', nullable: false, maxLength: 254 },
       { name: 'email_verified', type: 'boolean', nullable: false },
       { name: 'image', type: 'text', nullable: true },
       { name: 'position', type: 'string', nullable: false, maxLength: 100 },
-      { name: 'active', type: 'boolean', nullable: false },
-      { name: 'portal_admin', type: 'boolean', nullable: false },
+      { name: 'active', readOnly: true, type: 'boolean', nullable: false },
+      { name: 'portal_admin', readOnly: true, type: 'boolean', nullable: false },
       { name: 'must_change_password', type: 'boolean', nullable: false },
       { name: 'created_at', type: 'datetime', nullable: false },
       { name: 'updated_at', type: 'datetime', nullable: false },
@@ -465,7 +453,7 @@ export const authYoloUtilities: readonly YoloUtilityMeta[] = [
 
 export async function authYoloListTables(actor: Identity) {
   requireYoloActor(actor);
-  return listWorkbenchTables(authWorkbenchTables, authExecutor());
+  return listWorkbenchTables(authWorkbenchTables, workbenchExecutor(getAuthPool()));
 }
 
 export async function authYoloBrowseTable(
@@ -474,7 +462,7 @@ export async function authYoloBrowseTable(
   options: { q?: string; page?: number; pageSize?: number },
 ) {
   requireYoloActor(actor);
-  return browseWorkbenchTable(authWorkbenchTables, authExecutor(), table, options);
+  return browseWorkbenchTable(authWorkbenchTables, workbenchExecutor(getAuthPool()), table, options);
 }
 
 export async function authYoloUpdateTableRow(
@@ -483,76 +471,53 @@ export async function authYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireYoloActor(actor);
-  if (
-    table === 'users' &&
-    input.key &&
-    typeof input.key === 'object' &&
-    input.patch &&
-    typeof input.patch === 'object'
-  ) {
-    const id = (input.key as Record<string, unknown>).id;
-    const patch = input.patch as Record<string, unknown>;
-    if (typeof id === 'string') {
-      const db = getAuthDb();
-      const [target] = await db.select().from(user).where(eq(user.id, id));
-      if (target) {
-        const nextActive = 'active' in patch ? Boolean(patch.active) : target.active;
-        const nextAdmin = 'portal_admin' in patch ? Boolean(patch.portal_admin) : target.portalAdmin;
-        if (target.portalAdmin && target.active && (!nextActive || !nextAdmin)) {
-          const activeAdmins = await db
-            .select({ id: user.id })
-            .from(user)
-            .where(and(eq(user.portalAdmin, true), eq(user.active, true)));
-          if (activeAdmins.length <= 1) {
-            throw new AppError(409, 'Admin portal aktif terakhir tidak dapat dinonaktifkan.');
-          }
-        }
-      }
-    }
-  }
-  const result = await updateWorkbenchRow(authWorkbenchTables, authExecutor(), table, input);
-  if (table !== 'auth_audit') {
-    await getAuthDb()
+  return workbenchTransaction(getAuthPool(), async (exec, connection) => {
+    const tx = drizzle(connection);
+    const result = await updateWorkbenchRow(authWorkbenchTables, exec, table, input);
+    await tx
       .insert(audit)
       .values(
         yoloAuditRow(actor, 'yolo.table.updated', table, { table, key: input.key, patch: input.patch }),
       );
-  }
-  return result;
+    return result;
+  });
 }
 
 export async function authYoloDeleteTableRows(actor: Identity, table: string, input: { keys: unknown }) {
   requireYoloActor(actor);
-  if (table === 'users' && Array.isArray(input.keys)) {
-    const ids = input.keys
-      .map((k) => (k && typeof k === 'object' ? (k as Record<string, unknown>).id : null))
-      .filter((v): v is string => typeof v === 'string');
-    if (ids.includes(actor.id)) {
-      throw new AppError(409, 'Akun yang sedang login tidak dapat dihapus.');
-    }
-    if (ids.length) {
-      const activeAdmins = await getAuthDb()
-        .select({ id: user.id })
-        .from(user)
-        .where(and(eq(user.portalAdmin, true), eq(user.active, true)));
-      if (activeAdmins.filter((a) => !ids.includes(a.id)).length === 0) {
-        throw new AppError(409, 'Admin portal aktif terakhir tidak dapat dihapus.');
+  return workbenchTransaction(getAuthPool(), async (exec, connection) => {
+    const tx = drizzle(connection);
+    if (table === 'users' && Array.isArray(input.keys)) {
+      const ids = input.keys
+        .map((k) => (k && typeof k === 'object' ? (k as Record<string, unknown>).id : null))
+        .filter((v): v is string => typeof v === 'string');
+      if (ids.length) {
+        const activeAdmins = await tx
+          .select({ id: user.id })
+          .from(user)
+          .where(and(eq(user.portalAdmin, true), eq(user.active, true)))
+          .for('update');
+        const targets = await tx
+          .select({ id: user.id })
+          .from(user)
+          .where(inArray(user.id, ids))
+          .for('update');
+        const selected = new Set(targets.map((u) => u.id));
+        if (selected.has(actor.id)) throw new AppError(409, 'Akun yang sedang login tidak dapat dihapus.');
+        if (activeAdmins.every((a) => selected.has(a.id)))
+          throw new AppError(409, 'Admin portal aktif terakhir tidak dapat dihapus.');
       }
     }
-  }
-  const result = await deleteWorkbenchRows(authWorkbenchTables, authExecutor(), table, input);
-  if (table !== 'auth_audit') {
-    await getAuthDb()
-      .insert(audit)
-      .values(
-        yoloAuditRow(actor, 'yolo.table.deleted', table, {
-          table,
-          deletedCount: result.deletedCount,
-          keys: result.keys,
-        }),
-      );
-  }
-  return result;
+    const result = await deleteWorkbenchRows(authWorkbenchTables, exec, table, input);
+    await tx.insert(audit).values(
+      yoloAuditRow(actor, 'yolo.table.deleted', table, {
+        table,
+        deletedCount: result.deletedCount,
+        keys: result.keys,
+      }),
+    );
+    return result;
+  });
 }
 
 export async function authYoloRunUtility(actor: Identity, utilityId: string): Promise<YoloUtilityResult> {

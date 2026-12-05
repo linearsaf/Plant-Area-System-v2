@@ -1,3 +1,4 @@
+import { authWorkbenchTables } from '@plant/auth-core';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -10,6 +11,8 @@ import {
   isYoloEmail,
   listWorkbenchTables,
   parseYesNoFlag,
+  optionalYoloFlag,
+  workbenchTransaction,
   parseYoloAdmins,
   requiresTypedYoloConfirmation,
   translateWorkbenchMysqlError,
@@ -307,4 +310,97 @@ test('deleteWorkbenchRows supports composite keys and translateWorkbenchMysqlErr
     () => translateWorkbenchMysqlError({ code: 'ER_CHECK_CONSTRAINT_VIOLATED' }),
     (e: unknown) => e instanceof AppError && e.status === 400,
   );
+});
+
+test('dangerous switches require a JSON boolean, with omission defaulting to off', () => {
+  assert.equal(optionalYoloFlag(undefined), false);
+  assert.equal(optionalYoloFlag(false), false);
+  assert.equal(optionalYoloFlag(true), true);
+  for (const input of [null, 'false', 'true', 0, 1, [], {}])
+    assert.throws(
+      () => optionalYoloFlag(input),
+      (e) => e instanceof AppError && e.status === 400,
+    );
+});
+
+test('the generic user editor cannot change session-sensitive fields or disable the last admin', async () => {
+  const exec: YoloSqlExecutor = {
+    async query() {
+      throw Error('unexpected read');
+    },
+    async execute() {
+      throw Error('unexpected write');
+    },
+  };
+  for (const patch of [
+    { active: 'false' },
+    { active: false },
+    { portal_admin: '0' },
+    { portal_admin: true },
+    { email: 'new@example.test' },
+  ]) {
+    await assert.rejects(
+      updateWorkbenchRow(authWorkbenchTables, exec, 'users', { key: { id: 'last' }, patch }),
+      (e) => e instanceof AppError && e.status === 400,
+    );
+  }
+});
+
+test('workbench uses one connection and rolls back the change when its audit fails', async () => {
+  const events: string[] = [];
+  const connection = {
+    async beginTransaction() {
+      events.push('begin');
+    },
+    async commit() {
+      events.push('commit');
+    },
+    async rollback() {
+      events.push('rollback');
+    },
+    release() {
+      events.push('release');
+    },
+    async query(statement: string): Promise<[unknown, unknown]> {
+      events.push(statement);
+      return [{ affectedRows: 1 }, []];
+    },
+  };
+  const pool = {
+    async getConnection() {
+      return connection;
+    },
+  };
+  for (const fail of [true, false]) {
+    events.length = 0;
+    const run = workbenchTransaction(pool, async (exec, conn) => {
+      assert.equal(conn, connection);
+      await exec.execute('update');
+      await conn.query('audit');
+      if (fail) throw Error('audit failed');
+      return 1;
+    });
+    if (fail) await assert.rejects(run, /audit failed/);
+    else assert.equal(await run, 1);
+    assert.deepEqual(events, ['begin', 'update', 'audit', fail ? 'rollback' : 'commit', 'release']);
+  }
+});
+
+test('writing an unchanged value still returns the masked row and missing rows return 404', async () => {
+  for (const found of [true, false]) {
+    let reads = 0;
+    const exec: YoloSqlExecutor = {
+      async execute() {
+        return { affectedRows: 0 };
+      },
+      async query<T>() {
+        reads++;
+        return (found ? [{ id: 'u1', name: 'A', secret_hash: 'private' }] : []) as T[];
+      },
+    };
+    const run = updateWorkbenchRow(specs, exec, 'users', { key: { id: 'u1' }, patch: { name: 'A' } });
+    if (found) assert.equal((await run).row.secret_hash, '••••••••');
+    else await assert.rejects(run, (e) => e instanceof AppError && e.status === 404);
+    assert.equal(reads, 1);
+  }
 });

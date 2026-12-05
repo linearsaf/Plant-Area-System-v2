@@ -17,6 +17,55 @@ export interface YoloSqlExecutor {
   execute(sql: string, params?: unknown[]): Promise<{ affectedRows: number }>;
 }
 
+// The raw workbench statements and domain audit must share the same MySQL connection.
+interface QueryClient {
+  query(statement: string, params: unknown[]): Promise<[unknown, unknown]>;
+}
+interface WorkbenchConnection extends QueryClient {
+  beginTransaction(): Promise<void>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+  release(): void;
+}
+export function workbenchExecutor(client: QueryClient): YoloSqlExecutor {
+  return {
+    async query<T>(statement: string, params: unknown[] = []) {
+      const [rows] = await client.query(statement, params);
+      return rows as T[];
+    },
+    async execute(statement: string, params: unknown[] = []) {
+      const [res] = await client.query(statement, params);
+      return { affectedRows: (res as { affectedRows: number }).affectedRows };
+    },
+  };
+}
+
+export async function workbenchTransaction<C extends WorkbenchConnection, T>(
+  pool: { getConnection(): Promise<C> },
+  run: (exec: YoloSqlExecutor, connection: C) => Promise<T>,
+): Promise<T> {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    try {
+      const result = await run(workbenchExecutor(connection), connection);
+      await connection.commit();
+      return result;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    }
+  } finally {
+    connection.release();
+  }
+}
+
+export function optionalYoloFlag(value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') throw new AppError(400, 'Opsi YOLO harus berupa boolean.');
+  return value;
+}
+
 const IDENTIFIER_RE = /^[a-z_][a-z0-9_]*$/;
 
 function quoteId(identifier: string): string {
@@ -308,19 +357,10 @@ export async function updateWorkbenchRow(
   const whereParams = spec.primaryKey.map((pk) => key[pk]);
 
   try {
-    const res = await exec.execute(
+    await exec.execute(
       `UPDATE ${quoteId(spec.name)} SET ${setClauses.join(', ')} WHERE ${whereClauses.join(' AND ')}`,
       [...setParams, ...whereParams],
     );
-    if (res.affectedRows === 0) {
-      // Check whether row exists (in case values were identical and MySQL returned 0 or missing)
-      const existing = await exec.query<Record<string, unknown>>(
-        `SELECT ${spec.columns.map((c) => quoteId(c.name)).join(', ')} FROM ${quoteId(spec.name)} WHERE ${whereClauses.join(' AND ')}`,
-        whereParams,
-      );
-      if (!existing.length) throw new AppError(404, 'Baris tidak ditemukan.');
-      return { updated: true, row: maskWorkbenchRow(spec, existing[0]) };
-    }
     const updatedRows = await exec.query<Record<string, unknown>>(
       `SELECT ${spec.columns.map((c) => quoteId(c.name)).join(', ')} FROM ${quoteId(spec.name)} WHERE ${whereClauses.join(' AND ')}`,
       whereParams,

@@ -417,9 +417,9 @@ export function ConsumablesWorkspace({
         forceOption={
           deleteState?.preview.canForceClampZero
             ? {
-                label: 'Paksa hapus & jepit saldo negatif ke 0',
+                label: 'Paksa hapus dan koreksi saldo negatif ke 0',
                 description:
-                  'Jika tidak dicentang, penghapusan ditolak agar reconcile tetap sinkron. Jika dicentang, saldo yang minus dijepit ke 0.',
+                  'Jika dicentang, sistem mencatat transaksi koreksi agar saldo kembali ke 0. Jika tidak, penghapusan yang membuat saldo negatif ditolak.',
                 checked: forceClampZero,
                 onChange: setForceClampZero,
               }

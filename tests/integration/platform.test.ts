@@ -18,6 +18,8 @@ import {
 } from '@plant/bag-core';
 import {
   getAuthDb,
+  authYoloUpdateTableRow,
+  yoloUpdateUser,
   closeAuthDb,
   authSchema,
   createUser,
@@ -445,6 +447,13 @@ test('MySQL transaction, history, retries, pagination and authentication', async
     assert.ok(blocked.headers.get('retry-after'));
     assert.equal((await signIn(temporary, '127.0.0.100')).status, 200);
   });
+  await t.test('simultaneous valid logins from the same IP both succeed', async () => {
+    const results = await Promise.all([signIn(temporary, '127.0.0.105'), signIn(temporary, '127.0.0.105')]);
+    assert.deepEqual(
+      results.map((r) => r.status),
+      [200, 200],
+    );
+  });
   await t.test('a concurrent password reset cannot leave an old-password session usable', async () => {
     const [response] = await Promise.all([
       signIn(temporary, '127.0.0.101'),
@@ -499,6 +508,34 @@ test('MySQL transaction, history, retries, pagination and authentication', async
     const loginLogs = await authAudit(actor, { scope: 'login', targetId: userId, limit: 20 });
     assert.ok(loginLogs.length > 0 && loginLogs.every((e) => e.action === 'session.login'));
   });
+  await t.test(
+    'privileged account edits enforce session revocation and cannot bypass the admin guard',
+    async (t) => {
+      const previous = process.env.YOLO_ADMIN_EMAILS;
+      process.env.YOLO_ADMIN_EMAILS = actor.email;
+      t.after(() => {
+        if (previous === undefined) delete process.env.YOLO_ADMIN_EMAILS;
+        else process.env.YOLO_ADMIN_EMAILS = previous;
+      });
+      const admin = { ...actor, yoloAdmin: true };
+      const signed = await signIn(password, '127.0.0.106');
+      const oldCookie = signed.headers
+        .getSetCookie()
+        .map((v) => v.split(';')[0])
+        .join('; ');
+      assert.equal((await identityForCookie(oldCookie)).id, userId);
+      await assert.rejects(
+        authYoloUpdateTableRow(admin, 'users', { key: { id: userId }, patch: { portal_admin: true } }),
+        (e) => e instanceof AppError && e.status === 400,
+      );
+      await yoloUpdateUser(admin, userId, { portalAdmin: true });
+      try {
+        await assert.rejects(identityForCookie(oldCookie));
+      } finally {
+        await yoloUpdateUser(admin, userId, { portalAdmin: false });
+      }
+    },
+  );
   await t.test(
     'application status toggle obeys fail-closed YOLO_ADMIN_EMAILS & ALLOW_PORTAL_ADMIN_APP_STATUS',
     async () => {

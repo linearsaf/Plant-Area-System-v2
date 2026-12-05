@@ -1,4 +1,4 @@
-import { AppError, canDraw, drawingsNavigation, drawingsRole } from '@plant/contracts';
+import { AppError, optionalYoloFlag, canDraw, drawingsNavigation, drawingsRole } from '@plant/contracts';
 import {
   apiIdentity,
   failure,
@@ -174,11 +174,15 @@ export async function GET(request: Request, context: Context) {
       return json(await drawingTimeline(actor, segments[1], params.get('cursor')));
     if (segments.length === 3 && segments[0] === 'revisions' && segments[2] === 'file') {
       const intent = (params.get('intent') || 'view') as FileIntent;
-      const disposition =
-        params.get('disposition') === 'attachment' || intent === 'download' ? 'attachment' : 'inline';
-      // Range requests from the viewer are never audited; download/print clicks are.
-      const ranged = request.headers.has('range');
-      const { file, name } = await revisionFile(actor, segments[1], ranged ? 'view' : intent);
+      const disposition = intent === 'download' ? 'attachment' : 'inline';
+      // Browser PDF viewers fetch in chunks; audit only the request that starts at byte 0.
+      const range = request.headers.get('range');
+      const { file, name } = await revisionFile(
+        actor,
+        segments[1],
+        intent,
+        !range || range.startsWith('bytes=0-'),
+      );
       return await serveFile(request, file, { disposition, name, cache: 'revalidate' });
     }
     // Mobile tile viewer: page metadata, previews and tiles rendered by the drawings-renderer sidecar.
@@ -229,7 +233,7 @@ async function mutate(request: Request, context: Context) {
         if (path === 'yolo/disciplines/delete') return json(await yoloDeleteDisciplines(actor, body.ids));
         if (path === 'yolo/files/purge')
           return json(
-            await yoloPurgeOrphanFiles(actor, { includeAllStaged: Boolean(body.includeAllStaged) }),
+            await yoloPurgeOrphanFiles(actor, { includeAllStaged: optionalYoloFlag(body.includeAllStaged) }),
           );
         if (segments.length === 4 && segments[1] === 'tables') {
           if (segments[3] === 'update')

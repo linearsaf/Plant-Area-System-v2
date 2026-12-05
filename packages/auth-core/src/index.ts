@@ -441,11 +441,11 @@ export async function login(request: Request, body: Record<string, unknown>) {
   const now = new Date(),
     resetAt = new Date(now.getTime() + 900_000),
     db = getAuthDb();
-  await db
-    .insert(loginAttempts)
-    .values({ key, attempts: 0, resetAt })
-    .onDuplicateKeyUpdate({ set: { key: sql`${loginAttempts.key}` } });
   return db.transaction(async (tx) => {
+    await tx
+      .insert(loginAttempts)
+      .values({ key, attempts: 0, resetAt })
+      .onDuplicateKeyUpdate({ set: { key: sql`${loginAttempts.key}` } });
     const [limit] = await tx.select().from(loginAttempts).where(eq(loginAttempts.key, key)).for('update');
     const failures = limit.resetAt > now ? limit.attempts : 0;
     if (failures >= 10)

@@ -1,5 +1,6 @@
+import { drizzle } from 'drizzle-orm/mysql2';
 import { randomUUID } from 'node:crypto';
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   AppError,
@@ -11,11 +12,13 @@ import {
   isYoloAdmin,
   listWorkbenchTables,
   normalizeAliases,
+  optionalYoloFlag,
   updateWorkbenchRow,
   validateCountQuantity,
   type Identity,
   type YoloImpactPreview,
-  type YoloSqlExecutor,
+  workbenchExecutor,
+  workbenchTransaction,
   type YoloTableSpec,
   type YoloUtilityMeta,
   type YoloUtilityResult,
@@ -39,20 +42,6 @@ export function requireConsumablesYolo(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
     throw new AppError(403, 'Akses YOLO-MODE hanya untuk developer yang terdaftar di YOLO_ADMIN_EMAILS.');
   }
-}
-
-function consumablesExecutor(): YoloSqlExecutor {
-  const pool = getConsumablesPool();
-  return {
-    async query<T>(sqlText: string, params: unknown[] = []) {
-      const [rows] = await pool.query(sqlText, params);
-      return rows as T[];
-    },
-    async execute(sqlText: string, params: unknown[] = []) {
-      const [res] = await pool.query(sqlText, params);
-      return { affectedRows: (res as { affectedRows?: number }).affectedRows ?? 0 };
-    },
-  };
 }
 
 function normalizeIds(raw: unknown, max = 50): string[] {
@@ -120,6 +109,7 @@ async function simulateInventoryBalances(
 
 async function recalculateInventoryLedger(
   tx: Tx,
+  actor: Identity,
   inventoryIds: string[],
   { forceClampZero }: { forceClampZero: boolean },
 ): Promise<{ clampedItems: NegativeBalanceItem[]; updatedCount: number }> {
@@ -130,10 +120,16 @@ async function recalculateInventoryLedger(
       materialId: inventory.materialId,
       quantity: inventory.quantity,
       version: inventory.version,
+      locationId: inventory.locationId,
+      locationName: locations.name,
+      description: materials.description,
+      commonName: materials.commonName,
+      unit: materials.unit,
       mmid: materials.mmid,
     })
     .from(inventory)
     .innerJoin(materials, eq(materials.id, inventory.materialId))
+    .innerJoin(locations, eq(locations.id, inventory.locationId))
     .where(inArray(inventory.id, inventoryIds))
     .for('update');
 
@@ -181,6 +177,37 @@ async function recalculateInventoryLedger(
       negativeItems.push(info);
       if (!forceClampZero) continue;
       clampedItems.push(info);
+      const adjustmentId = randomUUID();
+      const quantity = decimalString(-running);
+      await tx.insert(movements).values({
+        id: adjustmentId,
+        inventoryId: inv.id,
+        materialId: inv.materialId,
+        locationId: inv.locationId,
+        mmid: inv.mmid,
+        description: inv.description,
+        commonName: inv.commonName,
+        unit: inv.unit,
+        locationName: inv.locationName,
+        type: 'adjustment',
+        quantity,
+        balanceAfter: '0.000000',
+        reference: 'YOLO-CLAMP',
+        wo: '',
+        job: '',
+        reason: 'Koreksi saldo negatif setelah penghapusan paksa',
+        actorId: actor.id,
+        actorName: actor.name,
+        createdAt: new Date(Math.max(Date.now(), list[list.length - 1].createdAt.getTime() + 1)),
+      });
+      await tx.insert(audit).values(
+        entry(actor, 'stock.adjustment', adjustmentId, {
+          ...info,
+          quantity,
+          balanceAfter: '0.000000',
+          reference: 'YOLO-CLAMP',
+        }),
+      );
       await tx
         .update(inventory)
         .set({ quantity: '0.000000', version: inv.version + 1 })
@@ -215,15 +242,34 @@ async function trimOrDeleteDocuments(tx: Tx, documentIds: string[]) {
   let updatedDocuments = 0;
   for (const docId of uniqueIds) {
     const remaining = await tx
-      .select({ id: movements.id })
+      .select({
+        id: movements.id,
+        lineNo: movements.lineNo,
+        type: movements.type,
+        quantity: movements.quantity,
+      })
       .from(movements)
-      .where(eq(movements.documentId, docId));
-    if (remaining.length === 0) {
+      .where(eq(movements.documentId, docId))
+      .for('update');
+    const lineCount = remaining.filter((r) => r.lineNo !== null).length;
+    if (lineCount === 0) {
+      // Only synthetic, zero opening rows may be removed with an empty receipt.
+      if (remaining.some((r) => r.type !== 'opening' || decimalUnits(r.quantity, true) !== 0n))
+        throw new AppError(409, 'Dokumen masih memiliki pergerakan stok tanpa nomor baris.');
+      if (remaining.length) {
+        await tx.delete(idempotency).where(
+          inArray(
+            idempotency.movementId,
+            remaining.map((r) => r.id),
+          ),
+        );
+        await tx.delete(movements).where(eq(movements.documentId, docId));
+      }
       await tx.delete(idempotency).where(eq(idempotency.documentId, docId));
       await tx.delete(documents).where(eq(documents.id, docId));
       deletedDocuments++;
     } else {
-      await tx.update(documents).set({ lineCount: remaining.length }).where(eq(documents.id, docId));
+      await tx.update(documents).set({ lineCount }).where(eq(documents.id, docId));
       updatedDocuments++;
     }
   }
@@ -259,7 +305,7 @@ export async function yoloPreviewDeleteMaterials(
     const allDocMoves = await database
       .select({ id: movements.id, documentId: movements.documentId })
       .from(movements)
-      .where(inArray(movements.documentId, affectedDocIds));
+      .where(and(inArray(movements.documentId, affectedDocIds), isNotNull(movements.lineNo)));
     for (const docId of affectedDocIds) {
       const remaining = allDocMoves.filter((m) => m.documentId === docId && !moveIdSet.has(m.id)).length;
       if (remaining === 0) docsDeleted++;
@@ -535,7 +581,7 @@ export async function yoloDeleteDocuments(
 ) {
   requireConsumablesYolo(actor);
   const ids = normalizeIds(rawIds);
-  const forceClampZero = Boolean(options.forceClampZero);
+  const forceClampZero = optionalYoloFlag(options.forceClampZero);
   return db().transaction(async (tx) => {
     const docs = await tx.select().from(documents).where(inArray(documents.id, ids)).for('update');
     if (docs.length !== ids.length) throw new AppError(404, 'Sebagian dokumen tidak ditemukan.');
@@ -554,7 +600,7 @@ export async function yoloDeleteDocuments(
     }
     await tx.delete(documents).where(inArray(documents.id, ids));
 
-    const recalc = await recalculateInventoryLedger(tx, invIds, { forceClampZero });
+    const recalc = await recalculateInventoryLedger(tx, actor, invIds, { forceClampZero });
     await tx.insert(audit).values(
       entry(actor, 'yolo.document.deleted', ids[0], {
         count: docs.length,
@@ -594,7 +640,7 @@ export async function yoloPreviewDeleteMovements(
     const siblings = await database
       .select({ id: movements.id, documentId: movements.documentId })
       .from(movements)
-      .where(inArray(movements.documentId, docIds));
+      .where(and(inArray(movements.documentId, docIds), isNotNull(movements.lineNo)));
     for (const dId of docIds) {
       const rem = siblings.filter((s) => s.documentId === dId && !idSet.has(s.id)).length;
       if (rem === 0) docsDeleted++;
@@ -631,7 +677,7 @@ export async function yoloDeleteMovements(
 ) {
   requireConsumablesYolo(actor);
   const ids = normalizeIds(rawIds);
-  const forceClampZero = Boolean(options.forceClampZero);
+  const forceClampZero = optionalYoloFlag(options.forceClampZero);
   return db().transaction(async (tx) => {
     const moveRows = await tx.select().from(movements).where(inArray(movements.id, ids)).for('update');
     if (moveRows.length !== ids.length) throw new AppError(404, 'Sebagian baris pergerakan tidak ditemukan.');
@@ -641,7 +687,7 @@ export async function yoloDeleteMovements(
     await tx.delete(idempotency).where(inArray(idempotency.movementId, ids));
     await tx.delete(movements).where(inArray(movements.id, ids));
     const docRes = await trimOrDeleteDocuments(tx, docIds);
-    const recalc = await recalculateInventoryLedger(tx, invIds, { forceClampZero });
+    const recalc = await recalculateInventoryLedger(tx, actor, invIds, { forceClampZero });
 
     await tx.insert(audit).values(
       entry(actor, 'yolo.movement.deleted', ids[0], {
@@ -971,7 +1017,7 @@ export const consumablesYoloUtilities: readonly YoloUtilityMeta[] = [
 
 export async function consumablesYoloListTables(actor: Identity) {
   requireConsumablesYolo(actor);
-  return listWorkbenchTables(consumablesWorkbenchTables, consumablesExecutor());
+  return listWorkbenchTables(consumablesWorkbenchTables, workbenchExecutor(getConsumablesPool()));
 }
 
 export async function consumablesYoloBrowseTable(
@@ -980,7 +1026,12 @@ export async function consumablesYoloBrowseTable(
   options: { q?: string; page?: number; pageSize?: number },
 ) {
   requireConsumablesYolo(actor);
-  return browseWorkbenchTable(consumablesWorkbenchTables, consumablesExecutor(), table, options);
+  return browseWorkbenchTable(
+    consumablesWorkbenchTables,
+    workbenchExecutor(getConsumablesPool()),
+    table,
+    options,
+  );
 }
 
 export async function consumablesYoloUpdateTableRow(
@@ -989,13 +1040,14 @@ export async function consumablesYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireConsumablesYolo(actor);
-  const result = await updateWorkbenchRow(consumablesWorkbenchTables, consumablesExecutor(), table, input);
-  if (table !== 'consumables_audit') {
-    await db()
+  return workbenchTransaction(getConsumablesPool(), async (exec, connection) => {
+    const tx = drizzle(connection);
+    const result = await updateWorkbenchRow(consumablesWorkbenchTables, exec, table, input);
+    await tx
       .insert(audit)
       .values(entry(actor, 'yolo.table.updated', table, { table, key: input.key, patch: input.patch }));
-  }
-  return result;
+    return result;
+  });
 }
 
 export async function consumablesYoloDeleteTableRows(
@@ -1004,19 +1056,18 @@ export async function consumablesYoloDeleteTableRows(
   input: { keys: unknown },
 ) {
   requireConsumablesYolo(actor);
-  const result = await deleteWorkbenchRows(consumablesWorkbenchTables, consumablesExecutor(), table, input);
-  if (table !== 'consumables_audit') {
-    await db()
-      .insert(audit)
-      .values(
-        entry(actor, 'yolo.table.deleted', table, {
-          table,
-          deletedCount: result.deletedCount,
-          keys: result.keys,
-        }),
-      );
-  }
-  return result;
+  return workbenchTransaction(getConsumablesPool(), async (exec, connection) => {
+    const tx = drizzle(connection);
+    const result = await deleteWorkbenchRows(consumablesWorkbenchTables, exec, table, input);
+    await tx.insert(audit).values(
+      entry(actor, 'yolo.table.deleted', table, {
+        table,
+        deletedCount: result.deletedCount,
+        keys: result.keys,
+      }),
+    );
+    return result;
+  });
 }
 
 export async function consumablesYoloRunUtility(
@@ -1024,7 +1075,7 @@ export async function consumablesYoloRunUtility(
   utilityId: string,
 ): Promise<YoloUtilityResult> {
   requireConsumablesYolo(actor);
-  const exec = consumablesExecutor();
+  const exec = workbenchExecutor(getConsumablesPool());
   if (utilityId === 'reconcile-check') {
     const mismatches = await exec.query<{ id: string; quantity: string; ledger: string }>(
       'SELECT i.id, i.quantity, COALESCE(SUM(v.quantity), 0) AS ledger FROM inventory i LEFT JOIN stock_movements v ON v.inventory_id = i.id GROUP BY i.id, i.quantity HAVING i.quantity <> COALESCE(SUM(v.quantity), 0)',

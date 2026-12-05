@@ -367,10 +367,11 @@ export function Picklist({ identity }: { identity: Identity }) {
           return {
             materialId: l.material.id,
             ...(l.mode === 'base'
-              ? { quantity: evaluated.quantity }
+              ? { quantity: evaluated.quantity, materialVersion: l.material.version }
               : l.mode === 'custom'
                 ? {
                     sapQuantity: decimalString(decimalUnits(localDecimal(l.quantity))),
+                    materialVersion: l.material.version,
                     sapUnit: evaluated.effectiveSapUnit,
                     packSize: evaluated.effectivePackSize!,
                     ...(evaluated.changesMasterUnit ? { r22Unit: evaluated.effectiveR22Unit } : {}),
