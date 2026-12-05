@@ -58,6 +58,22 @@ export function Workspace(props: {
   activeEquipment?: string;
   children: React.ReactNode;
 }) {
+  useEffect(() => {
+    // Feed scrollbars stay hidden until the user scrolls them (CSS `[data-scrolling]`).
+    const timers = new WeakMap<Element, number>();
+    const onScroll = (e: Event) => {
+      const el = e.target;
+      if (!(el instanceof Element) || !el.matches('.activity-scroll, .portal-feed-filters')) return;
+      el.setAttribute('data-scrolling', '');
+      clearTimeout(timers.get(el));
+      timers.set(
+        el,
+        window.setTimeout(() => el.removeAttribute('data-scrolling'), 800),
+      );
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener('scroll', onScroll, { capture: true });
+  }, []);
   return (
     <YoloProvider eligible={!!props.identity.yoloAdmin}>
       <WorkspaceInner {...props} />
@@ -828,7 +844,7 @@ function WorkspaceInner({
                       {item.wo || 'Tanpa WO'} · {item.equipmentCode}
                     </strong>
                     <small>
-                      {item.appId === 'consumables' ? 'Consumable Room' : 'Bag Filter'} ? {item.reason}
+                      {item.appId === 'consumables' ? 'Consumable Room' : 'Bag Filter'} · {item.reason}
                     </small>
                     <small>
                       {item.brand || 'Belum tercatat'} · {item.actorName} · {formatDate(item.createdAt)} WIB

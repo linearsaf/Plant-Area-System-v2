@@ -739,20 +739,24 @@
     .overlay-menu-activity {
       width: min(380px, calc(100vw - 16px));
       max-height: min(480px, calc(100dvh - var(--anchor-top, 96px) - 16px));
-      overflow: hidden;
     }
-    .overlay-menu-activity > .overlay-content {
-      display: flex;
-      flex-direction: column;
-      max-height: inherit;
-      overflow: hidden;
-    }
-    .overlay-menu-activity .activity-scroll {
-      flex: 1 1 auto;
-      min-height: 0;
-      max-height: none;
-      overflow-y: auto;
-    }
+  }
+  /* One scroller at every width: the heading and grab handle stay put while the list scrolls. */
+  .overlay-menu-activity {
+    overflow: hidden;
+  }
+  .overlay-menu-activity > .overlay-content {
+    display: flex;
+    flex-direction: column;
+    max-height: inherit;
+    overflow: hidden;
+  }
+  .overlay-menu-activity .activity-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .overlay-menu::backdrop {
     background: transparent;
