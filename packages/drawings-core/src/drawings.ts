@@ -816,7 +816,7 @@ export type FileIntent = 'view' | 'download' | 'print';
  * Memilih file revisi yang boleh dibuka actor (issued untuk Completed/Obsolete bila ada, file kerja
  * selain itu). Download dan print hanya untuk Completed dan dicatat pada audit; `view` tidak.
  */
-export async function revisionFile(actor: Identity, revisionId: string, intent: FileIntent) {
+export async function revisionFile(actor: Identity, revisionId: string, intent: FileIntent, audit = true) {
   if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Database belum diberikan.');
   if (!['view', 'download', 'print'].includes(intent)) throw new AppError(400, 'Intent tidak dikenal.');
   if (!/^[0-9a-f-]{36}$/.test(revisionId)) throw new AppError(404, 'Revisi tidak ditemukan.');
@@ -837,7 +837,7 @@ export async function revisionFile(actor: Identity, revisionId: string, intent: 
   if (!fileId) throw new AppError(404, 'Revisi ini belum mempunyai file.', 'FILE_REQUIRED');
   const [file] = await db().select().from(files).where(eq(files.id, fileId));
   if (!file || file.status !== 'attached') throw new AppError(404, 'File tidak ditemukan.');
-  if (intent !== 'view')
+  if (intent !== 'view' && audit)
     await writeAudit(
       db(),
       actor,

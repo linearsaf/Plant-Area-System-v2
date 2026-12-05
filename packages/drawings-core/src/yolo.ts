@@ -1,3 +1,4 @@
+import { drizzle } from 'drizzle-orm/mysql2';
 import { desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -9,11 +10,13 @@ import {
   isYoloAdmin,
   listWorkbenchTables,
   normalizeHac,
+  optionalYoloFlag,
   revisionStatuses,
   updateWorkbenchRow,
   type Identity,
   type YoloImpactPreview,
-  type YoloSqlExecutor,
+  workbenchExecutor,
+  workbenchTransaction,
   type YoloTableSpec,
   type YoloUtilityMeta,
   type YoloUtilityResult,
@@ -34,26 +37,12 @@ import {
   sequences,
 } from './schema';
 import { getStorage } from './storage';
-import { db, mysqlCode, parse, writeAudit } from './support';
+import { auditEntry, db, mysqlCode, parse, writeAudit } from './support';
 
 export function requireDrawingsYolo(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
     throw new AppError(403, 'Akses YOLO-MODE hanya untuk developer yang terdaftar di YOLO_ADMIN_EMAILS.');
   }
-}
-
-function drawingsExecutor(): YoloSqlExecutor {
-  const pool = getDrawingsPool();
-  return {
-    async query<T>(sqlText: string, params: unknown[] = []) {
-      const [rows] = await pool.query(sqlText, params);
-      return rows as T[];
-    },
-    async execute(sqlText: string, params: unknown[] = []) {
-      const [res] = await pool.query(sqlText, params);
-      return { affectedRows: (res as { affectedRows?: number }).affectedRows ?? 0 };
-    },
-  };
 }
 
 function normalizeUuidList(raw: unknown, max = 50): string[] {
@@ -787,62 +776,34 @@ export async function yoloPurgeOrphanFiles(
   { includeAllStaged = false }: { includeAllStaged?: boolean } = {},
 ) {
   requireDrawingsYolo(actor);
-  const database = db();
-  const targetStatuses = includeAllStaged ? ['orphaned', 'staged'] : ['orphaned'];
-  const dbTargets = await database.select().from(files).where(inArray(files.status, targetStatuses));
-
-  const { keys: dbKeys, totalBytes: dbBytes } = collectFileKeysAndBytes(dbTargets);
-
-  if (dbTargets.length) {
-    await database.delete(files).where(
-      inArray(
-        files.id,
-        dbTargets.map((f) => f.id),
-      ),
-    );
-  }
-
-  // Also scan physical storage for objects with no matching row in drawing_files.
-  const allRemaining = await database
-    .select({ storageKey: files.storageKey, thumbStorageKey: files.thumbStorageKey })
-    .from(files);
-  const knownKeys = new Set<string>();
-  for (const row of allRemaining) {
-    knownKeys.add(row.storageKey);
-    if (row.thumbStorageKey) knownKeys.add(row.thumbStorageKey);
-  }
-
-  let unreferencedObjects = 0;
-  let unreferencedBytes = 0;
-  const extraKeys: string[] = [];
-  try {
-    const storage = getStorage();
-    for await (const obj of storage.list()) {
-      if (!knownKeys.has(obj.key)) {
-        extraKeys.push(obj.key);
-        unreferencedBytes += obj.size;
-        unreferencedObjects++;
-      }
+  const statuses = optionalYoloFlag(includeAllStaged) ? ['orphaned', 'staged'] : ['orphaned'];
+  // Uploads and stamped PDFs reach storage before their database transaction commits.
+  // Unknown objects are report-only in drawings:reconcile, never safe to purge online.
+  const { keys, totalBytes, count } = await db().transaction(async (tx) => {
+    const targets = await tx.select().from(files).where(inArray(files.status, statuses)).for('update');
+    if (targets.length) {
+      await tx.delete(files).where(
+        inArray(
+          files.id,
+          targets.map((f) => f.id),
+        ),
+      );
     }
-  } catch {
-    // Ignore storage listing failure; still delete dbKeys.
-  }
-
-  const storageResult = await deleteStorageKeysAfterCommit([...dbKeys, ...extraKeys]);
-  await writeAudit(database, actor, 'yolo.files.purged', 'file', 'purge', {
-    includeAllStaged,
-    deletedDbRows: dbTargets.length,
-    unreferencedStorageObjects: unreferencedObjects,
-    freedBytes: dbBytes + unreferencedBytes,
-    ...storageResult,
+    const selected = collectFileKeysAndBytes(targets);
+    await writeAudit(tx, actor, 'yolo.files.purged', 'file', 'purge', {
+      includeAllStaged,
+      deletedDbRows: targets.length,
+      selectedBytes: selected.totalBytes,
+    });
+    return { ...selected, count: targets.length };
   });
-
+  const result = await deleteStorageKeysAfterCommit(keys);
   return {
-    ok: true,
-    deletedDbRows: dbTargets.length,
-    unreferencedStorageObjects: unreferencedObjects,
-    freedBytes: dbBytes + unreferencedBytes,
-    ...storageResult,
+    ok: true as const,
+    deletedDbRows: count,
+    unreferencedStorageObjects: 0,
+    freedBytes: result.failedObjects ? 0 : totalBytes,
+    ...result,
   };
 }
 
@@ -1079,9 +1040,9 @@ export const drawingsWorkbenchTables: readonly YoloTableSpec[] = [
 export const drawingsYoloUtilities: readonly YoloUtilityMeta[] = [
   {
     id: 'purge-orphan-files',
-    label: 'Bersihkan file orphan & storage tak bertuan',
+    label: 'Bersihkan file orphan',
     description:
-      'Menghapus file berstatus orphaned serta objek di storage yang tidak lagi memiliki baris di drawing_files.',
+      'Hanya menghapus file berstatus orphaned. Objek tanpa baris database diperiksa lewat drawings:reconcile.',
     destructive: true,
   },
   {
@@ -1114,7 +1075,7 @@ export const drawingsYoloUtilities: readonly YoloUtilityMeta[] = [
 
 export async function drawingsYoloListTables(actor: Identity) {
   requireDrawingsYolo(actor);
-  return listWorkbenchTables(drawingsWorkbenchTables, drawingsExecutor());
+  return listWorkbenchTables(drawingsWorkbenchTables, workbenchExecutor(getDrawingsPool()));
 }
 
 export async function drawingsYoloBrowseTable(
@@ -1123,7 +1084,7 @@ export async function drawingsYoloBrowseTable(
   options: { q?: string; page?: number; pageSize?: number },
 ) {
   requireDrawingsYolo(actor);
-  return browseWorkbenchTable(drawingsWorkbenchTables, drawingsExecutor(), table, options);
+  return browseWorkbenchTable(drawingsWorkbenchTables, workbenchExecutor(getDrawingsPool()), table, options);
 }
 
 export async function drawingsYoloUpdateTableRow(
@@ -1132,46 +1093,48 @@ export async function drawingsYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireDrawingsYolo(actor);
-  const result = await updateWorkbenchRow(drawingsWorkbenchTables, drawingsExecutor(), table, input);
-  if (table !== 'drawing_audit') {
-    await writeAudit(db(), actor, 'yolo.table.updated', 'drawing', table, {
-      table,
-      key: input.key,
-      patch: input.patch,
-    });
-  }
-  return result;
+  return workbenchTransaction(getDrawingsPool(), async (exec, connection) => {
+    const tx = drizzle(connection);
+    const result = await updateWorkbenchRow(drawingsWorkbenchTables, exec, table, input);
+    await tx.insert(audit).values(
+      auditEntry(actor, 'yolo.table.updated', 'drawing', table, {
+        table,
+        key: input.key,
+        patch: input.patch,
+      }),
+    );
+    return result;
+  });
 }
 
 export async function drawingsYoloDeleteTableRows(actor: Identity, table: string, input: { keys: unknown }) {
   requireDrawingsYolo(actor);
-  const result = await deleteWorkbenchRows(drawingsWorkbenchTables, drawingsExecutor(), table, input);
-  if (table !== 'drawing_audit') {
-    await writeAudit(db(), actor, 'yolo.table.deleted', 'drawing', table, {
-      table,
-      deletedCount: result.deletedCount,
-      keys: result.keys,
-    });
-  }
-  return result;
+  return workbenchTransaction(getDrawingsPool(), async (exec, connection) => {
+    const tx = drizzle(connection);
+    const result = await deleteWorkbenchRows(drawingsWorkbenchTables, exec, table, input);
+    await tx.insert(audit).values(
+      auditEntry(actor, 'yolo.table.deleted', 'drawing', table, {
+        table,
+        deletedCount: result.deletedCount,
+        keys: result.keys,
+      }),
+    );
+    return result;
+  });
 }
 
 export async function drawingsYoloRunUtility(actor: Identity, utilityId: string): Promise<YoloUtilityResult> {
   requireDrawingsYolo(actor);
   const database = db();
-  if (utilityId === 'purge-orphan-files') {
-    const res = await yoloPurgeOrphanFiles(actor, { includeAllStaged: false });
+  if (utilityId === 'purge-orphan-files' || utilityId === 'purge-all-staged-files') {
+    const res = await yoloPurgeOrphanFiles(actor, {
+      includeAllStaged: utilityId === 'purge-all-staged-files',
+    });
     return {
-      ok: true,
-      summary: `Purge selesai: ${res.deletedDbRows} baris DB, ${res.unreferencedStorageObjects} objek tak bertuan (${formatMb(res.freedBytes)}).`,
-      details: res,
-    };
-  }
-  if (utilityId === 'purge-all-staged-files') {
-    const res = await yoloPurgeOrphanFiles(actor, { includeAllStaged: true });
-    return {
-      ok: true,
-      summary: `Purge staged+orphan selesai: ${res.deletedDbRows} baris DB, ${res.unreferencedStorageObjects} objek tak bertuan (${formatMb(res.freedBytes)}).`,
+      ok: res.ok,
+      summary: res.failedObjects
+        ? `Pembersihan belum lengkap. ${res.failedObjects} objek gagal dihapus. Jalankan drawings:reconcile.`
+        : `Pembersihan selesai. ${res.deletedDbRows} baris DB, ${res.deletedObjects} objek (${formatMb(res.freedBytes)}).`,
       details: res,
     };
   }

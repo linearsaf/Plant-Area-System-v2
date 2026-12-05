@@ -23,7 +23,7 @@ import {
   type StockDashboard,
 } from '@plant/contracts';
 import { getConsumablesDb } from './database';
-import { listDocuments } from './documents';
+import { dateConditions, listDocuments } from './documents';
 import { materials, locations, inventory, movements, idempotency, audit } from './schema';
 export { getConsumablesDb, getConsumablesPool, closeConsumablesDb } from './database';
 export * as consumablesSchema from './schema';
@@ -482,22 +482,7 @@ export async function listMovements(actor: Identity, p: URLSearchParams) {
       throw new AppError(400, 'Jenis transaksi tidak valid.');
     conditions.push(sql`v.type=${p.get('type')}`);
   }
-  for (const key of ['from', 'to'])
-    if (p.get(key)) {
-      const d = p.get(key)!;
-      const t = new Date(d + 'T00:00:00+07:00');
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(d) ||
-        !Number.isFinite(t.getTime()) ||
-        new Date(t.getTime() + 7 * 3600000).toISOString().slice(0, 10) !== d
-      )
-        throw new AppError(400, 'Tanggal tidak valid.');
-      conditions.push(
-        key === 'from'
-          ? sql`v.created_at>=${utcSql(t)}`
-          : sql`v.created_at<${utcSql(new Date(t.getTime() + 86400000))}`,
-      );
-    }
+  conditions.push(...dateConditions(p, sql`v.created_at`));
   return page<Movement>(
     sql`SELECT ${moveCols},v.created_at AS cursorSort FROM stock_movements v`,
     conditions,
@@ -552,7 +537,7 @@ export async function stockDashboard(
     count: number;
   }>(
     db(),
-    sql`SELECT QUARTER(DATE_ADD(v.created_at,INTERVAL 7 HOUR)) AS quarter,v.type,COUNT(*) AS count FROM stock_documents v WHERE ${scope(actor, sql`v.location_id`)} AND v.created_at>=${start} AND v.created_at<${end} GROUP BY quarter,v.type UNION ALL SELECT QUARTER(DATE_ADD(v.created_at,INTERVAL 7 HOUR)) AS quarter,v.type,COUNT(*) AS count FROM stock_movements v WHERE ${scope(actor, sql`v.location_id`)} AND v.type IN ('opening','adjustment') AND v.created_at>=${start} AND v.created_at<${end} GROUP BY quarter,v.type`,
+    sql`SELECT QUARTER(DATE_ADD(v.created_at,INTERVAL 7 HOUR)) AS quarter,v.type,COUNT(*) AS count FROM stock_documents v WHERE ${scope(actor, sql`v.location_id`)} AND v.created_at>=${start} AND v.created_at<${end} GROUP BY quarter,v.type UNION ALL SELECT QUARTER(DATE_ADD(v.created_at,INTERVAL 7 HOUR)) AS quarter,v.type,COUNT(*) AS count FROM stock_movements v WHERE ${scope(actor, sql`v.location_id`)} AND v.document_id IS NULL AND v.type IN ('opening','adjustment') AND v.created_at>=${start} AND v.created_at<${end} GROUP BY quarter,v.type`,
   );
   const [legacy] = await rows<{ count: number }>(
     db(),

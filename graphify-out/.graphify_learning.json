@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-02T00:02:42.672058+00:00",
+  "generated_at": "2026-12-05T15:45:50.567805+00:00",
   "nodes": {
     "packages_contracts_src_index_apperror": {
-      "code_fingerprint": "1afb33d6b28f9aca24f69289feaec1dceec6218f184530a36184c5e9e16ab591",
+      "code_fingerprint": "b1f92b64ef144e705f7b9bac52c976cd95df6c8ae15a4d869fca652a043b2076",
       "label": "AppError",
       "last": "2026-11-07T14:55:36.516014+00:00",
       "provenance": [
@@ -12,13 +12,13 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.569329432,
+      "score": 0.523225166,
       "source_file": "packages/contracts/src/index.ts",
       "status": "tentative",
       "uses": 1
     },
     "packages_ui_src_styles": {
-      "code_fingerprint": "f3148bc53ae38b74405aca21378bf0a4b99eab595af84ec9047952a047f06606",
+      "code_fingerprint": "d5e0c0a7802e53faf7d76f2310d290e6f92393d7d64f58d49ffc3b64ff4f453b",
       "label": "styles.css",
       "last": "2026-11-07T14:55:36.516014+00:00",
       "provenance": [
@@ -28,13 +28,13 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.569329432,
+      "score": 0.523225166,
       "source_file": "packages/ui/src/styles.css",
       "status": "tentative",
       "uses": 1
     },
     "packages_ui_src_tokens": {
-      "code_fingerprint": "75ab02ee7beb2aa6ac3ddeb219d21ea5b7efa93e0821618d5cb48d9ec13cbd6d",
+      "code_fingerprint": "fa9d47e43bf7a7a53fd082caea5baa0864024a98f75b286eb37a2943edd3efa6",
       "label": "tokens.css",
       "last": "2026-11-07T14:55:36.516014+00:00",
       "provenance": [
@@ -44,7 +44,7 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.569329432,
+      "score": 0.523225166,
       "source_file": "packages/ui/src/tokens.css",
       "status": "tentative",
       "uses": 1

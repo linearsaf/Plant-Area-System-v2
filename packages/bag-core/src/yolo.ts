@@ -1,3 +1,4 @@
+import { drizzle } from 'drizzle-orm/mysql2';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import {
@@ -12,7 +13,8 @@ import {
   type BagBrand,
   type Identity,
   type YoloImpactPreview,
-  type YoloSqlExecutor,
+  workbenchExecutor,
+  workbenchTransaction,
   type YoloTableSpec,
   type YoloUtilityMeta,
   type YoloUtilityResult,
@@ -24,20 +26,6 @@ export function requireBagYolo(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
     throw new AppError(403, 'Akses YOLO-MODE hanya untuk developer yang terdaftar di YOLO_ADMIN_EMAILS.');
   }
-}
-
-function bagExecutor(): YoloSqlExecutor {
-  const pool = getBagPool();
-  return {
-    async query<T>(sqlText: string, params: unknown[] = []) {
-      const [rows] = await pool.query(sqlText, params);
-      return rows as T[];
-    },
-    async execute(sqlText: string, params: unknown[] = []) {
-      const [res] = await pool.query(sqlText, params);
-      return { affectedRows: (res as { affectedRows?: number }).affectedRows ?? 0 };
-    },
-  };
 }
 
 function normalizeBatchIds(raw: unknown, max = 50): string[] {
@@ -88,22 +76,32 @@ export async function yoloPreviewDeleteBatches(actor: Identity, rawIds: unknown)
   };
 }
 
-export async function yoloDeleteBatches(actor: Identity, rawIds: unknown) {
+export async function yoloDeleteBatches(actor: Identity, rawIds: unknown, cancelledOnly = false) {
   requireBagYolo(actor);
   const ids = normalizeBatchIds(rawIds);
   return getBagDb().transaction(async (tx) => {
-    const batchRows = await tx.select().from(batches).where(inArray(batches.id, ids)).for('update');
-    if (batchRows.length !== ids.length) throw new AppError(404, 'Sebagian batch tidak ditemukan.');
+    let batchRows = await tx.select().from(batches).where(inArray(batches.id, ids)).for('update');
+    if (cancelledOnly) {
+      const cancelled = await tx
+        .select({ id: batchCancellations.batchId })
+        .from(batchCancellations)
+        .where(inArray(batchCancellations.batchId, ids))
+        .for('update');
+      const cancelledIds = new Set(cancelled.map((c) => c.id));
+      batchRows = batchRows.filter((row) => cancelledIds.has(row.id));
+      if (!batchRows.length) return { deletedCount: 0, deletedInstallations: 0 };
+    } else if (batchRows.length !== ids.length) throw new AppError(404, 'Sebagian batch tidak ditemukan.');
+    const lockedIds = batchRows.map((row) => row.id);
 
     const instRows = await tx
       .select({ id: installations.id, batchId: installations.batchId })
       .from(installations)
-      .where(inArray(installations.batchId, ids))
+      .where(inArray(installations.batchId, lockedIds))
       .for('update');
 
-    await tx.delete(batchCancellations).where(inArray(batchCancellations.batchId, ids));
-    await tx.delete(installations).where(inArray(installations.batchId, ids));
-    await tx.delete(batches).where(inArray(batches.id, ids));
+    await tx.delete(batchCancellations).where(inArray(batchCancellations.batchId, lockedIds));
+    await tx.delete(installations).where(inArray(installations.batchId, lockedIds));
+    await tx.delete(batches).where(inArray(batches.id, lockedIds));
 
     const now = new Date();
     for (const b of batchRows) {
@@ -389,7 +387,7 @@ export const bagYoloUtilities: readonly YoloUtilityMeta[] = [
 
 export async function bagYoloListTables(actor: Identity) {
   requireBagYolo(actor);
-  return listWorkbenchTables(bagWorkbenchTables, bagExecutor());
+  return listWorkbenchTables(bagWorkbenchTables, workbenchExecutor(getBagPool()));
 }
 
 export async function bagYoloBrowseTable(
@@ -398,7 +396,7 @@ export async function bagYoloBrowseTable(
   options: { q?: string; page?: number; pageSize?: number },
 ) {
   requireBagYolo(actor);
-  return browseWorkbenchTable(bagWorkbenchTables, bagExecutor(), table, options);
+  return browseWorkbenchTable(bagWorkbenchTables, workbenchExecutor(getBagPool()), table, options);
 }
 
 export async function bagYoloUpdateTableRow(
@@ -407,42 +405,40 @@ export async function bagYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireBagYolo(actor);
-  const result = await updateWorkbenchRow(bagWorkbenchTables, bagExecutor(), table, input);
-  if (table !== 'bag_audit') {
-    await getBagDb()
-      .insert(bagAudit)
-      .values({
-        id: randomUUID(),
-        batchId: null,
-        equipmentCode: 'YOLO',
-        actorId: actor.id,
-        actorName: actor.name,
-        action: 'yolo.table.updated',
-        details: JSON.stringify({ table, key: input.key, patch: input.patch }),
-        createdAt: new Date(),
-      });
-  }
-  return result;
+  return workbenchTransaction(getBagPool(), async (exec, connection) => {
+    const tx = drizzle(connection);
+    const result = await updateWorkbenchRow(bagWorkbenchTables, exec, table, input);
+    await tx.insert(bagAudit).values({
+      id: randomUUID(),
+      batchId: null,
+      equipmentCode: 'YOLO',
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'yolo.table.updated',
+      details: JSON.stringify({ table, key: input.key, patch: input.patch }),
+      createdAt: new Date(),
+    });
+    return result;
+  });
 }
 
 export async function bagYoloDeleteTableRows(actor: Identity, table: string, input: { keys: unknown }) {
   requireBagYolo(actor);
-  const result = await deleteWorkbenchRows(bagWorkbenchTables, bagExecutor(), table, input);
-  if (table !== 'bag_audit') {
-    await getBagDb()
-      .insert(bagAudit)
-      .values({
-        id: randomUUID(),
-        batchId: null,
-        equipmentCode: 'YOLO',
-        actorId: actor.id,
-        actorName: actor.name,
-        action: 'yolo.table.deleted',
-        details: JSON.stringify({ table, deletedCount: result.deletedCount, keys: result.keys }),
-        createdAt: new Date(),
-      });
-  }
-  return result;
+  return workbenchTransaction(getBagPool(), async (exec, connection) => {
+    const tx = drizzle(connection);
+    const result = await deleteWorkbenchRows(bagWorkbenchTables, exec, table, input);
+    await tx.insert(bagAudit).values({
+      id: randomUUID(),
+      batchId: null,
+      equipmentCode: 'YOLO',
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'yolo.table.deleted',
+      details: JSON.stringify({ table, deletedCount: result.deletedCount, keys: result.keys }),
+      createdAt: new Date(),
+    });
+    return result;
+  });
 }
 
 export async function bagYoloRunUtility(actor: Identity, utilityId: string): Promise<YoloUtilityResult> {
@@ -458,7 +454,7 @@ export async function bagYoloRunUtility(actor: Identity, utilityId: string): Pro
     let totalDeleted = 0;
     let totalInst = 0;
     for (let i = 0; i < ids.length; i += 50) {
-      const res = await yoloDeleteBatches(actor, ids.slice(i, i + 50));
+      const res = await yoloDeleteBatches(actor, ids.slice(i, i + 50), true);
       totalDeleted += res.deletedCount;
       totalInst += res.deletedInstallations;
     }

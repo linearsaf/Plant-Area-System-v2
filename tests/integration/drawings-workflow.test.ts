@@ -411,3 +411,18 @@ test('drawing request lifecycle closes on release and on void', async () => {
   const tasks = await listTasks(u.approver, people);
   assert.ok(Array.isArray(tasks));
 });
+
+test('simultaneous retries of the same submit replay one committed result', async () => {
+  const d = await draft();
+  const input = { expectedVersion: await v(d.id) };
+  const token = key();
+  const submit = () => submitRevision(u.drafter, d.revisionId, input, token);
+  const results = await Promise.all([submit(), submit()]);
+  assert.deepEqual(results.map((r) => r.replayed).sort(), [false, true]);
+  assert.deepEqual(results[0].body, results[1].body);
+  assert.equal(await v(d.id), input.expectedVersion + 1);
+  await assert.rejects(
+    submitRevision(u.drafter, d.revisionId, input, key()),
+    rejects(409, 'VERSION_CONFLICT'),
+  );
+});

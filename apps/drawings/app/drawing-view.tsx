@@ -112,7 +112,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
     }
   }, [sheet, drawing.owner.id, masters]);
   const fileUrl = (r: RevisionSummary, intent = 'view') =>
-    `/drawings/api/revisions/${r.id}/file?intent=${intent}${intent === 'download' ? '&disposition=attachment' : ''}`;
+    `/drawings/api/revisions/${r.id}/file?intent=${intent}`;
   const isFinal = selected?.status === 'completed' && !drawing.voided;
   const watermark =
     selected && selected.status !== 'completed'

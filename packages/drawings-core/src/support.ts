@@ -155,7 +155,10 @@ export async function idempotent<T, P = undefined>(
     return result;
   } catch (e) {
     if (hooks && !committed) await hooks.rollback(prepared).catch(() => undefined);
-    if (mysqlCode(e) === 'ER_DUP_ENTRY' && mysqlMessage(e).includes('drawing_idempotency_actor_key_uq')) {
+    if (
+      (e instanceof AppError && e.code === 'VERSION_CONFLICT') ||
+      (mysqlCode(e) === 'ER_DUP_ENTRY' && mysqlMessage(e).includes('drawing_idempotency_actor_key_uq'))
+    ) {
       const value = await replay();
       if (value) return value;
     }

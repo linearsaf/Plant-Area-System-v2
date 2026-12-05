@@ -922,6 +922,12 @@ export async function listTasks(actor: Identity, people: DirectoryPerson[] | nul
   const plan = ids.length
     ? await db().select().from(approvalSteps).where(inArray(approvalSteps.revisionId, ids))
     : [];
+  const byRevision = new Map<string, typeof plan>();
+  for (const step of plan) {
+    const steps = byRevision.get(step.revisionId);
+    if (steps) steps.push(step);
+    else byRevision.set(step.revisionId, [step]);
+  }
   const tasks: TaskItem[] = [];
   const push = (kind: TaskKind, d: DrawingRow, r: RevisionRow) =>
     tasks.push({
@@ -951,7 +957,7 @@ export async function listTasks(actor: Identity, people: DirectoryPerson[] | nul
       push(status === 'draft' ? 'draft' : 'rejected', d, r);
     const maker = makerIds(d, r).has(actor.id);
     if (status === 'waiting_check' && canDraw(actor, 'revision.check') && !maker) push('waiting_check', d, r);
-    const revisionPlan = plan.filter((s) => s.revisionId === r.id);
+    const revisionPlan = byRevision.get(r.id) ?? [];
     const level = status === 'waiting_approval_1' ? 1 : status === 'waiting_approval_2' ? 2 : 0;
     const step = revisionPlan.find((s) => s.level === level);
     if (

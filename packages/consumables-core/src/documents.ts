@@ -79,7 +79,7 @@ const pickLine = z.union([
       r22Unit: z.string().trim().min(1).max(30).optional(),
     })
     .strict(),
-  qtyLine,
+  qtyLine.extend({ materialVersion: z.number().int().positive().optional() }),
 ]);
 const schemas = {
   consume: z.object({ ...header, lines: z.array(qtyLine).min(1).max(50) }).strict(),
@@ -259,6 +259,8 @@ export async function createDocument(
             error = 'Material atau daftar stok tidak aktif.';
           else if (!i && type !== 'picklist') error = 'Material belum terdaftar dalam stok R22.';
           else if (i && !i.initialized) error = 'Belum dihitung. Admin perlu mengonfirmasi saldo awal.';
+          else if (line.materialVersion !== undefined && line.materialVersion !== m.version)
+            error = 'Konfigurasi material berubah. Hapus baris dan pilih ulang material.';
           if (!error) {
             try {
               if (line.sapQuantity) {
@@ -299,8 +301,6 @@ export async function createDocument(
                   }
                 } else if (!m.conversionReviewed)
                   error = 'Konversi lama perlu ditinjau admin; gunakan satuan R22 atau isi konversi kemasan.';
-                else if (line.materialVersion !== undefined && line.materialVersion !== m.version)
-                  error = 'Konfigurasi material berubah. Muat ulang konversi.';
                 else
                   resolved = {
                     quantity: sapToR22(line.sapQuantity, m),

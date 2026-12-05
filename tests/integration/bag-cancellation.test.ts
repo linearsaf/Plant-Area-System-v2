@@ -16,6 +16,8 @@ import {
 } from '@plant/contracts';
 import {
   createReplacement,
+  yoloDeleteBatches,
+  yoloUncancelBatch,
   cancelReplacement,
   snapshot,
   positionHistory,
@@ -351,3 +353,26 @@ test(
     assert.ok(cancelled.every((x) => x.status === 'rejected' && reject(409, 'BATCH_CANCELLED')(x.reason)));
   },
 );
+
+test('a restored batch is spared when cancelled-only cleanup uses an old list', async (t) => {
+  const previous = process.env.YOLO_ADMIN_EMAILS;
+  process.env.YOLO_ADMIN_EMAILS = actor.email;
+  t.after(() => {
+    if (previous === undefined) delete process.env.YOLO_ADMIN_EMAILS;
+    else process.env.YOLO_ADMIN_EMAILS = previous;
+  });
+  const admin = { ...actor, yoloAdmin: true, portalAdmin: true };
+  const ids = [(await create()).batchId, (await create()).batchId];
+  for (const id of ids) await cancelReplacement(actor, '421-BF1', id, { reason: 'Test' }, randomUUID());
+  await yoloUncancelBatch(admin, ids[0]);
+  const result = await yoloDeleteBatches(admin, ids, true);
+  assert.equal(result.deletedCount, 1);
+  const left = await getBagDb()
+    .select()
+    .from(bagSchema.installations)
+    .where(inArray(bagSchema.installations.batchId, ids));
+  assert.deepEqual(
+    left.map((r) => r.batchId),
+    [ids[0]],
+  );
+});

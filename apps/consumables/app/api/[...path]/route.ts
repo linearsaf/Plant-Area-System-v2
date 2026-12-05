@@ -1,4 +1,4 @@
-import { AppError, canConsume } from '@plant/contracts';
+import { AppError, optionalYoloFlag, canConsume } from '@plant/contracts';
 import { apiIdentity, failure, verifyOrigin, readJson, requireYoloApi } from '@plant/server';
 import {
   listMaterials,
@@ -122,13 +122,13 @@ async function mutate(request: Request, context: Context) {
           return rawJson(await yoloPreviewDeleteDocuments(a, body.ids));
         if (s === 'yolo/documents/delete')
           return rawJson(
-            await yoloDeleteDocuments(a, body.ids, { forceClampZero: Boolean(body.forceClampZero) }),
+            await yoloDeleteDocuments(a, body.ids, { forceClampZero: optionalYoloFlag(body.forceClampZero) }),
           );
         if (s === 'yolo/movements/preview-delete')
           return rawJson(await yoloPreviewDeleteMovements(a, body.ids));
         if (s === 'yolo/movements/delete')
           return rawJson(
-            await yoloDeleteMovements(a, body.ids, { forceClampZero: Boolean(body.forceClampZero) }),
+            await yoloDeleteMovements(a, body.ids, { forceClampZero: optionalYoloFlag(body.forceClampZero) }),
           );
         if (path.length === 4 && path[1] === 'tables') {
           if (path[3] === 'update')

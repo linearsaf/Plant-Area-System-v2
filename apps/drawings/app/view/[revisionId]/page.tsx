@@ -16,8 +16,7 @@ export default async function Page({ params }: { params: Promise<{ revisionId: s
     throw e;
   });
   const final = context.status === 'completed' && !context.voided;
-  const url = (intent: string) =>
-    `/drawings/api/revisions/${revisionId}/file?intent=${intent}${intent === 'download' ? '&disposition=attachment' : ''}`;
+  const url = (intent: string) => `/drawings/api/revisions/${revisionId}/file?intent=${intent}`;
   return (
     <Shell identity={identity} active="drawings" activePath="/drawings/library">
       <Heading

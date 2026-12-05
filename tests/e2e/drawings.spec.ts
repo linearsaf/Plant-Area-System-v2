@@ -249,6 +249,14 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
   released = await created.json();
   const v = () => version(admin.api, released.id);
   const rev = released.revisionId;
+  const draftUrl = '/drawings/api/revisions/' + rev + '/file';
+  const inline = await drafter.api.get(draftUrl + '?disposition=attachment');
+  expect(inline.status()).toBe(200);
+  expect(inline.headers()['content-disposition']).toMatch(/^inline/);
+  for (const intent of ['download', 'print']) {
+    const ranged = await drafter.api.get(draftUrl + '?intent=' + intent, { headers: { Range: 'bytes=0-4' } });
+    expect(ranged.status()).toBe(409);
+  }
   expect((await post(drafter.api, `revisions/${rev}/submit`, { expectedVersion: await v() })).status()).toBe(
     200,
   );
@@ -307,7 +315,13 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
   ).toBe(200);
   const detail = await json(viewer.api, `drawings/${released.id}`);
   expect(detail.released.status).toBe('completed');
-  expect((await viewer.api.get(`/drawings/api/revisions/${rev}/file?intent=print`)).status()).toBe(200);
+  const printUrl = `/drawings/api/revisions/${rev}/file?intent=print`;
+  expect((await viewer.api.get(printUrl)).status()).toBe(200);
+  // A browser viewer's later chunks are not separate prints; a fetch from byte 0 is.
+  expect((await viewer.api.get(printUrl, { headers: { Range: 'bytes=5-9' } })).status()).toBe(206);
+  expect((await viewer.api.get(printUrl, { headers: { Range: 'bytes=0-' } })).status()).toBe(206);
+  const timeline = await json(admin.api, `drawings/${released.id}/timeline`);
+  expect(timeline.items.filter((e: { action: string }) => e.action === 'file.printed')).toHaveLength(2);
   expect((await json(drafter.api, `drawings/${released.id}`)).workflow.actions).toHaveLength(4);
   const notes = await json(drafter.api, 'notifications');
   expect(notes.items.some((n: { kind: string }) => n.kind === 'drawing.completed')).toBeTruthy();
