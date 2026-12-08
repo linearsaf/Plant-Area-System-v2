@@ -198,6 +198,99 @@ export const breakdownUpdates = mysqlTable(
   (t) => [index('cas_breakdown_updates_event_idx').on(t.breakdownId, t.createdAt)],
 );
 
+/**
+ * Relasi kompresor → air dryer yang dikonfigurasi admin (PRD §4.1); tidak ada pasangan wajib.
+ * `active_key` = `compressor:dryer` selama berlaku dan NULL setelah diakhiri: satu relasi aktif per pasangan.
+ */
+export const relationships = mysqlTable(
+  'cas_relationships',
+  {
+    id: id(),
+    compressorId: varchar('compressor_id', { length: 36 }).notNull(),
+    dryerId: varchar('dryer_id', { length: 36 }).notNull(),
+    effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
+    endedOn: date('ended_on', { mode: 'string' }),
+    activeKey: varchar('active_key', { length: 73 }),
+    createdById: varchar('created_by_id', { length: 36 }).notNull(),
+    createdByName: varchar('created_by_name', { length: 100 }).notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('cas_relationships_active_uq').on(t.activeKey),
+    index('cas_relationships_compressor_idx').on(t.compressorId),
+    index('cas_relationships_dryer_idx').on(t.dryerId),
+  ],
+);
+
+/**
+ * Watchlist manual (PRD §11). `open_key` = sha256(equipment|parameter|temuan ternormalisasi) selama
+ * terbuka dan NULL setelah ditutup: duplikat terbuka ditolak oleh unique index (CAS-WL-001).
+ */
+export const watchlist = mysqlTable(
+  'cas_watchlist',
+  {
+    id: id(),
+    equipmentId: varchar('equipment_id', { length: 36 }).notNull(),
+    areaId: varchar('area_id', { length: 32 }).notNull(),
+    parameter: varchar('parameter', { length: 24 }).notNull(),
+    finding: text('finding').notNull(),
+    startedAt: at('started_at').notNull(),
+    pic: varchar('pic', { length: 100 }).notNull(),
+    recommendedAction: text('recommended_action'),
+    condition: text('current_condition'),
+    status: varchar('status', { length: 8 }).notNull(), // open | closed
+    closedAt: at('closed_at'),
+    closeReason: text('close_reason'),
+    closedById: varchar('closed_by_id', { length: 36 }),
+    closedByName: varchar('closed_by_name', { length: 100 }),
+    sourceRef: varchar('source_ref', { length: 36 }),
+    openKey: char('open_key', { length: 64 }),
+    createdById: varchar('created_by_id', { length: 36 }).notNull(),
+    createdByName: varchar('created_by_name', { length: 100 }).notNull(),
+    version: int('version').notNull(),
+    createdAt: at('created_at').notNull(),
+    updatedAt: at('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('cas_watchlist_open_uq').on(t.openKey),
+    index('cas_watchlist_area_idx').on(t.areaId, t.status, t.startedAt),
+    index('cas_watchlist_equipment_idx').on(t.equipmentId, t.startedAt),
+  ],
+);
+
+/** Catatan pemantauan Watchlist, append-only. */
+export const watchlistUpdates = mysqlTable(
+  'cas_watchlist_updates',
+  {
+    id: id(),
+    watchlistId: varchar('watchlist_id', { length: 36 }).notNull(),
+    note: text('note').notNull(),
+    condition: text('current_condition'),
+    actorId: varchar('actor_id', { length: 36 }).notNull(),
+    actorName: varchar('actor_name', { length: 100 }).notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [index('cas_watchlist_updates_item_idx').on(t.watchlistId, t.createdAt)],
+);
+
+/** Bukti reset/penggantian/overhaul hour meter (CAS-CX-003); `meter_after` menjadi baseline baru. */
+export const meterEvents = mysqlTable(
+  'cas_meter_events',
+  {
+    id: id(),
+    equipmentId: varchar('equipment_id', { length: 36 }).notNull(),
+    type: varchar('type', { length: 12 }).notNull(), // reset | replacement | overhaul
+    occurredAt: at('occurred_at').notNull(),
+    meterBefore: decimal('meter_before', { precision: 12, scale: 3 }),
+    meterAfter: decimal('meter_after', { precision: 12, scale: 3 }).notNull(),
+    notes: text('notes').notNull(),
+    createdById: varchar('created_by_id', { length: 36 }).notNull(),
+    createdByName: varchar('created_by_name', { length: 100 }).notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [index('cas_meter_events_equipment_idx').on(t.equipmentId, t.occurredAt)],
+);
+
 /** Idempotency-Key per actor; respons disimpan untuk replay payload yang sama. */
 export const idempotency = mysqlTable(
   'cas_idempotency',

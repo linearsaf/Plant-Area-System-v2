@@ -16,6 +16,7 @@ export type Grant =
   | import('./compressed-air').CompressedAirGrant;
 export * from './consumables';
 export * from './compressed-air';
+export * from './compressed-air-analytics';
 export * from './drawings';
 export * from './drawings-model';
 export * from './drawings-workflow';

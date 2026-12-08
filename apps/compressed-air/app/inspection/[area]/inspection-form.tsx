@@ -13,7 +13,6 @@ import {
   statusesFor,
   validateInspection,
   wibInput,
-  wibToIso,
   type CasEntry,
   type CasEquipmentKind,
   type CasIssue,
@@ -21,7 +20,7 @@ import {
   type CasValues,
 } from '@plant/contracts';
 import { Button, DateTimeField, EmptyState, Input, Overlay, Select, Textarea, Toast } from '@plant/ui';
-import { ApiError, formatWib, getJson, newKey, sendJson } from '../../client-api';
+import { ApiError, formatWib, fromWibInput, getJson, newKey, sendJson, toWibInput } from '../../client-api';
 
 type ActiveBreakdown = {
   id: string;
@@ -64,15 +63,6 @@ type Mode = 'edit' | 'view' | 'correct';
 type SaveState = { kind: 'idle' | 'saving' | 'saved' | 'error'; at?: string; message?: string };
 
 const fieldId = (field: string) => 'f-' + field.replace(/[^A-Za-z0-9_-]/g, '-');
-const toWibInput = (value: string | null | undefined) =>
-  value && Number.isFinite(new Date(value).getTime()) ? wibInput(new Date(value).getTime()) : '';
-const fromWibInput = (value: string) => {
-  try {
-    return value ? wibToIso(value) : null;
-  } catch {
-    return null;
-  }
-};
 
 /** Form Daily Inspection satu area: PV, konteks RMK, CX/CP dan AY, draft, review dan submit. */
 export function InspectionForm({ areaId, date }: { areaId: string; date: string }) {

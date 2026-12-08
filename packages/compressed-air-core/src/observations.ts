@@ -1,0 +1,192 @@
+// Bacaan terverifikasi dan threshold yang berlaku: dasar Dashboard, trend, Watchlist dan export (PRD §9–§11).
+// "Terverifikasi" = bacaan revisi terkini dari sesi terkirim; draft dan revisi lama tidak pernah dipakai.
+import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import {
+  casThresholdParameterIds,
+  type CasEquipmentKind,
+  type CasThresholdParameter,
+} from '@plant/contracts';
+import { equipment, thresholds } from './schema';
+import { db, type Db, type Tx } from './support';
+
+type Q = Db | Tx;
+export type Unit = typeof equipment.$inferSelect;
+
+export type VerifiedReading = {
+  id: string;
+  equipmentId: string;
+  kind: CasEquipmentKind;
+  status: string | null;
+  pressureBar: string | null;
+  elementOutletC: string | null;
+  outputC: string | null;
+  runningHours: string | null;
+  pdpC: string | null;
+  inletC: string | null;
+  outletC: string | null;
+  condensate: string | null;
+  remarks: string | null;
+  breakdownId: string | null;
+  measuredAt: Date;
+  sessionId: string;
+  revision: number;
+  businessDate: string;
+  areaId: string;
+  submittedByName: string;
+  rawMill: string | null;
+  coolingTower: string | null;
+  flow: string | null;
+};
+
+const columns = sql`r.id, r.equipment_id AS equipmentId, r.kind, r.status, r.pressure_bar AS pressureBar,
+  r.element_outlet_c AS elementOutletC, r.output_c AS outputC, r.running_hours AS runningHours, r.pdp_c AS pdpC,
+  r.inlet_c AS inletC, r.outlet_c AS outletC, r.condensate, r.remarks, r.breakdown_id AS breakdownId,
+  r.measured_at AS measuredAt, s.id AS sessionId, r.revision, DATE_FORMAT(s.business_date, '%Y-%m-%d') AS businessDate,
+  s.area_id AS areaId, v.submitted_by_name AS submittedByName, v.raw_mill AS rawMill, v.cooling_tower AS coolingTower,
+  v.flow`;
+const joins = sql`FROM cas_readings r
+  INNER JOIN cas_sessions s ON s.id = r.session_id AND r.revision = s.current_revision AND s.status = 'submitted'
+  INNER JOIN cas_session_revisions v ON v.session_id = s.id AND v.revision = s.current_revision`;
+const list = (values: string[]) =>
+  sql.join(
+    values.map((v) => sql`${v}`),
+    sql`,`,
+  );
+const decimal = (v: unknown) => (v === null || v === undefined ? null : String(Number(v)));
+function shape(row: Record<string, unknown>): VerifiedReading {
+  return {
+    ...(row as unknown as VerifiedReading),
+    revision: Number(row.revision),
+    pressureBar: decimal(row.pressureBar),
+    elementOutletC: decimal(row.elementOutletC),
+    outputC: decimal(row.outputC),
+    runningHours: decimal(row.runningHours),
+    pdpC: decimal(row.pdpC),
+    inletC: decimal(row.inletC),
+    outletC: decimal(row.outletC),
+    flow: decimal(row.flow),
+    measuredAt: new Date(row.measuredAt as Date),
+  };
+}
+
+/** Bacaan terverifikasi unit-unit dengan tanggal bisnis `from`..`to` (inklusif), urut waktu ukur. */
+export async function verifiedReadings(unitIds: string[], from: string, to: string, q: Q = db()) {
+  if (!unitIds.length) return [];
+  const [rows] = await q.execute(
+    sql`SELECT ${columns} ${joins}
+      WHERE r.equipment_id IN (${list(unitIds)}) AND s.business_date BETWEEN ${from} AND ${to}
+      ORDER BY r.measured_at, r.id`,
+  );
+  return (rows as unknown as Record<string, unknown>[]).map(shape);
+}
+
+/**
+ * `depth` bacaan terverifikasi terakhir per unit dengan tanggal bisnis ≤ `to` (atau < `before`).
+ * Hasil per unit urut terbaru dulu; dipakai untuk status terakhir dan delta PV sebelumnya.
+ */
+export async function latestReadings(
+  unitIds: string[],
+  bound: { to?: string; before?: string },
+  depth = 1,
+  q: Q = db(),
+) {
+  const result = new Map<string, VerifiedReading[]>();
+  if (!unitIds.length) return result;
+  const limit = bound.before
+    ? sql`s.business_date < ${bound.before}`
+    : sql`s.business_date <= ${bound.to ?? '9999-12-31'}`;
+  // shortcut: window over a unit's full history; PR3 load test (~142k equipment-days) decides if it needs a lookback bound.
+  const [rows] = await q.execute(
+    sql`SELECT * FROM (SELECT ${columns},
+        ROW_NUMBER() OVER (PARTITION BY r.equipment_id ORDER BY s.business_date DESC, r.measured_at DESC, r.id DESC) AS rn
+        ${joins} WHERE r.equipment_id IN (${list(unitIds)}) AND ${limit}) x
+      WHERE x.rn <= ${depth} ORDER BY x.rn`,
+  );
+  for (const row of rows as unknown as Record<string, unknown>[]) {
+    const reading = shape(row);
+    const bucket = result.get(reading.equipmentId) ?? [];
+    bucket.push(reading);
+    result.set(reading.equipmentId, bucket);
+  }
+  return result;
+}
+
+/** Aset yang berlaku pada tanggal (retired keluar mulai `retired_on`), dalam area tertentu. */
+export async function unitsOn(areaIds: string[], date: string, q: Q = db()) {
+  if (!areaIds.length) return [] as Unit[];
+  return q
+    .select()
+    .from(equipment)
+    .where(
+      and(
+        inArray(equipment.areaId, areaIds),
+        lte(equipment.effectiveFrom, date),
+        or(isNull(equipment.retiredOn), gt(equipment.retiredOn, date)),
+      ),
+    )
+    .orderBy(equipment.areaId, equipment.sortOrder);
+}
+/** Aset yang berlaku pada salah satu tanggal dalam rentang. */
+export async function unitsDuring(areaIds: string[], from: string, to: string, q: Q = db()) {
+  if (!areaIds.length) return [] as Unit[];
+  return q
+    .select()
+    .from(equipment)
+    .where(
+      and(
+        inArray(equipment.areaId, areaIds),
+        lte(equipment.effectiveFrom, to),
+        or(isNull(equipment.retiredOn), gt(equipment.retiredOn, from)),
+      ),
+    )
+    .orderBy(equipment.areaId, equipment.sortOrder);
+}
+export const appliesOn = (unit: Pick<Unit, 'effectiveFrom' | 'retiredOn'>, date: string) =>
+  unit.effectiveFrom <= date && (!unit.retiredOn || unit.retiredOn > date);
+
+export type Limits = Partial<Record<CasThresholdParameter, string>>;
+/**
+ * Threshold yang berlaku pada `at` per unit: versi terbaru per scope dan parameter;
+ * scope equipment mengalahkan scope area (asumsi A-10).
+ */
+export async function limitsAt(units: Pick<Unit, 'id' | 'areaId'>[], at: Date, q: Q = db()) {
+  const result = new Map<string, Limits>();
+  if (!units.length) return result;
+  const rows = await q
+    .select()
+    .from(thresholds)
+    .where(
+      and(
+        lte(thresholds.effectiveFrom, at),
+        inArray(thresholds.parameter, casThresholdParameterIds),
+        or(
+          and(
+            eq(thresholds.scopeType, 'area'),
+            inArray(thresholds.scopeId, [...new Set(units.map((u) => u.areaId))]),
+          ),
+          and(
+            eq(thresholds.scopeType, 'equipment'),
+            inArray(
+              thresholds.scopeId,
+              units.map((u) => u.id),
+            ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(desc(thresholds.effectiveFrom));
+  const latest = new Map<string, string>();
+  for (const r of rows) {
+    const key = `${r.scopeType}:${r.scopeId}:${r.parameter}`;
+    if (!latest.has(key)) latest.set(key, String(Number(r.value)));
+  }
+  for (const u of units) {
+    const limits: Limits = {};
+    for (const p of casThresholdParameterIds) {
+      const value = latest.get(`equipment:${u.id}:${p}`) ?? latest.get(`area:${u.areaId}:${p}`);
+      if (value !== undefined) limits[p] = value;
+    }
+    result.set(u.id, limits);
+  }
+  return result;
+}

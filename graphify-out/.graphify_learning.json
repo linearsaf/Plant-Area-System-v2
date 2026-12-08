@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-08T12:34:13.751082+00:00",
+  "generated_at": "2026-12-08T17:04:32.538336+00:00",
   "nodes": {
     "packages_contracts_src_index_apperror": {
-      "code_fingerprint": "f100a3740cfe68f694d6d32e1594926d9fc954fa9ed703152b943e5c005d3bc2",
+      "code_fingerprint": "961d6dcef68c10359dc4d83988bbe574ef227e46294436779ee11cdf792bb91c",
       "label": "AppError",
       "last": "2026-11-07T14:55:36.516014+00:00",
       "provenance": [
@@ -12,7 +12,7 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.489689558,
+      "score": 0.487570279,
       "source_file": "packages/contracts/src/index.ts",
       "status": "tentative",
       "uses": 1
@@ -28,13 +28,13 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.489689558,
+      "score": 0.487570279,
       "source_file": "packages/ui/src/styles.css",
       "status": "tentative",
       "uses": 1
     },
     "packages_ui_src_tokens": {
-      "code_fingerprint": "b976ee208ce9bd907f9dec1c1628e7d43d6b29102eb586f47086c156ee27a4ac",
+      "code_fingerprint": "405daf2e3587b763393c085ce701a8fe05ce70ff79e195c1e361036e90dd00f4",
       "label": "tokens.css",
       "last": "2026-11-07T14:55:36.516014+00:00",
       "provenance": [
@@ -44,7 +44,7 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.489689558,
+      "score": 0.487570279,
       "source_file": "packages/ui/src/tokens.css",
       "status": "tentative",
       "uses": 1

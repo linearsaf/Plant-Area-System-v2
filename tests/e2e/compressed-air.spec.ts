@@ -145,6 +145,51 @@ test('inspector submits a Daily Inspection with a LOW PV and a new breakdown', a
   await expect(table).toContainText('Motor overheat');
 });
 
+test('Dashboard drills down to area and unit; Watchlist item and export download (PR2)', async ({ page }) => {
+  const inspector = people.inspector!;
+  await login(page, inspector);
+  const nav = page.getByRole('navigation', { name: 'Navigasi utama' });
+  for (const name of ['Dashboard', 'Watchlist', 'History'])
+    await expect(nav.getByRole('link', { name, exact: true }).first()).toBeAttached();
+  await expect(nav.getByRole('link', { name: 'Master aset' })).toHaveCount(0);
+
+  const context = await (await inspector.api.get(`/compressed-air/api/inspections/${area}/${today}`)).json();
+  const unit: { id: string; sec: string } = context.roster.find(
+    (u: { kind: string }) => u.kind === 'compressor',
+  );
+  await page.goto('/compressed-air');
+  await expect(page.getByLabel('Ringkasan plant')).toBeVisible();
+  await page.locator(`a[href^="/compressed-air/areas/${area}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`/compressed-air/areas/${area}`));
+  await page
+    .getByRole('region', { name: /^Roster/ })
+    .getByRole('link', { name: unit.sec, exact: true })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/compressed-air/equipment/${unit.id}`));
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(unit.sec);
+
+  await page.goto('/compressed-air/watchlist');
+  await page.getByRole('button', { name: 'Tambah item' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Catat ke Watchlist' });
+  await sheet.getByRole('combobox').first().click();
+  await page.getByLabel('Cari opsi').fill(unit.sec);
+  await page.getByRole('option', { name: new RegExp(`^${unit.sec} `) }).click();
+  await sheet.getByRole('combobox').nth(1).click();
+  await page.getByRole('option', { name: 'Lainnya', exact: true }).click();
+  await sheet.getByLabel('Temuan').fill(`Getaran E2E ${suffix}`);
+  await sheet.getByLabel('PIC', { exact: true }).fill('Mekanik E2E');
+  await sheet.getByRole('button', { name: 'Simpan' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Item Watchlist' })).toContainText(`Getaran E2E ${suffix}`);
+
+  await page.goto('/compressed-air/history');
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export bacaan' }).click(),
+  ]);
+  expect(file.suggestedFilename()).toMatch(/^cas-inspections-.+\.xlsx$/);
+});
+
 for (const [width, theme] of [
   [390, 'light'],
   [390, 'dark'],
@@ -160,8 +205,12 @@ for (const [width, theme] of [
     page.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && errors.push(m.text()));
     await login(page, people.viewer!, theme);
     for (const path of [
+      '/compressed-air',
       '/compressed-air/inspection',
       `/compressed-air/inspection/rmk1-process?date=${today}`,
+      `/compressed-air/areas/rmk1-process?date=${today}`,
+      '/compressed-air/watchlist',
+      '/compressed-air/history',
     ]) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

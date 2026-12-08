@@ -201,7 +201,119 @@
     padding-top: var(--space-4);
     border-top: 1px solid var(--divider);
   }
+  /* ---------- Visibility (Dashboard, detail, Watchlist, History) ---------- */
+  /* .stats bawaan 3 kolom; KPI CAS selalu 4 (2×2 di ponsel). */
+  .stats.cas-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: 0;
+  }
+  a.cas-kpi-link {
+    color: inherit;
+    text-decoration: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    a.cas-kpi-link:hover {
+      border-color: var(--borderStrong);
+    }
+  }
+  .cas-area-card {
+    display: grid;
+    align-content: start;
+    gap: var(--space-2);
+  }
+  .cas-area-card p,
+  .cas-pressure p,
+  .cas-availability {
+    margin: 0;
+  }
+  .cas-availability strong {
+    font-size: var(--type-headline);
+    line-height: var(--leading-headline);
+  }
+  .cas-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--type-caption);
+    line-height: var(--leading-caption);
+  }
+  .cas-chips li {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+  }
+  .cas-pressure {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .cas-area-row {
+    gap: var(--space-4);
+  }
+  .cas-area-row > .panel {
+    margin: 0;
+  }
+  .cas-findings {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding-left: var(--space-4);
+  }
+  .cas-trend {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .cas-trend > .section-head,
+  .panel > .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+  }
+  .cas-export {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+  .cas-export p {
+    flex: 1 1 280px;
+    margin: 0;
+  }
+  .cas-admin-form {
+    margin-top: var(--space-4);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--divider);
+  }
+  /* Kolom 180px terlalu sempit untuk DateTimeField (tanggal + jam + WIB). */
+  .cas-grid.cas-admin-form {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+  .cas-head-control {
+    flex: 0 0 12rem;
+  }
+  .cas-threshold {
+    margin-top: var(--space-6);
+  }
+  .notice.warning {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+  }
+  @media (max-width: 1023px) {
+    .cas-area-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   @media (max-width: 767px) {
+    .stats.cas-kpis {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      overflow: visible;
+    }
     .cas-facts {
       grid-template-columns: 1fr;
     }
@@ -236,7 +348,7 @@
       border: 0;
       white-space: normal;
     }
-    .audit-table.cas-stack td[data-label='Aset'] {
+    .audit-table.cas-stack td:is([data-label='Aset'], [data-label='Tanggal']) {
       order: 1;
       flex: none;
     }
@@ -244,7 +356,8 @@
       order: 2;
       flex: none;
     }
-    .audit-table.cas-stack td:not([data-label='Aset'], [data-label='Status'])::before {
+    .audit-table.cas-stack
+      td:not([data-label='Aset'], [data-label='Tanggal'], [data-label='Status'])::before {
       content: attr(data-label) ': ';
       color: var(--textSecondary);
     }

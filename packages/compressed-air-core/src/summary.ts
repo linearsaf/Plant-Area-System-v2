@@ -5,6 +5,7 @@ import {
   canCas,
   casArea,
   casAreaScope,
+  formatPercent,
   wibDate,
   wibWeekStarts,
   type Identity,
@@ -12,18 +13,20 @@ import {
 } from '@plant/contracts';
 import { audit, breakdowns, equipment, sessions } from './schema';
 import { db, decodeCursor, encodeCursor, likeEscape, requireCas } from './support';
+import { plantAvailabilityToday } from './dashboard';
 import { areasOverview } from './inspection';
 
 const PAGE = 50;
 const n = (v: unknown) => Number(v ?? 0);
 
-/** Kartu Portal: area terinspeksi hari ini, breakdown aktif, PV rendah, aktivitas 12 minggu. */
+/** Kartu Portal: availability kompresor hari ini, breakdown aktif, PV rendah, aktivitas 12 minggu. */
 export async function compressedAirPortalSummary(actor: Identity, now = Date.now()): Promise<PortalSummary> {
   requireCas(actor);
   const scope = casAreaScope(actor);
   const weeks = wibWeekStarts(now, 12);
-  const [overview, submitted, recent] = await Promise.all([
+  const [overview, plant, submitted, recent] = await Promise.all([
     areasOverview(actor, wibDate(now)),
+    plantAvailabilityToday(actor),
     db()
       .select({ submittedAt: sessions.submittedAt })
       .from(sessions)
@@ -59,15 +62,12 @@ export async function compressedAirPortalSummary(actor: Identity, now = Date.now
     appId: 'compressed-air',
     updatedAt: (recent[0]?.submittedAt ?? new Date(now)).toISOString(),
     headline: {
-      label: 'Area terinspeksi hari ini',
-      value: done,
-      total: overview.areas.length,
-      unit: 'area',
-      caption:
-        done === overview.areas.length
-          ? 'Semua area sudah diinspeksi'
-          : `${overview.areas.length - done} area belum dikirim`,
-      href: '/compressed-air/inspection',
+      label: 'Availability kompresor hari ini',
+      value: plant.availability.available,
+      total: plant.availability.total,
+      unit: 'unit',
+      caption: `${plant.availability.percent === null ? 'N/A' : formatPercent(plant.availability.percent, 2)} · ${done}/${overview.areas.length} area sudah diinspeksi`,
+      href: '/compressed-air',
     },
     metrics: [
       {

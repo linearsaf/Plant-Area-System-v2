@@ -57,7 +57,15 @@ export function requireArea(actor: Identity, areaId: string, label = 'Area') {
 }
 export const isUuid = (value: string) => /^[0-9a-f-]{36}$/.test(value);
 
-export type AuditTarget = 'session' | 'breakdown' | 'equipment' | 'threshold';
+export type AuditTarget =
+  | 'session'
+  | 'breakdown'
+  | 'equipment'
+  | 'threshold'
+  | 'watchlist'
+  | 'relationship'
+  | 'meter_event'
+  | 'export';
 export function auditEntry(
   actor: Pick<Identity, 'id' | 'name'>,
   action: string,
@@ -173,4 +181,12 @@ export function dateParam(value: string | null | undefined, label = 'Tanggal') {
   if (!Number.isFinite(time.getTime()) || time.toISOString().slice(0, 10) !== value)
     throw new AppError(400, `${label} tidak valid.`);
   return value;
+}
+/** Waktu ISO dari input (bawaan sekarang); waktu yang belum berjalan ditolak. */
+export function pastTime(value: string | null | undefined, label: string, now = new Date()) {
+  if (!value) return now;
+  const time = new Date(value);
+  if (!Number.isFinite(time.getTime())) throw new AppError(400, `${label} tidak valid.`);
+  if (time.getTime() > now.getTime() + 60_000) throw new AppError(400, `${label} belum berjalan.`);
+  return time;
 }

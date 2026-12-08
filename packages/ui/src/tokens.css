@@ -322,6 +322,11 @@
     --series-5: var(--gray-300);
     --series-outline: var(--gray-600);
     --series-accent-outline: var(--primary-700);
+    /* Grafik garis per peran (diuji validator dataviz: CVD dan normal-vision lolos semua pasangan). */
+    --line-focus: var(--primary-600);
+    --line-mean: var(--primary-900);
+    --line-context: var(--gray-400);
+    --line-reference: var(--gray-600);
   }
   :root[data-theme='dark'] {
     --series-1: var(--primary-200);
@@ -330,6 +335,10 @@
     --series-5: var(--gray-600);
     --series-outline: var(--gray-300);
     --series-accent-outline: var(--primary-300);
+    --line-focus: var(--primary-400);
+    --line-mean: var(--primary-100);
+    --line-context: var(--gray-500);
+    --line-reference: var(--gray-300);
   }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     :root,

@@ -174,11 +174,13 @@ export const casRoleDescriptions: Record<CasRole, string> = {
   admin: 'Seluruh hak Inspector, ditambah koreksi inspeksi, master aset, dan audit.',
 };
 
-export type CasAction = 'read' | 'inspect' | 'progress' | 'correct' | 'manage' | 'audit';
+export type CasAction = 'read' | 'inspect' | 'progress' | 'watch' | 'correct' | 'manage' | 'audit';
 const casPermissions: Record<CasAction, readonly CasRole[]> = {
   read: ['viewer', 'inspector', 'admin'],
   inspect: ['inspector', 'admin'],
   progress: ['inspector', 'admin'],
+  // Watchlist manual: Inspector dan Admin (asumsi A-06).
+  watch: ['inspector', 'admin'],
   correct: ['admin'],
   manage: ['admin'],
   audit: ['admin'],
@@ -216,8 +218,11 @@ export function validCasGrantAreas(value: unknown): value is CasAreaId[] | 'all'
 
 export type CasNavItem = { key: string; label: string; href: string };
 const navigation: { key: string; label: string; path: string; action: CasAction }[] = [
+  { key: 'dashboard', label: 'Dashboard', path: '', action: 'read' },
   { key: 'inspection', label: 'Daily Inspection', path: '/inspection', action: 'read' },
   { key: 'breakdowns', label: 'Breakdown', path: '/breakdowns', action: 'read' },
+  { key: 'watchlist', label: 'Watchlist', path: '/watchlist', action: 'read' },
+  { key: 'history', label: 'History', path: '/history', action: 'read' },
   { key: 'master', label: 'Master aset', path: '/master', action: 'manage' },
   { key: 'audit', label: 'Audit', path: '/audit', action: 'audit' },
 ];
@@ -231,6 +236,11 @@ export function casNavigation(identity: Identity): CasNavItem[] {
 
 export const casEquipmentKinds = ['compressor', 'dryer', 'vessel'] as const;
 export type CasEquipmentKind = (typeof casEquipmentKinds)[number];
+export const casKindLabels: Record<CasEquipmentKind, string> = {
+  compressor: 'Kompresor',
+  dryer: 'Air dryer',
+  vessel: 'Pressure vessel',
+};
 export const compressorStatuses = ['load', 'unload', 'standby', 'breakdown'] as const;
 export type CompressorStatus = (typeof compressorStatuses)[number];
 export const dryerStatuses = ['load', 'no-load', 'breakdown'] as const;

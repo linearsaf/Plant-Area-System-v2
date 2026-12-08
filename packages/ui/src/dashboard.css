@@ -335,6 +335,147 @@
     color: var(--textPrimary);
     margin-left: var(--space-1);
   }
+  /* Grafik garis (line-chart.tsx): SVG untuk garis, HTML untuk sumbu, titik dan readout. */
+  .line-chart {
+    display: grid;
+    min-width: 0;
+  }
+  .line-unit {
+    margin: 0 0 var(--space-2);
+    font-size: var(--type-caption);
+    line-height: var(--leading-caption);
+    color: var(--textSecondary);
+  }
+  .line-plot {
+    position: relative;
+    height: 240px;
+    margin: var(--space-2) var(--space-2) 0 var(--space-10);
+    isolation: isolate;
+  }
+  .line-plot > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .line-plot path {
+    fill: none;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .line-ticks > div {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px solid var(--divider);
+    z-index: -1;
+  }
+  .line-ticks span {
+    position: absolute;
+    right: 100%;
+    margin-right: var(--space-2);
+    transform: translateY(-50%);
+    font-size: var(--type-caption);
+    color: var(--textSecondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .line-dot {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--dot);
+    box-shadow: 0 0 0 2px var(--surface);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .line-dot[data-estimated] {
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 2px var(--dot),
+      0 0 0 2px var(--surface);
+  }
+  .line-crosshair {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--borderStrong);
+    transform: translateX(-0.5px);
+    pointer-events: none;
+  }
+  .line-hit {
+    position: absolute;
+    inset: 0;
+    cursor: crosshair;
+    touch-action: pan-y;
+  }
+  .line-hit:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+  .line-empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: var(--type-caption);
+    color: var(--textSecondary);
+  }
+  .line-x {
+    position: relative;
+    height: var(--leading-caption);
+    margin: var(--space-2) var(--space-2) 0 var(--space-10);
+    font-size: var(--type-caption);
+    line-height: var(--leading-caption);
+    color: var(--textSecondary);
+  }
+  .line-x span {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .line-x span:first-child {
+    transform: none;
+  }
+  .line-x span:last-child:not(:first-child) {
+    transform: translateX(-100%);
+  }
+  .line-key {
+    display: inline-block;
+    flex: none;
+    width: 14px;
+    border-top: 2px solid var(--key);
+  }
+  .line-key[data-dashed] {
+    border-top-style: dashed;
+  }
+  .chart-legend button {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+    min-height: 24px;
+    padding: 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+  .chart-legend button[aria-pressed='true'] {
+    color: var(--textPrimary);
+    font-weight: var(--weight-medium);
+  }
+  .line-readout b {
+    font-variant-numeric: tabular-nums;
+  }
+  .line-readout small {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+  }
   .trend-row {
     font-size: var(--type-caption);
     color: var(--textSecondary);

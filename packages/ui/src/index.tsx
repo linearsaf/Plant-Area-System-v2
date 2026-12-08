@@ -19,6 +19,7 @@ export { Heading } from './heading';
 
 export { Dashboard, AnimatedNumber } from './dashboard';
 export { QuarterlyChart, type ChartSeries, type ChartQuarter } from './quarterly-chart';
+export { LineChart, type LineSeries, type LineReference } from './line-chart';
 
 export { useConfirmation, type ConfirmationOptions, type ConfirmFunction } from './confirm';
 export { StockSummary } from './stock-summary';

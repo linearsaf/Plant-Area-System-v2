@@ -8,6 +8,10 @@ for (const [key, tables] of [
   [
     'COMPRESSED_AIR_MIGRATION_DATABASE_URL',
     [
+      'cas_watchlist_updates',
+      'cas_watchlist',
+      'cas_meter_events',
+      'cas_relationships',
       'cas_breakdown_updates',
       'cas_readings',
       'cas_session_revisions',
