@@ -4,15 +4,14 @@ Dikerjakan sekali oleh pemilik, atau oleh agent dengan persetujuan pemilik di se
 
 ## 1. Timer health read-only
 
-`SUMMARY_CMD` opsional: perintah agent CLI headless dalam mode read-only/tanpa tool, path absolut, dengan prompt sebagai argumen terakhir (mis. `/home/<akun>/.local/bin/<agent> <flag mode read-only> -p`). Kosongkan untuk mengirim daftar mentah tanpa agent.
+Ringkasan Telegram dan log dibuat dari snapshot JSON yang sama.
 
 ```bash
 cd /opt/tq-cmms
 DEPLOY_USER=$(stat -c %U /opt/tq-cmms)
-SUMMARY_CMD=''   # opsional, lihat di atas
 S=.agents/skills/tq-cmms-ops/assets/systemd
 sudo install -m 0644 "$S/tq-cmms-health-record.service" "$S/tq-cmms-health-record.timer" /etc/systemd/system/
-sed -e "s|^User=DEPLOY_USER|User=$DEPLOY_USER|" -e "s|^Environment=TQ_SUMMARY_CMD=.*|Environment=\"TQ_SUMMARY_CMD=$SUMMARY_CMD\"|" \
+sed -e "s|^User=DEPLOY_USER|User=$DEPLOY_USER|" \
   "$S/tq-cmms-health-report.service" | sudo tee /etc/systemd/system/tq-cmms-health-report.service >/dev/null
 sudo systemd-analyze verify /etc/systemd/system/tq-cmms-health-*.service /etc/systemd/system/tq-cmms-health-record.timer
 sudo systemctl daemon-reload
@@ -31,7 +30,7 @@ Setup selesai bila keempat hal berikut terpenuhi:
 - Timer terdaftar.
 - Website lain tidak terdampak (unit hanya membaca).
 
-Bila agent gagal di unit report, misalnya karena login atau PATH, script menulis daftar mentah. Periksa `.deploy/ops-log/health-report.err`. Ganti agent ringkasan cukup dengan memasang ulang unit report dengan `SUMMARY_CMD` baru, lalu `sudo systemctl daemon-reload`.
+Saat unit report gagal, periksa jurnal `tq-cmms-health-report.service`. Pengirim Telegram memakai temuan langsung dari snapshot terbaru bila ringkasan belum tersedia.
 
 Timer health berjalan sekali sehari, 07:00 WIB tepat (`OnCalendar=*-*-* 07:00:00 Asia/Jakarta`).
 
@@ -83,6 +82,5 @@ Alert hanya dikirim saat status unit berubah (OK→GAGAL dan pulih). State tersi
 Tambahkan ke `.deploy/HANDOVER-RESULT.md`:
 
 - Nama timer.
-- `TQ_SUMMARY_CMD` yang dipasang (atau "kosong").
 - Mekanisme offsite yang aktif (DB: `tq-cmms-offsite`; file drawing: `tq-cmms-drawings-offsite`; retensi: `tq-cmms-offsite-prune`).
 - Release rollback yang tersedia.

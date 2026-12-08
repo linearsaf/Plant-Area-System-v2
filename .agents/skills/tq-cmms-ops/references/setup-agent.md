@@ -23,7 +23,7 @@ Daftar izin hanyalah jaring pengaman mekanis. Batas lengkapnya tetap di SKILL.md
 
 ## 3. Sesi terjadwal
 
-Sesi non-interaktif (mis. ringkasan health harian) hanya read-only, sesuai gerbang di SKILL.md. Pemasangannya ada di [setup-monitoring.md](setup-monitoring.md) §1 (`TQ_SUMMARY_CMD`).
+Sesi agent non-interaktif hanya read-only, sesuai gerbang di SKILL.md. Ringkasan health terjadwal dibuat langsung dari snapshot JSON sesuai [setup-monitoring.md](setup-monitoring.md).
 
 ## 4. Catat di HANDOVER-RESULT
 

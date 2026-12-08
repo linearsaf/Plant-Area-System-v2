@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[3]
@@ -32,6 +32,15 @@ esac
 '''
 FAKE_SS = ("#!/bin/sh\nprintf 'LISTEN 0 511 127.0.0.1:3001 0.0.0.0:*\\nLISTEN 0 151 127.0.0.1:3306 0.0.0.0:*\\n"
            "LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*\\n'\n")  # format `ss -lntH`
+FAKE_CURL = r"""#!/bin/sh
+for arg do
+    case "$arg" in
+        */gateway-health) printf 204; exit 0 ;;
+        */auth/login) printf 200; exit 0 ;;
+    esac
+done
+exit 1
+"""
 SERVICES = ["mysql", "auth", "portal", "bag-filter", "consumables", "drawings", "drawings-renderer", "nginx", "backup"]
 
 
@@ -59,19 +68,20 @@ def base():
     return {c["Config"]["Labels"]["com.docker.compose.service"]: c for c in cs}
 
 
-def run(case, cs=None, fail=None, raw_inspect=None):
+def run(case, cs=None, fail=None, raw_inspect=None, driver="s3", drawing_state=None):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         root, fx, bin_dir, state = tmp / "root", tmp / "fx", tmp / "bin", tmp / "state"
         for d in (root / "infra/deploy", root / ".deploy", fx, bin_dir, state):
             d.mkdir(parents=True)
-        (root / ".env").write_text("RELEASE_TAG=test\nDRAWINGS_STORAGE_DRIVER=s3\n")
+        (root / ".env").write_text(f"RELEASE_TAG=test\nDRAWINGS_STORAGE_DRIVER={driver}\n")
         (root / "compose.yaml").touch()
         (root / "infra/deploy/compose.vps.yaml").touch()
         now = datetime.now(timezone.utc).isoformat()
         (state / "drawings-offsite.json").write_text(json.dumps(
+            drawing_state if drawing_state is not None else
             {"status": "OK", "completedAt": now, "sourceObjects": 3, "destObjects": 3, "destBytes": 10}))
-        for name, body in (("docker", FAKE_DOCKER), ("ss", FAKE_SS)):
+        for name, body in (("docker", FAKE_DOCKER), ("ss", FAKE_SS), ("curl", FAKE_CURL)):
             (bin_dir / name).write_text(body)
             (bin_dir / name).chmod(0o755)
         cs = list((base() if cs is None else cs).values())
@@ -143,6 +153,33 @@ def main():
         issues = port_issues(r)
         assert r["status"] == "CRIT" and r["listeners_flagged"] is None, (case, r)
         assert len(issues) == 1 and needle in issues[0], (case, issues)
+    cs = base()
+    cs["backup"]["Config"]["Env"] = ["DRAWINGS_STORAGE_DRIVER=s3"]
+    now = datetime.now(timezone.utc)
+    current = {"status": "OK", "lastSuccessAt": now.isoformat(), "objects": 3, "bytes": 10}
+    state = {"status": "OK", "sourceObjects": 3, "sourceBytes": 10,
+             "destinations": {"r2": current, "onedrive": current}}
+    r = run("fs-replicated", cs, driver="fs", drawing_state=state)
+    assert "drawings_files" not in r["backup"]
+    assert not [i for i in r["issues"] if "Drawing" in i], r["issues"]
+    assert r["offsite"]["drawings_files"]["destinations"]["onedrive"]["objects"] == 3
+    assert "tidak ada backup drawings-files" not in r["warnings"]
+
+    r = run("fs-legacy-archive", driver="fs", drawing_state=state)
+    assert "tidak ada backup drawings-files" in r["warnings"]
+
+    r = run("fs-replication-missing", cs, driver="fs", drawing_state={})
+    assert any("status replikasi Drawing" in i for i in r["issues"]), r["issues"]
+
+    state["destinations"]["onedrive"] = dict(current, lastSuccessAt=(now - timedelta(hours=26, minutes=1)).isoformat())
+    r = run("fs-replication-stale", cs, driver="fs", drawing_state=state)
+    assert any("OneDrive" in i and "> 26" in i for i in r["issues"]), r["issues"]
+
+    state["status"] = "PARTIAL"
+    state["destinations"]["onedrive"] = dict(current, status="PENDING")
+    r = run("fs-replication-partial", cs, driver="fs", drawing_state=state)
+    assert any("replikasi Drawing" in i and "PARTIAL" in i for i in r["issues"]), r["issues"]
+    assert any("OneDrive belum terverifikasi" in i for i in r["issues"]), r["issues"]
     print("health-check.test OK")
 
 
