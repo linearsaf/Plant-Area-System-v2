@@ -1,7 +1,14 @@
 // Compressed Air Supply end-to-end (PRD CAS v2.1, PR1) against the isolated test deployment only.
 // Covers access through the gateway, the sidebar entry, one Daily Inspection with a LOW PV and a
 // new breakdown, the breakdown list, and the inspection page in light/dark at 390 and 1440 px.
-import { test, expect, request as requests, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  test,
+  expect,
+  request as requests,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createUser, setAppGrant, changePassword, closeAuthDb } from '@plant/auth-core';
 import { wibDate, type CasRole, type Identity } from '@plant/contracts';
@@ -40,9 +47,14 @@ async function login(page: Page, person: Person, theme: 'light' | 'dark' = 'ligh
   await page.waitForURL((u) => u.pathname === '/');
   await page.waitForLoadState('networkidle');
 }
+// The Select menu is a modal <dialog> until its close animation ends; typing earlier is lost.
+async function pick(option: Locator) {
+  await option.click();
+  await expect(option).toBeHidden();
+}
 async function choose(scope: ReturnType<Page['getByRole']>, name: string, option: string) {
   await scope.getByRole('combobox', { name, exact: true }).click();
-  await scope.page().getByRole('option', { name: option, exact: true }).click();
+  await pick(scope.page().getByRole('option', { name: option, exact: true }));
 }
 
 test.beforeAll(async () => {
