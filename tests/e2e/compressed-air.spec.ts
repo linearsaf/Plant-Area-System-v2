@@ -57,6 +57,9 @@ test.beforeAll(async () => {
     const { id } = await createUser(operator, { name: `E2E ${key} ${suffix}`, email, password: temporary });
     if (role)
       await setAppGrant(operator, id, 'compressed-air', { appId: 'compressed-air', role, areas: 'all' });
+    // The sidebar shows only granted apps; the inspector also sees Drawing Control to check the order.
+    if (key === 'inspector')
+      await setAppGrant(operator, id, 'drawings', { appId: 'drawings', role: 'viewer' });
     await changePassword({ ...operator, id }, temporary, password);
     people[key] = { id, email, api: await signIn(email) };
   }
