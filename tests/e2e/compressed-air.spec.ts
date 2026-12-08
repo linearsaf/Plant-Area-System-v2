@@ -1,7 +1,14 @@
 // Compressed Air Supply end-to-end (PRD CAS v2.1, PR1) against the isolated test deployment only.
 // Covers access through the gateway, the sidebar entry, one Daily Inspection with a LOW PV and a
 // new breakdown, the breakdown list, and the inspection page in light/dark at 390 and 1440 px.
-import { test, expect, request as requests, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  test,
+  expect,
+  request as requests,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createUser, setAppGrant, changePassword, closeAuthDb } from '@plant/auth-core';
@@ -41,9 +48,14 @@ async function login(page: Page, person: Person, theme: 'light' | 'dark' = 'ligh
   await page.waitForURL((u) => u.pathname === '/');
   await page.waitForLoadState('networkidle');
 }
+// The Select menu is a modal <dialog> until its close animation ends; typing earlier is lost.
+async function pick(option: Locator) {
+  await option.click();
+  await expect(option).toBeHidden();
+}
 async function choose(scope: ReturnType<Page['getByRole']>, name: string, option: string) {
   await scope.getByRole('combobox', { name, exact: true }).click();
-  await scope.page().getByRole('option', { name: option, exact: true }).click();
+  await pick(scope.page().getByRole('option', { name: option, exact: true }));
 }
 
 test.beforeAll(async () => {
@@ -150,6 +162,8 @@ test('inspector submits a Daily Inspection with a LOW PV and a new breakdown', a
 test('Dashboard drills down to area and unit; Watchlist item and export download (PR2)', async ({ page }) => {
   const inspector = people.inspector!;
   await login(page, inspector);
+  // CAS sub-links are rendered only inside the CAS app, not on the portal home.
+  await page.goto('/compressed-air');
   const nav = page.getByRole('navigation', { name: 'Navigasi utama' });
   for (const name of ['Dashboard', 'Watchlist', 'History'])
     await expect(nav.getByRole('link', { name, exact: true }).first()).toBeAttached();
@@ -159,7 +173,6 @@ test('Dashboard drills down to area and unit; Watchlist item and export download
   const unit: { id: string; sec: string } = context.roster.find(
     (u: { kind: string }) => u.kind === 'compressor',
   );
-  await page.goto('/compressed-air');
   await expect(page.getByLabel('Ringkasan plant')).toBeVisible();
   await page.locator(`a[href^="/compressed-air/areas/${area}"]`).click();
   await expect(page).toHaveURL(new RegExp(`/compressed-air/areas/${area}`));
@@ -168,16 +181,16 @@ test('Dashboard drills down to area and unit; Watchlist item and export download
     .getByRole('link', { name: unit.sec, exact: true })
     .click();
   await expect(page).toHaveURL(new RegExp(`/compressed-air/equipment/${unit.id}`));
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(unit.sec);
+  await expect(page.getByRole('heading', { level: 2, name: unit.sec, exact: true })).toBeVisible();
 
   await page.goto('/compressed-air/watchlist');
   await page.getByRole('button', { name: 'Tambah item' }).click();
   const sheet = page.getByRole('dialog', { name: 'Catat ke Watchlist' });
   await sheet.getByRole('combobox').first().click();
   await page.getByLabel('Cari opsi').fill(unit.sec);
-  await page.getByRole('option', { name: new RegExp(`^${unit.sec} `) }).click();
+  await pick(page.getByRole('option', { name: new RegExp(`^${unit.sec} `) }));
   await sheet.getByRole('combobox').nth(1).click();
-  await page.getByRole('option', { name: 'Lainnya', exact: true }).click();
+  await pick(page.getByRole('option', { name: 'Lainnya', exact: true }));
   await sheet.getByLabel('Temuan').fill(`Getaran E2E ${suffix}`);
   await sheet.getByLabel('PIC', { exact: true }).fill('Mekanik E2E');
   await sheet.getByRole('button', { name: 'Simpan' }).click();
