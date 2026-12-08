@@ -172,18 +172,28 @@ def backup(name, label, required):
         (issues if required else warnings).append(f"backup {label} terbaru berumur {age_h} jam (> 26)")
     return {"file": os.path.basename(path), "age_hours": age_h, "size_bytes": int(size)}
 report["backup"] = {"database": backup("backup_db", "database", True)}
-if report["release"]["storage_driver"] != "s3":
-    # Arsip file hanya dibuat bila volume fs berisi; ketiadaannya cukup warning.
+driver = report["release"]["storage_driver"]
+# The backup sidecar can be configured to skip tar archives while the app uses fs.
+backup_container = next((c for c in containers or []
+                         if ((c.get("Config") or {}).get("Labels") or {}).get("com.docker.compose.service") == "backup"), {})
+backup_env = (backup_container.get("Config") or {}).get("Env") or []
+replicated_fs = driver == "fs" and "DRAWINGS_STORAGE_DRIVER=s3" in backup_env
+if driver == "fs" and not replicated_fs:
     report["backup"]["drawings_files"] = backup("backup_files", "drawings-files", False)
 
 def status_file(name):
     try:
-        return json.loads(read(name)) if read(name) else None
+        data = json.loads(read(name)) if read(name) else None
+        return data if isinstance(data, dict) else None
     except ValueError:
         return None
-def age_hours(value):
+def age_hours(value, precision=1):
     try:
-        return round((now - datetime.fromisoformat(value).timestamp()) / 3600, 1)
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is None or stamp.timestamp() > now:
+            return None
+        age = (now - stamp.timestamp()) / 3600
+        return age if precision is None else round(age, precision)
     except (TypeError, ValueError):
         return None
 
@@ -195,7 +205,34 @@ if offsite_age is None or offsite_age > 26:
     issues.append(f"offsite DB OneDrive terakhir terverifikasi {offsite_age if offsite_age is not None else '?'} jam lalu (> 26)")
 if (last or {}).get("status") == "FAILED":
     issues.append("percobaan offsite DB terakhir gagal: " + str(last.get("safeFailure", ""))[:120])
-if report["release"]["storage_driver"] == "s3":
+if replicated_fs:
+    files = status_file("drawings_offsite") or {}
+    destinations = files.get("destinations")
+    if not isinstance(destinations, dict):
+        destinations = {}
+    drawing = {"mode": "fs", "status": files.get("status"), "sourceObjects": files.get("sourceObjects"),
+               "sourceBytes": files.get("sourceBytes"), "destinations": {}}
+    report["offsite"]["drawings_files"] = drawing
+    if not files:
+        issues.append("status replikasi Drawing dari filesystem tidak tersedia")
+    elif files.get("status") != "OK":
+        reason = str(files.get("safeFailure") or files.get("status") or "status tidak tersedia")[:120]
+        issues.append(f"replikasi Drawing dari filesystem gagal ({reason})")
+    for key, label in (("r2", "Cloudflare R2"), ("onedrive", "OneDrive")):
+        target = destinations.get(key)
+        if not isinstance(target, dict):
+            target = {}
+        age = age_hours(target.get("lastSuccessAt"), precision=None)
+        drawing["destinations"][key] = {
+            "status": target.get("status"), "age_hours": age,
+            "objects": target.get("objects"), "bytes": target.get("bytes"),
+        }
+        if target.get("status") != "OK" or age is None:
+            issues.append(f"salinan Drawing ke {label} belum terverifikasi pada sinkronisasi terakhir")
+        elif age > 26:
+            issues.append(f"salinan Drawing ke {label} terakhir terverifikasi {age:.1f} jam lalu (> 26)")
+
+if driver == "s3":
     files = status_file("drawings_offsite")
     files_age = age_hours((files or {}).get("completedAt"))
     report["offsite"]["drawings_files"] = files and {k: files.get(k) for k in ("status", "sourceObjects", "destObjects", "destBytes")} | {"age_hours": files_age}
