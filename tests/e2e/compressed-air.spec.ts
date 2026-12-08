@@ -225,13 +225,16 @@ test('admin imports legacy CSV: preview, commit, rollback; denied mutations are 
   await expect(page.getByRole('region', { name: 'Data karantina' })).toContainText('D37-CX4');
   await expect(page.getByRole('region', { name: 'Event breakdown dari impor' })).toContainText('D31-CX2');
   await page.getByRole('button', { name: 'Commit', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Commit impor' }).getByRole('button', { name: 'Commit' }).click();
+  await page
+    .getByRole('dialog', { name: 'Commit impor' })
+    .getByRole('button', { name: 'Commit', exact: true })
+    .click();
   await expect(page.getByText('Impor di-commit.')).toBeVisible();
   // Rollback agar data impor tidak memengaruhi tes lain pada deployment uji.
-  await page.getByRole('button', { name: 'Rollback' }).click();
+  await page.getByRole('button', { name: 'Rollback', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Rollback impor' });
   await dialog.getByLabel('Alasan').fill('Uji E2E selesai');
-  await dialog.getByRole('button', { name: 'Rollback' }).click();
+  await dialog.getByRole('button', { name: 'Rollback', exact: true }).click();
   await expect(page.getByText('Impor di-rollback.')).toBeVisible();
   const audit = await (await admin.api.get('/compressed-air/api/audit')).json();
   expect(audit.items.map((i: { action: string }) => i.action)).toEqual(
