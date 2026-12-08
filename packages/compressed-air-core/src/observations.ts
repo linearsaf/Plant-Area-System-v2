@@ -3,6 +3,8 @@
 import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import {
   casThresholdParameterIds,
+  wibDate,
+  wibDayRange,
   type CasEquipmentKind,
   type CasThresholdParameter,
 } from '@plant/contracts';
@@ -52,6 +54,13 @@ const list = (values: string[]) =>
     values.map((v) => sql`${v}`),
     sql`,`,
   );
+// measured_at selalu jatuh pada tanggal bisnisnya (WIB). Batas measured_at ±1 hari membuat MySQL memakai
+// index (equipment_id, measured_at); filter business_date tetap yang menentukan hasil (uji beban PR3).
+const DAY = 86_400_000;
+const after = (date: string) => new Date(wibDayRange(date).start.getTime() - DAY);
+const until = (date: string) => new Date(wibDayRange(date).end.getTime() + DAY);
+/** Rentang awal pencarian bacaan terakhir; unit tanpa cukup bacaan di rentang ini dicari ulang tanpa batas. */
+const LOOKBACK_DAYS = 31;
 const decimal = (v: unknown) => (v === null || v === undefined ? null : String(Number(v)));
 function shape(row: Record<string, unknown>): VerifiedReading {
   return {
@@ -75,6 +84,7 @@ export async function verifiedReadings(unitIds: string[], from: string, to: stri
   const [rows] = await q.execute(
     sql`SELECT ${columns} ${joins}
       WHERE r.equipment_id IN (${list(unitIds)}) AND s.business_date BETWEEN ${from} AND ${to}
+        AND r.measured_at >= ${after(from)} AND r.measured_at < ${until(to)}
       ORDER BY r.measured_at, r.id`,
   );
   return (rows as unknown as Record<string, unknown>[]).map(shape);
@@ -95,14 +105,35 @@ export async function latestReadings(
   const limit = bound.before
     ? sql`s.business_date < ${bound.before}`
     : sql`s.business_date <= ${bound.to ?? '9999-12-31'}`;
-  // shortcut: window over a unit's full history; PR3 load test (~142k equipment-days) decides if it needs a lookback bound.
-  const [rows] = await q.execute(
-    sql`SELECT * FROM (SELECT ${columns},
-        ROW_NUMBER() OVER (PARTITION BY r.equipment_id ORDER BY s.business_date DESC, r.measured_at DESC, r.id DESC) AS rn
-        ${joins} WHERE r.equipment_id IN (${list(unitIds)}) AND ${limit}) x
-      WHERE x.rn <= ${depth} ORDER BY x.rn`,
-  );
-  for (const row of rows as unknown as Record<string, unknown>[]) {
+  // Tanggal bisnis terakhir yang boleh; window dibatasi LOOKBACK_DAYS lalu diulang tanpa batas bila kurang.
+  const last = bound.before ? wibDate(wibDayRange(bound.before).start.getTime() - 1) : bound.to;
+  const query = async (ids: string[], recent: boolean) => {
+    const range = !last
+      ? sql``
+      : recent
+        ? sql` AND r.measured_at >= ${new Date(after(last).getTime() - LOOKBACK_DAYS * DAY)} AND r.measured_at < ${until(last)}`
+        : sql` AND r.measured_at < ${until(last)}`;
+    const [rows] = await q.execute(
+      sql`SELECT * FROM (SELECT ${columns},
+          ROW_NUMBER() OVER (PARTITION BY r.equipment_id ORDER BY s.business_date DESC, r.measured_at DESC, r.id DESC) AS rn
+          ${joins} WHERE r.equipment_id IN (${list(ids)}) AND ${limit}${range}) x
+        WHERE x.rn <= ${depth} ORDER BY x.rn`,
+    );
+    return rows as unknown as Record<string, unknown>[];
+  };
+  let rows = await query(unitIds, !!last);
+  if (last) {
+    const found = new Map<string, number>();
+    for (const r of rows) found.set(String(r.equipmentId), (found.get(String(r.equipmentId)) ?? 0) + 1);
+    const missing = unitIds.filter((id) => (found.get(id) ?? 0) < depth);
+    if (missing.length)
+      rows = [
+        ...rows.filter((r) => !missing.includes(String(r.equipmentId))),
+        ...(await query(missing, false)),
+      ];
+  }
+  rows.sort((a, b) => Number(a.rn) - Number(b.rn));
+  for (const row of rows) {
     const reading = shape(row);
     const bucket = result.get(reading.equipmentId) ?? [];
     bucket.push(reading);

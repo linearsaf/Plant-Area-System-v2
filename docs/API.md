@@ -237,6 +237,23 @@ Aturan umum sama dengan PR1. Nilai yang ditampilkan hanya berasal dari bacaan te
 
 Running hours: setiap interval antar-bacaan valid menghasilkan increment, utilisasi (increment ÷ jam berlalu) dan laju per hari, diplot pada tanggal akhir interval. Interval lebih dari satu hari diberi tanda estimasi. Delta negatif tanpa meter event di dalam interval ditandai (`flagged`) dan tidak dihitung; meter event memecah interval.
 
+## Compressed Air Supply v1 (PR3: impor data lama dan hardening)
+
+Impor hanya untuk admin dengan scope semua area (selain itu 403). Rencana impor dihitung ulang terhadap data saat ini setiap preview dan commit; data live tidak pernah ditimpa. Aturan baca dan karantina ada di header [PRD](COMPRESSED-AIR-PRD.md). Semua aksi impor diaudit (`import.staged`, `import.committed`, `import.rolled_back`, `import.discarded`).
+
+| Method | Path                    | Kontrak                                                                                                                                                                                                                                                                                                     |
+| ------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/imports`              | 50 batch terbaru: `{id,filename,sha256,status:"staged"\|"committed"\|"rolled_back"\|"discarded",summary,reason,createdByName,createdAt,committedAt,closedAt,version}`                                                                                                                                       |
+| GET    | `/imports/:id`          | `{batch,preview:{summary,unknownColumns,reconciliation[],quarantine[],events[]},rows[]}`. Selama `staged` preview dihitung ulang; sesudahnya hasil yang disimpan saat commit. `rows` = baris dengan catatan (`disposition` `warning`/`quarantined`/`merged`)                                                |
+| POST   | `/imports`              | `{filename,content}` (`content` = isi file base64, maks. 5 MB; body hingga ±7 MB pada lokasi Nginx khusus ini). Bukan UTF-8, XLSX, CSV rusak atau kolom wajib hilang → 400 `IMPORT_INVALID`; file yang sama (sha256) masih staged/committed → 409 `IMPORT_DUPLICATE`. → 201 dengan detail                   |
+| POST   | `/imports/:id/commit`   | `{expectedVersion}`; batch bukan staged → 409 `IMPORT_STATE`; tidak ada sesi → 409 `IMPORT_EMPTY`; data live berubah di tengah commit → 409 `IMPORT_CONFLICT`. Sesi submitted revisi 1, bacaan dan breakdown ditulis dengan `import_batch_id`                                                               |
+| POST   | `/imports/:id/rollback` | `{expectedVersion,reason}` (alasan ≥ 5 karakter); menghapus sesi, revisi, bacaan dan breakdown batch dalam satu transaksi. Ditolak 409 `IMPORT_DEPENDENT` bila sesi impor sudah dikoreksi, breakdown impor sudah diteruskan/diselesaikan/diberi progres oleh data live, atau Watchlist merujuk bacaan impor |
+| POST   | `/imports/:id/discard`  | `{expectedVersion,reason}`; hanya batch staged; hash bebas diunggah ulang                                                                                                                                                                                                                                   |
+
+Breakdown (`/breakdowns`, `/breakdowns/:id`) kini membawa `imported` (event dari impor) dan `endEstimated` (waktu selesai diambil dari bacaan non-breakdown berikutnya, bukan dari Solved).
+
+Audit penolakan (CAS-AU-001): mutasi yang ditolak 403/404 setelah identitas diketahui dicatat `mutation.denied` (`targetType` `request`; `{method,path,status,code}`). Kegagalan menulis audit ini tidak mengubah respons.
+
 ## YOLO-MODE (`/yolo/*`)
 
 Fitur **YOLO-MODE** menyediakan endpoint administratif terisolasi untuk akun pengembang yang terdaftar pada `YOLO_ADMIN_EMAILS`.

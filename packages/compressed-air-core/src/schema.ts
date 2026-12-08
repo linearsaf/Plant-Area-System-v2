@@ -9,6 +9,8 @@ import {
   timestamp,
   date,
   decimal,
+  boolean,
+  mediumtext,
   index,
   uniqueIndex,
 } from 'drizzle-orm/mysql-core';
@@ -93,10 +95,13 @@ export const sessions = mysqlTable(
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
     submittedAt: at('submitted_at'),
+    /** Batch impor legacy asal sesi (lineage); null untuk inspeksi live. */
+    importBatchId: varchar('import_batch_id', { length: 36 }),
   },
   (t) => [
     uniqueIndex('cas_sessions_area_date_uq').on(t.areaId, t.businessDate),
     index('cas_sessions_date_idx').on(t.businessDate),
+    index('cas_sessions_import_idx').on(t.importBatchId),
   ],
 );
 
@@ -172,12 +177,16 @@ export const breakdowns = mysqlTable(
     closedById: varchar('closed_by_id', { length: 36 }),
     closedByName: varchar('closed_by_name', { length: 100 }),
     activeKey: varchar('active_key', { length: 36 }),
+    importBatchId: varchar('import_batch_id', { length: 36 }),
+    /** Impor legacy: waktu selesai diambil dari bacaan non-breakdown berikutnya, bukan dari Solved. */
+    endEstimated: boolean('end_estimated').notNull().default(false),
     version: int('version').notNull(),
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
   },
   (t) => [
     uniqueIndex('cas_breakdowns_active_uq').on(t.activeKey),
+    index('cas_breakdowns_import_idx').on(t.importBatchId),
     index('cas_breakdowns_equipment_idx').on(t.equipmentId, t.startedAt),
     index('cas_breakdowns_area_idx').on(t.areaId, t.startedAt),
   ],
@@ -289,6 +298,52 @@ export const meterEvents = mysqlTable(
     createdAt: at('created_at').notNull(),
   },
   (t) => [index('cas_meter_events_equipment_idx').on(t.equipmentId, t.occurredAt)],
+);
+
+/**
+ * Batch impor data Google Sheets lama (PRD CAS-MI-001/002). `content` menyimpan isi file untuk lineage.
+ * `active_hash` = sha256 selama staged/committed dan NULL setelah rollback/dibuang: file yang sama ditolak.
+ */
+export const importBatches = mysqlTable(
+  'cas_import_batches',
+  {
+    id: id(),
+    filename: varchar('filename', { length: 200 }).notNull(),
+    sha256: char('sha256', { length: 64 }).notNull(),
+    activeHash: char('active_hash', { length: 64 }),
+    content: mediumtext('content').notNull(),
+    status: varchar('status', { length: 12 }).notNull(), // staged | committed | rolled_back | discarded
+    summary: mediumtext('summary').notNull(), // JSON preview saat staging, hasil saat commit
+    reason: text('reason'),
+    createdById: varchar('created_by_id', { length: 36 }).notNull(),
+    createdByName: varchar('created_by_name', { length: 100 }).notNull(),
+    createdAt: at('created_at').notNull(),
+    committedAt: at('committed_at'),
+    closedAt: at('closed_at'),
+    version: int('version').notNull(),
+    updatedAt: at('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('cas_import_batches_hash_uq').on(t.activeHash),
+    index('cas_import_batches_time_idx').on(t.createdAt),
+  ],
+);
+
+/** Baris staging per batch: isi asli (JSON), disposisi dan alasan; `session_id` diisi saat commit. */
+export const importRows = mysqlTable(
+  'cas_import_rows',
+  {
+    id: id(),
+    batchId: varchar('batch_id', { length: 36 }).notNull(),
+    rowNo: int('row_no').notNull(),
+    raw: text('raw').notNull(),
+    disposition: varchar('disposition', { length: 12 }).notNull(), // ready | warning | quarantined | merged
+    issues: text('issues').notNull(),
+    equipmentId: varchar('equipment_id', { length: 36 }),
+    businessDate: date('business_date', { mode: 'string' }),
+    sessionId: varchar('session_id', { length: 36 }),
+  },
+  (t) => [uniqueIndex('cas_import_rows_batch_row_uq').on(t.batchId, t.rowNo)],
 );
 
 /** Idempotency-Key per actor; respons disimpan untuk replay payload yang sama. */

@@ -65,7 +65,9 @@ export type AuditTarget =
   | 'watchlist'
   | 'relationship'
   | 'meter_event'
-  | 'export';
+  | 'export'
+  | 'import'
+  | 'request';
 export function auditEntry(
   actor: Pick<Identity, 'id' | 'name'>,
   action: string,
@@ -89,6 +91,20 @@ export function auditEntry(
 }
 export async function writeAudit(tx: Tx | Db, ...args: Parameters<typeof auditEntry>) {
   await tx.insert(audit).values(auditEntry(...args));
+}
+
+/** CAS-AU-001: mutasi yang ditolak (403/404). Kegagalan menulis audit tidak mengubah respons asli. */
+export async function writeDeniedAudit(
+  actor: Pick<Identity, 'id' | 'name'>,
+  method: string,
+  path: string,
+  status: number,
+  code: string,
+) {
+  const id = path.split('/').find(isUuid) ?? actor.id;
+  await writeAudit(db(), actor, 'mutation.denied', 'request', id, null, { method, path, status, code }).catch(
+    () => undefined,
+  );
 }
 
 export const versionConflict = () =>

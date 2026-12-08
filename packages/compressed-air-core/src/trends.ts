@@ -62,7 +62,7 @@ const meterEvent = (m: typeof meterEvents.$inferSelect) => ({
 });
 const groupBy = (rows: VerifiedReading[]) => {
   const map = new Map<string, VerifiedReading[]>();
-  for (const r of rows) map.set(r.equipmentId, [...(map.get(r.equipmentId) ?? []), r]);
+  for (const r of rows) map.get(r.equipmentId)?.push(r) ?? map.set(r.equipmentId, [r]);
   return map;
 };
 
@@ -108,8 +108,14 @@ async function dailyValues(metric: CasMetric, units: Unit[], from: string, to: s
       events.filter((e) => e.equipmentId === u.id).map(meterEvent),
     ).filter((iv) => index.has(wibDate(iv.to)));
     const row = result.get(u.id)!;
+    // Kelompokkan sekali per tanggal akhir: filter per tanggal × interval terlalu berat untuk 366 hari (uji beban PR3).
+    const ending = new Map<string, MeterInterval[]>();
+    for (const iv of intervals) {
+      const day = wibDate(iv.to);
+      if (!iv.flagged) ending.get(day)?.push(iv) ?? ending.set(day, [iv]);
+    }
     dates.forEach((d, i) => {
-      const ok = intervals.filter((iv) => !iv.flagged && wibDate(iv.to) === d);
+      const ok = ending.get(d) ?? [];
       const hours = ok.reduce((n, iv) => n + iv.hours, 0);
       row.values[i] = hours > 0 ? ok.reduce((n, iv) => n + iv.increment, 0) / (hours / 24) : null;
       row.estimated[i] = ok.some((iv) => iv.estimated);

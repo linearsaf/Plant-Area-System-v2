@@ -48,6 +48,9 @@ function view(e: Event, unit: { displaySec: string; kind: string } | undefined, 
     resolvedBy: e.resolvedBy,
     openedByName: e.openedByName,
     closedByName: e.closedByName,
+    /** Event dari impor legacy; `endEstimated` = waktu selesai diambil dari bacaan berikutnya. */
+    imported: e.importBatchId !== null,
+    endEstimated: e.endEstimated,
     version: e.version,
     latestUpdate: latest ?? null,
   };
