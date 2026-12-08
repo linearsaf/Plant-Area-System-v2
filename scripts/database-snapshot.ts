@@ -20,6 +20,7 @@ const databases = [
   ['plant_bag_filter', 'BAG_MIGRATION_DATABASE_URL'],
   ['plant_consumables', 'CONSUMABLES_MIGRATION_DATABASE_URL'],
   ['plant_drawings', 'DRAWINGS_MIGRATION_DATABASE_URL'],
+  ['plant_compressed_air', 'COMPRESSED_AIR_MIGRATION_DATABASE_URL'],
 ] as const;
 const ephemeral = new Set(['plant_auth.sessions', 'plant_auth.verifications', 'plant_auth.login_attempts']);
 const hash = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -39,7 +40,7 @@ async function migrationsHash() {
       else if (/\.(sql|json)$/.test(e.name)) files.push(path);
     }
   }
-  for (const core of ['auth-core', 'bag-core', 'consumables-core', 'drawings-core'])
+  for (const core of ['auth-core', 'bag-core', 'consumables-core', 'drawings-core', 'compressed-air-core'])
     await walk(`packages/${core}/migrations`);
   const h = createHash('sha256');
   for (const file of files.sort((a, b) =>

@@ -14,7 +14,13 @@ import {
   equipmentCodes,
   drawingsRoleDescriptions,
   drawingsRoleLabels,
+  casAreaIds,
+  casAreas,
+  casRoleDescriptions,
+  casRoleLabels,
   requiresTypedYoloConfirmation,
+  type CasAreaId,
+  type CasRole,
   type BagRole,
   type ConsumablesRole,
   type DrawingsRole,
@@ -25,6 +31,7 @@ import {
   BAG_ROLE_DESCRIPTIONS,
   BAG_ROLE_LABELS,
   BAG_ROLE_OPTIONS,
+  CAS_ROLE_OPTIONS,
   CONSUMABLES_ROLE_DESCRIPTIONS,
   CONSUMABLES_ROLE_LABELS,
   CONSUMABLES_ROLE_OPTIONS,
@@ -83,6 +90,8 @@ export function UserDetailSheet({
     bagEquipment: [],
     consumablesRole: '',
     drawingsRole: '',
+    casRole: '',
+    casAreas: 'all',
   });
   const [grantErrors, setGrantErrors] = useState<Partial<Record<ReleasedAppId, string>>>({});
   const [grantBannerError, setGrantBannerError] = useState('');
@@ -102,6 +111,7 @@ export function UserDetailSheet({
 
   const pwHintId = useId();
   const bagErrorId = useId();
+  const casErrorId = useId();
 
   useEffect(() => {
     if (!user) return;
@@ -212,6 +222,12 @@ export function UserDetailSheet({
       } else if (appId === 'consumables') {
         body = {
           grant: draft.consumablesRole ? { appId: 'consumables', role: draft.consumablesRole } : null,
+        };
+      } else if (appId === 'compressed-air') {
+        body = {
+          grant: draft.casRole
+            ? { appId: 'compressed-air', role: draft.casRole, areas: draft.casAreas }
+            : null,
         };
       } else {
         body = {
@@ -367,6 +383,7 @@ export function UserDetailSheet({
   const bfCurrent = user?.grants.find((g) => g.appId === 'bag-filter');
   const r22Current = user?.grants.find((g) => g.appId === 'consumables');
   const drwCurrent = user?.grants.find((g) => g.appId === 'drawings');
+  const casCurrent = user?.grants.find((g) => g.appId === 'compressed-air');
 
   return (
     <Overlay
@@ -690,6 +707,127 @@ export function UserDetailSheet({
                   {grantErrors.drawings && (
                     <p className="error-text" role="alert">
                       {grantErrors.drawings}
+                    </p>
+                  )}
+                </section>
+
+                {/* Compressed Air Supply */}
+                <section
+                  className={`admin-grant-card${
+                    accessDiff?.changedApps.includes('compressed-air') ? ' is-dirty' : ''
+                  }`}
+                >
+                  <div className="admin-grant-head">
+                    <div className="admin-grant-title">
+                      <span className="admin-app-icon-sm">
+                        <Icon name="air" />
+                      </span>
+                      <div>
+                        <h3>Compressed Air Supply</h3>
+                        <small className="muted">
+                          {casCurrent
+                            ? `Saat ini: ${casRoleLabels[casCurrent.role]} · ${
+                                casCurrent.areas === 'all' ? 'semua area' : `${casCurrent.areas.length} area`
+                              }`
+                            : 'Saat ini: Tidak diberi akses'}
+                        </small>
+                      </div>
+                    </div>
+                    {accessDiff?.changedApps.includes('compressed-air') && (
+                      <span className="badge orange">Diubah</span>
+                    )}
+                  </div>
+
+                  {appStatusMap['compressed-air'] === 'disabled' && (
+                    <p className="admin-app-disabled-note">
+                      Aplikasi Compressed Air Supply sedang dinonaktifkan secara global. Grant tetap
+                      tersimpan.
+                    </p>
+                  )}
+
+                  <label>
+                    Role Compressed Air Supply
+                    <Select
+                      searchable={false}
+                      aria-label="Role Compressed Air Supply"
+                      value={draft.casRole}
+                      onChange={(e) => {
+                        setDraft((prev) => ({ ...prev, casRole: e.target.value as CasRole | '' }));
+                        setGrantErrors((prev) => ({ ...prev, 'compressed-air': undefined }));
+                      }}
+                    >
+                      <option value="">Tidak diberi akses</option>
+                      {CAS_ROLE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <p className="fine">
+                    {draft.casRole
+                      ? casRoleDescriptions[draft.casRole]
+                      : 'Pengguna tidak dapat membuka Compressed Air Supply.'}
+                  </p>
+
+                  {draft.casRole && (
+                    <div className="admin-equipment-box">
+                      <label className="admin-check-tile">
+                        <input
+                          type="checkbox"
+                          checked={draft.casAreas === 'all'}
+                          onChange={(e) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              casAreas: e.target.checked ? 'all' : [...casAreaIds],
+                            }))
+                          }
+                        />
+                        <span>Semua area, termasuk area baru</span>
+                      </label>
+                      {draft.casAreas !== 'all' && (
+                        <div
+                          className="check-grid"
+                          role="group"
+                          aria-label="Area Compressed Air Supply"
+                          aria-describedby={accessDiff?.casAreasError ? casErrorId : undefined}
+                        >
+                          {casAreas.map(({ id, label }) => {
+                            const selected = draft.casAreas as CasAreaId[];
+                            return (
+                              <label key={id} className="admin-check-tile">
+                                <input
+                                  type="checkbox"
+                                  checked={selected.includes(id)}
+                                  onChange={() =>
+                                    setDraft((prev) => {
+                                      const current = prev.casAreas === 'all' ? [] : prev.casAreas;
+                                      return {
+                                        ...prev,
+                                        casAreas: current.includes(id)
+                                          ? current.filter((a) => a !== id)
+                                          : casAreaIds.filter((a) => a === id || current.includes(a)),
+                                      };
+                                    })
+                                  }
+                                />
+                                <span>{label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {accessDiff?.casAreasError && (
+                        <p className="error-text" id={casErrorId} role="alert">
+                          {accessDiff.casAreasError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {grantErrors['compressed-air'] && (
+                    <p className="error-text" role="alert">
+                      {grantErrors['compressed-air']}
                     </p>
                   )}
                 </section>

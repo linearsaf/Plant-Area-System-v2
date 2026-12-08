@@ -403,7 +403,10 @@ function TimeColumn({
   );
 }
 
-export function DateTimeField(props: InputHTMLAttributes<HTMLInputElement>) {
+export function DateTimeField({
+  calendarLabel = 'Buka kalender pemasangan',
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { calendarLabel?: string }) {
   const [open, setOpen] = useState(false),
     button = useRef<HTMLButtonElement>(null),
     ref = useRef<HTMLInputElement>(null);
@@ -430,7 +433,7 @@ export function DateTimeField(props: InputHTMLAttributes<HTMLInputElement>) {
         ref={button}
         type="button"
         className="icon-button ghost"
-        aria-label="Buka kalender pemasangan"
+        aria-label={calendarLabel}
         onClick={() => {
           setMonth(value.slice(0, 7));
           setOpen(true);

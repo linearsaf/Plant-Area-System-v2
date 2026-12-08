@@ -1,0 +1,171 @@
+// Compressed Air Supply end-to-end (PRD CAS v2.1, PR1) against the isolated test deployment only.
+// Covers access through the gateway, the sidebar entry, one Daily Inspection with a LOW PV and a
+// new breakdown, the breakdown list, and the inspection page in light/dark at 390 and 1440 px.
+import { test, expect, request as requests, type APIRequestContext, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { createUser, setAppGrant, changePassword, closeAuthDb } from '@plant/auth-core';
+import { wibDate, type CasRole, type Identity } from '@plant/contracts';
+
+const origin = process.env.PUBLIC_ORIGIN!;
+const suffix = randomUUID().slice(0, 8);
+const password = 'Compressed-air-e2e-password-2026';
+type Person = { id: string; email: string; api: APIRequestContext };
+const people: Partial<Record<'inspector' | 'viewer' | 'outsider', Person>> = {};
+const operator: Identity = {
+  id: randomUUID(),
+  name: 'Compressed Air E2E',
+  email: `cas-e2e-${suffix}@example.test`,
+  position: '',
+  portalAdmin: true,
+  mustChangePassword: false,
+  grants: [],
+};
+const today = wibDate();
+// Small areas without a Raw Mill context; the first one without a session today is used.
+const candidates = ['rmk2-non-process', 'rmk1-non-process'] as const;
+let area: (typeof candidates)[number];
+
+async function signIn(email: string) {
+  const api = await requests.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+  const r = await api.post('/auth/api/sign-in/email', { headers: { origin }, data: { email, password } });
+  expect(r.ok(), await r.text()).toBeTruthy();
+  return api;
+}
+async function login(page: Page, person: Person, theme: 'light' | 'dark' = 'light') {
+  await page.addInitScript((t) => localStorage.setItem('plant-ui-theme', t), theme);
+  await page.goto('/auth/login');
+  await page.getByLabel('Email').fill(person.email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: /^Masuk/ }).click();
+  await page.waitForURL((u) => u.pathname === '/');
+  await page.waitForLoadState('networkidle');
+}
+async function choose(scope: ReturnType<Page['getByRole']>, name: string, option: string) {
+  await scope.getByRole('combobox', { name, exact: true }).click();
+  await scope.page().getByRole('option', { name: option, exact: true }).click();
+}
+
+test.beforeAll(async () => {
+  const temporary = 'Compressed-air-temporary-2026';
+  const roles: [keyof typeof people, CasRole | null][] = [
+    ['inspector', 'inspector'],
+    ['viewer', 'viewer'],
+    ['outsider', null],
+  ];
+  for (const [key, role] of roles) {
+    const email = `cas-${key}-${suffix}@example.test`;
+    const { id } = await createUser(operator, { name: `E2E ${key} ${suffix}`, email, password: temporary });
+    if (role)
+      await setAppGrant(operator, id, 'compressed-air', { appId: 'compressed-air', role, areas: 'all' });
+    await changePassword({ ...operator, id }, temporary, password);
+    people[key] = { id, email, api: await signIn(email) };
+  }
+  await closeAuthDb();
+  for (const id of candidates) {
+    const r = await people.viewer!.api.get(`/compressed-air/api/inspections/${id}/${today}`);
+    expect(r.status()).toBe(200);
+    if ((await r.json()).session === null) {
+      area = id;
+      break;
+    }
+  }
+  expect(area, 'Every candidate area already has a session today; reset the test data.').toBeTruthy();
+});
+test.afterAll(async () => {
+  for (const p of Object.values(people)) await p?.api.dispose();
+});
+
+test('access: no grant is 403, forged headers are 401, internal paths are closed, viewer cannot write', async () => {
+  const outsider = people.outsider!.api;
+  expect((await outsider.get('/compressed-air/inspection', { maxRedirects: 0 })).status()).toBe(403);
+  expect((await outsider.get('/compressed-air/api/me')).status()).toBe(403);
+  const anonymous = await requests.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+  expect(
+    (
+      await anonymous.get('/compressed-air/api/me', {
+        headers: { 'x-user-id': 'forged', 'x-user-role': 'admin' },
+      })
+    ).status(),
+  ).toBe(401);
+  expect((await anonymous.get('/compressed-air', { maxRedirects: 0 })).status()).toBe(303);
+  for (const closed of ['/compressed-air/internal/x', '/compressed-air/health/ready'])
+    expect((await anonymous.get(closed, { maxRedirects: 0 })).status(), closed).toBe(404);
+  await anonymous.dispose();
+  const draft = await people.viewer!.api.post(`/compressed-air/api/inspections/${area}/${today}/draft`, {
+    headers: { origin },
+    data: { expectedVersion: null, values: { pressureBar: '8', entries: {} } },
+  });
+  expect(draft.status()).toBe(403);
+});
+
+test('inspector submits a Daily Inspection with a LOW PV and a new breakdown', async ({ page }) => {
+  const inspector = people.inspector!;
+  await login(page, inspector);
+  const nav = page.getByRole('navigation', { name: 'Navigasi utama' });
+  const labels = await nav.locator('.sidebar-label').allTextContents();
+  expect(labels.indexOf('Compressed Air Supply')).toBe(labels.indexOf('Drawing Control') + 1);
+
+  await page.goto('/compressed-air/inspection');
+  const context = await (await inspector.api.get(`/compressed-air/api/inspections/${area}/${today}`)).json();
+  await page.getByRole('link', { name: new RegExp(context.area.label.replace(/[()]/g, '\\$&')) }).click();
+  await expect(page).toHaveURL(new RegExp(`/compressed-air/inspection/${area}`));
+
+  await page.getByLabel('Tekanan aktual').fill('8.2');
+  await expect(page.getByRole('status').filter({ hasText: 'LOW' })).toBeVisible();
+  const units: { sec: string; kind: string }[] = context.roster.filter(
+    (u: { kind: string }) => u.kind === 'compressor',
+  );
+  for (const [i, unit] of units.entries()) {
+    const row = page.getByRole('group', { name: new RegExp(unit.sec) });
+    if (i === 0) {
+      await choose(row, 'Status', 'Breakdown');
+      await row.getByLabel('Alasan / temuan').fill('Motor overheat');
+      await row.getByLabel('PIC', { exact: true }).fill('Mekanik E2E');
+    } else {
+      await choose(row, 'Status', 'Standby');
+      await choose(row, 'Condensate', 'Normal');
+    }
+  }
+  await expect(page.getByRole('region', { name: 'Kirim inspeksi' })).toContainText(
+    `${units.length + 1}/${units.length + 1}`,
+  );
+  await page.getByRole('button', { name: 'Tinjau dan kirim' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Tinjau inspeksi' });
+  await expect(dialog).toContainText('1 breakdown baru');
+  await dialog.getByRole('button', { name: 'Kirim inspeksi' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Status sesi' })).toContainText(/terkirim/i);
+
+  await page.goto('/compressed-air/breakdowns');
+  const table = page.getByRole('region', { name: 'Daftar breakdown' });
+  await expect(table).toContainText(units[0].sec);
+  await expect(table).toContainText('Motor overheat');
+});
+
+for (const [width, theme] of [
+  [390, 'light'],
+  [390, 'dark'],
+  [1440, 'light'],
+  [1440, 'dark'],
+] as const)
+  test(`UI ${width}px ${theme}: inspection board and form fit without horizontal scroll`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && errors.push(m.text()));
+    await login(page, people.viewer!, theme);
+    for (const path of [
+      '/compressed-air/inspection',
+      `/compressed-air/inspection/rmk1-process?date=${today}`,
+    ]) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, path).toBeLessThanOrEqual(0);
+    }
+    expect(errors).toEqual([]);
+  });

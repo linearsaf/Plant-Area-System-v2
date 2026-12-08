@@ -86,6 +86,7 @@ let stack = await readFile(stackPath, 'utf8'),
   host = await readFile(hostPath, 'utf8');
 const secret = /^CONSUMABLES_DB_PASSWORD=(.+)$/m.exec(stack)?.[1] || randomBytes(24).toString('hex');
 const drawingsSecret = /^DRAWINGS_DB_PASSWORD=(.+)$/m.exec(stack)?.[1] || randomBytes(24).toString('hex');
+const casSecret = /^COMPRESSED_AIR_DB_PASSWORD=(.+)$/m.exec(stack)?.[1] || randomBytes(24).toString('hex');
 const s3Key =
   /^DRAWINGS_TEST_S3_ACCESS_KEY_ID=(.+)$/m.exec(stack)?.[1] || 'plant' + randomBytes(8).toString('hex');
 const s3Secret =
@@ -93,6 +94,7 @@ const s3Secret =
 const rootPassword = /^MYSQL_ROOT_PASSWORD=(.+)$/m.exec(stack)![1];
 if (!/^CONSUMABLES_DB_PASSWORD=/m.test(stack)) stack += `CONSUMABLES_DB_PASSWORD=${secret}\n`;
 if (!/^DRAWINGS_DB_PASSWORD=/m.test(stack)) stack += `DRAWINGS_DB_PASSWORD=${drawingsSecret}\n`;
+if (!/^COMPRESSED_AIR_DB_PASSWORD=/m.test(stack)) stack += `COMPRESSED_AIR_DB_PASSWORD=${casSecret}\n`;
 if (!/^DRAWINGS_TEST_S3_ACCESS_KEY_ID=/m.test(stack)) stack += `DRAWINGS_TEST_S3_ACCESS_KEY_ID=${s3Key}\n`;
 if (!/^DRAWINGS_TEST_S3_SECRET_ACCESS_KEY=/m.test(stack))
   stack += `DRAWINGS_TEST_S3_SECRET_ACCESS_KEY=${s3Secret}\n`;
@@ -104,6 +106,9 @@ const extra: Record<string, string> = {
   DRAWINGS_DB_PASSWORD: drawingsSecret,
   DRAWINGS_DATABASE_URL: `mysql://plant_drawings:${drawingsSecret}@127.0.0.1:13306/plant_drawings`,
   DRAWINGS_MIGRATION_DATABASE_URL: `mysql://root:${rootPassword}@127.0.0.1:13306/plant_drawings`,
+  COMPRESSED_AIR_DB_PASSWORD: casSecret,
+  COMPRESSED_AIR_DATABASE_URL: `mysql://plant_compressed_air:${casSecret}@127.0.0.1:13306/plant_compressed_air`,
+  COMPRESSED_AIR_MIGRATION_DATABASE_URL: `mysql://root:${rootPassword}@127.0.0.1:13306/plant_compressed_air`,
   DRAWINGS_TEST_S3_ENDPOINT: 'http://127.0.0.1:19000',
   DRAWINGS_TEST_S3_ACCESS_KEY_ID: s3Key,
   DRAWINGS_TEST_S3_SECRET_ACCESS_KEY: s3Secret,

@@ -4,7 +4,7 @@ Sumber: `docs/deployment/VPS-TQ-CMMS.md` §14, `docs/OPERATIONS.md` "Backup hari
 
 ## Yang dibuat sidecar `backup`
 
-`infra/mysql/backup.sh` membuat dump seluruh database (`plant_drawings` ikut bila ada) ke `backups/plant-<UTC>.sql.gz`. Dengan driver `fs` ia juga membuat `backups/drawings-files-<UTC>.tar.gz`; dengan driver `s3` tidak ada tar (file drawing disalin job `tq-cmms-drawings-offsite`, lihat Offsite). Retensi lokal 14 hari. Dump dibuat saat container start, lalu setiap hari 01:00 WIB. File berisi hash password dan sesi, jadi bersifat rahasia (root, 0600).
+`infra/mysql/backup.sh` membuat dump seluruh database (`plant_drawings` dan `plant_compressed_air` ikut bila ada) ke `backups/plant-<UTC>.sql.gz`. Dengan driver `fs` ia juga membuat `backups/drawings-files-<UTC>.tar.gz`; dengan driver `s3` tidak ada tar (file drawing disalin job `tq-cmms-drawings-offsite`, lihat Offsite). Retensi lokal 14 hari. Dump dibuat saat container start, lalu setiap hari 01:00 WIB. File berisi hash password dan sesi, jadi bersifat rahasia (root, 0600).
 
 ## Backup sesuai permintaan
 

@@ -45,6 +45,10 @@ services:
     <<: *app-budget
     environment:
       NODE_OPTIONS: --max-old-space-size=320
+  compressed-air:
+    <<: *app-budget
+    environment:
+      NODE_OPTIONS: --max-old-space-size=320
   drawings:
     # PDF processing (validation, stamp) plus image conversion with sharp. libvips memory lives outside
     # the V8 heap, so the heap stays at 512 MB and the container gets the extra headroom. At most two

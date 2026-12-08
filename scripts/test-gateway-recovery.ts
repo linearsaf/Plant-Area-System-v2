@@ -32,8 +32,13 @@ const compose = [
   '.test-runtime/compose.yaml',
 ];
 const inspect = (name: string, format: string) => docker(['inspect', '--format', format, name]);
-const names = ['plant-v2-test-bag-filter-1', 'plant-v2-test-consumables-1', 'plant-v2-test-drawings-1'];
-const services = ['bag-filter', 'consumables', 'drawings'];
+const names = [
+  'plant-v2-test-bag-filter-1',
+  'plant-v2-test-consumables-1',
+  'plant-v2-test-drawings-1',
+  'plant-v2-test-compressed-air-1',
+];
+const services = ['bag-filter', 'consumables', 'drawings', 'compressed-air'];
 const actor: Identity = {
   id: randomUUID(),
   name: 'Gateway recovery test',
@@ -49,6 +54,7 @@ async function verifyRoutes(client: APIRequestContext) {
     ['/bag-filter/api/dashboard', 'perEquipment'],
     ['/consumables/api/dashboard', 'operational'],
     ['/drawings/api/portal-summary', 'headline'],
+    ['/compressed-air/api/portal-summary', 'headline'],
   ]) {
     const r = await client.get(path, { maxRedirects: 0 });
     assert.equal(r.status(), 200, `${path} status`);
@@ -61,6 +67,7 @@ async function verifyRoutes(client: APIRequestContext) {
     ['/consumables', '/consumables/_next/'],
     ['/consumables/stock', '/consumables/_next/'],
     ['/drawings', '/drawings/_next/'],
+    ['/compressed-air/inspection', '/compressed-air/_next/'],
   ]) {
     const r = await client.get(path, { maxRedirects: 0 });
     assert.equal(r.status(), 200, `${path} status`);
@@ -88,6 +95,11 @@ try {
   await setGrant(actor, userId, { appId: 'bag-filter', role: 'admin', equipment: ['L61-BF1'] });
   await setAppGrant(actor, userId, 'consumables', { appId: 'consumables', role: 'admin' });
   await setAppGrant(actor, userId, 'drawings', { appId: 'drawings', role: 'admin' });
+  await setAppGrant(actor, userId, 'compressed-air', {
+    appId: 'compressed-air',
+    role: 'admin',
+    areas: 'all',
+  });
   await changePassword({ ...actor, id: userId }, temporary, password);
   const login = await client.post('/auth/api/sign-in/email', {
     headers: { origin: process.env.PUBLIC_ORIGIN! },

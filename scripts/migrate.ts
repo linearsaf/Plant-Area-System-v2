@@ -7,12 +7,14 @@ import { seedEquipment, closeBagDb } from '@plant/bag-core';
 import { closeConsumablesDb } from '@plant/consumables-core';
 import { migrateConsumablesCatalog, provisionConsumables } from './consumables-migration';
 import { migrateDrawingsCatalog, provisionDrawings } from './drawings-migration';
+import { migrateCompressedAirCatalog, provisionCompressedAir } from './compressed-air-migration';
 import { migrateEquipmentData } from './equipment-migration';
 import { preflightSingleRoom } from './consumables-room-migration';
 
 try {
   await provisionConsumables();
   await provisionDrawings();
+  await provisionCompressedAir();
   const preflight = await mysql.createConnection(process.env.CONSUMABLES_MIGRATION_DATABASE_URL!);
   try {
     const result = await preflightSingleRoom(preflight);
@@ -28,6 +30,7 @@ try {
     ['BAG_MIGRATION_DATABASE_URL', 'bag-core'],
     ['CONSUMABLES_MIGRATION_DATABASE_URL', 'consumables-core'],
     ['DRAWINGS_MIGRATION_DATABASE_URL', 'drawings-core'],
+    ['COMPRESSED_AIR_MIGRATION_DATABASE_URL', 'compressed-air-core'],
   ] as const) {
     const url = process.env[key];
     if (!url) throw new Error(`${key} diperlukan untuk migrasi.`);
@@ -42,6 +45,7 @@ try {
       if (folder === 'auth-core') {
         await migrateConsumablesCatalog(connection);
         await migrateDrawingsCatalog(connection);
+        await migrateCompressedAirCatalog(connection);
       }
       await connection.query("SELECT RELEASE_LOCK('plant_schema_migration')");
       console.log(JSON.stringify({ event: 'migration.complete', database: folder }));

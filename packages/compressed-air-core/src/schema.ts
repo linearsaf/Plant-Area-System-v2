@@ -1,0 +1,236 @@
+// Schema Drizzle database `plant_compressed_air` (PRD docs/COMPRESSED-AIR-PRD.md).
+// Semua tabel berawalan `cas_`. Waktu disimpan UTC; tanggal bisnis (`business_date`) dalam WIB.
+import {
+  mysqlTable,
+  varchar,
+  char,
+  int,
+  text,
+  timestamp,
+  date,
+  decimal,
+  index,
+  uniqueIndex,
+} from 'drizzle-orm/mysql-core';
+
+const id = () => varchar('id', { length: 36 }).primaryKey();
+const at = (name: string) => timestamp(name, { fsp: 3 });
+const measure = (name: string) => decimal(name, { precision: 10, scale: 3 });
+
+/** Sepuluh area operasi (seed dari `casAreas`). */
+export const areas = mysqlTable('cas_areas', {
+  id: varchar('id', { length: 32 }).primaryKey(),
+  label: varchar('label', { length: 80 }).notNull(),
+  secPrefix: varchar('sec_prefix', { length: 8 }).notNull(),
+  line: int('line'),
+  sortOrder: int('sort_order').notNull(),
+});
+
+/**
+ * Master aset CX/CP, AY dan PV. `sec` unik ternormalisasi; `display_sec` mempertahankan ejaan asli.
+ * Aset tidak pernah dihapus: `retired_on` mengeluarkannya dari roster mulai tanggal itu.
+ */
+export const equipment = mysqlTable(
+  'cas_equipment',
+  {
+    id: id(),
+    areaId: varchar('area_id', { length: 32 }).notNull(),
+    sec: varchar('sec', { length: 24 }).notNull(),
+    displaySec: varchar('display_sec', { length: 24 }).notNull(),
+    kind: varchar('kind', { length: 12 }).notNull(), // compressor | dryer | vessel
+    name: varchar('name', { length: 120 }),
+    manufacturer: varchar('manufacturer', { length: 120 }),
+    model: varchar('model', { length: 120 }),
+    serial: varchar('serial', { length: 120 }),
+    installedOn: date('installed_on', { mode: 'string' }),
+    commissionedOn: date('commissioned_on', { mode: 'string' }),
+    specs: text('specs'),
+    hostAssetId: varchar('host_asset_id', { length: 64 }),
+    effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
+    retiredOn: date('retired_on', { mode: 'string' }),
+    sortOrder: int('sort_order').notNull(),
+    version: int('version').notNull(),
+    createdAt: at('created_at').notNull(),
+    updatedAt: at('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('cas_equipment_sec_uq').on(t.sec),
+    index('cas_equipment_area_idx').on(t.areaId, t.sortOrder),
+  ],
+);
+
+/** Threshold per tanggal berlaku. Fase awal hanya minimum tekanan PV (`pv_min_bar`). */
+export const thresholds = mysqlTable(
+  'cas_thresholds',
+  {
+    id: id(),
+    scopeType: varchar('scope_type', { length: 12 }).notNull(), // area | equipment
+    scopeId: varchar('scope_id', { length: 36 }).notNull(),
+    parameter: varchar('parameter', { length: 32 }).notNull(),
+    value: measure('value').notNull(),
+    unit: varchar('unit', { length: 8 }).notNull(),
+    effectiveFrom: at('effective_from').notNull(),
+    approvedBy: varchar('approved_by', { length: 100 }).notNull(),
+    createdById: varchar('created_by_id', { length: 36 }).notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [index('cas_thresholds_scope_idx').on(t.scopeType, t.scopeId, t.parameter, t.effectiveFrom)],
+);
+
+/** Satu sesi per area per tanggal WIB. Draft disimpan sebagai JSON sampai submit. */
+export const sessions = mysqlTable(
+  'cas_sessions',
+  {
+    id: id(),
+    areaId: varchar('area_id', { length: 32 }).notNull(),
+    businessDate: date('business_date', { mode: 'string' }).notNull(),
+    status: varchar('status', { length: 12 }).notNull(), // draft | submitted
+    ownerId: varchar('owner_id', { length: 36 }).notNull(),
+    ownerName: varchar('owner_name', { length: 100 }).notNull(),
+    draft: text('draft'),
+    currentRevision: int('current_revision'),
+    version: int('version').notNull(),
+    createdAt: at('created_at').notNull(),
+    updatedAt: at('updated_at').notNull(),
+    submittedAt: at('submitted_at'),
+  },
+  (t) => [
+    uniqueIndex('cas_sessions_area_date_uq').on(t.areaId, t.businessDate),
+    index('cas_sessions_date_idx').on(t.businessDate),
+  ],
+);
+
+/** Revisi immutable per submit atau koreksi; berisi konteks area (Raw Mill / Cooling Tower). */
+export const revisions = mysqlTable(
+  'cas_session_revisions',
+  {
+    id: id(),
+    sessionId: varchar('session_id', { length: 36 }).notNull(),
+    revision: int('revision').notNull(),
+    measuredAt: at('measured_at').notNull(),
+    submittedAt: at('submitted_at').notNull(),
+    submittedById: varchar('submitted_by_id', { length: 36 }).notNull(),
+    submittedByName: varchar('submitted_by_name', { length: 100 }).notNull(),
+    rawMill: varchar('raw_mill', { length: 4 }),
+    coolingTower: varchar('cooling_tower', { length: 4 }),
+    flow: measure('flow'),
+    reason: text('reason'),
+  },
+  (t) => [uniqueIndex('cas_revisions_session_uq').on(t.sessionId, t.revision)],
+);
+
+/** Bacaan per aset per revisi. Null berarti tidak diukur; tidak pernah diganti 0. */
+export const readings = mysqlTable(
+  'cas_readings',
+  {
+    id: id(),
+    sessionId: varchar('session_id', { length: 36 }).notNull(),
+    revision: int('revision').notNull(),
+    equipmentId: varchar('equipment_id', { length: 36 }).notNull(),
+    kind: varchar('kind', { length: 12 }).notNull(),
+    status: varchar('status', { length: 12 }),
+    pressureBar: measure('pressure_bar'),
+    elementOutletC: measure('element_outlet_c'),
+    outputC: measure('output_c'),
+    runningHours: decimal('running_hours', { precision: 12, scale: 3 }),
+    pdpC: measure('pdp_c'),
+    inletC: measure('inlet_c'),
+    outletC: measure('outlet_c'),
+    condensate: varchar('condensate', { length: 8 }),
+    remarks: text('remarks'),
+    breakdownId: varchar('breakdown_id', { length: 36 }),
+    measuredAt: at('measured_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('cas_readings_session_equipment_uq').on(t.sessionId, t.revision, t.equipmentId),
+    index('cas_readings_equipment_time_idx').on(t.equipmentId, t.measuredAt),
+  ],
+);
+
+/**
+ * Event breakdown persisten. `active_key` = equipment id selama terbuka dan NULL setelah Solved;
+ * unique index-nya membuat dua event aktif untuk satu aset mustahil (CAS-BD-001).
+ */
+export const breakdowns = mysqlTable(
+  'cas_breakdowns',
+  {
+    id: id(),
+    equipmentId: varchar('equipment_id', { length: 36 }).notNull(),
+    areaId: varchar('area_id', { length: 32 }).notNull(),
+    startedAt: at('started_at').notNull(),
+    endedAt: at('ended_at'),
+    reason: text('reason').notNull(),
+    pic: varchar('pic', { length: 100 }).notNull(),
+    action: text('action'),
+    remarks: text('remarks'),
+    resolutionAction: text('resolution_action'),
+    resolvedBy: varchar('resolved_by', { length: 100 }),
+    openedSessionId: varchar('opened_session_id', { length: 36 }).notNull(),
+    closedSessionId: varchar('closed_session_id', { length: 36 }),
+    openedById: varchar('opened_by_id', { length: 36 }).notNull(),
+    openedByName: varchar('opened_by_name', { length: 100 }).notNull(),
+    closedById: varchar('closed_by_id', { length: 36 }),
+    closedByName: varchar('closed_by_name', { length: 100 }),
+    activeKey: varchar('active_key', { length: 36 }),
+    version: int('version').notNull(),
+    createdAt: at('created_at').notNull(),
+    updatedAt: at('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('cas_breakdowns_active_uq').on(t.activeKey),
+    index('cas_breakdowns_equipment_idx').on(t.equipmentId, t.startedAt),
+    index('cas_breakdowns_area_idx').on(t.areaId, t.startedAt),
+  ],
+);
+
+/** Catatan progres breakdown, append-only. */
+export const breakdownUpdates = mysqlTable(
+  'cas_breakdown_updates',
+  {
+    id: id(),
+    breakdownId: varchar('breakdown_id', { length: 36 }).notNull(),
+    note: text('note').notNull(),
+    pic: varchar('pic', { length: 100 }),
+    actorId: varchar('actor_id', { length: 36 }).notNull(),
+    actorName: varchar('actor_name', { length: 100 }).notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [index('cas_breakdown_updates_event_idx').on(t.breakdownId, t.createdAt)],
+);
+
+/** Idempotency-Key per actor; respons disimpan untuk replay payload yang sama. */
+export const idempotency = mysqlTable(
+  'cas_idempotency',
+  {
+    id: id(),
+    actorId: varchar('actor_id', { length: 36 }).notNull(),
+    key: varchar('request_key', { length: 128 }).notNull(),
+    hash: char('payload_hash', { length: 64 }).notNull(),
+    action: varchar('action', { length: 64 }).notNull(),
+    targetId: varchar('target_id', { length: 36 }).notNull(),
+    status: int('status').notNull(),
+    response: text('response').notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('cas_idempotency_actor_key_uq').on(t.actorId, t.key)],
+);
+
+/** Audit append-only. Actor disimpan sebagai snapshot; tanpa foreign key lintas database. */
+export const audit = mysqlTable(
+  'cas_audit',
+  {
+    id: id(),
+    actorId: varchar('actor_id', { length: 36 }).notNull(),
+    actorName: varchar('actor_name', { length: 100 }).notNull(),
+    action: varchar('action', { length: 64 }).notNull(),
+    targetType: varchar('target_type', { length: 16 }).notNull(),
+    targetId: varchar('target_id', { length: 36 }).notNull(),
+    areaId: varchar('area_id', { length: 32 }),
+    details: text('details').notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [
+    index('cas_audit_time_idx').on(t.createdAt, t.id),
+    index('cas_audit_area_idx').on(t.areaId, t.createdAt),
+  ],
+);

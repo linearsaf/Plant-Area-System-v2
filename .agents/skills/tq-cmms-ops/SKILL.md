@@ -15,11 +15,11 @@ Host ini **bersama**: Nginx host, Docker Engine, journal, dan disk juga melayani
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Checkout / Compose project        | `/opt/tq-cmms` / `tq-cmms` (jangan pernah nama project lain)                                                         |
 | Perintah Compose                  | fungsi `dc` dari `scripts/dc.sh` (menyertakan `compose.vps.yaml`, pin MySQL, override S3 bila aktif)                 |
-| Database                          | `plant_auth`, `plant_bag_filter`, `plant_consumables`, `plant_drawings` di volume `tq-cmms_mysql-data`               |
+| Database                          | `plant_auth`, `plant_bag_filter`, `plant_consumables`, `plant_drawings`, `plant_compressed_air` di volume `tq-cmms_mysql-data` |
 | File Drawing                      | volume `tq-cmms_drawings-files` (driver `fs`) atau bucket S3                                                         |
-| Runtime                           | `mysql auth portal bag-filter consumables drawings drawings-renderer nginx backup`                                   |
+| Runtime                           | `mysql auth portal bag-filter consumables drawings drawings-renderer compressed-air nginx backup`                    |
 | Job (bukan runtime)               | `migrate`, `bootstrap` (profile setup), `drawings-ops` (profile ops)                                                 |
-| Image                             | `plant-{tools,auth,portal,bag-filter,consumables,drawings,drawings-renderer}:<RELEASE_TAG>`                          |
+| Image                             | `plant-{tools,auth,portal,bag-filter,consumables,drawings,drawings-renderer,compressed-air}:<RELEASE_TAG>`           |
 | Gateway                           | `127.0.0.1:18080/18443` saja; Nginx host memegang 80/443 dan sertifikat publik                                       |
 | Maintenance                       | `sudo python3 .agents/skills/tq-cmms-ops/scripts/maintenance.py on <menit> "<alasan singkat>"` / `... off` / `... status` — 503 + halaman ETA hanya domain ini. ETA molor → jalankan `on` lagi |
 | Privat (jangan dicetak/di-commit) | `.env`, `.deploy/`, `infra/certs/tls.key`, `backups/`, `/srv/tq-cmms-private/`                                       |

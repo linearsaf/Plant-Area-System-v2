@@ -2,7 +2,7 @@
 
 [![Platform checks](https://github.com/linearsaf/Plant-Area-System-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/linearsaf/Plant-Area-System-v2/actions/workflows/ci.yml)
 
-Platform web untuk operasi area pabrik: satu portal dengan single sign-on dan tiga aplikasi kerja, yaitu pencatatan Bag Filter, stok Consumable Room R22, dan Drawing Control.
+Platform web untuk operasi area pabrik: satu portal dengan single sign-on dan empat aplikasi kerja, yaitu pencatatan Bag Filter, stok Consumable Room R22, Drawing Control, dan Compressed Air Supply.
 
 Dibangun dengan Node.js 26, Next.js 16, React 19, Better Auth, MySQL 8.4, Drizzle ORM, dan Nginx, lalu dijalankan sebagai layanan terpisah lewat Docker Compose.
 
@@ -21,13 +21,14 @@ Dibangun dengan Node.js 26, Next.js 16, React 19, Better Auth, MySQL 8.4, Drizzl
 
 ## Aplikasi
 
-| Aplikasi         | Path           | Fungsi                                                                                                 |
-| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
-| Beranda (Portal) | `/`            | Pintu masuk SSO, ringkasan tiap aplikasi, dan **Kelola akses** untuk akun, role, dan scope             |
-| Auth             | `/auth`        | Login, sesi, penggantian password, dan direktori pengguna internal                                     |
-| Bag Filter       | `/bag-filter`  | Peta dan riwayat penggantian bag untuk enam equipment (561, 562, 421, 422, L61, L62)                   |
-| Consumable Room  | `/consumables` | Stok R22: Consume/Return, Penerimaan Picklist, riwayat, dan bukti cetak                                |
-| Drawing Control  | `/drawings`    | Drawing Library, alur Check dan approval dengan stamp, revisi, Drawing Request, dan PDF viewer in-page |
+| Aplikasi              | Path              | Fungsi                                                                                                 |
+| --------------------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
+| Beranda (Portal)      | `/`               | Pintu masuk SSO, ringkasan tiap aplikasi, dan **Kelola akses** untuk akun, role, dan scope             |
+| Auth                  | `/auth`           | Login, sesi, penggantian password, dan direktori pengguna internal                                     |
+| Bag Filter            | `/bag-filter`     | Peta dan riwayat penggantian bag untuk enam equipment (561, 562, 421, 422, L61, L62)                   |
+| Consumable Room       | `/consumables`    | Stok R22: Consume/Return, Penerimaan Picklist, riwayat, dan bukti cetak                                |
+| Drawing Control       | `/drawings`       | Drawing Library, alur Check dan approval dengan stamp, revisi, Drawing Request, dan PDF viewer in-page |
+| Compressed Air Supply | `/compressed-air` | Daily Inspection kompresor, air dryer dan tekanan pressure vessel, serta event breakdown               |
 
 Tidak ada registrasi publik. Akun dibuat admin melalui **Kelola akses**, dan migrasi tidak membuat transaksi demo.
 
@@ -44,18 +45,19 @@ Acuan visual ada di [brief UI](docs/design/UI-REFRESH.md) dan [tema UI](docs/UI-
 
 - **Gateway:** Nginx menerima HTTPS dan meneruskan tiap prefix path ke aplikasinya.
 - **Aplikasi:** lima aplikasi Next.js yang dibangun dan dijalankan sebagai container terpisah.
-- **Database:** satu server MySQL 8.4 dengan database terpisah per domain (Auth, Bag Filter, Consumables, Drawings). Skema dan migrasi dikelola Drizzle.
+- **Database:** satu server MySQL 8.4 dengan database terpisah per domain (Auth, Bag Filter, Consumables, Drawings, Compressed Air). Skema dan migrasi dikelola Drizzle.
 - **File drawing:** object storage lewat driver `fs` (volume `drawings-files`, bawaan) atau `s3` (S3-compatible).
 - **Backup:** layanan `backup` di Compose; prosedurnya ada di [panduan operasional](docs/OPERATIONS.md).
 
-Port saat menjalankan `pnpm dev` tanpa gateway: Portal 3000, Auth 3001, Bag Filter 3002, Consumables 3003, Drawings 3004.
+Port saat menjalankan `pnpm dev` tanpa gateway: Portal 3000, Auth 3001, Bag Filter 3002, Consumables 3003, Drawings 3004, Compressed Air 3005.
 
 ## Struktur repositori
 
 ```text
-apps/        Aplikasi Next.js: portal, auth, bag-filter, consumables, drawings
+apps/        Aplikasi Next.js: portal, auth, bag-filter, consumables, drawings,
+             compressed-air
 packages/    Package bersama: contracts, auth-core, bag-core, consumables-core,
-             drawings-core, server, ui
+             drawings-core, compressed-air-core, server, ui
 infra/       Dockerfile, konfigurasi Nginx dan MySQL, override deployment
 scripts/     Migrasi, bootstrap, runtime development, impor, dan tes operasi
 tests/       Tes unit, integrasi, dan E2E (Playwright)
@@ -226,7 +228,7 @@ Hasil pemeriksaan aktual tiap rilis dicatat di [hasil validasi](docs/VALIDATION.
 4. Buka `PUBLIC_ORIGIN`, login dengan akun bootstrap, dan ganti password sementara. Setelah itu buat akun dan scope melalui **Kelola akses**.
 5. Hapus `BOOTSTRAP_PASSWORD` dari `.env` dan simpan password baru di pengelola password organisasi.
 
-Akun bootstrap adalah admin sistem, admin Consumable Room, admin Drawing Control, serta admin Bag Filter untuk enam equipment (semuanya BF1). Bootstrap yang dijalankan ulang tidak mengubah akun yang sudah ada. Untuk upgrade dari katalog empat equipment, ikuti bagian migrasi equipment di [panduan operasional](docs/OPERATIONS.md).
+Akun bootstrap adalah admin sistem, admin Consumable Room, admin Drawing Control, admin Compressed Air Supply (semua area), serta admin Bag Filter untuk enam equipment (semuanya BF1). Bootstrap yang dijalankan ulang tidak mengubah akun yang sudah ada. Untuk upgrade dari katalog empat equipment, ikuti bagian migrasi equipment di [panduan operasional](docs/OPERATIONS.md).
 
 > [!CAUTION]
 > Jangan memakai `docker compose down -v` pada deployment berisi data.
@@ -258,7 +260,7 @@ pnpm --filter @plant/consumables build
 pnpm --filter @plant/drawings build # menyalin aset PDF.js ke apps/drawings/public/pdfjs/ (tidak dikomit)
 ```
 
-Dockerfile menerima `--build-arg APP=portal|auth|bag-filter|consumables|drawings`. Untuk memperbarui satu aplikasi, build image baru lalu jalankan `docker compose up -d --no-deps bag-filter` (sesuaikan nama layanan). Pada VPS gunakan fungsi `dc` dan override produksi sesuai runbook. Simpan image/tag lama untuk rollback.
+Dockerfile menerima `--build-arg APP=portal|auth|bag-filter|consumables|drawings|compressed-air`. Untuk memperbarui satu aplikasi, build image baru lalu jalankan `docker compose up -d --no-deps bag-filter` (sesuaikan nama layanan). Pada VPS gunakan fungsi `dc` dan override produksi sesuai runbook. Simpan image/tag lama untuk rollback.
 
 ### Sebelum go-live
 
@@ -318,21 +320,34 @@ pnpm drawings:import-legacy --dir <folder> --dry-run --offline   # impor arsip L
 
 Impor arsip massal (`drawings:import-legacy`) membaca `manifest.csv`, `conversion.csv`, dan `pdf/` yang disiapkan di luar repositori, lalu membuat satu drawing Legacy Ready per baris lewat aturan yang sama dengan form Upload Old Drawing. Langkah lengkap ada di [runbook](docs/deployment/DRAWING-DATABASE-RELEASE.md#6-impor-arsip-legacy-ready).
 
+### Compressed Air Supply v1 (PR1)
+
+Aplikasi keenam pada `/compressed-air`, di bawah Drawing Control pada sidebar:
+
+- Daily Inspection per area dan tanggal: tekanan PV wajib dengan klasifikasi LOW/AT/ABOVE MIN, konteks Raw Mill dan Cooling Tower untuk RMK1/RMK2 Process, isian kompresor dan air dryer mengikuti status, draft otomatis, tinjau lalu kirim.
+- Breakdown sebagai event: dibuka dari inspeksi, terbawa ke inspeksi berikutnya, progres, lalu Solved dengan tindakan dan waktu selesai.
+- Master aset (10 area, 78 aset) dan audit untuk admin; koreksi inspeksi oleh admin membuat revisi baru.
+
+Role Viewer, Inspector, dan Admin beserta pilihan area diberikan lewat **Kelola akses**. Dashboard, trend, Watchlist, dan export menyusul di PR2; migrasi data Google Sheets di PR3.
+
+Persyaratan ada di [PRD Compressed Air Supply](docs/COMPRESSED-AIR-PRD.md) dan kontrak di [API](docs/API.md#compressed-air-supply-v1-pr1). Database lama di volume MySQL yang sudah ada dibuat oleh job `migrate` atau `pnpm compressed-air:provision`; isi `COMPRESSED_AIR_DB_PASSWORD` di `.env` sebelum rilis.
+
 ## Dokumentasi
 
-| Dokumen                                             | Isi                                                         |
-| --------------------------------------------------- | ----------------------------------------------------------- |
-| [PRD v2](docs/PRD-v2.md)                            | Tujuan platform, akun dan akses, Bag Filter, dan arsitektur |
-| [PRD Consumable Room](docs/CONSUMABLE-ROOM-PRD.md)  | Persyaratan Consumable Room R22                             |
-| [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md) | Persyaratan Drawing Control                                 |
-| [Kontrak API](docs/API.md)                          | Endpoint dan bentuk data tiap aplikasi                      |
-| [Tema UI](docs/UI-THEME.md)                         | Shell, komponen, peta bag, dan aturan kontras               |
-| [Panduan operasional](docs/OPERATIONS.md)           | Topologi, health, backup, restore, dan prosedur upgrade     |
-| [Runbook deployment](docs/deployment/)              | VPS, migrasi database, R22, dan rilis Drawing Control       |
-| [Rencana implementasi](docs/IMPLEMENTATION-PLAN.md) | Struktur dan keputusan implementasi                         |
-| [Audit](docs/AUDIT.md)                              | Audit baseline dan penanganannya di v2                      |
-| [Hasil validasi](docs/VALIDATION.md)                | Pemeriksaan aktual per rilis                                |
-| [Panduan agen](AGENTS.md)                           | Aturan kerja untuk agen AI di repositori ini                |
+| Dokumen                                                 | Isi                                                         |
+| ------------------------------------------------------- | ----------------------------------------------------------- |
+| [PRD v2](docs/PRD-v2.md)                                | Tujuan platform, akun dan akses, Bag Filter, dan arsitektur |
+| [PRD Consumable Room](docs/CONSUMABLE-ROOM-PRD.md)      | Persyaratan Consumable Room R22                             |
+| [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md)     | Persyaratan Drawing Control                                 |
+| [PRD Compressed Air Supply](docs/COMPRESSED-AIR-PRD.md) | Persyaratan Compressed Air Supply dan asumsi PR1            |
+| [Kontrak API](docs/API.md)                              | Endpoint dan bentuk data tiap aplikasi                      |
+| [Tema UI](docs/UI-THEME.md)                             | Shell, komponen, peta bag, dan aturan kontras               |
+| [Panduan operasional](docs/OPERATIONS.md)               | Topologi, health, backup, restore, dan prosedur upgrade     |
+| [Runbook deployment](docs/deployment/)                  | VPS, migrasi database, R22, dan rilis Drawing Control       |
+| [Rencana implementasi](docs/IMPLEMENTATION-PLAN.md)     | Struktur dan keputusan implementasi                         |
+| [Audit](docs/AUDIT.md)                                  | Audit baseline dan penanganannya di v2                      |
+| [Hasil validasi](docs/VALIDATION.md)                    | Pemeriksaan aktual per rilis                                |
+| [Panduan agen](AGENTS.md)                               | Aturan kerja untuk agen AI di repositori ini                |
 
 ## Keamanan dan data
 

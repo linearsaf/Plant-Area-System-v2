@@ -257,3 +257,35 @@ test('isYoloAdmin enforces fail-closed allowlist without wildcards', () => {
     false,
   );
 });
+
+test('Compressed Air Supply grant: area scope draft, validation, summary, and filter', () => {
+  const user: ManagedUser = {
+    ...sampleUsers[1],
+    id: 'u4',
+    grants: [{ appId: 'compressed-air', role: 'inspector', areas: ['rmk2-process', 'rmk1-process'] }],
+  };
+  const initial = draftFromUser(user);
+  assert.deepEqual(initial.casAreas, ['rmk1-process', 'rmk2-process']);
+  assert.equal(
+    diffAccessDraft(user, { ...initial, casAreas: ['rmk2-process', 'rmk1-process'] }).isDirty,
+    false,
+  );
+
+  const empty = diffAccessDraft(user, { ...initial, casAreas: [] });
+  assert.equal(empty.isValid, false);
+  assert.ok(empty.casAreasError.length > 0);
+
+  assert.deepEqual(diffAccessDraft(user, { ...initial, casAreas: 'all' }).changedApps, ['compressed-air']);
+  assert.deepEqual(diffAccessDraft(user, { ...initial, casRole: '' }).revokedApps, ['compressed-air']);
+  assert.equal(draftFromUser(sampleUsers[1]).casAreas, 'all');
+
+  assert.equal(summarizeUserGrants(user, { 'compressed-air': 'active' })[0]?.detail, '2 area');
+  assert.deepEqual(
+    filterUsers([user, ...sampleUsers], { appFilter: 'compressed-air' }).map((u) => u.id),
+    ['u4'],
+  );
+  assert.deepEqual(
+    filterUsers([user, ...sampleUsers], { query: 'inspector' }).map((u) => u.id),
+    ['u4'],
+  );
+});

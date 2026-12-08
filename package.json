@@ -37,7 +37,9 @@
     "drawings:provision": "tsx scripts/provision-drawings.ts",
     "drawings:reconcile": "tsx scripts/drawings-reconcile.ts",
     "drawings:storage-copy": "tsx scripts/drawings-storage-copy.ts",
-    "drawings:import-legacy": "tsx scripts/drawings-import-legacy.ts"
+    "drawings:import-legacy": "tsx scripts/drawings-import-legacy.ts",
+    "db:generate:compressed-air": "drizzle-kit generate --config packages/compressed-air-core/drizzle.config.ts",
+    "compressed-air:provision": "tsx scripts/provision-compressed-air.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "3.1160.0",
@@ -55,6 +57,7 @@
   "dependencies": {
     "@plant/auth-core": "workspace:*",
     "@plant/bag-core": "workspace:*",
+    "@plant/compressed-air-core": "workspace:*",
     "@plant/consumables-core": "workspace:*",
     "@plant/contracts": "workspace:*",
     "@plant/drawings-core": "workspace:*",

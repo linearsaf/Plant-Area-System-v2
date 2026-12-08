@@ -1,0 +1,213 @@
+// Ringkasan Portal, feed aktivitas shell, pencarian cepat dan audit Compressed Air Supply.
+import { and, desc, eq, gte, inArray, isNull, like, lt, or, sql } from 'drizzle-orm';
+import {
+  AppError,
+  canCas,
+  casArea,
+  casAreaScope,
+  wibDate,
+  wibWeekStarts,
+  type Identity,
+  type PortalSummary,
+} from '@plant/contracts';
+import { audit, breakdowns, equipment, sessions } from './schema';
+import { db, decodeCursor, encodeCursor, likeEscape, requireCas } from './support';
+import { areasOverview } from './inspection';
+
+const PAGE = 50;
+const n = (v: unknown) => Number(v ?? 0);
+
+/** Kartu Portal: area terinspeksi hari ini, breakdown aktif, PV rendah, aktivitas 12 minggu. */
+export async function compressedAirPortalSummary(actor: Identity, now = Date.now()): Promise<PortalSummary> {
+  requireCas(actor);
+  const scope = casAreaScope(actor);
+  const weeks = wibWeekStarts(now, 12);
+  const [overview, submitted, recent] = await Promise.all([
+    areasOverview(actor, wibDate(now)),
+    db()
+      .select({ submittedAt: sessions.submittedAt })
+      .from(sessions)
+      .where(
+        and(
+          inArray(sessions.areaId, scope),
+          eq(sessions.status, 'submitted'),
+          gte(sessions.submittedAt, new Date(weeks[0].startMs)),
+        ),
+      ),
+    db()
+      .select()
+      .from(sessions)
+      .where(and(inArray(sessions.areaId, scope), eq(sessions.status, 'submitted')))
+      .orderBy(desc(sessions.submittedAt))
+      .limit(5),
+  ]);
+  const done = overview.areas.filter((a) => a.session?.status === 'submitted').length;
+  const active = overview.areas.reduce((sum, a) => sum + a.activeBreakdowns, 0);
+  const low = overview.areas.filter((a) => a.pressure?.low).length;
+  const attention: PortalSummary['attention'] = [];
+  const group = { key: 'compressed-air', label: 'Compressed Air perlu perhatian', unit: 'item' };
+  if (low)
+    attention.push({
+      key: 'low-pressure',
+      group,
+      label: 'Tekanan PV di bawah minimum hari ini',
+      value: low,
+      severity: 'warning',
+      href: '/compressed-air/inspection',
+    });
+  return {
+    appId: 'compressed-air',
+    updatedAt: (recent[0]?.submittedAt ?? new Date(now)).toISOString(),
+    headline: {
+      label: 'Area terinspeksi hari ini',
+      value: done,
+      total: overview.areas.length,
+      unit: 'area',
+      caption:
+        done === overview.areas.length
+          ? 'Semua area sudah diinspeksi'
+          : `${overview.areas.length - done} area belum dikirim`,
+      href: '/compressed-air/inspection',
+    },
+    metrics: [
+      {
+        key: 'breakdowns',
+        label: 'Breakdown aktif',
+        value: active,
+        href: '/compressed-air/breakdowns?status=active',
+        tone: active ? 'warning' : 'neutral',
+      },
+      {
+        key: 'low-pressure',
+        label: 'PV di bawah minimum',
+        value: low,
+        href: '/compressed-air/inspection',
+        tone: low ? 'warning' : 'neutral',
+      },
+    ],
+    attention,
+    activity: {
+      unitSingular: 'inspeksi',
+      weeks: weeks.map((w) => ({
+        start: w.start,
+        count: submitted.filter(
+          (r) => r.submittedAt && r.submittedAt.getTime() >= w.startMs && r.submittedAt.getTime() < w.endMs,
+        ).length,
+      })),
+    },
+    recent: recent.map((s) => ({
+      id: s.id,
+      title: casArea(s.areaId)?.label ?? s.areaId,
+      meta: `Inspeksi ${s.businessDate} · ${s.ownerName}`,
+      at: (s.submittedAt ?? s.updatedAt).toISOString(),
+      href: `/compressed-air/inspection/${s.areaId}?date=${s.businessDate}`,
+    })),
+    ...(canCas(actor, 'inspect')
+      ? { action: { label: 'Daily Inspection', href: '/compressed-air/inspection', icon: 'air' as const } }
+      : {}),
+  };
+}
+
+const activityTitles: Record<string, string> = {
+  'inspection.submitted': 'Inspeksi dikirim',
+  'inspection.corrected': 'Inspeksi dikoreksi',
+  'breakdown.opened': 'Breakdown baru',
+  'breakdown.solved': 'Breakdown solved',
+  'breakdown.progress': 'Progres breakdown',
+};
+
+/** Feed aktivitas shell: kejadian inspeksi dan breakdown terbaru dalam scope area. */
+export async function compressedAirActivity(actor: Identity) {
+  requireCas(actor);
+  const rows = await db()
+    .select()
+    .from(audit)
+    .where(
+      and(inArray(audit.areaId, casAreaScope(actor)), inArray(audit.action, Object.keys(activityTitles))),
+    )
+    .orderBy(desc(audit.createdAt), desc(audit.id))
+    .limit(12);
+  return {
+    items: rows.map((r) => {
+      const d = JSON.parse(r.details) as { sec?: string; date?: string; note?: string; reason?: string };
+      const area = casArea(r.areaId ?? '')?.label ?? '';
+      const subject = d.sec ? `${d.sec} · ${area}` : `${area}${d.date ? ' · ' + d.date : ''}`;
+      return {
+        id: r.id,
+        title: activityTitles[r.action] ?? r.action,
+        body: `${subject} — ${r.actorName}`,
+        href:
+          r.targetType === 'breakdown'
+            ? `/compressed-air/breakdowns?id=${r.targetId}`
+            : `/compressed-air/inspection/${r.areaId}${d.date ? '?date=' + d.date : ''}`,
+        createdAt: r.createdAt.toISOString(),
+      };
+    }),
+  };
+}
+
+/** Pencarian cepat shell (Ctrl/Cmd+K): aset berdasarkan SEC dalam scope. */
+export async function compressedAirDiscovery(actor: Identity, q: string) {
+  requireCas(actor);
+  const term = q.trim().slice(0, 40);
+  if (term.length < 2) return { equipment: [] };
+  const rows = await db()
+    .select({ id: equipment.id, sec: equipment.displaySec, areaId: equipment.areaId, kind: equipment.kind })
+    .from(equipment)
+    .where(
+      and(
+        inArray(equipment.areaId, casAreaScope(actor)),
+        isNull(equipment.retiredOn),
+        like(equipment.sec, `%${likeEscape(term.toUpperCase().replace(/\s+/g, ''))}%`),
+      ),
+    )
+    .orderBy(equipment.sortOrder)
+    .limit(8);
+  return {
+    equipment: rows.map((r) => ({ ...r, areaLabel: casArea(r.areaId)?.label ?? r.areaId })),
+  };
+}
+
+/** Audit append-only untuk Admin, terbaru dulu (CAS-AU-001). */
+export async function compressedAirAudit(actor: Identity, cursorValue: string | null) {
+  requireCas(actor, 'audit');
+  const cursor = decodeCursor(cursorValue);
+  const scope = casAreaScope(actor);
+  const rows = await db()
+    .select()
+    .from(audit)
+    .where(
+      and(
+        or(isNull(audit.areaId), inArray(audit.areaId, scope)),
+        cursor
+          ? or(lt(audit.createdAt, cursor.at), and(eq(audit.createdAt, cursor.at), lt(audit.id, cursor.id)))
+          : undefined,
+      ),
+    )
+    .orderBy(desc(audit.createdAt), desc(audit.id))
+    .limit(PAGE + 1);
+  const page = rows.slice(0, PAGE);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({
+      id: r.id,
+      action: r.action,
+      actorName: r.actorName,
+      targetType: r.targetType,
+      targetId: r.targetId,
+      areaId: r.areaId,
+      details: JSON.parse(r.details) as Record<string, unknown>,
+      createdAt: r.createdAt.toISOString(),
+    })),
+    nextCursor: rows.length > PAGE && last ? encodeCursor(last.createdAt, last.id) : null,
+  };
+}
+
+/** Kesiapan database untuk health check. */
+export async function compressedAirDatabaseReady() {
+  await db().execute(sql`SELECT 1 FROM __drizzle_migrations LIMIT 1`);
+  const [row] = await db()
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(equipment);
+  if (!n(row?.count)) throw new AppError(503, 'Master Compressed Air Supply belum ter-seed.');
+}

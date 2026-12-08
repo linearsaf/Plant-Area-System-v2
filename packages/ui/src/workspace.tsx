@@ -5,6 +5,7 @@ import {
   equipment,
   formatDate,
   canConsume,
+  casNavigation,
   drawingsNavigation,
   formatQuantity,
   type Movement,
@@ -21,6 +22,8 @@ import { BrandLogo } from './brand';
 import { cartCount } from './r22-cart';
 import { YoloProvider, useYoloMode } from './yolo';
 
+export type ShellActive =
+  'portal' | 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air' | 'profile' | 'admin';
 type Activity = {
   id: string;
   equipmentCode: string;
@@ -29,7 +32,7 @@ type Activity = {
   brand: string | null;
   positionCount: number | string;
   appId?: string;
-  /** Drawing Database: tautan dan judul notifikasi. */
+  /** Drawing Control dan Compressed Air Supply: tautan dan judul notifikasi. */
   href?: string;
   title?: string;
   unit?: string;
@@ -53,7 +56,7 @@ const batchLink = (item: Activity) =>
       : `/bag-filter/equipment/${item.equipmentCode.toLowerCase()}?batch=${encodeURIComponent(item.id)}`;
 export function Workspace(props: {
   identity: Identity;
-  active: 'portal' | 'bag-filter' | 'consumables' | 'drawings' | 'profile' | 'admin';
+  active: ShellActive;
   activePath?: string;
   activeEquipment?: string;
   children: React.ReactNode;
@@ -88,7 +91,7 @@ function WorkspaceInner({
   children,
 }: {
   identity: Identity;
-  active: 'portal' | 'bag-filter' | 'consumables' | 'drawings' | 'profile' | 'admin';
+  active: ShellActive;
   activePath?: string;
   activeEquipment?: string;
   children: React.ReactNode;
@@ -177,10 +180,18 @@ function WorkspaceInner({
     ...(key === 'tasks' ? { count: drawingTasks, countLabel: `${drawingTasks} tugas menunggu` } : {}),
   }));
   const drawingsGrant = drawingLinks.length > 0;
+  const casLinks: LinkItem[] = casNavigation(identity).map(({ label, href }) => ({
+    label,
+    href,
+    icon: 'air',
+    group: 'Compressed Air Supply',
+  }));
+  const casGrant = casLinks.length > 0;
   const sourceIds = [
     ...(grant ? ['bag-filter'] : []),
     ...(stockGrant ? ['consumables'] : []),
     ...(drawingsGrant ? ['drawings'] : []),
+    ...(casGrant ? ['compressed-air'] : []),
   ];
   const normalizeStock = (m: StockDocument): Activity => ({
     id: m.id,
@@ -195,26 +206,22 @@ function WorkspaceInner({
     createdAt: m.createdAt,
     appId: 'consumables',
   });
-  const normalizeDrawing = (n: {
-    id: string;
-    title: string;
-    body: string;
-    href: string;
-    createdAt: string;
-  }): Activity => ({
-    id: n.id,
-    equipmentCode: '',
-    wo: '',
-    reason: n.body,
-    brand: null,
-    positionCount: '',
-    actorName: '',
-    installedAt: n.createdAt,
-    createdAt: n.createdAt,
-    appId: 'drawings',
-    href: n.href,
-    title: n.title,
-  });
+  const normalizeNotice =
+    (appId: string) =>
+    (n: { id: string; title: string; body: string; href: string; createdAt: string }): Activity => ({
+      id: n.id,
+      equipmentCode: '',
+      wo: '',
+      reason: n.body,
+      brand: null,
+      positionCount: '',
+      actorName: '',
+      installedAt: n.createdAt,
+      createdAt: n.createdAt,
+      appId,
+      href: n.href,
+      title: n.title,
+    });
   const [materialResults, setMaterialResults] = useState<LinkItem[]>([]);
   const links: LinkItem[] = [
     { label: 'Beranda', href: '/', icon: 'home', group: 'Halaman' },
@@ -224,6 +231,9 @@ function WorkspaceInner({
       : []),
     ...(drawingLinks.length
       ? [{ label: 'Drawing Control', href: '/drawings', icon: 'drawing' as const, group: 'Halaman' }]
+      : []),
+    ...(casGrant
+      ? [{ label: 'Compressed Air Supply', href: '/compressed-air', icon: 'air' as const, group: 'Halaman' }]
       : []),
     { label: 'Profil saya', href: '/profile', icon: 'user', group: 'Halaman' },
     ...(identity.portalAdmin
@@ -387,8 +397,8 @@ function WorkspaceInner({
           items:
             source === 'consumables'
               ? d.items.map(normalizeStock)
-              : source === 'drawings'
-                ? d.items.map(normalizeDrawing)
+              : source === 'drawings' || source === 'compressed-air'
+                ? d.items.map(normalizeNotice(source))
                 : (d.items.map((i: Activity) => ({ ...i, appId: source })) as Activity[]),
         };
       }),
@@ -413,7 +423,7 @@ function WorkspaceInner({
     setItems(all.slice(0, 24));
     setUnread(unseen);
     setNoticeError(errors.join(' '));
-  }, [!!grant, stockGrant, drawingsGrant, identity.id]);
+  }, [!!grant, stockGrant, drawingsGrant, casGrant, identity.id]);
   useEffect(() => {
     void loadActivity();
     const timer = setInterval(() => {
@@ -422,7 +432,7 @@ function WorkspaceInner({
     return () => clearInterval(timer);
   }, [loadActivity]);
   useEffect(() => {
-    if (!command || (!grant && !stockGrant && !drawingsGrant)) {
+    if (!command || (!grant && !stockGrant && !drawingsGrant && !casGrant)) {
       setResults([]);
       setMaterialResults([]);
       return;
@@ -454,7 +464,18 @@ function WorkspaceInner({
             }
             const { source, data } = r.value;
             if (source === 'bag-filter') activities.push(...data.items);
-            else if (source === 'drawings') {
+            else if (source === 'compressed-air') {
+              materials.push(
+                ...data.equipment.map(
+                  (e: { id: string; sec: string; areaId: string; areaLabel: string }) => ({
+                    label: `${e.sec} · ${e.areaLabel}`,
+                    href: '/compressed-air/inspection/' + e.areaId,
+                    icon: 'air' as const,
+                    group: 'Aset udara tekan',
+                  }),
+                ),
+              );
+            } else if (source === 'drawings') {
               materials.push(
                 ...data.drawings.map(
                   (d: { id: string; number: string | null; title: string | null; hac: string }) => ({
@@ -497,7 +518,7 @@ function WorkspaceInner({
       clearTimeout(timer);
       abort.abort();
     };
-  }, [command, query, !!grant, stockGrant, drawingsGrant]);
+  }, [command, query, !!grant, stockGrant, drawingsGrant, casGrant]);
   const remember = (link: LinkItem) => {
     try {
       localStorage.setItem(
@@ -512,6 +533,7 @@ function WorkspaceInner({
     ...equipmentLinks.filter((l) => l.label.toLowerCase().includes(query.toLowerCase())),
     ...stockLinks.filter((l) => l.label.toLowerCase().includes(query.toLowerCase())),
     ...drawingLinks.filter((l) => l.label.toLowerCase().includes(query.toLowerCase())),
+    ...casLinks.filter((l) => l.label.toLowerCase().includes(query.toLowerCase())),
     ...materialResults,
     ...results.map((item) => ({
       label: `${item.wo || 'Tanpa WO'} · ${item.equipmentCode}`,
@@ -547,6 +569,7 @@ function WorkspaceInner({
         equipmentLinks={equipmentLinks}
         stockLinks={stockLinks}
         drawingLinks={drawingLinks}
+        casLinks={casLinks}
       />
       <div className="sidebar-bottom">
         <button
@@ -613,7 +636,7 @@ function WorkspaceInner({
           </button>
           <div className="topbar-actions">
             <ThemeToggle />
-            {(grant || stockGrant || drawingsGrant) && (
+            {(grant || stockGrant || drawingsGrant || casGrant) && (
               <button
                 ref={notificationButton}
                 type="button"
@@ -819,15 +842,18 @@ function WorkspaceInner({
         ) : (
           <div className="activity-scroll scroll-fade">
             {items.map((item) =>
-              item.appId === 'drawings' ? (
-                <a href={batchLink(item)} key={`drawings-${item.id}`} className="activity-row">
+              item.appId === 'drawings' || item.appId === 'compressed-air' ? (
+                <a href={batchLink(item)} key={`${item.appId}-${item.id}`} className="activity-row">
                   <span className="app-icon">
-                    <Icon name="drawing" />
+                    <Icon name={item.appId === 'drawings' ? 'drawing' : 'air'} />
                   </span>
                   <span>
                     <strong>{item.title}</strong>
                     {item.reason && <small>{item.reason}</small>}
-                    <small>Drawing Control · {formatDate(item.createdAt)} WIB</small>
+                    <small>
+                      {item.appId === 'drawings' ? 'Drawing Control' : 'Compressed Air Supply'} ·{' '}
+                      {formatDate(item.createdAt)} WIB
+                    </small>
                   </span>
                 </a>
               ) : (

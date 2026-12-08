@@ -11,13 +11,23 @@ process.chdir(root);
 const directory = '.deploy/dev';
 const project = 'plant-v2-dev';
 const origin = 'https://localhost:9443';
-const apps = ['auth', 'portal', 'bag-filter', 'consumables', 'drawings'];
-const cores = ['auth-core', 'bag-core', 'consumables-core', 'drawings-core', 'contracts', 'server', 'ui'];
+const apps = ['auth', 'portal', 'bag-filter', 'consumables', 'drawings', 'compressed-air'];
+const cores = [
+  'auth-core',
+  'bag-core',
+  'consumables-core',
+  'drawings-core',
+  'compressed-air-core',
+  'contracts',
+  'server',
+  'ui',
+];
 const databases = [
   ['AUTH', 'plant_auth', 'plant_auth'],
   ['BAG', 'plant_bag_filter', 'plant_bag'],
   ['CONSUMABLES', 'plant_consumables', 'plant_consumables'],
   ['DRAWINGS', 'plant_drawings', 'plant_drawings'],
+  ['COMPRESSED_AIR', 'plant_compressed_air', 'plant_compressed_air'],
 ] as const;
 const secrets = [
   'MYSQL_ROOT_PASSWORD',
@@ -25,6 +35,7 @@ const secrets = [
   'BAG_DB_PASSWORD',
   'CONSUMABLES_DB_PASSWORD',
   'DRAWINGS_DB_PASSWORD',
+  'COMPRESSED_AIR_DB_PASSWORD',
   'AUTH_SECRET',
   'SERVICE_TOKEN',
 ];
@@ -105,7 +116,7 @@ async function profile() {
     if (!/^[a-f0-9]{64}$/.test(values[key] || '')) throw Error('Credential development tidak valid.');
   return values;
 }
-// Adds secrets introduced after an environment was created (Drawing Database). Existing
+// Adds secrets introduced after an environment was created (Drawing Database, CAS). Existing
 // values, users and volumes are never changed; only missing keys are appended.
 async function extendEnvironment() {
   const marker = JSON.parse(await readFile(`${directory}/profile.json`, 'utf8'));
@@ -118,6 +129,11 @@ async function extendEnvironment() {
   let stackChanged = false;
   if (!has(stack, 'DRAWINGS_DB_PASSWORD')) {
     stack += (stack.endsWith('\n') ? '' : '\n') + `DRAWINGS_DB_PASSWORD=${randomBytes(32).toString('hex')}\n`;
+    stackChanged = true;
+  }
+  if (!has(stack, 'COMPRESSED_AIR_DB_PASSWORD')) {
+    stack +=
+      (stack.endsWith('\n') ? '' : '\n') + `COMPRESSED_AIR_DB_PASSWORD=${randomBytes(32).toString('hex')}\n`;
     stackChanged = true;
   }
   if (!has(stack, 'YOLO_ADMIN_EMAILS')) {
@@ -139,6 +155,7 @@ async function extendEnvironment() {
   let host = await readFile(hostPath, 'utf8');
   const additions = Object.entries({
     DRAWINGS_DB_PASSWORD: values.DRAWINGS_DB_PASSWORD,
+    COMPRESSED_AIR_DB_PASSWORD: values.COMPRESSED_AIR_DB_PASSWORD,
     YOLO_ADMIN_EMAILS: values.YOLO_ADMIN_EMAILS || 'developer@example.test',
     ALLOW_PORTAL_ADMIN_APP_STATUS: values.ALLOW_PORTAL_ADMIN_APP_STATUS || 'no',
     ...databaseUrls(values),
@@ -365,7 +382,8 @@ try {
     );
     for (const app of apps)
       await execute(compose(['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '240', app]));
-    await execute(compose(['up', '-d', '--no-deps', '--no-build', 'nginx']));
+    // Recreate so a changed gateway template (new app, new location) is rendered again.
+    await execute(compose(['up', '-d', '--no-deps', '--no-build', '--force-recreate', 'nginx']));
     await execute(compose(['exec', '-T', 'nginx', 'nginx', '-t']));
     console.log(JSON.stringify({ event: 'development.started', origin }));
   } else if (command === 'down') await execute(compose(['down']));

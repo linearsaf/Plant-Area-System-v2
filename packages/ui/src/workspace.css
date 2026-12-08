@@ -951,6 +951,10 @@
     font-size: var(--type-body);
     line-height: var(--leading-body);
     font-weight: var(--weight-medium);
+    /* A long app name wraps to a balanced second line instead of running under the submenu toggle. */
+    min-width: 0;
+    white-space: normal;
+    text-wrap: balance;
   }
   /* Each list item owns one trunk segment and a centered branch. The last
    segment ends at its branch, including when it contains another tree. */
