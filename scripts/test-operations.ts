@@ -151,6 +151,8 @@ try {
     'CONSUMABLES_DB_PASSWORD',
     '-e',
     'DRAWINGS_DB_PASSWORD',
+    '-e',
+    'COMPRESSED_AIR_DB_PASSWORD',
     '-v',
     `${resolve('infra/mysql/init.sh')}:/docker-entrypoint-initdb.d/01-plant.sh:ro`,
     '-v',
@@ -199,7 +201,7 @@ try {
     }),
   );
 } finally {
-  if (restored) await docker(['stop', 'plant-v2-test-restore']);
+  if (restored) await docker(['stop', 'plant-v2-test-restore']).catch(() => {});
   await source.end().catch(() => {});
   await client.dispose();
 }
