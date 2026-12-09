@@ -76,7 +76,8 @@ function shape(row: Record<string, unknown>): VerifiedReading {
     inletC: decimal(row.inletC),
     outletC: decimal(row.outletC),
     flow: decimal(row.flow),
-    measuredAt: new Date(row.measuredAt as Date),
+    // Drizzle mengembalikan TIMESTAMP raw SQL sebagai string UTC tanpa offset; jangan biarkan TZ host menafsirkannya.
+    measuredAt: new Date(String(row.measuredAt).replace(' ', 'T') + 'Z'),
   };
 }
 
