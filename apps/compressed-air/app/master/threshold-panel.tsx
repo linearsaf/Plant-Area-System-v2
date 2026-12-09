@@ -14,11 +14,10 @@ import { ErrorNotice, fmt, formatDay, useApi } from '../cas-ui';
 
 type Unit = { id: string; sec: string; kind: string; retiredOn: string | null };
 
-export function ThresholdPanel({ areas }: { areas: { id: string; label: string; hasDryers: boolean }[] }) {
-  const [area, setArea] = useState(areas[0]?.id ?? '');
+export function ThresholdPanel({ area }: { area: { id: string; label: string; hasDryers: boolean } }) {
   const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState('');
-  const { data, error, busy, reload } = useApi<ThresholdList>(area ? 'thresholds?area=' + area : null);
+  const { data, error, busy, reload } = useApi<ThresholdList>('thresholds?area=' + area.id);
   const items = data?.items ?? [];
   return (
     <section className="panel cas-board cas-threshold" aria-busy={busy}>
@@ -32,18 +31,6 @@ export function ThresholdPanel({ areas }: { areas: { id: string; label: string; 
         Suhu dan PDP memakai batas maksimum, tekanan PV memakai minimum. Tanpa threshold, nilai tidak
         diklasifikasikan. Threshold per aset mengalahkan threshold area.
       </p>
-      <div className="cas-toolbar">
-        <label>
-          Area
-          <Select value={area} onChange={(e) => setArea(e.target.value)}>
-            {areas.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.label}
-              </option>
-            ))}
-          </Select>
-        </label>
-      </div>
       <ErrorNotice error={error} retry={reload} />
       {!data ? (
         !error && <TableSkeleton rows={4} />
@@ -88,7 +75,7 @@ export function ThresholdPanel({ areas }: { areas: { id: string; label: string; 
       )}
       <AddThreshold
         open={adding}
-        area={areas.find((a) => a.id === area)}
+        area={area}
         onClose={() => setAdding(false)}
         onSaved={() => {
           setAdding(false);

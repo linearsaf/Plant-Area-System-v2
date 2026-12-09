@@ -21,6 +21,7 @@ import {
 } from '@plant/contracts';
 import { Button, DateTimeField, EmptyState, Input, Overlay, Select, Textarea, Toast } from '@plant/ui';
 import { ApiError, formatWib, fromWibInput, getJson, newKey, sendJson, toWibInput } from '../../client-api';
+import { decimal, formatDay, pressureText, signed } from '../../cas-ui';
 
 type ActiveBreakdown = {
   id: string;
@@ -396,7 +397,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
               setEntry(u.id, { elementOutletC: v }),
             )}
             {num(f('outputC'), 'Output CX', '°C', entry.outputC, (v) => setEntry(u.id, { outputC: v }))}
-            {num(f('runningHours'), 'Running hours kumulatif', 'h', entry.runningHours, (v) =>
+            {num(f('runningHours'), 'Running hours kumulatif', 'j', entry.runningHours, (v) =>
               setEntry(u.id, { runningHours: v }),
             )}
           </>
@@ -520,7 +521,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
         )}
         {status === 'breakdown' && !active && !recordedBreakdown && u.kind === 'compressor' && (
           <div className="cas-grid">
-            {num(f('runningHours'), 'Running hours awal (opsional)', 'h', entry.runningHours, (v) =>
+            {num(f('runningHours'), 'Running hours awal (opsional)', 'j', entry.runningHours, (v) =>
               setEntry(u.id, { runningHours: v }),
             )}
           </div>
@@ -545,7 +546,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
     <div className="cas-form">
       <section className="panel cas-session" aria-label="Status sesi">
         <p>
-          Tanggal <strong className="code-text">{ctx.date}</strong>{' '}
+          <strong>{formatDay(ctx.date)}</strong>{' '}
           {ctx.session?.status === 'submitted' ? (
             <>
               · <span className="badge success">Terkirim</span> {formatWib(ctx.session.submittedAt)} oleh{' '}
@@ -611,7 +612,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
                 update((x) => ({ ...x, measuredAt: v })),
               )}
               <p className="fine">
-                Wajib untuk inspeksi tanggal lampau; harus berada pada tanggal {ctx.date}.
+                Wajib untuk inspeksi tanggal lampau; harus berada pada tanggal {formatDay(ctx.date)}.
               </p>
             </section>
           )}
@@ -627,7 +628,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
                 'bar',
                 values.pressureBar,
                 (v) => update((x) => ({ ...x, pressureBar: v })),
-                `Minimum ${ctx.minimumBar ?? '–'} bar. Bacaan rendah tetap diterima dan ditandai LOW.`,
+                `Minimum ${decimal(ctx.minimumBar)} bar. Bacaan di bawah minimum tetap diterima dan ditandai.`,
               )}
               <div className="cas-field cas-pv-facts">
                 {pressure !== null && minimum !== null && (
@@ -635,21 +636,18 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
                     <span
                       className={`badge ${classifyPressure(pressure, minimum) === 'low' ? 'orange' : 'success'}`}
                     >
-                      {classifyPressure(pressure, minimum) === 'low' ? 'LOW' : 'AT/ABOVE MIN'}
+                      {pressureText(classifyPressure(pressure, minimum) === 'low')}
                     </span>{' '}
-                    margin {pressureMargin(pressure, minimum) > 0 ? '+' : ''}
-                    {pressureMargin(pressure, minimum)} bar
+                    margin {signed(pressureMargin(pressure, minimum))} bar
                   </p>
                 )}
                 <p className="fine">
                   Bacaan terverifikasi sebelumnya:{' '}
                   {ctx.previousPressure?.value
-                    ? `${ctx.previousPressure.value} bar (${ctx.previousPressure.date})`
+                    ? `${decimal(ctx.previousPressure.value)} bar (${formatDay(ctx.previousPressure.date)})`
                     : 'belum ada'}
                 </p>
-                <p className="fine">
-                  {ctx.reference.label}: {ctx.reference.bar} bar
-                </p>
+                <p className="fine">Tekanan rancangan {decimal(ctx.reference.bar)} bar (bukan bacaan).</p>
               </div>
             </div>
           </section>
@@ -757,11 +755,11 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       >
         <div className="form-stack">
           <p>
-            {ctx.area.label} · {ctx.date} · PV {values.pressureBar} bar
+            {ctx.area.label} · {formatDay(ctx.date)} · PV {decimal(values.pressureBar)} bar
             {pressure !== null && minimum !== null && classifyPressure(pressure, minimum) === 'low' && (
               <>
                 {' '}
-                <span className="badge orange">LOW</span>
+                <span className="badge orange">{pressureText(true)}</span>
               </>
             )}
           </p>

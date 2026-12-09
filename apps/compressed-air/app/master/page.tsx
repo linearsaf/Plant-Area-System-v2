@@ -1,22 +1,17 @@
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { canCas, casAreaScope, casArea } from '@plant/contracts';
-import { Shell, Heading } from '@plant/ui';
-import { MasterList } from './master-list';
-import { ThresholdPanel } from './threshold-panel';
+import { Shell } from '@plant/ui';
+import { MasterView } from './master-view';
 export const dynamic = 'force-dynamic';
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ area?: string }> }) {
   const identity = await pageIdentity('/compressed-air/master');
   if (!canCas(identity, 'manage')) notFound();
+  const { area } = await searchParams;
   return (
     <Shell identity={identity} active="compressed-air" activePath="/compressed-air/master">
-      <Heading
-        eyebrow="Utilities / Compressed Air Supply"
-        title="Master aset"
-        description="Kompresor, air dryer dan pressure vessel per area, serta threshold. Aset tidak dihapus; retire mengeluarkannya dari roster mulai tanggal itu."
-      />
-      <MasterList areas={casAreaScope(identity).map((id) => ({ id, label: casArea(id)!.label }))} />
-      <ThresholdPanel
+      <MasterView
+        initialArea={area ?? ''}
         areas={casAreaScope(identity).map((id) => ({
           id,
           label: casArea(id)!.label,

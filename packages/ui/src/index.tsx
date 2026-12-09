@@ -21,6 +21,7 @@ export { Dashboard, AnimatedNumber } from './dashboard';
 export { QuarterlyChart, type ChartSeries, type ChartQuarter } from './quarterly-chart';
 export { LineChart, type LineSeries, type LineReference } from './line-chart';
 export { Heatmap, type HeatmapRow } from './heatmap';
+export { FileDrop } from './file-drop';
 
 export { useConfirmation, type ConfirmationOptions, type ConfirmFunction } from './confirm';
 export { StockSummary } from './stock-summary';

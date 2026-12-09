@@ -1,8 +1,9 @@
 'use client';
 // Potongan UI bersama halaman Visibility: muat data, status unit, tekanan PV dan format angka.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { condensateLabels, type Condensate } from '@plant/contracts';
 import type { PlantDashboard } from '@plant/compressed-air-core';
-import { Button, Toast } from '@plant/ui';
+import { Button, Icon, Overlay, Toast } from '@plant/ui';
 import { download, formatWib, getJson } from './client-api';
 
 /** GET JSON yang dibatalkan saat path berubah; `reload` memuat ulang path yang sama. */
@@ -61,6 +62,10 @@ export const stateLabels: Record<string, string> = {
   breakdown: 'Breakdown',
   unknown: 'Unknown',
 };
+/** Kosakata PV yang sama di semua halaman (Dashboard, inspeksi, area, aset). Sama dengan minimum = memenuhi. */
+export const pressureText = (low: boolean) => (low ? 'Di bawah minimum' : 'Memenuhi minimum');
+export const condensateText = (v: string | null | undefined) =>
+  v ? (condensateLabels[v as Condensate] ?? v) : '–';
 /** Status unit selalu teks + warna badge; Unknown = belum ada inspeksi terkirim pada tanggal itu. */
 export function StateBadge({ state }: { state: string | null }) {
   const s = state ?? 'unknown';
@@ -139,10 +144,8 @@ export function PressureSummary({ pressure, date }: { pressure: Pressure | null;
             {/* Bacaan lama tidak tampil sebagai kondisi terkini (PRD §11, CAS-WL-004). */}
             <span className={`badge ${!r.current ? 'neutral' : r.low ? 'orange' : 'success'}`}>
               {r.current
-                ? r.low
-                  ? 'LOW'
-                  : 'AT/ABOVE MIN'
-                : `Terakhir ${r.low ? 'LOW' : 'di atas min'} · ${shortDay(r.date)}`}
+                ? pressureText(r.low)
+                : `Terakhir ${pressureText(r.low).toLowerCase()} · ${shortDay(r.date)}`}
             </span>{' '}
           </>
         )}
@@ -158,8 +161,7 @@ export function PressureSummary({ pressure, date }: { pressure: Pressure | null;
         </p>
       ) : (
         <p className="fine">
-          Belum ada bacaan PV terkirim. Referensi PRD {decimal(pressure.reference)} bar (tanpa tanggal, bukan
-          bacaan).
+          Belum ada bacaan PV terkirim. Tekanan rancangan {decimal(pressure.reference)} bar (bukan bacaan).
         </p>
       )}
     </div>
@@ -189,6 +191,51 @@ export function ExportButton({ path, label = 'Export XLSX' }: { path: string; la
       >
         {label}
       </Button>
+      {message && <Toast message={message} onDismiss={() => setMessage('')} />}
+    </>
+  );
+}
+
+/** Satu tombol Export dengan menu pilihan file, menggantikan deretan tombol export (audit H-03). */
+export function ExportMenu({ items }: { items: { label: string; path: string }[] }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const trigger = useRef<HTMLButtonElement>(null);
+  const run = async (path: string) => {
+    setOpen(false);
+    setBusy(true);
+    try {
+      await download(path);
+    } catch (e) {
+      setMessage((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className="secondary small map-menu-trigger"
+        disabled={busy}
+        aria-busy={busy}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        <Icon name="download" />
+        {busy ? 'Mengunduh…' : 'Export'}
+        <Icon name="chevron" />
+      </button>
+      <Overlay open={open} onClose={() => setOpen(false)} title="Export XLSX" kind="menu" anchor={trigger}>
+        {items.map((item) => (
+          <button key={item.path} type="button" className="menu-item" onClick={() => void run(item.path)}>
+            {item.label}
+          </button>
+        ))}
+      </Overlay>
       {message && <Toast message={message} onDismiss={() => setMessage('')} />}
     </>
   );

@@ -5,7 +5,15 @@ import { casKindLabels, casStatusLabels, wibDate } from '@plant/contracts';
 import { EmptyState, Input, Select, TableSkeleton } from '@plant/ui';
 import type { HistoryPage } from '@plant/compressed-air-core';
 import { formatWib, getJson } from '../client-api';
-import { ErrorNotice, ExportButton, formatDay, stateLabels, useApi, useUrlState } from '../cas-ui';
+import {
+  ErrorNotice,
+  ExportMenu,
+  condensateText,
+  formatDay,
+  stateLabels,
+  useApi,
+  useUrlState,
+} from '../cas-ui';
 import { mainValues } from '../areas/[area]/area-view';
 
 export type HistoryFilters = {
@@ -17,6 +25,8 @@ export type HistoryFilters = {
   status: string;
 };
 type Unit = { id: string; sec: string; kind: string };
+/** Baris yang dirender per langkah: 500 baris sekaligus membuat halaman ponsel setinggi 83.000 px (audit H-01). */
+const STEP = 50;
 
 export function HistoryView({
   areas,
@@ -27,9 +37,11 @@ export function HistoryView({
 }) {
   const [filters, setFilters] = useState(initial);
   const [units, setUnits] = useState<Unit[]>([]);
+  const [shown, setShown] = useState(STEP);
   useUrlState(filters);
   const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
   const { data, error, busy, reload } = useApi<HistoryPage>('history?' + q);
+  useEffect(() => setShown(STEP), [data]);
   useEffect(() => {
     if (!filters.areaId) return setUnits([]);
     getJson<{ items: Unit[] }>('equipment?area=' + filters.areaId)
@@ -105,12 +117,15 @@ export function HistoryView({
         </label>
       </div>
       <div className="cas-export">
-        <ExportButton path={`export/inspections?${q}`} label="Export bacaan" />
-        <ExportButton path={`export/breakdowns?${q}`} label="Export breakdown" />
-        <ExportButton path={`export/watchlist?${q}`} label="Export Watchlist" />
+        <ExportMenu
+          items={[
+            { label: 'Bacaan inspeksi', path: `export/inspections?${q}` },
+            { label: 'Breakdown', path: `export/breakdowns?${q}` },
+            { label: 'Watchlist', path: `export/watchlist?${q}` },
+          ]}
+        />
         <p className="fine">
-          XLSX berisi sheet Data dan Info (filter, waktu export, sumber). Maksimal 366 hari dan 50.000 baris;
-          export trend tersedia di panel trend.
+          XLSX dengan sheet Data dan Info, sesuai filter di atas. Maksimal 366 hari dan 50.000 baris.
         </p>
       </div>
       <ErrorNotice error={error} retry={reload} />
@@ -144,7 +159,7 @@ export function HistoryView({
               </tr>
             </thead>
             <tbody>
-              {data.items.map((r) => (
+              {data.items.slice(0, shown).map((r) => (
                 <tr key={r.id}>
                   <td data-label="Aset">
                     <a
@@ -158,7 +173,7 @@ export function HistoryView({
                   <td data-label="Tanggal">{formatDay(r.date)}</td>
                   <td data-label="Area">{areaLabel(r.areaId)}</td>
                   <td data-label="Nilai">{mainValues(r.kind, r)}</td>
-                  <td data-label="Condensate">{r.condensate ?? '–'}</td>
+                  <td data-label="Condensate">{condensateText(r.condensate)}</td>
                   <td data-label="Catatan">{r.remarks || '–'}</td>
                   <td data-label="Dikirim">
                     {formatWib(r.measuredAt)} · {r.submittedByName}
@@ -169,6 +184,11 @@ export function HistoryView({
             </tbody>
           </table>
         </div>
+      )}
+      {data && data.items.length > shown && (
+        <button type="button" className="secondary" onClick={() => setShown((n) => n + STEP)}>
+          Muat lebih banyak ({shown} dari {data.items.length.toLocaleString('id-ID')} ditampilkan)
+        </button>
       )}
     </div>
   );

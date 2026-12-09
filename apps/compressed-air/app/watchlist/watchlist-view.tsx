@@ -187,13 +187,16 @@ export function WatchlistView({
                         </td>
                         <td data-label="Status">
                           {f.registeredId ? (
-                            <button
-                              type="button"
-                              className="ghost small"
-                              onClick={() => setOpenId(f.registeredId)}
-                            >
-                              Sudah dipantau
-                            </button>
+                            <span className="cas-watched">
+                              <span className="badge neutral">Dipantau</span>
+                              <button
+                                type="button"
+                                className="ghost small cas-row-open"
+                                onClick={() => setOpenId(f.registeredId)}
+                              >
+                                Lihat item
+                              </button>
+                            </span>
                           ) : data.canWatch ? (
                             <button
                               type="button"

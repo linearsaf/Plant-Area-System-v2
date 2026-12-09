@@ -128,7 +128,7 @@ test('inspector submits a Daily Inspection with a LOW PV and a new breakdown', a
   await expect(page).toHaveURL(new RegExp(`/compressed-air/inspection/${area}`));
 
   await page.getByLabel('Tekanan aktual').fill('8.2');
-  await expect(page.getByRole('status').filter({ hasText: 'LOW' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Di bawah minimum' })).toBeVisible();
   const units: { sec: string; kind: string }[] = context.roster.filter(
     (u: { kind: string }) => u.kind === 'compressor',
   );
@@ -181,7 +181,7 @@ test('Dashboard drills down to area and unit; Watchlist item and export download
     .getByRole('link', { name: unit.sec, exact: true })
     .click();
   await expect(page).toHaveURL(new RegExp(`/compressed-air/equipment/${unit.id}`));
-  await expect(page.getByRole('heading', { level: 2, name: unit.sec, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: unit.sec, exact: true })).toBeVisible();
 
   await page.goto('/compressed-air/watchlist');
   await page.getByRole('button', { name: 'Tambah item' }).click();
@@ -198,9 +198,13 @@ test('Dashboard drills down to area and unit; Watchlist item and export download
   await expect(page.getByRole('region', { name: 'Item Watchlist' })).toContainText(`Getaran E2E ${suffix}`);
 
   await page.goto('/compressed-air/history');
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   const [file] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export bacaan' }).click(),
+    page
+      .getByRole('dialog', { name: 'Export XLSX' })
+      .getByRole('button', { name: 'Bacaan inspeksi' })
+      .click(),
   ]);
   expect(file.suggestedFilename()).toMatch(/^cas-inspections-.+\.xlsx$/);
 });

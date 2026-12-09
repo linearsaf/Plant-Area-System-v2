@@ -2,7 +2,7 @@
 // Detail area (CAS-DS-004/005): roster dengan bacaan terakhir, PV, temuan dan konteks RMK.
 import { useState } from 'react';
 import { casDateRange, casKindLabels, casWatchParameters, wibDate } from '@plant/contracts';
-import { Input, TableSkeleton } from '@plant/ui';
+import { Heading, Input, TableSkeleton } from '@plant/ui';
 import type { AreaDetail } from '@plant/compressed-air-core';
 import { formatWib } from '../../client-api';
 import {
@@ -38,7 +38,15 @@ export function mainValues(kind: string, r: NonNullable<Unit['last']>) {
   return shown.length ? shown.map(([l, v, u, d]) => `${l} ${fmt(v, d)} ${u}`).join(' · ') : '–';
 }
 
-export function AreaView({ areaId, initialDate }: { areaId: string; initialDate: string }) {
+export function AreaView({
+  areaId,
+  label,
+  initialDate,
+}: {
+  areaId: string;
+  label: string;
+  initialDate: string;
+}) {
   const today = wibDate();
   const [date, setDate] = useState(initialDate);
   useUrlState({ date: date === today ? '' : date });
@@ -47,20 +55,32 @@ export function AreaView({ areaId, initialDate }: { areaId: string; initialDate:
   const context = data?.context ? new Map(data.context.map((c) => [c.date, c])) : null;
   return (
     <div className="cas-board" aria-busy={busy}>
-      <div className="cas-toolbar">
-        <label>
-          Tanggal (WIB)
-          <Input
-            type="date"
-            value={date}
-            max={today}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-          />
-        </label>
-        <p className="muted">
-          <a href={`/compressed-air?date=${date}`}>Dashboard</a> ·{' '}
-          <a href={`/compressed-air/inspection/${areaId}?date=${date}`}>Inspeksi tanggal ini</a>
-        </p>
+      <div>
+        <nav className="breadcrumbs" aria-label="Lokasi halaman">
+          <a href={`/compressed-air?date=${date}`}>Dashboard</a>
+          <span aria-hidden="true">/</span>
+          <strong aria-current="page">{label}</strong>
+        </nav>
+        <Heading
+          eyebrow="Utilities / Compressed Air Supply"
+          title={label}
+          description="Roster dengan bacaan terakhir, tekanan PV, temuan inspeksi dan trend area ini."
+        >
+          <div className="heading-actions">
+            <label className="cas-heading-field">
+              Tanggal (WIB)
+              <Input
+                type="date"
+                value={date}
+                max={today}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+              />
+            </label>
+            <a className="secondary" href={`/compressed-air/inspection/${areaId}?date=${date}`}>
+              Buka inspeksi
+            </a>
+          </div>
+        </Heading>
       </div>
       <ErrorNotice error={error} retry={reload} />
       {!data ? (

@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { canCas, canCasArea, casArea, wibDate } from '@plant/contracts';
-import { Shell, Heading } from '@plant/ui';
+import { Shell } from '@plant/ui';
 import { AreaView } from './area-view';
 export const dynamic = 'force-dynamic';
 export default async function Page({
@@ -19,13 +19,9 @@ export default async function Page({
   const { date } = await searchParams;
   return (
     <Shell identity={identity} active="compressed-air" activePath="/compressed-air">
-      <Heading
-        eyebrow="Compressed Air Supply / Dashboard"
-        title={def.label}
-        description="Roster dengan bacaan terakhir, tekanan PV, temuan inspeksi dan trend area ini."
-      />
       <AreaView
         areaId={def.id}
+        label={def.label}
         initialDate={date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= wibDate() ? date : wibDate()}
       />
     </Shell>

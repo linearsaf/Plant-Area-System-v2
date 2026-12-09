@@ -10,6 +10,7 @@ import {
   casHeadroom,
   casNumber,
   casPlantAvailability,
+  casThresholdParameters,
   casUnitState,
   classifyPressure,
   meterIntervals,
@@ -441,7 +442,12 @@ export async function equipmentDetail(actor: Identity, id: string, dateInput: st
     unit: equipmentView(unit),
     summary: unitSummary(unit, readings, active, date),
     pressure: unit.kind === 'vessel' ? pressureSummary(def, unit, readings, limits.get(unit.id), date) : null,
-    limits: limits.get(unit.id) ?? {},
+    /** Hanya threshold yang berlaku untuk jenis aset ini; threshold area mencakup semua jenis. */
+    limits: Object.fromEntries(
+      Object.entries(limits.get(unit.id) ?? {}).filter(
+        ([p]) => casThresholdParameters[p as keyof typeof casThresholdParameters]?.kind === unit.kind,
+      ),
+    ) as Limits,
     readings: readings.map(readingView),
     meter: {
       last: intervals.at(-1) ?? null,

@@ -312,6 +312,13 @@ function BreakdownSheet({
                 </>
               )}
             </dl>
+            {detail.status === 'active' && (
+              <p className="notice" role="note">
+                Breakdown ditutup saat Daily Inspection {detail.areaLabel} menandai unit ini{' '}
+                <strong>Solved pada inspeksi ini</strong>.{' '}
+                <a href={`/compressed-air/inspection/${detail.areaId}`}>Buka inspeksi hari ini</a>
+              </p>
+            )}
             <h3>Progres</h3>
             {detail.updates.length ? (
               <ol className="cas-timeline">

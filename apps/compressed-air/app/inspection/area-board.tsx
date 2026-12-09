@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { EmptyState, Input } from '@plant/ui';
 import { getJson, formatWib } from '../client-api';
+import { decimal, formatDay, pressureText } from '../cas-ui';
 
 export type AreaSummary = {
   id: string;
@@ -23,7 +24,7 @@ type Overview = { date: string; today: string; areas: AreaSummary[] };
 
 const statusText = (a: AreaSummary) =>
   a.session?.status === 'submitted'
-    ? 'Terkirim'
+    ? `Terkirim ${a.session.submittedAt ? formatWib(a.session.submittedAt).replace(/^.*?, /, '') : ''}`.trim()
     : a.session?.status === 'draft'
       ? `Draft · ${a.session.ownerName}`
       : 'Belum diisi';
@@ -64,7 +65,7 @@ export function AreaBoard({ initialDate, canInspect }: { initialDate: string; ca
         {data && (
           <p className="muted" role="status">
             {done} dari {data.areas.length} area sudah dikirim
-            {date === data.today ? ' hari ini' : ` pada ${date}`}.
+            {date === data.today ? ' hari ini' : ` pada ${formatDay(date)}`}.
           </p>
         )}
       </div>
@@ -91,7 +92,7 @@ export function AreaBoard({ initialDate, canInspect }: { initialDate: string; ca
               </div>
               {a.pressure ? (
                 <span className="big-number code-text">
-                  {a.pressure.value} <small>bar</small>
+                  {decimal(a.pressure.value)} <small>bar</small>
                 </span>
               ) : (
                 <span className="big-number muted">
@@ -102,12 +103,12 @@ export function AreaBoard({ initialDate, canInspect }: { initialDate: string; ca
                 {a.pressure ? (
                   <>
                     <span className={`badge ${a.pressure.low ? 'orange' : 'success'}`}>
-                      {a.pressure.low ? 'LOW' : 'AT/ABOVE MIN'}
+                      {pressureText(a.pressure.low)}
                     </span>{' '}
-                    min {a.minimumBar} bar · {formatWib(a.pressure.measuredAt)}
+                    min {decimal(a.minimumBar)} bar · {formatWib(a.pressure.measuredAt)}
                   </>
                 ) : (
-                  <>Belum ada bacaan PV terkirim · min {a.minimumBar ?? '–'} bar</>
+                  <>Belum ada bacaan PV terkirim · min {decimal(a.minimumBar)} bar</>
                 )}
               </p>
               <p className="fine">

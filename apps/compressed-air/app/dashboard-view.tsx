@@ -542,7 +542,7 @@ export function DashboardView({ initialDate }: { initialDate: string }) {
       description="Masalah terbuka, cadangan kompresor dan tekanan PV terhadap minimumnya di seluruh area dalam akses Anda."
     >
       <div className="heading-actions">
-        <label className="cas-date">
+        <label className="cas-heading-field">
           Tanggal (WIB)
           <Input
             type="date"

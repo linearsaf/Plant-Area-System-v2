@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { canCas, wibDate } from '@plant/contracts';
-import { Shell, Heading } from '@plant/ui';
+import { Shell } from '@plant/ui';
 import { EquipmentView } from './equipment-view';
 export const dynamic = 'force-dynamic';
 export default async function Page({
@@ -17,11 +17,6 @@ export default async function Page({
   const { date } = await searchParams;
   return (
     <Shell identity={identity} active="compressed-air" activePath="/compressed-air">
-      <Heading
-        eyebrow="Compressed Air Supply / Dashboard"
-        title="Detail aset"
-        description="Status, bacaan terverifikasi, trend, breakdown dan Watchlist satu aset."
-      />
       <EquipmentView
         id={id}
         initialDate={date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= wibDate() ? date : wibDate()}

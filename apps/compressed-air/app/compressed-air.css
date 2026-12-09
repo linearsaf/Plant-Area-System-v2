@@ -277,25 +277,42 @@
   .cas-head-control {
     flex: 0 0 12rem;
   }
-  .cas-threshold {
-    margin-top: var(--space-6);
+  /* Aksi heading (tanggal, area, tautan) sejajar di dasar field; tautan memakai gaya tombol secondary. */
+  .heading-actions:has(.cas-heading-field) {
+    align-items: flex-end;
   }
-  /* Impor data: input file native bergaya tombol secondary; aksi batch di kanan judul. */
-  .cas-import-form input[type='file'] {
-    max-width: 100%;
-    color: var(--textSecondary);
-    font: inherit;
+  .heading-actions > a.secondary {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
   }
-  .cas-import-form input[type='file']::file-selector-button {
-    margin-right: var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--borderStrong);
-    border-radius: var(--radius-control);
-    background: var(--surface);
-    color: var(--textPrimary);
-    font: inherit;
-    cursor: pointer;
+  @media (pointer: coarse) {
+    .heading-actions > a.secondary {
+      min-height: 44px;
+    }
   }
+  /* Form admin di halaman aset dibuka lewat tombol, bukan selalu terbuka (audit E-04). */
+  .cas-admin-actions {
+    margin-top: var(--space-4);
+  }
+  /* Temuan yang sudah dipantau: penanda + tautan ke item (audit W-02). */
+  .cas-watched {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+  }
+  .cas-watched .cas-row-open {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  /* Tautan di dalam notice (mis. cara menutup breakdown) harus terlihat sebagai tautan. */
+  .notice a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  /* Impor data: aksi batch di kanan judul. */
   .cas-head-actions {
     display: flex;
     flex-wrap: wrap;
@@ -360,7 +377,7 @@
   .cas-state-unknown {
     background: var(--placeholder);
   }
-  .cas-date {
+  .cas-heading-field {
     display: grid;
     gap: var(--space-1);
     min-width: 180px;
@@ -669,11 +686,11 @@
   }
   @media (max-width: 639px) {
     /* Pilihan tanggal turun di bawah judul agar deskripsi tidak terjepit. */
-    .heading:has(.cas-date) {
+    .heading:has(.cas-heading-field) {
       flex-wrap: wrap;
     }
-    .heading-actions:has(.cas-date),
-    .cas-date {
+    .heading-actions:has(.cas-heading-field),
+    .cas-heading-field {
       width: 100%;
     }
   }

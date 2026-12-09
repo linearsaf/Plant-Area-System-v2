@@ -1,6 +1,6 @@
 'use client';
 import { useState, type Ref } from 'react';
-import { Icon } from '@plant/ui';
+import { Icon } from './icon';
 
 /**
  * Pemilih file berbahasa produk. Input asli tetap menutupi seluruh area, sehingga klik, keyboard,
