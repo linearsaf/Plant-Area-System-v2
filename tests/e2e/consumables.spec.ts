@@ -188,11 +188,13 @@ test('single R22 stock: opening, persistent Consume/Return carts, print, correct
   await expect(page.getByRole('status')).toContainText('Consume Order tersimpan');
   await expect(page.locator('.r22-success')).toContainText('HAC/SAC 452-BU1');
   await page.getByRole('link', { name: 'Lihat / Cetak bukti' }).click();
-  await expect(page.locator('.r22-receipt')).toContainText('452-BU1');
-  await expect(page.locator('.r22-receipt dt')).toContainText(['HAC/SAC / Lokasi fungsional']);
-  await expect(page.locator('.r22-receipt dt').filter({ hasText: /^Lokasi$/ })).toHaveCount(0);
+  // The receipt is a full page load; React may briefly keep a hidden streamed copy, so target the visible one.
+  const receipt = page.locator('.r22-receipt').visible();
+  await expect(receipt).toContainText('452-BU1');
+  await expect(receipt.locator('dt')).toContainText(['HAC/SAC / Lokasi fungsional']);
+  await expect(receipt.locator('dt').filter({ hasText: /^Lokasi$/ })).toHaveCount(0);
   await page.emulateMedia({ media: 'print' });
-  await expect(page.locator('.shell:not(.shell-skeleton) .sidebar')).toBeHidden();
+  await expect(page.locator('.shell:not(.shell-skeleton) .sidebar').visible()).toHaveCount(0);
   await page.screenshot({ path: '.test-runtime/r22-receipt-print.png', fullPage: true });
   await page.pdf({ path: '.test-runtime/r22-consume-print.pdf', format: 'A4' });
   await page.emulateMedia({ media: 'screen' });
