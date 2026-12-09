@@ -826,7 +826,8 @@ test('210-day age spectrum keeps seven categories, exact filters and matching da
     await filter.click();
     await expect(filter).toHaveAttribute('aria-pressed', 'true');
     for (const [positionIndex, position] of positions.entries()) {
-      const cell = page.locator(`.bag-grid [data-position-key="${positionKey(position)}"]`);
+      // React may still hold a hidden streamed copy of the page right after load; assert on the one users see.
+      const cell = page.locator(`.bag-grid [data-position-key="${positionKey(position)}"]`).visible();
       await expect(cell).toHaveCSS('opacity', Math.floor(positionIndex / 2) === index ? '1' : '0.25');
       if (positionIndex < 12) await expect(cell).not.toHaveClass(/is-old/);
       else await expect(cell).toHaveClass(/is-old/);
@@ -841,10 +842,9 @@ test('210-day age spectrum keeps seven categories, exact filters and matching da
     page.locator('.age-buckets').getByRole('button', { name: labels[5], exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
   for (const [positionIndex, position] of positions.entries())
-    await expect(page.locator(`.bag-grid [data-position-key="${positionKey(position)}"]`)).toHaveCSS(
-      'opacity',
-      Math.floor(positionIndex / 2) === 5 ? '1' : '0.25',
-    );
+    await expect(
+      page.locator(`.bag-grid [data-position-key="${positionKey(position)}"]`).visible(),
+    ).toHaveCSS('opacity', Math.floor(positionIndex / 2) === 5 ? '1' : '0.25');
   for (const theme of ['light', 'dark'])
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -864,14 +864,14 @@ test('210-day age spectrum keeps seven categories, exact filters and matching da
         ).toBeVisible();
     }
   await page.goto('/bag-filter');
-  const distribution = page.locator('.distribution-legend');
+  const distribution = page.locator('.distribution-legend').visible();
   for (const [index, label] of labels.entries())
     await expect(
       distribution.getByText(index === labels.length - 1 ? label : label.replace(' hari', ''), {
         exact: true,
       }),
     ).toBeVisible();
-  const card = page.locator('.equipment-card').filter({ hasText: code });
+  const card = page.locator('.equipment-card').visible().filter({ hasText: code });
   await expect(card).toContainText('bag ≥ 1.260 hari');
   await expect(card.locator('.distribution-bar-mini')).toBeVisible();
   await expect(page.getByText('Skala 0–1.260+ hari')).toHaveCount(0);
