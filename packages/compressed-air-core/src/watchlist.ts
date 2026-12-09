@@ -1,6 +1,6 @@
 // Watchlist (PRD §11, CAS-WL-001..004): breakdown aktif, temuan terhitung (read-only) dan item manual.
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   AppError,
   canCas,
@@ -106,6 +106,20 @@ export async function watchlistView(actor: Identity, params: URLSearchParams) {
       // shortcut: newest 200 items only; add a cursor when one filter returns more than that.
       .limit(LIMIT + 1),
   ]);
+  const shownItems = rows.slice(0, LIMIT);
+  const lastUpdates = shownItems.length
+    ? await db()
+        .select({ id: watchlistUpdates.watchlistId, at: sql<Date>`MAX(${watchlistUpdates.createdAt})` })
+        .from(watchlistUpdates)
+        .where(
+          inArray(
+            watchlistUpdates.watchlistId,
+            shownItems.map((r) => r.item.id),
+          ),
+        )
+        .groupBy(watchlistUpdates.watchlistId)
+    : [];
+  const lastUpdate = new Map(lastUpdates.map((u) => [u.id, new Date(u.at).toISOString()]));
   return {
     date,
     today,
@@ -129,7 +143,11 @@ export async function watchlistView(actor: Identity, params: URLSearchParams) {
       registeredId:
         open.find((o) => o.equipmentId === f.equipmentId && o.parameter === f.parameter)?.id ?? null,
     })),
-    items: rows.slice(0, LIMIT).map((r) => watchItemView(r.item, r.sec)),
+    /** `lastUpdateAt` = catatan pemantauan terakhir; null bila belum pernah diperbarui (audit W-01). */
+    items: shownItems.map((r) => ({
+      ...watchItemView(r.item, r.sec),
+      lastUpdateAt: lastUpdate.get(r.item.id) ?? null,
+    })),
     truncated: rows.length > LIMIT,
     canWatch: canCas(actor, 'watch'),
   };

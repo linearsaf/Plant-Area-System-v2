@@ -5,8 +5,20 @@ import { casKindLabels, casStatusLabels, wibDate } from '@plant/contracts';
 import { EmptyState, Input, Select, TableSkeleton } from '@plant/ui';
 import type { HistoryPage } from '@plant/compressed-air-core';
 import { formatWib, getJson } from '../client-api';
-import { ErrorNotice, ExportButton, formatDay, stateLabels, useApi, useUrlState } from '../cas-ui';
-import { mainValues } from '../areas/[area]/area-view';
+import {
+  ErrorNotice,
+  ExportMenu,
+  FilterBar,
+  ReadingValue,
+  ReadingValues,
+  condensateText,
+  fieldLabels,
+  formatDay,
+  kindColumns,
+  stateLabels,
+  useApi,
+  useUrlState,
+} from '../cas-ui';
 
 export type HistoryFilters = {
   from: string;
@@ -17,6 +29,8 @@ export type HistoryFilters = {
   status: string;
 };
 type Unit = { id: string; sec: string; kind: string };
+/** Baris yang dirender per langkah: 500 baris sekaligus membuat halaman ponsel setinggi 83.000 px (audit H-01). */
+const STEP = 50;
 
 export function HistoryView({
   areas,
@@ -27,9 +41,11 @@ export function HistoryView({
 }) {
   const [filters, setFilters] = useState(initial);
   const [units, setUnits] = useState<Unit[]>([]);
+  const [shown, setShown] = useState(STEP);
   useUrlState(filters);
   const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
   const { data, error, busy, reload } = useApi<HistoryPage>('history?' + q);
+  useEffect(() => setShown(STEP), [data]);
   useEffect(() => {
     if (!filters.areaId) return setUnits([]);
     getJson<{ items: Unit[] }>('equipment?area=' + filters.areaId)
@@ -43,10 +59,21 @@ export function HistoryView({
       ...(key === 'areaId' || key === 'kind' ? { equipmentId: '' } : {}),
     }));
   const areaLabel = (id: string) => areas.find((a) => a.id === id)?.label ?? id;
+  // Satu jenis dipilih: kolom angka per parameter agar bisa dibandingkan dari atas ke bawah (audit H-02).
+  const columns = filters.kind ? kindColumns[filters.kind] : null;
   const today = wibDate();
   return (
     <div className="cas-board" aria-busy={busy}>
-      <div className="cas-toolbar cas-filters">
+      <FilterBar
+        active={
+          Number(!!filters.areaId) +
+          Number(!!filters.kind) +
+          Number(!!filters.equipmentId) +
+          Number(!!filters.status)
+        }
+        summary={`${formatDay(filters.from)} s.d. ${formatDay(filters.to)} · ${filters.areaId ? areaLabel(filters.areaId) : 'Semua area'}`}
+        onReset={() => setFilters((f) => ({ ...f, areaId: '', kind: '', equipmentId: '', status: '' }))}
+      >
         <label>
           Dari
           <Input type="date" value={filters.from} max={filters.to} onChange={set('from')} />
@@ -103,14 +130,17 @@ export function HistoryView({
             ))}
           </Select>
         </label>
-      </div>
+      </FilterBar>
       <div className="cas-export">
-        <ExportButton path={`export/inspections?${q}`} label="Export bacaan" />
-        <ExportButton path={`export/breakdowns?${q}`} label="Export breakdown" />
-        <ExportButton path={`export/watchlist?${q}`} label="Export Watchlist" />
+        <ExportMenu
+          items={[
+            { label: 'Bacaan inspeksi', path: `export/inspections?${q}` },
+            { label: 'Breakdown', path: `export/breakdowns?${q}` },
+            { label: 'Watchlist', path: `export/watchlist?${q}` },
+          ]}
+        />
         <p className="fine">
-          XLSX berisi sheet Data dan Info (filter, waktu export, sumber). Maksimal 366 hari dan 50.000 baris;
-          export trend tersedia di panel trend.
+          XLSX dengan sheet Data dan Info, sesuai filter di atas. Maksimal 366 hari dan 50.000 baris.
         </p>
       </div>
       <ErrorNotice error={error} retry={reload} />
@@ -137,14 +167,22 @@ export function HistoryView({
                 <th scope="col">Status</th>
                 <th scope="col">Tanggal</th>
                 <th scope="col">Area</th>
-                <th scope="col">Nilai</th>
+                {columns ? (
+                  columns.map(([field, unit]) => (
+                    <th scope="col" key={field}>
+                      {fieldLabels[field]} ({unit})
+                    </th>
+                  ))
+                ) : (
+                  <th scope="col">Nilai</th>
+                )}
                 <th scope="col">Condensate</th>
                 <th scope="col">Catatan</th>
                 <th scope="col">Dikirim</th>
               </tr>
             </thead>
             <tbody>
-              {data.items.map((r) => (
+              {data.items.slice(0, shown).map((r) => (
                 <tr key={r.id}>
                   <td data-label="Aset">
                     <a
@@ -157,8 +195,24 @@ export function HistoryView({
                   <td data-label="Status">{r.status ? (stateLabels[r.status] ?? r.status) : '–'}</td>
                   <td data-label="Tanggal">{formatDay(r.date)}</td>
                   <td data-label="Area">{areaLabel(r.areaId)}</td>
-                  <td data-label="Nilai">{mainValues(r.kind, r)}</td>
-                  <td data-label="Condensate">{r.condensate ?? '–'}</td>
+                  {columns ? (
+                    columns.map(([field, , whole]) => (
+                      <td data-label={fieldLabels[field]} key={field} className="code-text">
+                        <ReadingValue
+                          value={r[field as keyof typeof r] as string | null}
+                          unit=""
+                          field={field}
+                          over={r.over}
+                          whole={whole}
+                        />
+                      </td>
+                    ))
+                  ) : (
+                    <td data-label="Nilai">
+                      <ReadingValues kind={r.kind} r={r} />
+                    </td>
+                  )}
+                  <td data-label="Condensate">{condensateText(r.condensate)}</td>
                   <td data-label="Catatan">{r.remarks || '–'}</td>
                   <td data-label="Dikirim">
                     {formatWib(r.measuredAt)} · {r.submittedByName}
@@ -169,6 +223,11 @@ export function HistoryView({
             </tbody>
           </table>
         </div>
+      )}
+      {data && data.items.length > shown && (
+        <button type="button" className="secondary" onClick={() => setShown((n) => n + STEP)}>
+          Muat lebih banyak ({shown} dari {data.items.length.toLocaleString('id-ID')} ditampilkan)
+        </button>
       )}
     </div>
   );

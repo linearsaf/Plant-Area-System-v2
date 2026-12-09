@@ -426,4 +426,13 @@ test('every mutation is audited (UAT-47)', async () => {
   ])
     assert.ok(actions.has(action), action);
   await assert.rejects(compressedAirAudit(u.inspector, null), rejects(403));
+  // Filter (audit UX AU-01): kelompok aksi, area dan tanggal mempersempit tanpa keluar dari scope.
+  const breakdownsOnly = await compressedAirAudit(u.admin, null, { group: 'breakdown' });
+  assert.ok(breakdownsOnly.items.length > 0);
+  assert.ok(breakdownsOnly.items.every((i) => i.action.startsWith('breakdown.')));
+  const inArea = await compressedAirAudit(u.admin, null, { areaId: 'rmk1-process' });
+  assert.ok(inArea.items.every((i) => i.areaId === 'rmk1-process'));
+  const future = await compressedAirAudit(u.admin, null, { from: '2099-01-01', to: '2099-01-31' });
+  assert.equal(future.items.length, 0);
+  await assert.rejects(compressedAirAudit(u.admin, null, { group: 'x' }), rejects(400));
 });

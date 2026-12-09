@@ -31,6 +31,7 @@ import {
   listImports,
   listThresholds,
   plantDashboard,
+  pressureMargins,
   requireCas,
   retireEquipment,
   rollbackImport,
@@ -70,7 +71,15 @@ export async function GET(request: Request, context: Context) {
     if (path === 'portal-summary') return json(await compressedAirPortalSummary(actor));
     if (path === 'activity') return json(await compressedAirActivity(actor));
     if (path === 'discovery') return json(await compressedAirDiscovery(actor, params.get('q') || ''));
-    if (path === 'audit') return json(await compressedAirAudit(actor, params.get('cursor')));
+    if (path === 'audit')
+      return json(
+        await compressedAirAudit(actor, params.get('cursor'), {
+          areaId: params.get('areaId'),
+          group: params.get('group'),
+          from: params.get('from'),
+          to: params.get('to'),
+        }),
+      );
     if (path === 'areas') return json(await areasOverview(actor, params.get('date')));
     if (segments.length === 3 && segments[0] === 'inspections')
       return json(await inspectionContext(actor, segments[1], segments[2]));
@@ -86,6 +95,7 @@ export async function GET(request: Request, context: Context) {
     if (segments.length === 3 && segments[0] === 'equipment' && segments[2] === 'detail')
       return json(await equipmentDetail(actor, segments[1], params.get('date')));
     if (path === 'trends') return json(await trendSeries(actor, params));
+    if (path === 'pressure-margins') return json(await pressureMargins(actor, params));
     if (path === 'watchlist') return json(await watchlistView(actor, params));
     if (segments.length === 2 && segments[0] === 'watchlist')
       return json(await watchDetail(actor, segments[1]));

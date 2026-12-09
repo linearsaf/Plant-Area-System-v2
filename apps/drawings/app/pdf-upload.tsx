@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '@plant/ui';
-import { FileDrop } from './file-drop';
+import { Button, FileDrop } from '@plant/ui';
 import { PdfViewer } from './pdf-viewer';
 
 export type Staged = { fileId: string; name: string; size: number; sha256: string; pageCount: number | null };

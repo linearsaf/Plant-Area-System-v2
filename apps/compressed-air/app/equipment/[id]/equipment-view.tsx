@@ -11,13 +11,28 @@ import {
   type CasThresholdParameter,
   type CasWatchParameter,
 } from '@plant/contracts';
-import { Button, DateTimeField, Input, Select, TableSkeleton, Textarea, Toast } from '@plant/ui';
+import {
+  Button,
+  DateTimeField,
+  Heading,
+  Input,
+  Overlay,
+  Select,
+  TableSkeleton,
+  Textarea,
+  Toast,
+  useConfirmation,
+} from '@plant/ui';
 import type { EquipmentDetail } from '@plant/compressed-air-core';
 import { formatWib, fromWibInput, getJson, sendJson } from '../../client-api';
 import {
   ErrorNotice,
   PressureSummary,
+  ReadingValues,
   StateBadge,
+  condensateText,
+  fieldLabels,
+  readingParts,
   fmt,
   formatDay,
   stateLabels,
@@ -25,7 +40,7 @@ import {
   useUrlState,
 } from '../../cas-ui';
 import { TrendPanel } from '../../trend-panel';
-import { mainValues } from '../../areas/[area]/area-view';
+import { CreateSheet } from '../../watch-sheet';
 
 type Detail = EquipmentDetail;
 
@@ -33,36 +48,74 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
   const today = wibDate();
   const [date, setDate] = useState(initialDate);
   const [toast, setToast] = useState('');
+  const [watching, setWatching] = useState(false);
   useUrlState({ date: date === today ? '' : date });
   const { data, error, busy, reload } = useApi<Detail>(`equipment/${id}/detail?date=${date}`);
   const done = (message: string) => {
     setToast(message);
     reload();
   };
-  if (!data) return error ? <ErrorNotice error={error} retry={reload} /> : <TableSkeleton rows={6} />;
+  const unit = data?.unit;
+  const heading = (
+    <div>
+      <nav className="breadcrumbs" aria-label="Lokasi halaman">
+        <a href={`/compressed-air?date=${date}`}>Dashboard</a>
+        {unit && (
+          <>
+            <span aria-hidden="true">/</span>
+            <a href={`/compressed-air/areas/${unit.areaId}?date=${date}`}>{unit.areaLabel}</a>
+          </>
+        )}
+        <span aria-hidden="true">/</span>
+        <strong aria-current="page" className="code-text">
+          {unit?.sec ?? 'Aset'}
+        </strong>
+      </nav>
+      <Heading
+        eyebrow="Utilities / Compressed Air Supply"
+        title={unit?.sec ?? 'Detail aset'}
+        description={
+          unit
+            ? `${casKindLabels[unit.kind as keyof typeof casKindLabels]}${unit.name ? ` · ${unit.name}` : ''} · ${unit.areaLabel}`
+            : 'Status, bacaan terverifikasi, trend, breakdown dan Watchlist satu aset.'
+        }
+      >
+        <div className="heading-actions">
+          <label className="cas-heading-field">
+            Tanggal (WIB)
+            <Input
+              type="date"
+              value={date}
+              max={today}
+              onChange={(e) => e.target.value && setDate(e.target.value)}
+            />
+          </label>
+          {data?.canWatch && (
+            <button type="button" className="secondary" onClick={() => setWatching(true)}>
+              Catat ke Watchlist
+            </button>
+          )}
+        </div>
+      </Heading>
+    </div>
+  );
+  if (!data)
+    return (
+      <div className="cas-board">
+        {heading}
+        {error ? <ErrorNotice error={error} retry={reload} /> : <TableSkeleton rows={6} />}
+      </div>
+    );
   const u = data.unit,
     s = data.summary;
   const limits = Object.entries(data.limits) as [CasThresholdParameter, string][];
   return (
     <div className="cas-board" aria-busy={busy}>
-      <div className="cas-toolbar">
-        <label>
-          Tanggal (WIB)
-          <Input
-            type="date"
-            value={date}
-            max={today}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-          />
-        </label>
-        <p className="muted">
-          <a href={`/compressed-air/areas/${u.areaId}?date=${date}`}>{u.areaLabel}</a>
-        </p>
-      </div>
+      {heading}
       <ErrorNotice error={error} retry={reload} />
       <section className="panel">
         <div className="section-head">
-          <h2 className="code-text">{u.sec}</h2>
+          <h2>Ringkasan</h2>
           {s.state && <StateBadge state={s.state} />}
         </div>
         <dl className="cas-facts">
@@ -80,7 +133,7 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
                   ? formatWib(s.last.measuredAt)
                   : `${formatDay(s.last.date)} (bukan ${formatDay(date)})`}
                 {' · '}
-                {mainValues(u.kind, s.last)}
+                <ReadingValues kind={u.kind} r={s.last} />
               </>
             ) : (
               'Belum ada bacaan terkirim'
@@ -158,8 +211,21 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
       <section className="panel">
         <div className="section-head">
           <h2>Bacaan terverifikasi</h2>
-          <a href={`/compressed-air/history?equipmentId=${u.id}&areaId=${u.areaId}`}>History lengkap</a>
+          <a href={`/compressed-air/history?equipmentId=${u.id}&areaId=${u.areaId}&kind=${u.kind}`}>
+            History lengkap
+          </a>
         </div>
+        {/* Pola melewati batas dalam bacaan yang ditampilkan, agar terlihat tanpa membaca 30 baris (audit E-02). */}
+        {(readingParts[u.kind] ?? []).map(([, field]) => {
+          const measured = data.readings.filter((r) => r[field as keyof typeof r] !== null);
+          const over = measured.filter((r) => r.over.some((o) => o.field === field));
+          return over.length ? (
+            <p key={field} className="notice warning">
+              <strong>{fieldLabels[field]} melewati batas</strong> pada {over.length} dari {measured.length}{' '}
+              bacaan terakhir; terakhir {formatDay(over[0].date)}.
+            </p>
+          ) : null;
+        })}
         {data.readings.length ? (
           <div className="scroll-table" tabIndex={0} role="region" aria-label={`Bacaan ${u.sec}`}>
             <table className="audit-table cas-table cas-stack">
@@ -180,8 +246,10 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
                     <td data-label="Tanggal">{formatDay(r.date)}</td>
                     <td data-label="Status">{r.status ? (stateLabels[r.status] ?? r.status) : '–'}</td>
                     <td data-label="Waktu">{formatWib(r.measuredAt)}</td>
-                    <td data-label="Nilai">{mainValues(u.kind, r)}</td>
-                    <td data-label="Condensate">{r.condensate ?? '–'}</td>
+                    <td data-label="Nilai">
+                      <ReadingValues kind={u.kind} r={r} />
+                    </td>
+                    <td data-label="Condensate">{condensateText(r.condensate)}</td>
                     <td data-label="Catatan">{r.remarks || '–'}</td>
                     <td data-label="Pengirim">
                       {r.submittedByName}
@@ -270,15 +338,25 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
           ) : (
             <p className="muted">Belum ada meter event.</p>
           )}
-          {data.canManage && <MeterEventForm unitId={u.id} onDone={done} />}
+          {data.canManage && <MeterEventSheet unitId={u.id} onDone={done} />}
         </section>
       )}
+      <CreateSheet
+        prefill={watching ? { equipmentId: u.id, parameter: '', finding: '', sourceRef: null } : null}
+        onClose={() => setWatching(false)}
+        onCreated={() => {
+          setWatching(false);
+          done('Item Watchlist dicatat.');
+        }}
+      />
       {toast && <Toast message={toast} onDismiss={() => setToast('')} />}
     </div>
   );
 }
 
-function MeterEventForm({ unitId, onDone }: { unitId: string; onDone: (message: string) => void }) {
+/** Form admin dibuka lewat tombol agar halaman baca tidak diakhiri field kosong (audit E-04). */
+function MeterEventSheet({ unitId, onDone }: { unitId: string; onDone: (message: string) => void }) {
+  const [open, setOpen] = useState(false);
   const [type, setType] = useState<string>('reset');
   const [at, setAt] = useState('');
   const [before, setBefore] = useState('');
@@ -301,6 +379,7 @@ function MeterEventForm({ unitId, onDone }: { unitId: string; onDone: (message: 
       setBefore('');
       setAfter('');
       setNotes('');
+      setOpen(false);
       onDone('Meter event dicatat.');
     } catch (err) {
       setError((err as Error).message);
@@ -309,55 +388,66 @@ function MeterEventForm({ unitId, onDone }: { unitId: string; onDone: (message: 
     }
   };
   return (
-    <form className="cas-grid cas-admin-form" onSubmit={submit}>
-      <label className="cas-field">
-        Jenis
-        <Select searchable={false} value={type} onChange={(e) => setType(e.target.value)}>
-          {casMeterEventTypes.map((t) => (
-            <option key={t} value={t}>
-              {casMeterEventLabels[t]}
-            </option>
-          ))}
-        </Select>
-      </label>
-      <label className="cas-field">
-        Waktu kejadian (WIB)
-        <DateTimeField
-          type="datetime-local"
-          calendarLabel="Buka kalender meter event"
-          value={at}
-          required
-          onChange={(e) => setAt(e.target.value)}
-        />
-      </label>
-      <label className="cas-field">
-        Meter sebelum (opsional)
-        <Input inputMode="decimal" value={before} onChange={(e) => setBefore(e.target.value)} />
-      </label>
-      <label className="cas-field">
-        Meter sesudah
-        <Input inputMode="decimal" value={after} required onChange={(e) => setAfter(e.target.value)} />
-      </label>
-      <label className="cas-field cas-field-wide">
-        Bukti atau catatan
-        <Textarea value={notes} maxLength={500} required onChange={(e) => setNotes(e.target.value)} />
-      </label>
-      {error && (
-        <p className="notice error cas-field-wide" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="form-actions cas-field-wide">
-        <Button type="submit" className="secondary" busy={busy}>
+    <>
+      <div className="cas-admin-actions">
+        <button type="button" className="secondary" onClick={() => setOpen(true)}>
           Catat meter event
-        </Button>
+        </button>
       </div>
-    </form>
+      <Overlay open={open} onClose={() => !busy && setOpen(false)} title="Catat meter event" kind="sheet">
+        <form className="form-stack" onSubmit={submit}>
+          <label className="cas-field">
+            Jenis
+            <Select searchable={false} value={type} onChange={(e) => setType(e.target.value)}>
+              {casMeterEventTypes.map((t) => (
+                <option key={t} value={t}>
+                  {casMeterEventLabels[t]}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="cas-field">
+            Waktu kejadian (WIB)
+            <DateTimeField
+              type="datetime-local"
+              calendarLabel="Buka kalender meter event"
+              value={at}
+              required
+              onChange={(e) => setAt(e.target.value)}
+            />
+          </label>
+          <label className="cas-field">
+            Meter sebelum (opsional)
+            <Input inputMode="decimal" value={before} onChange={(e) => setBefore(e.target.value)} />
+          </label>
+          <label className="cas-field">
+            Meter sesudah
+            <Input inputMode="decimal" value={after} required onChange={(e) => setAfter(e.target.value)} />
+          </label>
+          <label className="cas-field cas-field-wide">
+            Bukti atau catatan
+            <Textarea value={notes} maxLength={500} required onChange={(e) => setNotes(e.target.value)} />
+          </label>
+          {error && (
+            <p className="notice error cas-field-wide" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="form-actions cas-field-wide">
+            <Button type="submit" className="primary" busy={busy}>
+              Simpan meter event
+            </Button>
+          </div>
+        </form>
+      </Overlay>
+    </>
   );
 }
 
 type Dryer = { id: string; sec: string; kind: string; retiredOn: string | null };
 function Relationships({ detail, onDone }: { detail: Detail; onDone: (message: string) => void }) {
+  const confirm = useConfirmation();
+  const [linking, setLinking] = useState(false);
   const [dryers, setDryers] = useState<Dryer[]>([]);
   const [dryerId, setDryerId] = useState('');
   const [from, setFrom] = useState(wibDate());
@@ -373,6 +463,7 @@ function Relationships({ detail, onDone }: { detail: Detail; onDone: (message: s
     setError('');
     try {
       await action();
+      setLinking(false);
       onDone(message);
     } catch (e) {
       setError((e as Error).message);
@@ -397,12 +488,17 @@ function Relationships({ detail, onDone }: { detail: Detail; onDone: (message: s
                   type="button"
                   className="ghost small"
                   busy={busy}
-                  onClick={() =>
-                    void run(
-                      () => sendJson('POST', `relationships/${r.id}/end`, { endedOn: wibDate() }),
-                      'Relasi diakhiri hari ini.',
-                    )
-                  }
+                  onClick={async () => {
+                    const ok = await confirm(
+                      `Relasi ${detail.unit.sec} dengan ${r.otherSec} diakhiri hari ini dan tidak lagi berlaku mulai tanggal ini. Riwayat relasi tetap tersimpan.`,
+                      { title: 'Akhiri relasi', confirmLabel: 'Akhiri relasi' },
+                    );
+                    if (ok)
+                      void run(
+                        () => sendJson('POST', `relationships/${r.id}/end`, { endedOn: wibDate() }),
+                        'Relasi diakhiri hari ini.',
+                      );
+                  }}
                 >
                   Akhiri hari ini
                 </Button>
@@ -412,8 +508,20 @@ function Relationships({ detail, onDone }: { detail: Detail; onDone: (message: s
         </ul>
       )}
       {dryers.length > 0 && (
+        <div className="cas-admin-actions">
+          <button type="button" className="secondary" onClick={() => setLinking(true)}>
+            Hubungkan air dryer
+          </button>
+        </div>
+      )}
+      <Overlay
+        open={linking}
+        onClose={() => !busy && setLinking(false)}
+        title={`Hubungkan air dryer ke ${detail.unit.sec}`}
+        kind="sheet"
+      >
         <form
-          className="cas-toolbar"
+          className="form-stack"
           onSubmit={(e) => {
             e.preventDefault();
             void run(
@@ -427,7 +535,7 @@ function Relationships({ detail, onDone }: { detail: Detail; onDone: (message: s
           }}
         >
           <label>
-            Hubungkan air dryer
+            Air dryer
             <Select value={dryerId} onChange={(e) => setDryerId(e.target.value)}>
               <option value="">Pilih air dryer</option>
               {dryers.map((d) => (
@@ -441,12 +549,19 @@ function Relationships({ detail, onDone }: { detail: Detail; onDone: (message: s
             Berlaku mulai
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           </label>
-          <Button type="submit" className="secondary" busy={busy} disabled={!dryerId}>
-            Hubungkan
-          </Button>
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="form-actions">
+            <Button type="submit" className="primary" busy={busy} disabled={!dryerId}>
+              Hubungkan
+            </Button>
+          </div>
         </form>
-      )}
-      {error && (
+      </Overlay>
+      {error && !linking && (
         <p className="notice error" role="alert">
           {error}
         </p>

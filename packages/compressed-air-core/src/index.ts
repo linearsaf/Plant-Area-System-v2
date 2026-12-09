@@ -33,7 +33,13 @@ export {
   type AreaDetail,
   type EquipmentDetail,
 } from './dashboard';
-export { trendSeries, type TrendResult, type TrendSeries } from './trends';
+export {
+  pressureMargins,
+  trendSeries,
+  type PressureMargins,
+  type TrendResult,
+  type TrendSeries,
+} from './trends';
 export {
   watchlistView,
   watchDetail,

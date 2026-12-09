@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { casKindLabels, wibDate } from '@plant/contracts';
 import { Button, EmptyState, Input, Overlay, Select, TableSkeleton, Textarea, Toast } from '@plant/ui';
 import { getJson, sendJson } from '../client-api';
+import { formatDay } from '../cas-ui';
 
 type Unit = {
   id: string;
@@ -46,8 +47,7 @@ const toDraft = (u?: Unit): Draft => ({
 });
 
 /** Master aset per area: edit metadata, retire, tambah aset. Semua perubahan diaudit. */
-export function MasterList({ areas }: { areas: { id: string; label: string }[] }) {
-  const [area, setArea] = useState(areas[0]?.id ?? '');
+export function MasterList({ area }: { area: string }) {
   const [items, setItems] = useState<Unit[] | null>(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<Unit | 'new' | null>(null);
@@ -65,20 +65,13 @@ export function MasterList({ areas }: { areas: { id: string; label: string }[] }
     setItems(null);
     void load();
   }, [load]);
+  // Kolom Model hanya tampil bila ada aset area ini yang punya data manufaktur atau model (audit M-02).
+  const hasModel = !!items?.some((u) => u.manufacturer || u.model);
   return (
-    <section className="cas-board">
-      <div className="cas-toolbar">
-        <label>
-          Area
-          <Select value={area} onChange={(e) => setArea(e.target.value)}>
-            {areas.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <button type="button" className="secondary" onClick={() => setEditing('new')}>
+    <section className="panel cas-board">
+      <div className="section-head">
+        <h2>Aset</h2>
+        <button type="button" className="secondary small" onClick={() => setEditing('new')}>
           Tambah aset
         </button>
       </div>
@@ -98,7 +91,7 @@ export function MasterList({ areas }: { areas: { id: string; label: string }[] }
               <tr>
                 <th scope="col">SEC</th>
                 <th scope="col">Jenis</th>
-                <th scope="col">Model</th>
+                {hasModel && <th scope="col">Model</th>}
                 <th scope="col">Berlaku</th>
                 <th scope="col">Status</th>
               </tr>
@@ -116,13 +109,13 @@ export function MasterList({ areas }: { areas: { id: string; label: string }[] }
                     </button>
                   </td>
                   <td data-label="Jenis">{casKindLabels[u.kind]}</td>
-                  <td data-label="Model">{[u.manufacturer, u.model].filter(Boolean).join(' ') || '–'}</td>
-                  <td data-label="Berlaku" className="code-text">
-                    {u.effectiveFrom}
-                  </td>
+                  {hasModel && (
+                    <td data-label="Model">{[u.manufacturer, u.model].filter(Boolean).join(' ') || '–'}</td>
+                  )}
+                  <td data-label="Berlaku">{formatDay(u.effectiveFrom)}</td>
                   <td data-label="Status">
                     {u.retiredOn ? (
-                      <span className="badge neutral">Retired {u.retiredOn}</span>
+                      <span className="badge neutral">Retired {formatDay(u.retiredOn)}</span>
                     ) : (
                       <span className="badge success">Aktif</span>
                     )}

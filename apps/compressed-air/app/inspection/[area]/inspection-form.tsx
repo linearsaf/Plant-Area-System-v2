@@ -4,7 +4,12 @@ import {
   casArea,
   casNumber,
   casStatusLabels,
+  casThresholdParameterIds,
+  casThresholdParameters,
   classifyPressure,
+  exceedsThreshold,
+  meterPlausibility,
+  type CasThresholdParameter,
   condensateLabels,
   condensateValues,
   effectiveStatus,
@@ -21,6 +26,18 @@ import {
 } from '@plant/contracts';
 import { Button, DateTimeField, EmptyState, Input, Overlay, Select, Textarea, Toast } from '@plant/ui';
 import { ApiError, formatWib, fromWibInput, getJson, newKey, sendJson, toWibInput } from '../../client-api';
+import {
+  ReadingValue,
+  condensateText,
+  decimal,
+  fmt,
+  formatDay,
+  pressureText,
+  shortDay,
+  signed,
+} from '../../cas-ui';
+import type { AreaSummary } from '../area-board';
+import { backupKey, clearBackup, pendingBackup, writeBackup, type Backup } from './draft-backup';
 
 type ActiveBreakdown = {
   id: string;
@@ -35,7 +52,11 @@ type RosterUnit = {
   sec: string;
   kind: CasEquipmentKind;
   activeBreakdown: ActiveBreakdown | null;
+  /** Bacaan terverifikasi sebelum tanggal ini; pembanding di bawah field (audit F-02). */
+  previous: (Partial<Record<MeasureField, string | null>> & { date: string; measuredAt: string }) | null;
+  limits: Partial<Record<CasThresholdParameter, string>>;
 };
+type MeasureField = 'elementOutletC' | 'outputC' | 'runningHours' | 'pdpC' | 'inletC' | 'outletC';
 type Context = {
   area: { id: string; label: string; line: 1 | 2 | null };
   date: string;
@@ -65,7 +86,9 @@ type SaveState = { kind: 'idle' | 'saving' | 'saved' | 'error'; at?: string; mes
 const fieldId = (field: string) => 'f-' + field.replace(/[^A-Za-z0-9_-]/g, '-');
 
 /** Form Daily Inspection satu area: PV, konteks RMK, CX/CP dan AY, draft, review dan submit. */
-export function InspectionForm({ areaId, date }: { areaId: string; date: string }) {
+export function InspectionForm({ areaId, date, userId }: { areaId: string; date: string; userId: string }) {
+  const backup = backupKey(userId, areaId, date);
+  const [restore, setRestore] = useState<Backup | null>(null);
   const area = casArea(areaId)!;
   const [ctx, setCtx] = useState<Context | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -76,11 +99,15 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
   const [save, setSave] = useState<SaveState>({ kind: 'idle' });
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
+  // Catatan per unit dilipat sampai diminta (audit F-04); yang sudah berisi selalu tampil.
+  const [notes, setNotes] = useState<Set<string>>(new Set());
   const [review, setReview] = useState(false);
   const [reason, setReason] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [toast, setToast] = useState('');
+  // Setelah kirim: area berikutnya yang belum diisi pada tanggal ini (audit F-06); null = semua terkirim.
+  const [next, setNext] = useState<{ id: string; label: string } | null | undefined>(undefined);
   const submitKey = useRef<{ payload: string; key: string } | null>(null);
   const saving = useRef(false);
 
@@ -91,17 +118,33 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       setCtx(next);
       setValues(next.session?.values ?? emptyCasValues());
       setVersion(next.session?.status === 'draft' ? next.session.version : (next.session?.version ?? null));
-      setMode(next.permissions.edit && next.session?.status !== 'submitted' ? 'edit' : 'view');
+      const editing = next.permissions.edit && next.session?.status !== 'submitted';
+      setMode(editing ? 'edit' : 'view');
+      if (next.session?.status === 'submitted') clearBackup(localStorage, backup);
+      // Isian yang belum sampai server dari kunjungan sebelumnya ditawarkan, tidak dipakai diam-diam (D-03).
+      setRestore(
+        editing
+          ? pendingBackup(localStorage, backup, {
+              values: next.session?.values ?? null,
+              updatedAt: next.session?.status === 'draft' ? next.session.updatedAt : null,
+            })
+          : null,
+      );
       setDirty(false);
       setTouched(new Set());
       setShowAll(false);
+      setNotes(new Set());
       setSave(
         next.session?.status === 'draft' ? { kind: 'saved', at: next.session.updatedAt } : { kind: 'idle' },
       );
     } catch (e) {
       setLoadError((e as Error).message);
     }
-  }, [areaId, date]);
+  }, [areaId, date, backup]);
+  // Setiap perubahan disalin ke perangkat sebelum autosave; dihapus begitu server menyimpan.
+  useEffect(() => {
+    if (mode === 'edit' && dirty) writeBackup(localStorage, backup, values);
+  }, [values, dirty, mode, backup]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -153,9 +196,16 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
           setToast('Draft yang sudah tersimpan dimuat.');
         }
         setDirty(false);
+        clearBackup(localStorage, backup);
         setSave({ kind: 'saved', at: r.session.updatedAt });
       } catch (e) {
-        setSave({ kind: 'error', message: (e as Error).message });
+        setSave({
+          kind: 'error',
+          message:
+            e instanceof ApiError && e.code === 'NETWORK'
+              ? 'Belum tersimpan ke server; salinan aman di perangkat ini.'
+              : (e as Error).message,
+        });
         if (e instanceof ApiError && e.status === 409) setDirty(false);
       } finally {
         saving.current = false;
@@ -167,6 +217,8 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
   const update = (fn: (v: CasValues) => CasValues) => {
     setValues((v) => fn(v));
     setDirty(true);
+    // Mulai mengisi berarti memilih isian baru; tawaran pulihkan ditutup agar tidak menimpanya.
+    setRestore(null);
   };
   const setEntry = (id: string, patch: Partial<CasEntry>) =>
     update((v) => ({ ...v, entries: { ...v.entries, [id]: { ...(v.entries[id] ?? {}), ...patch } } }));
@@ -196,20 +248,22 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
   const minimum = casNumber(ctx.minimumBar);
   const pastDate = ctx.date < ctx.today;
 
-  const openReview = () => {
+  /** Gulir dan fokus ke isian pertama yang belum lengkap; true bila ada. */
+  const jumpToIncomplete = () => {
     setShowAll(true);
+    if (!check.issues.length) return false;
+    const first = document.getElementById(fieldId(check.issues[0].field));
+    first?.scrollIntoView({
+      block: 'center',
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+    first?.focus({ preventScroll: true });
+    return true;
+  };
+  const openReview = () => {
     setSendError('');
     if (mode === 'correct') setReason('');
-    if (check.issues.length) {
-      const first = document.getElementById(fieldId(check.issues[0].field));
-      first?.scrollIntoView({
-        block: 'center',
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-      });
-      first?.focus({ preventScroll: true });
-      return;
-    }
-    setReview(true);
+    if (!jumpToIncomplete()) setReview(true);
   };
   const send = async () => {
     setSending(true);
@@ -227,6 +281,16 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
         if (submitKey.current?.payload !== payload) submitKey.current = { payload, key: newKey() };
         await sendJson('POST', `inspections/${areaId}/${date}/submit`, body, submitKey.current.key);
         setToast('Inspeksi terkirim.');
+        clearBackup(localStorage, backup);
+        void getJson<{ areas: AreaSummary[] }>('areas?date=' + date)
+          .then(({ areas }) => {
+            const i = areas.findIndex((a) => a.id === areaId);
+            const open = [...areas.slice(i + 1), ...areas.slice(0, i)].find(
+              (a) => a.id !== areaId && a.session?.status !== 'submitted',
+            );
+            setNext(open ? { id: open.id, label: open.label } : null);
+          })
+          .catch(() => setNext(undefined));
       }
       submitKey.current = null;
       setReview(false);
@@ -238,6 +302,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
     }
   };
   const discard = async () => {
+    clearBackup(localStorage, backup);
     if (version === null) return load();
     try {
       await sendJson('POST', `inspections/${areaId}/${date}/discard`, { expectedVersion: version });
@@ -254,7 +319,8 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
     unit: string,
     value: string | null | undefined,
     onChange: (v: string) => void,
-    hint?: string,
+    hint?: React.ReactNode,
+    alert?: string | null,
   ) => {
     const error = errorFor(field);
     return (
@@ -274,6 +340,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
           onBlur={() => touch(field)}
         />
         {hint && <small className="fine">{hint}</small>}
+        {alert && <small className="warning-text cas-field-alert">{alert}</small>}
         {error && (
           <small className="error-text" id={fieldId(field) + '-err'}>
             {error}
@@ -311,43 +378,45 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       </label>
     );
   };
+  /** Pilihan satu ketukan (audit F-01): radio bergaya chip, bukan dropdown yang membuka bottom sheet. */
   const choice = (
     field: string,
     label: string,
     value: string | null | undefined,
     options: readonly { value: string; label: string }[],
     onChange: (v: string) => void,
-    placeholder: string,
   ) => {
     const error = errorFor(field);
     return (
-      <label className="cas-field">
-        <span>{label}</span>
-        <Select
-          id={fieldId(field)}
-          searchable={false}
-          value={value ?? ''}
-          disabled={readOnly}
-          aria-invalid={!!error}
-          aria-describedby={error ? fieldId(field) + '-err' : undefined}
-          onChange={(e) => {
-            onChange(e.target.value);
-            touch(field);
-          }}
-        >
-          <option value="">{placeholder}</option>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </Select>
+      <fieldset
+        className="cas-field cas-choice cas-segmented"
+        id={fieldId(field)}
+        tabIndex={-1}
+        aria-describedby={error ? fieldId(field) + '-err' : undefined}
+      >
+        <legend>{label}</legend>
+        {options.map((o) => (
+          <label key={o.value}>
+            <input
+              type="radio"
+              name={fieldId(field)}
+              value={o.value}
+              checked={value === o.value}
+              disabled={readOnly}
+              onChange={() => {
+                onChange(o.value);
+                touch(field);
+              }}
+            />
+            {o.label}
+          </label>
+        ))}
         {error && (
           <small className="error-text" id={fieldId(field) + '-err'}>
             {error}
           </small>
         )}
-      </label>
+      </fieldset>
     );
   };
   const when = (
@@ -388,23 +457,65 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       .filter((s) => !(active && s === 'breakdown') && !(mode === 'correct' && s === 'breakdown'))
       .map((s) => ({ value: s, label: casStatusLabels[s] }));
     const incomplete = [...issues.keys()].some((k) => k.startsWith(`entries.${u.id}.`));
+    // Pembanding dan penanda per field: bacaan sebelumnya, batas yang berlaku, peringatan lunak (audit F-02).
+    const prev = u.previous;
+    const limitOf = (field: MeasureField) => {
+      const p = casThresholdParameterIds.find(
+        (x) => casThresholdParameters[x].field === field && casThresholdParameters[x].kind === u.kind,
+      );
+      return p && u.limits[p] !== undefined ? { p, limit: Number(u.limits[p]) } : null;
+    };
+    const measure = (field: MeasureField, label: string, unitText: string) => {
+      const raw = entry[field];
+      const value = casNumber(raw ?? null);
+      const lim = limitOf(field);
+      const before = prev?.[field];
+      const hint =
+        before || lim ? (
+          <>
+            {before
+              ? `Sebelumnya ${field === 'runningHours' ? fmt(before, 1) : decimal(before)} ${unitText} (${shortDay(prev!.date)})`
+              : ''}
+            {before && lim ? ' · ' : ''}
+            {lim ? `batas ${decimal(lim.limit)} ${unitText}` : ''}
+          </>
+        ) : undefined;
+      let alert: string | null = null;
+      if (value !== null && lim && exceedsThreshold(lim.p, value, lim.limit))
+        alert = `Di atas batas ${decimal(lim.limit)} ${unitText}; tetap bisa dikirim dan menjadi temuan.`;
+      if (field === 'runningHours' && value !== null && before) {
+        const check = meterPlausibility(
+          { value: Number(before), at: prev!.measuredAt },
+          { value, at: values.measuredAt ?? new Date() },
+        );
+        if (check?.kind === 'lower')
+          alert = `Lebih kecil dari bacaan sebelumnya ${fmt(before, 1)} j. Periksa angka, atau catat meter event bila hour meter diganti.`;
+        if (check?.kind === 'faster')
+          alert = `Naik ${fmt(check.increment, 1)} j dalam ${fmt(check.hours, 0)} jam sejak bacaan sebelumnya. Periksa angka.`;
+      }
+      return num(
+        f(field),
+        field === 'runningHours' ? 'Running hours kumulatif' : label,
+        unitText,
+        raw,
+        (v) => setEntry(u.id, { [field]: v }),
+        hint,
+        alert,
+      );
+    };
     const measures =
       status && status !== 'breakdown' ? (
         u.kind === 'compressor' ? (
           <>
-            {num(f('elementOutletC'), 'Element Outlet', '°C', entry.elementOutletC, (v) =>
-              setEntry(u.id, { elementOutletC: v }),
-            )}
-            {num(f('outputC'), 'Output CX', '°C', entry.outputC, (v) => setEntry(u.id, { outputC: v }))}
-            {num(f('runningHours'), 'Running hours kumulatif', 'h', entry.runningHours, (v) =>
-              setEntry(u.id, { runningHours: v }),
-            )}
+            {measure('elementOutletC', 'Element Outlet', '°C')}
+            {measure('outputC', 'Output CX', '°C')}
+            {measure('runningHours', 'Running hours kumulatif', 'j')}
           </>
         ) : (
           <>
-            {num(f('pdpC'), 'PDP', '°C', entry.pdpC, (v) => setEntry(u.id, { pdpC: v }))}
-            {num(f('inletC'), 'Inlet', '°C', entry.inletC, (v) => setEntry(u.id, { inletC: v }))}
-            {num(f('outletC'), 'Outlet', '°C', entry.outletC, (v) => setEntry(u.id, { outletC: v }))}
+            {measure('pdpC', 'PDP', '°C')}
+            {measure('inletC', 'Inlet', '°C')}
+            {measure('outletC', 'Outlet', '°C')}
           </>
         )
       ) : null;
@@ -414,7 +525,6 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       entry.condensate,
       condensateValues.map((c) => ({ value: c, label: condensateLabels[c] })),
       (v) => setEntry(u.id, { condensate: v || null }),
-      'Pilih condensate',
     );
     return (
       <fieldset key={u.id} className="cas-unit" data-incomplete={showAll && incomplete ? '' : undefined}>
@@ -492,7 +602,6 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
               entry.status,
               statusOptions,
               (v) => setEntry(u.id, { status: v || null }),
-              'Pilih status',
             )}
             {measures}
             {status && condensate}
@@ -520,13 +629,168 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
         )}
         {status === 'breakdown' && !active && !recordedBreakdown && u.kind === 'compressor' && (
           <div className="cas-grid">
-            {num(f('runningHours'), 'Running hours awal (opsional)', 'h', entry.runningHours, (v) =>
+            {num(f('runningHours'), 'Running hours awal (opsional)', 'j', entry.runningHours, (v) =>
               setEntry(u.id, { runningHours: v }),
             )}
           </div>
         )}
-        {text(f('remarks'), 'Catatan (opsional)', entry.remarks, (v) => setEntry(u.id, { remarks: v }))}
+        {entry.remarks || notes.has(u.id) ? (
+          text(f('remarks'), 'Catatan (opsional)', entry.remarks, (v) => setEntry(u.id, { remarks: v }))
+        ) : !readOnly ? (
+          <button
+            type="button"
+            className="ghost small cas-add-note"
+            onClick={() => {
+              setNotes((n) => new Set(n).add(u.id));
+              requestAnimationFrame(() => document.getElementById(fieldId(f('remarks')))?.focus());
+            }}
+          >
+            Tambah catatan
+          </button>
+        ) : null}
       </fieldset>
+    );
+  };
+
+  /** Inspeksi terkirim sebagai tabel baca-saja, bukan form nonaktif (audit F-03). */
+  const summary = () => {
+    const status = (u: RosterUnit) => {
+      const entry = values.entries[u.id] ?? {};
+      const s = effectiveStatus(
+        roster.find((r) => r.id === u.id)!,
+        entry,
+      );
+      const reason = u.activeBreakdown?.reason ?? entry.breakdown?.reason;
+      return (
+        <>
+          {s ? casStatusLabels[s as keyof typeof casStatusLabels] : '–'}
+          {s === 'breakdown' && reason ? <small className="muted"> · {reason}</small> : null}
+        </>
+      );
+    };
+    /** Field yang melewati batas unit itu, dalam bentuk yang dipakai ReadingValue. */
+    const overFor = (u: RosterUnit, e: CasEntry) =>
+      casThresholdParameterIds.flatMap((p) => {
+        const field = casThresholdParameters[p].field as MeasureField;
+        const raw = casNumber((e as Record<string, string | null | undefined>)[field] ?? null);
+        const lim = u.limits[p];
+        return casThresholdParameters[p].kind === u.kind &&
+          raw !== null &&
+          lim !== undefined &&
+          exceedsThreshold(p, raw, Number(lim))
+          ? [{ field, limit: Number(lim) }]
+          : [];
+      });
+    const table = (title: string, units: RosterUnit[], cols: [string, MeasureField][]) =>
+      units.length > 0 && (
+        <section className="panel" aria-labelledby={`sum-${title}`}>
+          <div className="section-title">
+            <h2 id={`sum-${title}`}>{title}</h2>
+            <small>{units.length} unit</small>
+          </div>
+          <div
+            className="scroll-table"
+            tabIndex={0}
+            role="region"
+            aria-label={`Bacaan ${title.toLowerCase()}`}
+          >
+            <table className="audit-table cas-table cas-stack">
+              <thead>
+                <tr>
+                  <th scope="col">Aset</th>
+                  <th scope="col">Status</th>
+                  {cols.map(([h]) => (
+                    <th scope="col" key={h}>
+                      {h}
+                    </th>
+                  ))}
+                  <th scope="col">Condensate</th>
+                  <th scope="col">Catatan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {units.map((u) => {
+                  const e = values.entries[u.id] ?? {};
+                  return (
+                    <tr key={u.id}>
+                      <td data-label="Aset">
+                        <a
+                          className="code-text cas-row-open"
+                          href={`/compressed-air/equipment/${u.id}?date=${date}`}
+                        >
+                          {u.sec}
+                        </a>
+                      </td>
+                      <td data-label="Status">{status(u)}</td>
+                      {cols.map(([h, field]) => (
+                        <td data-label={h} key={h} className="code-text">
+                          <ReadingValue
+                            value={e[field]}
+                            unit=""
+                            field={field}
+                            over={overFor(u, e)}
+                            whole={field === 'runningHours'}
+                          />
+                        </td>
+                      ))}
+                      <td data-label="Condensate">{condensateText(e.condensate)}</td>
+                      <td data-label="Catatan">{e.remarks || '–'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      );
+    const v = (x: string | null | undefined) => (x ? decimal(x) : '–');
+    return (
+      <>
+        <section className="panel" aria-labelledby="sum-pv">
+          <div className="section-title">
+            <h2 id="sum-pv">Pressure vessel</h2>
+            <span className="code-text">{vessel?.sec}</span>
+          </div>
+          <p className="cas-sum-pv">
+            <strong className="code-text">{v(values.pressureBar)} bar</strong>{' '}
+            {pressure !== null && minimum !== null && (
+              <>
+                <span
+                  className={`badge ${classifyPressure(pressure, minimum) === 'low' ? 'orange' : 'success'}`}
+                >
+                  {pressureText(classifyPressure(pressure, minimum) === 'low')}
+                </span>{' '}
+                <small className="muted">
+                  min {decimal(ctx.minimumBar)} bar · margin {signed(pressureMargin(pressure, minimum))} bar
+                </small>
+              </>
+            )}
+          </p>
+          {ctx.area.line && (
+            <p className="fine">
+              Raw Mill {ctx.area.line}:{' '}
+              {values.line?.rawMill === 'run' ? 'Run' : values.line?.rawMill === 'stop' ? 'Stop' : '–'} ·
+              Cooling Tower {ctx.area.line}:{' '}
+              {values.line?.coolingTower === 'run'
+                ? 'Run'
+                : values.line?.coolingTower === 'stop'
+                  ? 'Stop'
+                  : '–'}{' '}
+              · Flow {values.line?.flow ? `${fmt(values.line.flow, 1)} Nm³/h` : '–'}
+            </p>
+          )}
+        </section>
+        {table('Kompresor', compressors, [
+          ['Element Outlet (°C)', 'elementOutletC'],
+          ['Output CX (°C)', 'outputC'],
+          ['Running hours (j)', 'runningHours'],
+        ])}
+        {table('Air dryer', dryers, [
+          ['PDP (°C)', 'pdpC'],
+          ['Inlet (°C)', 'inletC'],
+          ['Outlet (°C)', 'outletC'],
+        ])}
+      </>
     );
   };
 
@@ -543,9 +807,40 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
 
   return (
     <div className="cas-form">
+      {restore && mode === 'edit' && (
+        <section className="panel cas-restore" role="status">
+          <p>
+            <strong>Ada isian yang belum tersimpan ke server</strong>, disimpan di perangkat ini{' '}
+            {formatWib(new Date(restore.savedAt).toISOString())}.
+          </p>
+          <div className="cas-head-actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setValues(restore.values);
+                setDirty(true);
+                setRestore(null);
+              }}
+            >
+              Pulihkan isian
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                clearBackup(localStorage, backup);
+                setRestore(null);
+              }}
+            >
+              Buang salinan
+            </button>
+          </div>
+        </section>
+      )}
       <section className="panel cas-session" aria-label="Status sesi">
         <p>
-          Tanggal <strong className="code-text">{ctx.date}</strong>{' '}
+          <strong>{formatDay(ctx.date)}</strong>{' '}
           {ctx.session?.status === 'submitted' ? (
             <>
               · <span className="badge success">Terkirim</span> {formatWib(ctx.session.submittedAt)} oleh{' '}
@@ -589,7 +884,29 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
         )}
       </section>
 
-      {mode === 'view' && ctx.session?.status !== 'submitted' && !ctx.permissions.edit ? (
+      {next !== undefined && mode === 'view' && (
+        <section className="panel cas-next" role="status">
+          <p>
+            <strong>Inspeksi {ctx.area.label} terkirim.</strong>{' '}
+            {next
+              ? `Area berikutnya yang belum diisi: ${next.label}.`
+              : 'Semua area sudah terkirim untuk tanggal ini.'}
+          </p>
+          <a
+            className="secondary"
+            href={
+              next
+                ? `/compressed-air/inspection/${next.id}?date=${date}`
+                : `/compressed-air/inspection?date=${date}`
+            }
+          >
+            {next ? `Isi ${next.label}` : 'Kembali ke daftar'}
+          </a>
+        </section>
+      )}
+      {mode === 'view' && ctx.session?.status === 'submitted' ? (
+        summary()
+      ) : mode === 'view' && !ctx.permissions.edit ? (
         <EmptyState
           title="Belum ada inspeksi"
           description="Belum ada inspeksi terkirim untuk area dan tanggal ini."
@@ -611,7 +928,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
                 update((x) => ({ ...x, measuredAt: v })),
               )}
               <p className="fine">
-                Wajib untuk inspeksi tanggal lampau; harus berada pada tanggal {ctx.date}.
+                Wajib untuk inspeksi tanggal lampau; harus berada pada tanggal {formatDay(ctx.date)}.
               </p>
             </section>
           )}
@@ -627,7 +944,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
                 'bar',
                 values.pressureBar,
                 (v) => update((x) => ({ ...x, pressureBar: v })),
-                `Minimum ${ctx.minimumBar ?? '–'} bar. Bacaan rendah tetap diterima dan ditandai LOW.`,
+                `Minimum ${decimal(ctx.minimumBar)} bar. Bacaan di bawah minimum tetap diterima dan ditandai.`,
               )}
               <div className="cas-field cas-pv-facts">
                 {pressure !== null && minimum !== null && (
@@ -635,21 +952,18 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
                     <span
                       className={`badge ${classifyPressure(pressure, minimum) === 'low' ? 'orange' : 'success'}`}
                     >
-                      {classifyPressure(pressure, minimum) === 'low' ? 'LOW' : 'AT/ABOVE MIN'}
+                      {pressureText(classifyPressure(pressure, minimum) === 'low')}
                     </span>{' '}
-                    margin {pressureMargin(pressure, minimum) > 0 ? '+' : ''}
-                    {pressureMargin(pressure, minimum)} bar
+                    margin {signed(pressureMargin(pressure, minimum))} bar
                   </p>
                 )}
                 <p className="fine">
                   Bacaan terverifikasi sebelumnya:{' '}
                   {ctx.previousPressure?.value
-                    ? `${ctx.previousPressure.value} bar (${ctx.previousPressure.date})`
+                    ? `${decimal(ctx.previousPressure.value)} bar (${formatDay(ctx.previousPressure.date)})`
                     : 'belum ada'}
                 </p>
-                <p className="fine">
-                  {ctx.reference.label}: {ctx.reference.bar} bar
-                </p>
+                <p className="fine">Tekanan rancangan {decimal(ctx.reference.bar)} bar (bukan bacaan).</p>
               </div>
             </div>
           </section>
@@ -736,6 +1050,11 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
                   </small>
                 )}
               </p>
+              {check.issues.length > 0 && (
+                <button type="button" className="secondary" onClick={jumpToIncomplete}>
+                  Ke yang belum lengkap
+                </button>
+              )}
               {mode === 'edit' && version !== null && (
                 <button type="button" className="ghost" onClick={() => void discard()}>
                   Buang draft
@@ -757,11 +1076,11 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       >
         <div className="form-stack">
           <p>
-            {ctx.area.label} · {ctx.date} · PV {values.pressureBar} bar
+            {ctx.area.label} · {formatDay(ctx.date)} · PV {decimal(values.pressureBar)} bar
             {pressure !== null && minimum !== null && classifyPressure(pressure, minimum) === 'low' && (
               <>
                 {' '}
-                <span className="badge orange">LOW</span>
+                <span className="badge orange">{pressureText(true)}</span>
               </>
             )}
           </p>

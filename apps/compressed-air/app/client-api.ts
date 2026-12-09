@@ -10,6 +10,15 @@ export class ApiError extends Error {
     super(message);
   }
 }
+/** fetch dengan pesan Indonesia saat jaringan putus (bukan "Failed to fetch"); pembatalan diteruskan. */
+async function call(path: string, init?: RequestInit) {
+  try {
+    return await fetch('/compressed-air/api/' + path, init);
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e;
+    throw new ApiError('Tidak terhubung ke server. Periksa jaringan lalu coba lagi.', 0, 'NETWORK');
+  }
+}
 async function parse<T>(response: Response): Promise<T> {
   let body: unknown = null;
   try {
@@ -27,7 +36,7 @@ async function parse<T>(response: Response): Promise<T> {
   return body as T;
 }
 export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return parse<T>(await fetch('/compressed-air/api/' + path, { cache: 'no-store', signal }));
+  return parse<T>(await call(path, { cache: 'no-store', signal }));
 }
 /**
  * Mutasi JSON. POST yang membuat data/memindahkan status membawa `Idempotency-Key`; berikan key yang
@@ -40,7 +49,7 @@ export async function sendJson<T>(
   idempotencyKey?: string,
 ): Promise<T> {
   return parse<T>(
-    await fetch('/compressed-air/api/' + path, {
+    await call(path, {
       method,
       headers: {
         'Content-Type': 'application/json',
@@ -52,7 +61,7 @@ export async function sendJson<T>(
 }
 /** Mengunduh file dari API; galat (mis. 413 terlalu banyak baris) dilempar sebagai ApiError. */
 export async function download(path: string) {
-  const response = await fetch('/compressed-air/api/' + path, { cache: 'no-store' });
+  const response = await call(path, { cache: 'no-store' });
   if (!response.ok) await parse(response);
   const name =
     /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? 'export.xlsx';

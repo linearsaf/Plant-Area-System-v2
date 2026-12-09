@@ -23,6 +23,7 @@ import {
   type CasValues,
   type Identity,
 } from '@plant/contracts';
+import { latestReadings, limitsResolver } from './observations';
 import { breakdowns, breakdownUpdates, equipment, readings, revisions, sessions, thresholds } from './schema';
 import {
   dateParam,
@@ -305,6 +306,15 @@ export async function inspectionContext(actor: Identity, areaId: string, dateInp
     .from(sessions)
     .where(and(eq(sessions.areaId, areaId), eq(sessions.businessDate, date)));
   const minimum = (await pvMinimums(db(), [areaId], at)).get(areaId) ?? null;
+  const measured = units.filter((u) => u.kind !== 'vessel');
+  const [prior, resolve] = await Promise.all([
+    latestReadings(
+      measured.map((u) => u.id),
+      { before: date },
+      1,
+    ),
+    limitsResolver(measured),
+  ]);
   const vessel = units.find((u) => u.kind === 'vessel');
   const [previous] = vessel
     ? await db()
@@ -346,10 +356,26 @@ export async function inspectionContext(actor: Identity, areaId: string, dateInp
     roster: units.map((u) => {
       const e = events.find((v) => v.equipmentId === u.id);
       const latest = e ? updates.find((x) => x.breakdownId === e.id) : undefined;
+      const last = prior.get(u.id)?.[0];
       return {
         id: u.id,
         sec: u.displaySec,
         kind: u.kind as CasEquipmentKind,
+        /** Bacaan terverifikasi sebelum tanggal ini dan threshold yang berlaku, untuk pembanding di form (F-02). */
+        previous: last
+          ? {
+              date: last.businessDate,
+              measuredAt: last.measuredAt.toISOString(),
+              status: last.status,
+              elementOutletC: last.elementOutletC,
+              outputC: last.outputC,
+              runningHours: last.runningHours,
+              pdpC: last.pdpC,
+              inletC: last.inletC,
+              outletC: last.outletC,
+            }
+          : null,
+        limits: u.kind === 'vessel' ? {} : resolve(u, date),
         activeBreakdown: e
           ? {
               id: e.id,

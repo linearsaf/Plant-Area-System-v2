@@ -1,9 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { IMAGE_MAX_PER_ITEM } from '@plant/contracts';
-import { Button } from '@plant/ui';
+import { Button, FileDrop } from '@plant/ui';
 import { compressImage } from './compress-image';
-import { FileDrop } from './file-drop';
 
 type Item = { fileId: string; name: string };
 const MAX = IMAGE_MAX_PER_ITEM;

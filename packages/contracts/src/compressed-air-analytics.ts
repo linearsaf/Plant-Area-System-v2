@@ -94,6 +94,22 @@ function interval(fromAt: number, toAt: number, from: number, to: number): Meter
     flagged,
   };
 }
+/**
+ * Peringatan lunak saat mengisi hour meter kumulatif (audit F-02): lebih kecil dari bacaan sebelumnya,
+ * atau naik lebih dari jam yang berlalu (+1 jam toleransi resolusi meter). Tidak memblokir kirim;
+ * reset atau ganti meter dicatat lewat meter event.
+ */
+export function meterPlausibility(
+  previous: { value: number; at: string | Date } | null,
+  current: { value: number | null; at: string | Date },
+): { kind: 'lower' | 'faster'; increment: number; hours: number } | null {
+  if (!previous || current.value === null) return null;
+  const increment = current.value - previous.value;
+  const hours = (new Date(current.at).getTime() - new Date(previous.at).getTime()) / 3_600_000;
+  if (increment < 0) return { kind: 'lower', increment, hours };
+  if (hours >= 0 && increment > hours + 1) return { kind: 'faster', increment, hours };
+  return null;
+}
 /** Interval antar-bacaan meter valid. Meter event di antara dua bacaan memecah interval di titik event. */
 export function meterIntervals(readings: readonly MeterReading[], events: readonly MeterEvent[] = []) {
   const points = [...readings].sort((a, b) => ms(a.at) - ms(b.at)),
@@ -286,6 +302,48 @@ export function casFindings(
       measuredAt: reading.measuredAt,
     });
   return result;
+}
+
+export type CasHeadroom = {
+  equipmentId: string;
+  sec: string;
+  areaId: string;
+  parameter: CasThresholdParameter;
+  value: number;
+  limit: number;
+  unit: string;
+  /** Jarak ke batas dalam satuan parameter: positif = masih di dalam batas, negatif = melewati batas. */
+  margin: number;
+};
+/**
+ * Jarak bacaan tanggal terpilih ke setiap threshold yang berlaku (dashboard "Jarak ke batas").
+ * Dihitung dalam seperseribu seperti `exceedsThreshold`, jadi margin < 0 tepat bila temuan muncul.
+ */
+export function casHeadroom(
+  unit: { id: string; sec: string; kind: CasEquipmentKind; areaId: string },
+  reading: CasFindingReading | null,
+  limits: Partial<Record<CasThresholdParameter, string>>,
+): CasHeadroom[] {
+  if (!reading) return [];
+  return casThresholdParameterIds.flatMap((parameter) => {
+    const p = casThresholdParameters[parameter];
+    const value = casNumber(reading[p.field] ?? null),
+      limit = casNumber(limits[parameter] ?? null);
+    if (p.kind !== unit.kind || value === null || limit === null) return [];
+    const [over, under] = p.direction === 'min' ? [value, limit] : [limit, value];
+    return [
+      {
+        equipmentId: unit.id,
+        sec: unit.sec,
+        areaId: unit.areaId,
+        parameter,
+        value,
+        limit,
+        unit: p.unit,
+        margin: (thousandths(over) - thousandths(under)) / 1000,
+      },
+    ];
+  });
 }
 
 // ---------- Skema input fase 4 ----------

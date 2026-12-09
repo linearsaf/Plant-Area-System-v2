@@ -2,7 +2,16 @@
 // Impor data Google Sheets lama (CAS-MI-001/002): unggah CSV, tinjau preview dan karantina, commit atau rollback.
 import { useState, type FormEvent } from 'react';
 import { casArea } from '@plant/contracts';
-import { Button, EmptyState, Overlay, TableSkeleton, Textarea, Toast, useConfirmation } from '@plant/ui';
+import {
+  Button,
+  EmptyState,
+  FileDrop,
+  Overlay,
+  TableSkeleton,
+  Textarea,
+  Toast,
+  useConfirmation,
+} from '@plant/ui';
 import { formatWib, sendJson } from '../client-api';
 import { ErrorNotice, formatDay, useApi } from '../cas-ui';
 
@@ -208,19 +217,23 @@ function UploadPanel({ onStaged }: { onStaged: (id: string) => void }) {
         export = satu kompresor pada satu tanggal. Data dryer masuk lewat relasi kompresor → dryer di Master
         aset; data live tidak pernah ditimpa.
       </p>
-      <form className="cas-toolbar cas-import-form" onSubmit={submit}>
-        <label>
-          File CSV
-          <input
-            type="file"
-            accept=".csv,text/csv"
-            required
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-        </label>
-        <Button type="submit" className="primary" busy={busy} disabled={!file}>
-          Unggah dan preview
-        </Button>
+      <form className="form-stack" onSubmit={submit}>
+        <FileDrop
+          label="Pilih atau tarik file CSV"
+          hint={
+            file
+              ? `${file.name} · ${Math.ceil(file.size / 1024).toLocaleString('id-ID')} KB`
+              : 'Belum ada file dipilih · maksimal 5 MB'
+          }
+          accept=".csv,text/csv"
+          disabled={busy}
+          onFiles={(files) => setFile(files?.[0] ?? null)}
+        />
+        <div className="form-actions">
+          <Button type="submit" className="primary" busy={busy} disabled={!file}>
+            Unggah dan preview
+          </Button>
+        </div>
       </form>
       {error && (
         <p className="notice error" role="alert">

@@ -5,14 +5,17 @@ import {
   canCas,
   casArea,
   casAreaScope,
+  casAuditGroups,
   formatPercent,
+  wibDayRange,
   wibDate,
   wibWeekStarts,
+  type CasAuditGroup,
   type Identity,
   type PortalSummary,
 } from '@plant/contracts';
 import { audit, breakdowns, equipment, sessions } from './schema';
-import { db, decodeCursor, encodeCursor, likeEscape, requireCas } from './support';
+import { dateParam, db, decodeCursor, encodeCursor, likeEscape, requireArea, requireCas } from './support';
 import { plantAvailabilityToday } from './dashboard';
 import { areasOverview } from './inspection';
 
@@ -169,16 +172,36 @@ export async function compressedAirDiscovery(actor: Identity, q: string) {
 }
 
 /** Audit append-only untuk Admin, terbaru dulu (CAS-AU-001). */
-export async function compressedAirAudit(actor: Identity, cursorValue: string | null) {
+/** Filter Audit (AU-01): area, kelompok aksi dan rentang tanggal WIB; semuanya opsional. */
+export type AuditFilters = {
+  areaId?: string | null;
+  group?: string | null;
+  from?: string | null;
+  to?: string | null;
+};
+export async function compressedAirAudit(
+  actor: Identity,
+  cursorValue: string | null,
+  filters: AuditFilters = {},
+) {
   requireCas(actor, 'audit');
   const cursor = decodeCursor(cursorValue);
   const scope = casAreaScope(actor);
+  if (filters.areaId) requireArea(actor, filters.areaId);
+  const group = filters.group ? casAuditGroups[filters.group as CasAuditGroup] : null;
+  if (filters.group && !group) throw new AppError(400, 'Kelompok audit tidak dikenal.');
+  const from = filters.from ? wibDayRange(dateParam(filters.from, 'Tanggal awal')).start : null;
+  const to = filters.to ? wibDayRange(dateParam(filters.to, 'Tanggal akhir')).end : null;
   const rows = await db()
     .select()
     .from(audit)
     .where(
       and(
         or(isNull(audit.areaId), inArray(audit.areaId, scope)),
+        filters.areaId ? eq(audit.areaId, filters.areaId) : undefined,
+        group ? or(...group.prefixes.map((p) => like(audit.action, `${likeEscape(p)}%`))) : undefined,
+        from ? gte(audit.createdAt, from) : undefined,
+        to ? lt(audit.createdAt, to) : undefined,
         cursor
           ? or(lt(audit.createdAt, cursor.at), and(eq(audit.createdAt, cursor.at), lt(audit.id, cursor.id)))
           : undefined,

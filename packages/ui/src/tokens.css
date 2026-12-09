@@ -291,6 +291,9 @@
     --type-caption: 0.75rem;
     --type-footnote: 0.8125rem;
     --type-body: 0.875rem;
+    /* Isian teks di perangkat sentuh: di bawah 16 px Safari iOS memperbesar halaman saat field difokus.
+       Pengecualian skala tipe yang disetujui (keputusan D-01, docs/design/CAS-PAGES-UX-AUDIT.md). */
+    --type-input-touch: 1rem;
     --type-headline: 1rem;
     --type-title: 1.25rem;
     --type-large: 1.75rem;

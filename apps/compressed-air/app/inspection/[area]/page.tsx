@@ -31,7 +31,7 @@ export default async function Page({
           area.dryers.length ? `${area.dryers.length} air dryer` : 'tanpa air dryer'
         }`}
       />
-      <InspectionForm areaId={area.id} date={day} />
+      <InspectionForm areaId={area.id} date={day} userId={identity.id} />
     </Shell>
   );
 }

@@ -1,54 +1,30 @@
 'use client';
 // Watchlist (PRD §11): breakdown aktif, temuan terhitung (read-only) dan item manual yang dipantau.
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  casKindLabels,
-  casWatchParameterIds,
-  casWatchParameters,
-  wibDate,
-  type CasEquipmentKind,
-  type CasWatchParameter,
-} from '@plant/contracts';
-import {
-  Button,
-  DateTimeField,
-  EmptyState,
-  Input,
-  Overlay,
-  Select,
-  TableSkeleton,
-  Textarea,
-  Toast,
-} from '@plant/ui';
+import { useEffect, useState } from 'react';
+import { casWatchParameters, wibDate, type CasWatchParameter } from '@plant/contracts';
+import { Button, EmptyState, Input, Overlay, Select, TableSkeleton, Textarea, Toast } from '@plant/ui';
 import type { WatchDetail, WatchlistView as View } from '@plant/compressed-air-core';
-import { formatWib, fromWibInput, getJson, newKey, sendJson } from '../client-api';
-import { ErrorNotice, fmt, formatDay, useApi, useUrlState } from '../cas-ui';
+import { formatWib, getJson, sendJson } from '../client-api';
+import { ErrorNotice, FilterBar, fmt, formatDay, useApi, useUrlState } from '../cas-ui';
+import { CreateSheet, useKey, type Prefill } from '../watch-sheet';
 
 type Finding = View['findings'][number];
-type Prefill = {
-  equipmentId: string;
-  parameter: CasWatchParameter;
-  finding: string;
-  sourceRef: string | null;
+const DAY = 86_400_000;
+/** Umur dalam hari dari waktu ISO sampai sekarang: "Hari ini" atau "N hari". */
+const ago = (iso: string) => {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / DAY);
+  return days ? `${days} hari` : 'Hari ini';
+};
+const updated = (iso: string | null) => {
+  if (!iso) return 'belum ada update';
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / DAY);
+  return days ? `update ${days} hari lalu` : 'update hari ini';
 };
 const parameterLabel = (p: string) => casWatchParameters[p as CasWatchParameter]?.label ?? p;
 const findingText = (f: Finding) =>
   f.unit
     ? `${parameterLabel(f.parameter)} ${fmt(f.value, 3)} ${f.unit} ${f.source === 'pv_min_bar' ? 'di bawah minimum' : 'di atas batas'} ${fmt(f.limit, 3)} ${f.unit}`
     : `Condensate abnormal`;
-
-/** Kunci Idempotency-Key tetap selama isian sama, agar kirim ulang tidak menggandakan data. */
-function useKey() {
-  const ref = useRef<{ payload: string; key: string } | null>(null);
-  return {
-    for(body: unknown) {
-      const payload = JSON.stringify(body);
-      if (ref.current?.payload !== payload) ref.current = { payload, key: newKey() };
-      return ref.current.key;
-    },
-    reset: () => (ref.current = null),
-  };
-}
 
 export function WatchlistView({
   areas,
@@ -75,7 +51,21 @@ export function WatchlistView({
   };
   return (
     <div className="cas-board" aria-busy={busy}>
-      <div className="cas-toolbar cas-filters">
+      <FilterBar
+        active={Number(date !== today) + Number(!!areaId)}
+        summary={`${date === today ? 'Hari ini' : formatDay(date)} · ${areaId ? areaLabel(areaId) : 'Semua area'}`}
+        onReset={() => {
+          setDate(today);
+          setAreaId('');
+        }}
+        actions={
+          data?.canWatch && (
+            <Button type="button" className="primary" onClick={() => setCreating('new')}>
+              Tambah item
+            </Button>
+          )
+        }
+      >
         <label>
           Tanggal (WIB)
           <Input
@@ -96,12 +86,7 @@ export function WatchlistView({
             ))}
           </Select>
         </label>
-        {data?.canWatch && (
-          <Button type="button" className="primary" onClick={() => setCreating('new')}>
-            Tambah item
-          </Button>
-        )}
-      </div>
+      </FilterBar>
       <ErrorNotice error={error} retry={reload} />
       {!data ? (
         !error && <TableSkeleton rows={6} />
@@ -187,13 +172,16 @@ export function WatchlistView({
                         </td>
                         <td data-label="Status">
                           {f.registeredId ? (
-                            <button
-                              type="button"
-                              className="ghost small"
-                              onClick={() => setOpenId(f.registeredId)}
-                            >
-                              Sudah dipantau
-                            </button>
+                            <span className="cas-watched">
+                              <span className="badge neutral">Dipantau</span>
+                              <button
+                                type="button"
+                                className="ghost small cas-row-open"
+                                onClick={() => setOpenId(f.registeredId)}
+                              >
+                                Lihat item
+                              </button>
+                            </span>
                           ) : data.canWatch ? (
                             <button
                               type="button"
@@ -250,35 +238,45 @@ export function WatchlistView({
                       <th scope="col">Status</th>
                       <th scope="col">Parameter</th>
                       <th scope="col">Temuan</th>
-                      <th scope="col">Mulai</th>
+                      <th scope="col">Dipantau</th>
                       <th scope="col">PIC</th>
                       <th scope="col">Kondisi terkini</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.items.map((w) => (
-                      <tr key={w.id}>
-                        <td data-label="Aset">
-                          <button
-                            type="button"
-                            className="ghost code-text cas-row-open"
-                            onClick={() => setOpenId(w.id)}
-                          >
-                            {w.sec}
-                          </button>
-                        </td>
-                        <td data-label="Status">
-                          <span className={`badge ${w.status === 'open' ? 'orange' : 'neutral'}`}>
-                            {w.status === 'open' ? 'Terbuka' : 'Ditutup'}
-                          </span>
-                        </td>
-                        <td data-label="Parameter">{parameterLabel(w.parameter)}</td>
-                        <td data-label="Temuan">{w.finding}</td>
-                        <td data-label="Mulai">{formatWib(w.startedAt)}</td>
-                        <td data-label="PIC">{w.pic}</td>
-                        <td data-label="Kondisi terkini">{w.condition || '–'}</td>
-                      </tr>
-                    ))}
+                    {[...data.items]
+                      // Item terbuka: yang paling lama tidak diperbarui di atas, agar pemantauan terlantar terlihat.
+                      .sort((a, b) =>
+                        a.status === 'open' && b.status === 'open'
+                          ? (a.lastUpdateAt ?? a.startedAt).localeCompare(b.lastUpdateAt ?? b.startedAt)
+                          : 0,
+                      )
+                      .map((w) => (
+                        <tr key={w.id}>
+                          <td data-label="Aset">
+                            <button
+                              type="button"
+                              className="ghost code-text cas-row-open"
+                              onClick={() => setOpenId(w.id)}
+                            >
+                              {w.sec}
+                            </button>
+                          </td>
+                          <td data-label="Status">
+                            <span className={`badge ${w.status === 'open' ? 'orange' : 'neutral'}`}>
+                              {w.status === 'open' ? 'Terbuka' : 'Ditutup'}
+                            </span>
+                          </td>
+                          <td data-label="Parameter">{parameterLabel(w.parameter)}</td>
+                          <td data-label="Temuan">{w.finding}</td>
+                          <td data-label="Dipantau">
+                            {w.status === 'open' ? `${ago(w.startedAt)}` : formatWib(w.startedAt)}
+                            <small className="muted"> · {updated(w.lastUpdateAt)}</small>
+                          </td>
+                          <td data-label="PIC">{w.pic}</td>
+                          <td data-label="Kondisi terkini">{w.condition || '–'}</td>
+                        </tr>
+                      ))}
                   </tbody>
                 </table>
               </div>
@@ -307,135 +305,6 @@ export function WatchlistView({
       <DetailSheet id={openId} onClose={() => setOpenId(null)} onChanged={changed} />
       {toast && <Toast message={toast} onDismiss={() => setToast('')} />}
     </div>
-  );
-}
-
-type Unit = { id: string; areaLabel: string; sec: string; kind: CasEquipmentKind; retiredOn: string | null };
-function CreateSheet({
-  prefill,
-  onClose,
-  onCreated,
-}: {
-  prefill: Prefill | 'new' | null;
-  onClose: () => void;
-  onCreated: () => void;
-}) {
-  const blank = {
-    equipmentId: '',
-    parameter: '' as string,
-    finding: '',
-    pic: '',
-    startedAt: '',
-    action: '',
-    condition: '',
-  };
-  const [form, setForm] = useState(blank);
-  const [units, setUnits] = useState<Unit[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const key = useKey();
-  useEffect(() => {
-    if (!prefill) return;
-    setError('');
-    setForm(prefill === 'new' ? blank : { ...blank, ...prefill });
-    if (!units)
-      getJson<{ items: Unit[] }>('equipment')
-        .then((r) => setUnits(r.items.filter((u) => !u.retiredOn)))
-        .catch((e) => setError(e.message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefill]);
-  const unit = units?.find((u) => u.id === form.equipmentId);
-  const parameters = casWatchParameterIds.filter(
-    (p) => !unit || (casWatchParameters[p].kinds as readonly string[]).includes(unit.kind),
-  );
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    const body = {
-      equipmentId: form.equipmentId,
-      parameter: form.parameter,
-      finding: form.finding,
-      pic: form.pic,
-      startedAt: fromWibInput(form.startedAt),
-      recommendedAction: form.action || null,
-      condition: form.condition || null,
-      sourceRef: prefill && prefill !== 'new' ? prefill.sourceRef : null,
-    };
-    try {
-      await sendJson('POST', 'watchlist', body, key.for(body));
-      key.reset();
-      onCreated();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Overlay open={!!prefill} onClose={onClose} title="Catat ke Watchlist" kind="sheet">
-      <form className="form-stack" onSubmit={submit}>
-        <label>
-          Aset
-          <Select value={form.equipmentId} required onChange={set('equipmentId')}>
-            <option value="">Pilih aset</option>
-            {(units ?? []).map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.sec} · {casKindLabels[u.kind]} · {u.areaLabel}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label>
-          Parameter
-          <Select searchable={false} value={form.parameter} required onChange={set('parameter')}>
-            <option value="">Pilih parameter</option>
-            {parameters.map((p) => (
-              <option key={p} value={p}>
-                {casWatchParameters[p].label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label>
-          Temuan
-          <Textarea value={form.finding} maxLength={500} required onChange={set('finding')} />
-        </label>
-        <label>
-          PIC
-          <Input value={form.pic} maxLength={100} required onChange={set('pic')} />
-        </label>
-        <label>
-          Mulai dipantau (WIB, kosong = sekarang)
-          <DateTimeField
-            type="datetime-local"
-            calendarLabel="Buka kalender mulai dipantau"
-            value={form.startedAt}
-            onChange={set('startedAt')}
-          />
-        </label>
-        <label>
-          Rekomendasi tindakan (opsional)
-          <Textarea value={form.action} maxLength={500} onChange={set('action')} />
-        </label>
-        <label>
-          Kondisi terkini (opsional)
-          <Textarea value={form.condition} maxLength={500} onChange={set('condition')} />
-        </label>
-        {error && (
-          <p className="notice error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="form-actions">
-          <Button type="submit" className="primary" busy={busy}>
-            Simpan
-          </Button>
-        </div>
-      </form>
-    </Overlay>
   );
 }
 

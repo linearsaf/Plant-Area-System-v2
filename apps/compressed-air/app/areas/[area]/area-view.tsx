@@ -2,12 +2,13 @@
 // Detail area (CAS-DS-004/005): roster dengan bacaan terakhir, PV, temuan dan konteks RMK.
 import { useState } from 'react';
 import { casDateRange, casKindLabels, casWatchParameters, wibDate } from '@plant/contracts';
-import { Input, TableSkeleton } from '@plant/ui';
+import { Heading, Heatmap, Input, TableSkeleton } from '@plant/ui';
 import type { AreaDetail } from '@plant/compressed-air-core';
 import { formatWib } from '../../client-api';
 import {
   ErrorNotice,
   PressureSummary,
+  ReadingValues,
   StateBadge,
   fmt,
   formatDay,
@@ -17,50 +18,51 @@ import {
 } from '../../cas-ui';
 import { TrendPanel } from '../../trend-panel';
 
-type Unit = AreaDetail['compressors'][number];
-/** Nilai utama per jenis aset dari bacaan terakhir. */
-/** Nilai utama bacaan; isian kosong (mis. unit Standby) tidak ditampilkan. */
-export function mainValues(kind: string, r: NonNullable<Unit['last']>) {
-  const parts: [string, string | null, string, number?][] =
-    kind === 'compressor'
-      ? [
-          ['Output', r.outputC, '°C'],
-          ['Element', r.elementOutletC, '°C'],
-          ['RH', r.runningHours, 'j', 1],
-        ]
-      : kind === 'dryer'
-        ? [
-            ['PDP', r.pdpC, '°C'],
-            ['Outlet', r.outletC, '°C'],
-          ]
-        : [['PV', r.pressureBar, 'bar', 3]];
-  const shown = parts.filter(([, v]) => v !== null && v !== '');
-  return shown.length ? shown.map(([l, v, u, d]) => `${l} ${fmt(v, d)} ${u}`).join(' · ') : '–';
-}
-
-export function AreaView({ areaId, initialDate }: { areaId: string; initialDate: string }) {
+export function AreaView({
+  areaId,
+  label,
+  initialDate,
+}: {
+  areaId: string;
+  label: string;
+  initialDate: string;
+}) {
   const today = wibDate();
   const [date, setDate] = useState(initialDate);
   useUrlState({ date: date === today ? '' : date });
   const { data, error, busy, reload } = useApi<AreaDetail>(`areas/${areaId}/detail?date=${date}`);
   const units = data ? [...data.compressors, ...data.dryers] : [];
+  const findings = new Map<string, number>();
+  for (const f of data?.findings ?? []) findings.set(f.equipmentId, (findings.get(f.equipmentId) ?? 0) + 1);
   const context = data?.context ? new Map(data.context.map((c) => [c.date, c])) : null;
   return (
     <div className="cas-board" aria-busy={busy}>
-      <div className="cas-toolbar">
-        <label>
-          Tanggal (WIB)
-          <Input
-            type="date"
-            value={date}
-            max={today}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-          />
-        </label>
-        <p className="muted">
-          <a href={`/compressed-air?date=${date}`}>Dashboard</a> ·{' '}
-          <a href={`/compressed-air/inspection/${areaId}?date=${date}`}>Inspeksi tanggal ini</a>
-        </p>
+      <div>
+        <nav className="breadcrumbs" aria-label="Lokasi halaman">
+          <a href={`/compressed-air?date=${date}`}>Dashboard</a>
+          <span aria-hidden="true">/</span>
+          <strong aria-current="page">{label}</strong>
+        </nav>
+        <Heading
+          eyebrow="Utilities / Compressed Air Supply"
+          title={label}
+          description="Roster dengan bacaan terakhir, tekanan PV, temuan inspeksi dan trend area ini."
+        >
+          <div className="heading-actions">
+            <label className="cas-heading-field">
+              Tanggal (WIB)
+              <Input
+                type="date"
+                value={date}
+                max={today}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+              />
+            </label>
+            <a className="secondary" href={`/compressed-air/inspection/${areaId}?date=${date}`}>
+              Buka inspeksi
+            </a>
+          </div>
+        </Heading>
       </div>
       <ErrorNotice error={error} retry={reload} />
       {!data ? (
@@ -164,6 +166,9 @@ export function AreaView({ areaId, initialDate }: { areaId: string; initialDate:
                       </td>
                       <td data-label="Status">
                         <StateBadge state={u.state} />
+                        {findings.get(u.id) ? (
+                          <small className="warning-text"> · {findings.get(u.id)} temuan</small>
+                        ) : null}
                       </td>
                       <td data-label="Jenis">{casKindLabels[u.kind]}</td>
                       <td data-label="Bacaan terakhir">
@@ -177,7 +182,7 @@ export function AreaView({ areaId, initialDate }: { areaId: string; initialDate:
                           <span className="muted">Belum ada</span>
                         )}
                       </td>
-                      <td data-label="Nilai">{u.last ? mainValues(u.kind, u.last) : '–'}</td>
+                      <td data-label="Nilai">{u.last ? <ReadingValues kind={u.kind} r={u.last} /> : '–'}</td>
                       <td data-label="Breakdown">
                         {u.breakdown ? (
                           <a href={`/compressed-air/breakdowns?status=active&id=${u.breakdown.id}`}>
@@ -200,40 +205,29 @@ export function AreaView({ areaId, initialDate }: { areaId: string; initialDate:
               </div>
               <p className="fine">
                 Konteks line {data.line}, 30 hari sampai {formatDay(date)}. Hari tanpa inspeksi terkirim
-                tampil kosong.
+                tampil sebagai garis tipis; flow Cooling Tower terbaca saat sel dipilih.
               </p>
-              <div
-                className="scroll-table"
-                tabIndex={0}
-                role="region"
-                aria-label="Konteks Raw Mill dan Cooling Tower"
-              >
-                <table className="audit-table cas-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Tanggal</th>
-                      <th scope="col">Raw Mill</th>
-                      <th scope="col">Cooling Tower</th>
-                      <th scope="col">Flow</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {casDateRange(data.contextFrom, date)
-                      .reverse()
-                      .map((d) => {
-                        const c = context.get(d);
-                        return (
-                          <tr key={d}>
-                            <td>{formatDay(d)}</td>
-                            <td>{c?.rawMill ? (c.rawMill === 'run' ? 'Run' : 'Stop') : '–'}</td>
-                            <td>{c?.coolingTower ? (c.coolingTower === 'run' ? 'Run' : 'Stop') : '–'}</td>
-                            <td className="code-text">{fmt(c?.flow)}</td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
+              {/* Strip harian menggantikan tabel 30 baris (audit A-02); tabel tetap ada di dalam Heatmap untuk pembaca layar. */}
+              <Heatmap
+                dates={casDateRange(data.contextFrom, date)}
+                rows={(['rawMill', 'coolingTower'] as const).map((key) => {
+                  const days = casDateRange(data.contextFrom, date).map((d) => context.get(d));
+                  return {
+                    key,
+                    label: key === 'rawMill' ? `Raw Mill ${data.line}` : `Cooling Tower ${data.line}`,
+                    values: days.map((c) => (c?.[key] ? Number(c[key] === 'run') : null)),
+                    notes: days.map((c) => (c?.flow ? `Flow CT ${fmt(c.flow, 1)} Nm³/h` : null)),
+                  };
+                })}
+                label={`Raw Mill dan Cooling Tower line ${data.line}`}
+                unit=""
+                tone={(v) => (v ? 'var(--primary-500)' : 'var(--gray-400)')}
+                format={(v) => (v ? 'Run' : 'Stop')}
+                legend={[
+                  { color: 'var(--primary-500)', label: 'Run' },
+                  { color: 'var(--gray-400)', label: 'Stop' },
+                ]}
+              />
             </section>
           )}
           <TrendPanel views={['area', 'units']} areaId={areaId} hasDryers={data.dryers.length > 0} />
