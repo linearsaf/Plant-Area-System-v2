@@ -21,7 +21,8 @@ import {
 } from '@plant/contracts';
 import { Button, DateTimeField, EmptyState, Input, Overlay, Select, Textarea, Toast } from '@plant/ui';
 import { ApiError, formatWib, fromWibInput, getJson, newKey, sendJson, toWibInput } from '../../client-api';
-import { decimal, formatDay, pressureText, signed } from '../../cas-ui';
+import { condensateText, decimal, fmt, formatDay, pressureText, signed } from '../../cas-ui';
+import type { AreaSummary } from '../area-board';
 
 type ActiveBreakdown = {
   id: string;
@@ -77,11 +78,15 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
   const [save, setSave] = useState<SaveState>({ kind: 'idle' });
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
+  // Catatan per unit dilipat sampai diminta (audit F-04); yang sudah berisi selalu tampil.
+  const [notes, setNotes] = useState<Set<string>>(new Set());
   const [review, setReview] = useState(false);
   const [reason, setReason] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [toast, setToast] = useState('');
+  // Setelah kirim: area berikutnya yang belum diisi pada tanggal ini (audit F-06); null = semua terkirim.
+  const [next, setNext] = useState<{ id: string; label: string } | null | undefined>(undefined);
   const submitKey = useRef<{ payload: string; key: string } | null>(null);
   const saving = useRef(false);
 
@@ -96,6 +101,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       setDirty(false);
       setTouched(new Set());
       setShowAll(false);
+      setNotes(new Set());
       setSave(
         next.session?.status === 'draft' ? { kind: 'saved', at: next.session.updatedAt } : { kind: 'idle' },
       );
@@ -197,20 +203,22 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
   const minimum = casNumber(ctx.minimumBar);
   const pastDate = ctx.date < ctx.today;
 
-  const openReview = () => {
+  /** Gulir dan fokus ke isian pertama yang belum lengkap; true bila ada. */
+  const jumpToIncomplete = () => {
     setShowAll(true);
+    if (!check.issues.length) return false;
+    const first = document.getElementById(fieldId(check.issues[0].field));
+    first?.scrollIntoView({
+      block: 'center',
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+    first?.focus({ preventScroll: true });
+    return true;
+  };
+  const openReview = () => {
     setSendError('');
     if (mode === 'correct') setReason('');
-    if (check.issues.length) {
-      const first = document.getElementById(fieldId(check.issues[0].field));
-      first?.scrollIntoView({
-        block: 'center',
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-      });
-      first?.focus({ preventScroll: true });
-      return;
-    }
-    setReview(true);
+    if (!jumpToIncomplete()) setReview(true);
   };
   const send = async () => {
     setSending(true);
@@ -228,6 +236,15 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
         if (submitKey.current?.payload !== payload) submitKey.current = { payload, key: newKey() };
         await sendJson('POST', `inspections/${areaId}/${date}/submit`, body, submitKey.current.key);
         setToast('Inspeksi terkirim.');
+        void getJson<{ areas: AreaSummary[] }>('areas?date=' + date)
+          .then(({ areas }) => {
+            const i = areas.findIndex((a) => a.id === areaId);
+            const open = [...areas.slice(i + 1), ...areas.slice(0, i)].find(
+              (a) => a.id !== areaId && a.session?.status !== 'submitted',
+            );
+            setNext(open ? { id: open.id, label: open.label } : null);
+          })
+          .catch(() => setNext(undefined));
       }
       submitKey.current = null;
       setReview(false);
@@ -312,43 +329,45 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       </label>
     );
   };
+  /** Pilihan satu ketukan (audit F-01): radio bergaya chip, bukan dropdown yang membuka bottom sheet. */
   const choice = (
     field: string,
     label: string,
     value: string | null | undefined,
     options: readonly { value: string; label: string }[],
     onChange: (v: string) => void,
-    placeholder: string,
   ) => {
     const error = errorFor(field);
     return (
-      <label className="cas-field">
-        <span>{label}</span>
-        <Select
-          id={fieldId(field)}
-          searchable={false}
-          value={value ?? ''}
-          disabled={readOnly}
-          aria-invalid={!!error}
-          aria-describedby={error ? fieldId(field) + '-err' : undefined}
-          onChange={(e) => {
-            onChange(e.target.value);
-            touch(field);
-          }}
-        >
-          <option value="">{placeholder}</option>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </Select>
+      <fieldset
+        className="cas-field cas-choice cas-segmented"
+        id={fieldId(field)}
+        tabIndex={-1}
+        aria-describedby={error ? fieldId(field) + '-err' : undefined}
+      >
+        <legend>{label}</legend>
+        {options.map((o) => (
+          <label key={o.value}>
+            <input
+              type="radio"
+              name={fieldId(field)}
+              value={o.value}
+              checked={value === o.value}
+              disabled={readOnly}
+              onChange={() => {
+                onChange(o.value);
+                touch(field);
+              }}
+            />
+            {o.label}
+          </label>
+        ))}
         {error && (
           <small className="error-text" id={fieldId(field) + '-err'}>
             {error}
           </small>
         )}
-      </label>
+      </fieldset>
     );
   };
   const when = (
@@ -415,7 +434,6 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       entry.condensate,
       condensateValues.map((c) => ({ value: c, label: condensateLabels[c] })),
       (v) => setEntry(u.id, { condensate: v || null }),
-      'Pilih condensate',
     );
     return (
       <fieldset key={u.id} className="cas-unit" data-incomplete={showAll && incomplete ? '' : undefined}>
@@ -493,7 +511,6 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
               entry.status,
               statusOptions,
               (v) => setEntry(u.id, { status: v || null }),
-              'Pilih status',
             )}
             {measures}
             {status && condensate}
@@ -526,8 +543,144 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
             )}
           </div>
         )}
-        {text(f('remarks'), 'Catatan (opsional)', entry.remarks, (v) => setEntry(u.id, { remarks: v }))}
+        {entry.remarks || notes.has(u.id) ? (
+          text(f('remarks'), 'Catatan (opsional)', entry.remarks, (v) => setEntry(u.id, { remarks: v }))
+        ) : !readOnly ? (
+          <button
+            type="button"
+            className="ghost small cas-add-note"
+            onClick={() => {
+              setNotes((n) => new Set(n).add(u.id));
+              requestAnimationFrame(() => document.getElementById(fieldId(f('remarks')))?.focus());
+            }}
+          >
+            Tambah catatan
+          </button>
+        ) : null}
       </fieldset>
+    );
+  };
+
+  /** Inspeksi terkirim sebagai tabel baca-saja, bukan form nonaktif (audit F-03). */
+  const summary = () => {
+    const status = (u: RosterUnit) => {
+      const entry = values.entries[u.id] ?? {};
+      const s = effectiveStatus(
+        roster.find((r) => r.id === u.id)!,
+        entry,
+      );
+      const reason = u.activeBreakdown?.reason ?? entry.breakdown?.reason;
+      return (
+        <>
+          {s ? casStatusLabels[s as keyof typeof casStatusLabels] : '–'}
+          {s === 'breakdown' && reason ? <small className="muted"> · {reason}</small> : null}
+        </>
+      );
+    };
+    const table = (title: string, units: RosterUnit[], cols: [string, (e: CasEntry) => string][]) =>
+      units.length > 0 && (
+        <section className="panel" aria-labelledby={`sum-${title}`}>
+          <div className="section-title">
+            <h2 id={`sum-${title}`}>{title}</h2>
+            <small>{units.length} unit</small>
+          </div>
+          <div
+            className="scroll-table"
+            tabIndex={0}
+            role="region"
+            aria-label={`Bacaan ${title.toLowerCase()}`}
+          >
+            <table className="audit-table cas-table cas-stack">
+              <thead>
+                <tr>
+                  <th scope="col">Aset</th>
+                  <th scope="col">Status</th>
+                  {cols.map(([h]) => (
+                    <th scope="col" key={h}>
+                      {h}
+                    </th>
+                  ))}
+                  <th scope="col">Condensate</th>
+                  <th scope="col">Catatan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {units.map((u) => {
+                  const e = values.entries[u.id] ?? {};
+                  return (
+                    <tr key={u.id}>
+                      <td data-label="Aset">
+                        <a
+                          className="code-text cas-row-open"
+                          href={`/compressed-air/equipment/${u.id}?date=${date}`}
+                        >
+                          {u.sec}
+                        </a>
+                      </td>
+                      <td data-label="Status">{status(u)}</td>
+                      {cols.map(([h, get]) => (
+                        <td data-label={h} key={h} className="code-text">
+                          {get(e)}
+                        </td>
+                      ))}
+                      <td data-label="Condensate">{condensateText(e.condensate)}</td>
+                      <td data-label="Catatan">{e.remarks || '–'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      );
+    const v = (x: string | null | undefined) => (x ? decimal(x) : '–');
+    return (
+      <>
+        <section className="panel" aria-labelledby="sum-pv">
+          <div className="section-title">
+            <h2 id="sum-pv">Pressure vessel</h2>
+            <span className="code-text">{vessel?.sec}</span>
+          </div>
+          <p className="cas-sum-pv">
+            <strong className="code-text">{v(values.pressureBar)} bar</strong>{' '}
+            {pressure !== null && minimum !== null && (
+              <>
+                <span
+                  className={`badge ${classifyPressure(pressure, minimum) === 'low' ? 'orange' : 'success'}`}
+                >
+                  {pressureText(classifyPressure(pressure, minimum) === 'low')}
+                </span>{' '}
+                <small className="muted">
+                  min {decimal(ctx.minimumBar)} bar · margin {signed(pressureMargin(pressure, minimum))} bar
+                </small>
+              </>
+            )}
+          </p>
+          {ctx.area.line && (
+            <p className="fine">
+              Raw Mill {ctx.area.line}:{' '}
+              {values.line?.rawMill === 'run' ? 'Run' : values.line?.rawMill === 'stop' ? 'Stop' : '–'} ·
+              Cooling Tower {ctx.area.line}:{' '}
+              {values.line?.coolingTower === 'run'
+                ? 'Run'
+                : values.line?.coolingTower === 'stop'
+                  ? 'Stop'
+                  : '–'}{' '}
+              · Flow {values.line?.flow ? `${fmt(values.line.flow, 1)} Nm³/h` : '–'}
+            </p>
+          )}
+        </section>
+        {table('Kompresor', compressors, [
+          ['Element Outlet (°C)', (e) => v(e.elementOutletC)],
+          ['Output CX (°C)', (e) => v(e.outputC)],
+          ['Running hours (j)', (e) => (e.runningHours ? fmt(e.runningHours, 1) : '–')],
+        ])}
+        {table('Air dryer', dryers, [
+          ['PDP (°C)', (e) => v(e.pdpC)],
+          ['Inlet (°C)', (e) => v(e.inletC)],
+          ['Outlet (°C)', (e) => v(e.outletC)],
+        ])}
+      </>
     );
   };
 
@@ -590,7 +743,29 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
         )}
       </section>
 
-      {mode === 'view' && ctx.session?.status !== 'submitted' && !ctx.permissions.edit ? (
+      {next !== undefined && mode === 'view' && (
+        <section className="panel cas-next" role="status">
+          <p>
+            <strong>Inspeksi {ctx.area.label} terkirim.</strong>{' '}
+            {next
+              ? `Area berikutnya yang belum diisi: ${next.label}.`
+              : 'Semua area sudah terkirim untuk tanggal ini.'}
+          </p>
+          <a
+            className="secondary"
+            href={
+              next
+                ? `/compressed-air/inspection/${next.id}?date=${date}`
+                : `/compressed-air/inspection?date=${date}`
+            }
+          >
+            {next ? `Isi ${next.label}` : 'Kembali ke daftar'}
+          </a>
+        </section>
+      )}
+      {mode === 'view' && ctx.session?.status === 'submitted' ? (
+        summary()
+      ) : mode === 'view' && !ctx.permissions.edit ? (
         <EmptyState
           title="Belum ada inspeksi"
           description="Belum ada inspeksi terkirim untuk area dan tanggal ini."
@@ -734,6 +909,11 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
                   </small>
                 )}
               </p>
+              {check.issues.length > 0 && (
+                <button type="button" className="secondary" onClick={jumpToIncomplete}>
+                  Ke yang belum lengkap
+                </button>
+              )}
               {mode === 'edit' && version !== null && (
                 <button type="button" className="ghost" onClick={() => void discard()}>
                   Buang draft

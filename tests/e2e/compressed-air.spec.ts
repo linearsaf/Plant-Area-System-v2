@@ -53,9 +53,12 @@ async function pick(option: Locator) {
   await option.click();
   await expect(option).toBeHidden();
 }
+/** Status dan condensate di form inspeksi adalah grup radio satu ketukan. */
 async function choose(scope: ReturnType<Page['getByRole']>, name: string, option: string) {
-  await scope.getByRole('combobox', { name, exact: true }).click();
-  await pick(scope.page().getByRole('option', { name: option, exact: true }));
+  await scope
+    .getByRole('group', { name, exact: true })
+    .getByRole('radio', { name: option, exact: true })
+    .check();
 }
 
 test.beforeAll(async () => {
@@ -152,6 +155,7 @@ test('inspector submits a Daily Inspection with a LOW PV and a new breakdown', a
   await dialog.getByRole('button', { name: 'Kirim inspeksi' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('region', { name: 'Status sesi' })).toContainText(/terkirim/i);
+  await expect(page.getByRole('link', { name: /^(Isi .+|Kembali ke daftar)$/ })).toBeVisible();
 
   await page.goto('/compressed-air/breakdowns');
   const table = page.getByRole('region', { name: 'Daftar breakdown' });

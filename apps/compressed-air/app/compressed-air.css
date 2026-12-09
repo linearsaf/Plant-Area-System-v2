@@ -22,9 +22,6 @@
   .cas-filters > label {
     flex: 1 1 160px;
   }
-  .cas-area-grid {
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  }
   .cas-card-skeleton {
     display: block;
     min-height: 180px;
@@ -119,13 +116,49 @@
     line-height: var(--leading-footnote);
     font-weight: var(--weight-medium);
   }
+  /* Pilihan radio sebagai chip satu ketukan (audit F-01); terpilih = cincin ink (lime di tema gelap). */
   .cas-choice label {
     display: inline-flex;
     /* base.css stacks labels in a column; a radio option reads left to right. */
     flex-direction: row;
     align-items: center;
-    gap: var(--space-1);
+    gap: var(--space-2);
     min-height: 44px;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--borderStrong);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    cursor: pointer;
+  }
+  .cas-choice label:has(input:checked) {
+    border-color: var(--controlOn);
+    box-shadow: inset 0 0 0 1px var(--controlOn);
+    background: var(--surfaceMuted);
+  }
+  .cas-choice label:has(input:disabled) {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+  .cas-choice label:has(input:focus-visible) {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .cas-choice label:hover:not(:has(input:disabled)) {
+      background: var(--surfaceMuted);
+    }
+  }
+  .cas-choice .error-text {
+    flex: 0 0 100%;
+  }
+  /* Status butuh lebih lebar dari satu kolom 180 px agar empat chip muat sebaris di desktop. */
+  @media (min-width: 768px) {
+    .cas-grid > .cas-segmented {
+      grid-column: span 2;
+    }
+  }
+  .cas-add-note {
+    justify-self: start;
   }
   /* Opens the breakdown sheet; sits on the row's text baseline like a drawings row-link. */
   .cas-row-open {
@@ -311,6 +344,97 @@
     color: inherit;
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+  /* Daftar kerja Daily Inspection (audit I-01): satu baris = satu area, seluruh baris bisa diketuk. */
+  .cas-progress {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .cas-progress p {
+    margin: 0;
+  }
+  .cas-progress .capacity-track {
+    margin: 0;
+  }
+  .cas-work-list {
+    display: grid;
+    margin: var(--space-3) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cas-work-list li + li {
+    border-top: 1px solid var(--divider);
+  }
+  .cas-work-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 56px;
+    margin: 0 calc(-1 * var(--space-2));
+    padding: var(--space-3) var(--space-2);
+    border-radius: var(--radius-input);
+    color: inherit;
+    text-decoration: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .cas-work-row:hover {
+      background: var(--surfaceMuted);
+    }
+  }
+  .cas-work-main {
+    display: grid;
+    flex: 1;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .cas-work-main small {
+    color: var(--textSecondary);
+  }
+  .cas-work-action {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-medium);
+  }
+  .cas-work-action svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* Setelah kirim: lanjut ke area berikutnya (audit F-06). */
+  .cas-next {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+  }
+  .cas-next p {
+    margin: 0;
+  }
+  .cas-next a.secondary {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+  }
+  .cas-sum-pv {
+    margin: 0;
+  }
+  /* Panel ringkasan baca-saja: jarak judul dari grid panel, bukan margin seksi halaman. */
+  .cas-form > .panel > .section-title {
+    margin: 0 0 var(--space-3);
+  }
+  /* Target sentuh minimal 44 px untuk kontrol di tabel dan sesi (audit X-07). */
+  @media (pointer: coarse) {
+    .cas-row-open,
+    .cas-table button.small,
+    .cas-session button,
+    .cas-next a.secondary {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
   }
   /* Impor data: aksi batch di kanan judul. */
   .cas-head-actions {
@@ -812,15 +936,20 @@
       gap: var(--space-2);
       padding: var(--space-2) var(--space-3);
     }
+    /* Ponsel: hitungan + tombol lompat berbagi satu baris, tombol kirim di bawahnya. */
     .cas-actions p {
-      flex: 1 1 100%;
+      flex: 1 1 0;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .cas-actions > button.secondary {
+      flex: none;
+      padding-inline: var(--space-3);
+    }
     .cas-actions .busy-button {
-      flex: 1 1 auto;
+      flex: 1 1 100%;
     }
   }
 }

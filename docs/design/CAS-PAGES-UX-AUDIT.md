@@ -216,6 +216,8 @@ Urutan mendahulukan yang memperbaiki informasi salah dan kerja lapangan harian, 
 
 Status: **Tahap 1 selesai** (9 Desember 2026). Hasil terukur di `plant-v2-dev`: tidak ada lagi tanggal ISO, desimal bertitik, atau label kapital di halaman inspeksi; History 2.847 px (desktop) dan 9.208 px (ponsel), sebelumnya 23.041 dan 83.466; threshold aset hanya untuk jenisnya; `FileDrop` kini di `packages/ui` dan dipakai bersama Drawing Control. Target sentuh di bawah 44 px (X-07) tetap untuk Tahap 2.
 
+Status: **Tahap 2 selesai** (9 Desember 2026). Status dan condensate menjadi chip radio 44 px (berlaku juga untuk Run/Stop dan Solved); catatan unit dilipat; tombol "Ke yang belum lengkap" di bar kirim; inspeksi terkirim tampil sebagai tabel baca-saja (RMK1: 1.728 px desktop dan 3.972 px ponsel, sebelumnya 4.464 dan 9.758); setelah kirim muncul tautan ke area berikutnya yang belum diisi; daftar Daily Inspection menjadi daftar kerja dengan progres; target sentuh di bawah 44 px pada ponsel tinggal 0 di Breakdown, Watchlist, Master dan ringkasan inspeksi. Tambahan di luar daftar: kegagalan jaringan kini tampil "Tidak terhubung ke server" alih-alih "Failed to fetch" (berkaitan dengan F-07).
+
 Catatan pelaksanaan:
 
 - Setiap tahap menjaga satu link per area di Dashboard dan selector e2e yang ada; perubahan yang mengubah selector (F-01, X-04) memperbarui `tests/e2e/compressed-air.spec.ts` dalam perubahan yang sama.
