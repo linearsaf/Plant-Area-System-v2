@@ -71,7 +71,15 @@ export async function GET(request: Request, context: Context) {
     if (path === 'portal-summary') return json(await compressedAirPortalSummary(actor));
     if (path === 'activity') return json(await compressedAirActivity(actor));
     if (path === 'discovery') return json(await compressedAirDiscovery(actor, params.get('q') || ''));
-    if (path === 'audit') return json(await compressedAirAudit(actor, params.get('cursor')));
+    if (path === 'audit')
+      return json(
+        await compressedAirAudit(actor, params.get('cursor'), {
+          areaId: params.get('areaId'),
+          group: params.get('group'),
+          from: params.get('from'),
+          to: params.get('to'),
+        }),
+      );
     if (path === 'areas') return json(await areasOverview(actor, params.get('date')));
     if (segments.length === 3 && segments[0] === 'inspections')
       return json(await inspectionContext(actor, segments[1], segments[2]));

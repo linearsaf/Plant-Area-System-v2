@@ -451,6 +451,34 @@
   .cas-field-alert {
     font-weight: var(--weight-medium);
   }
+  /* Filter ponsel (audit X-06): satu tombol + ringkasan filter aktif; isi filter di sheet. */
+  .cas-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+  .cas-filter-bar > button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+  }
+  .cas-filter-bar > button svg {
+    width: 16px;
+    height: 16px;
+  }
+  .cas-filter-bar > small {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cas-filter-sheet > label {
+    display: grid;
+    gap: var(--space-1);
+  }
   /* Impor data: aksi batch di kanan judul. */
   .cas-head-actions {
     display: flex;

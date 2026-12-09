@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, EmptyState, Input, Overlay, Select, TableSkeleton, Textarea, Toast } from '@plant/ui';
 import { formatWib, getJson, newKey, sendJson } from '../client-api';
+import { FilterBar } from '../cas-ui';
 
 type Update = { id: string; note: string; pic: string | null; actorName: string; createdAt: string };
 type Item = {
@@ -85,7 +86,19 @@ export function BreakdownList({
     setFilters((f) => ({ ...f, [key]: e.target.value }));
   return (
     <section className="cas-board" aria-busy={busy}>
-      <div className="cas-toolbar cas-filters">
+      <FilterBar
+        active={
+          Number(filters.status !== 'active') +
+          Number(!!filters.area) +
+          Number(!!filters.kind) +
+          Number(filters.status !== 'active' && !!(filters.from || filters.to))
+        }
+        summary={[
+          { active: 'Aktif', solved: 'Solved', all: 'Semua status' }[filters.status] ?? filters.status,
+          areas.find((a) => a.id === filters.area)?.label ?? 'Semua area',
+        ].join(' · ')}
+        onReset={() => setFilters({ status: 'active', area: '', kind: '', from: '', to: '' })}
+      >
         <label>
           Status
           <Select searchable={false} value={filters.status} onChange={set('status')}>
@@ -113,15 +126,20 @@ export function BreakdownList({
             <option value="dryer">Air dryer</option>
           </Select>
         </label>
-        <label>
-          Dari
-          <Input type="date" value={filters.from} onChange={set('from')} />
-        </label>
-        <label>
-          Sampai
-          <Input type="date" value={filters.to} onChange={set('to')} />
-        </label>
-      </div>
+        {/* Rentang tanggal tidak relevan untuk breakdown yang masih aktif (audit X-06). */}
+        {filters.status !== 'active' && (
+          <>
+            <label>
+              Dari
+              <Input type="date" value={filters.from} onChange={set('from')} />
+            </label>
+            <label>
+              Sampai
+              <Input type="date" value={filters.to} onChange={set('to')} />
+            </label>
+          </>
+        )}
+      </FilterBar>
       {page && (
         <p className="muted" role="status">
           {page.activeCount} breakdown aktif sesuai filter.

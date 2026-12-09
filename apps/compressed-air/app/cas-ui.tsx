@@ -1,6 +1,6 @@
 'use client';
 // Potongan UI bersama halaman Visibility: muat data, status unit, tekanan PV dan format angka.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { condensateLabels, type Condensate } from '@plant/contracts';
 import type { PlantDashboard } from '@plant/compressed-air-core';
 import { Button, Icon, Overlay, Toast } from '@plant/ui';
@@ -332,5 +332,74 @@ export function ReadingValues({ kind, r }: { kind: string; r: Record<string, unk
         </span>
       ))}
     </span>
+  );
+}
+
+const phone = '(max-width: 639px)';
+/** Lebar ponsel (< 640 px, aturan host). Server dan render pertama selalu desktop agar hidrasi cocok. */
+export function usePhone() {
+  return useSyncExternalStore(
+    (notify) => {
+      const query = matchMedia(phone);
+      query.addEventListener('change', notify);
+      return () => query.removeEventListener('change', notify);
+    },
+    () => matchMedia(phone).matches,
+    () => false,
+  );
+}
+/**
+ * Filter halaman (audit X-06): sebaris di desktop; di ponsel satu tombol "Filter · N aktif" yang membuka
+ * sheet, agar data tidak terdorong ke layar kedua. Filter tetap berlaku seketika, seperti di desktop.
+ */
+export function FilterBar({
+  active,
+  summary,
+  onReset,
+  children,
+  actions,
+}: {
+  /** Jumlah filter yang tidak bernilai bawaan. */
+  active: number;
+  /** Ringkasan filter aktif untuk baris ponsel, mis. "Aktif · RMK1 Process". */
+  summary?: string;
+  onReset?: () => void;
+  children: ReactNode;
+  /** Aksi yang selalu tampil di baris (mis. "Tambah item"). */
+  actions?: ReactNode;
+}) {
+  const isPhone = usePhone();
+  const [open, setOpen] = useState(false);
+  if (!isPhone)
+    return (
+      <div className="cas-toolbar cas-filters">
+        {children}
+        {actions}
+      </div>
+    );
+  return (
+    <div className="cas-filter-bar">
+      <button type="button" className="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Icon name="filter" />
+        {active ? `Filter · ${active} aktif` : 'Filter'}
+      </button>
+      {summary && <small className="muted">{summary}</small>}
+      {actions}
+      <Overlay open={open} onClose={() => setOpen(false)} title="Filter" kind="sheet">
+        <div className="form-stack cas-filter-sheet">
+          {children}
+          <div className="form-actions">
+            {onReset && active > 0 && (
+              <button type="button" className="ghost" onClick={onReset}>
+                Atur ulang
+              </button>
+            )}
+            <button type="button" className="primary" onClick={() => setOpen(false)}>
+              Selesai
+            </button>
+          </div>
+        </div>
+      </Overlay>
+    </div>
   );
 }

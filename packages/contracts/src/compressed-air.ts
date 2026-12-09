@@ -227,6 +227,20 @@ const navigation: { key: string; label: string; path: string; action: CasAction 
   { key: 'imports', label: 'Impor data', path: '/imports', action: 'manage' },
   { key: 'audit', label: 'Audit', path: '/audit', action: 'audit' },
 ];
+/** Kelompok aksi untuk filter halaman Audit (audit UX AU-01); prefix = awalan kode aksi. */
+export const casAuditGroups = {
+  inspection: { label: 'Inspeksi dan koreksi', prefixes: ['inspection.'] },
+  breakdown: { label: 'Breakdown', prefixes: ['breakdown.'] },
+  watch: { label: 'Watchlist', prefixes: ['watch.'] },
+  master: {
+    label: 'Master aset dan threshold',
+    prefixes: ['equipment.', 'relationship.', 'meter_event.', 'threshold.'],
+  },
+  import: { label: 'Impor data', prefixes: ['import.'] },
+  export: { label: 'Export', prefixes: ['export.'] },
+  denied: { label: 'Mutasi ditolak', prefixes: ['mutation.denied'] },
+} as const;
+export type CasAuditGroup = keyof typeof casAuditGroups;
 export function casNavigation(identity: Identity): CasNavItem[] {
   return navigation
     .filter((n) => canCas(identity, n.action))

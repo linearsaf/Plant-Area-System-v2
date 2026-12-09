@@ -2,7 +2,7 @@
 // Detail area (CAS-DS-004/005): roster dengan bacaan terakhir, PV, temuan dan konteks RMK.
 import { useState } from 'react';
 import { casDateRange, casKindLabels, casWatchParameters, wibDate } from '@plant/contracts';
-import { Heading, Input, TableSkeleton } from '@plant/ui';
+import { Heading, Heatmap, Input, TableSkeleton } from '@plant/ui';
 import type { AreaDetail } from '@plant/compressed-air-core';
 import { formatWib } from '../../client-api';
 import {
@@ -205,40 +205,29 @@ export function AreaView({
               </div>
               <p className="fine">
                 Konteks line {data.line}, 30 hari sampai {formatDay(date)}. Hari tanpa inspeksi terkirim
-                tampil kosong.
+                tampil sebagai garis tipis; flow Cooling Tower terbaca saat sel dipilih.
               </p>
-              <div
-                className="scroll-table"
-                tabIndex={0}
-                role="region"
-                aria-label="Konteks Raw Mill dan Cooling Tower"
-              >
-                <table className="audit-table cas-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Tanggal</th>
-                      <th scope="col">Raw Mill</th>
-                      <th scope="col">Cooling Tower</th>
-                      <th scope="col">Flow</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {casDateRange(data.contextFrom, date)
-                      .reverse()
-                      .map((d) => {
-                        const c = context.get(d);
-                        return (
-                          <tr key={d}>
-                            <td>{formatDay(d)}</td>
-                            <td>{c?.rawMill ? (c.rawMill === 'run' ? 'Run' : 'Stop') : '–'}</td>
-                            <td>{c?.coolingTower ? (c.coolingTower === 'run' ? 'Run' : 'Stop') : '–'}</td>
-                            <td className="code-text">{fmt(c?.flow)}</td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
+              {/* Strip harian menggantikan tabel 30 baris (audit A-02); tabel tetap ada di dalam Heatmap untuk pembaca layar. */}
+              <Heatmap
+                dates={casDateRange(data.contextFrom, date)}
+                rows={(['rawMill', 'coolingTower'] as const).map((key) => {
+                  const days = casDateRange(data.contextFrom, date).map((d) => context.get(d));
+                  return {
+                    key,
+                    label: key === 'rawMill' ? `Raw Mill ${data.line}` : `Cooling Tower ${data.line}`,
+                    values: days.map((c) => (c?.[key] ? Number(c[key] === 'run') : null)),
+                    notes: days.map((c) => (c?.flow ? `Flow CT ${fmt(c.flow, 1)} Nm³/h` : null)),
+                  };
+                })}
+                label={`Raw Mill dan Cooling Tower line ${data.line}`}
+                unit=""
+                tone={(v) => (v ? 'var(--primary-500)' : 'var(--gray-400)')}
+                format={(v) => (v ? 'Run' : 'Stop')}
+                legend={[
+                  { color: 'var(--primary-500)', label: 'Run' },
+                  { color: 'var(--gray-400)', label: 'Stop' },
+                ]}
+              />
             </section>
           )}
           <TrendPanel views={['area', 'units']} areaId={areaId} hasDryers={data.dryers.length > 0} />

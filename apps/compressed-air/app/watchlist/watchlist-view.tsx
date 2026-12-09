@@ -5,7 +5,7 @@ import { casWatchParameters, wibDate, type CasWatchParameter } from '@plant/cont
 import { Button, EmptyState, Input, Overlay, Select, TableSkeleton, Textarea, Toast } from '@plant/ui';
 import type { WatchDetail, WatchlistView as View } from '@plant/compressed-air-core';
 import { formatWib, getJson, sendJson } from '../client-api';
-import { ErrorNotice, fmt, formatDay, useApi, useUrlState } from '../cas-ui';
+import { ErrorNotice, FilterBar, fmt, formatDay, useApi, useUrlState } from '../cas-ui';
 import { CreateSheet, useKey, type Prefill } from '../watch-sheet';
 
 type Finding = View['findings'][number];
@@ -51,7 +51,21 @@ export function WatchlistView({
   };
   return (
     <div className="cas-board" aria-busy={busy}>
-      <div className="cas-toolbar cas-filters">
+      <FilterBar
+        active={Number(date !== today) + Number(!!areaId)}
+        summary={`${date === today ? 'Hari ini' : formatDay(date)} · ${areaId ? areaLabel(areaId) : 'Semua area'}`}
+        onReset={() => {
+          setDate(today);
+          setAreaId('');
+        }}
+        actions={
+          data?.canWatch && (
+            <Button type="button" className="primary" onClick={() => setCreating('new')}>
+              Tambah item
+            </Button>
+          )
+        }
+      >
         <label>
           Tanggal (WIB)
           <Input
@@ -72,12 +86,7 @@ export function WatchlistView({
             ))}
           </Select>
         </label>
-        {data?.canWatch && (
-          <Button type="button" className="primary" onClick={() => setCreating('new')}>
-            Tambah item
-          </Button>
-        )}
-      </div>
+      </FilterBar>
       <ErrorNotice error={error} retry={reload} />
       {!data ? (
         !error && <TableSkeleton rows={6} />

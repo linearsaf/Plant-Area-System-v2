@@ -8,6 +8,7 @@ import { formatWib, getJson } from '../client-api';
 import {
   ErrorNotice,
   ExportMenu,
+  FilterBar,
   ReadingValue,
   ReadingValues,
   condensateText,
@@ -63,7 +64,16 @@ export function HistoryView({
   const today = wibDate();
   return (
     <div className="cas-board" aria-busy={busy}>
-      <div className="cas-toolbar cas-filters">
+      <FilterBar
+        active={
+          Number(!!filters.areaId) +
+          Number(!!filters.kind) +
+          Number(!!filters.equipmentId) +
+          Number(!!filters.status)
+        }
+        summary={`${formatDay(filters.from)} s.d. ${formatDay(filters.to)} · ${filters.areaId ? areaLabel(filters.areaId) : 'Semua area'}`}
+        onReset={() => setFilters((f) => ({ ...f, areaId: '', kind: '', equipmentId: '', status: '' }))}
+      >
         <label>
           Dari
           <Input type="date" value={filters.from} max={filters.to} onChange={set('from')} />
@@ -120,7 +130,7 @@ export function HistoryView({
             ))}
           </Select>
         </label>
-      </div>
+      </FilterBar>
       <div className="cas-export">
         <ExportMenu
           items={[
