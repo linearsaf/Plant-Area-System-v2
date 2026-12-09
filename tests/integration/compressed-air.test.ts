@@ -76,6 +76,12 @@ before(async () => {
   // Disposable test database: start from an empty transaction history; seeded master data stays.
   const pool = getCompressedAirPool();
   for (const table of [
+    'cas_import_rows',
+    'cas_import_batches',
+    'cas_watchlist_updates',
+    'cas_watchlist',
+    'cas_meter_events',
+    'cas_relationships',
     'cas_breakdown_updates',
     'cas_readings',
     'cas_session_revisions',

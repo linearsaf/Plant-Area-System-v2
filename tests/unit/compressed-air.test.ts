@@ -65,8 +65,11 @@ test('role permissions and area scope', () => {
   ]);
   assert.deepEqual(
     casNavigation(person('inspector')).map((n) => n.key),
-    ['inspection', 'breakdowns'],
+    ['dashboard', 'inspection', 'breakdowns', 'watchlist', 'history'],
   );
+  assert.equal(casNavigation(person('viewer'))[0].href, '/compressed-air');
+  assert.ok(canCas(person('inspector'), 'watch'));
+  assert.ok(!canCas(person('viewer'), 'watch'));
   assert.ok(validCasGrantAreas('all'));
   assert.ok(validCasGrantAreas(['rmk1-process']));
   for (const bad of [[], ['x'], ['rmk1-process', 'rmk1-process'], 'some', null])

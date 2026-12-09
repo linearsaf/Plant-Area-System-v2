@@ -10,6 +10,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { createUser, setAppGrant, changePassword, closeAuthDb } from '@plant/auth-core';
 import { wibDate, type CasRole, type Identity } from '@plant/contracts';
 
@@ -17,7 +18,7 @@ const origin = process.env.PUBLIC_ORIGIN!;
 const suffix = randomUUID().slice(0, 8);
 const password = 'Compressed-air-e2e-password-2026';
 type Person = { id: string; email: string; api: APIRequestContext };
-const people: Partial<Record<'inspector' | 'viewer' | 'outsider', Person>> = {};
+const people: Partial<Record<'inspector' | 'viewer' | 'admin' | 'outsider', Person>> = {};
 const operator: Identity = {
   id: randomUUID(),
   name: 'Compressed Air E2E',
@@ -62,6 +63,7 @@ test.beforeAll(async () => {
   const roles: [keyof typeof people, CasRole | null][] = [
     ['inspector', 'inspector'],
     ['viewer', 'viewer'],
+    ['admin', 'admin'],
     ['outsider', null],
   ];
   for (const [key, role] of roles) {
@@ -157,6 +159,89 @@ test('inspector submits a Daily Inspection with a LOW PV and a new breakdown', a
   await expect(table).toContainText('Motor overheat');
 });
 
+test('Dashboard drills down to area and unit; Watchlist item and export download (PR2)', async ({ page }) => {
+  const inspector = people.inspector!;
+  await login(page, inspector);
+  // CAS sub-links are rendered only inside the CAS app, not on the portal home.
+  await page.goto('/compressed-air');
+  const nav = page.getByRole('navigation', { name: 'Navigasi utama' });
+  for (const name of ['Dashboard', 'Watchlist', 'History'])
+    await expect(nav.getByRole('link', { name, exact: true }).first()).toBeAttached();
+  await expect(nav.getByRole('link', { name: 'Master aset' })).toHaveCount(0);
+
+  const context = await (await inspector.api.get(`/compressed-air/api/inspections/${area}/${today}`)).json();
+  const unit: { id: string; sec: string } = context.roster.find(
+    (u: { kind: string }) => u.kind === 'compressor',
+  );
+  await expect(page.getByLabel('Ringkasan plant')).toBeVisible();
+  await page.locator(`a[href^="/compressed-air/areas/${area}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`/compressed-air/areas/${area}`));
+  await page
+    .getByRole('region', { name: /^Roster/ })
+    .getByRole('link', { name: unit.sec, exact: true })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/compressed-air/equipment/${unit.id}`));
+  await expect(page.getByRole('heading', { level: 2, name: unit.sec, exact: true })).toBeVisible();
+
+  await page.goto('/compressed-air/watchlist');
+  await page.getByRole('button', { name: 'Tambah item' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Catat ke Watchlist' });
+  await sheet.getByRole('combobox').first().click();
+  await page.getByLabel('Cari opsi').fill(unit.sec);
+  await pick(page.getByRole('option', { name: new RegExp(`^${unit.sec} `) }));
+  await sheet.getByRole('combobox').nth(1).click();
+  await pick(page.getByRole('option', { name: 'Lainnya', exact: true }));
+  await sheet.getByLabel('Temuan').fill(`Getaran E2E ${suffix}`);
+  await sheet.getByLabel('PIC', { exact: true }).fill('Mekanik E2E');
+  await sheet.getByRole('button', { name: 'Simpan' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Item Watchlist' })).toContainText(`Getaran E2E ${suffix}`);
+
+  await page.goto('/compressed-air/history');
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export bacaan' }).click(),
+  ]);
+  expect(file.suggestedFilename()).toMatch(/^cas-inspections-.+\.xlsx$/);
+});
+
+test('admin imports legacy CSV: preview, commit, rollback; denied mutations are audited (PR3)', async ({
+  page,
+}) => {
+  const admin = people.admin!;
+  const denied = await people.viewer!.api.post('/compressed-air/api/imports', {
+    headers: { origin },
+    data: { filename: 'x.csv', content: 'eA==' },
+  });
+  expect(denied.status()).toBe(403);
+  await login(page, admin);
+  await page.goto('/compressed-air/imports');
+  await expect(page.getByRole('heading', { level: 1, name: 'Impor data' })).toBeVisible();
+  await page
+    .getByLabel('File CSV')
+    .setInputFiles(fileURLToPath(new URL('../fixtures/cas-legacy-sample.csv', import.meta.url)));
+  await page.getByRole('button', { name: 'Unggah dan preview' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'cas-legacy-sample.csv' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Data karantina' })).toContainText('D37-CX4');
+  await expect(page.getByRole('region', { name: 'Event breakdown dari impor' })).toContainText('D31-CX2');
+  await page.getByRole('button', { name: 'Commit', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Commit impor' })
+    .getByRole('button', { name: 'Commit', exact: true })
+    .click();
+  await expect(page.getByText('Impor di-commit.')).toBeVisible();
+  // Rollback agar data impor tidak memengaruhi tes lain pada deployment uji.
+  await page.getByRole('button', { name: 'Rollback', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rollback impor' });
+  await dialog.getByLabel('Alasan').fill('Uji E2E selesai');
+  await dialog.getByRole('button', { name: 'Rollback', exact: true }).click();
+  await expect(page.getByText('Impor di-rollback.')).toBeVisible();
+  const audit = await (await admin.api.get('/compressed-air/api/audit')).json();
+  expect(audit.items.map((i: { action: string }) => i.action)).toEqual(
+    expect.arrayContaining(['mutation.denied', 'import.committed', 'import.rolled_back']),
+  );
+});
+
 for (const [width, theme] of [
   [390, 'light'],
   [390, 'dark'],
@@ -172,8 +257,12 @@ for (const [width, theme] of [
     page.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && errors.push(m.text()));
     await login(page, people.viewer!, theme);
     for (const path of [
+      '/compressed-air',
       '/compressed-air/inspection',
       `/compressed-air/inspection/rmk1-process?date=${today}`,
+      `/compressed-air/areas/rmk1-process?date=${today}`,
+      '/compressed-air/watchlist',
+      '/compressed-air/history',
     ]) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

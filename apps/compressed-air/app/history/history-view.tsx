@@ -1,0 +1,175 @@
+'use client';
+// History bacaan terverifikasi + export XLSX (PRD §11.1, CAS-HI-001).
+import { useEffect, useState } from 'react';
+import { casKindLabels, casStatusLabels, wibDate } from '@plant/contracts';
+import { EmptyState, Input, Select, TableSkeleton } from '@plant/ui';
+import type { HistoryPage } from '@plant/compressed-air-core';
+import { formatWib, getJson } from '../client-api';
+import { ErrorNotice, ExportButton, formatDay, stateLabels, useApi, useUrlState } from '../cas-ui';
+import { mainValues } from '../areas/[area]/area-view';
+
+export type HistoryFilters = {
+  from: string;
+  to: string;
+  areaId: string;
+  kind: string;
+  equipmentId: string;
+  status: string;
+};
+type Unit = { id: string; sec: string; kind: string };
+
+export function HistoryView({
+  areas,
+  initial,
+}: {
+  areas: { id: string; label: string }[];
+  initial: HistoryFilters;
+}) {
+  const [filters, setFilters] = useState(initial);
+  const [units, setUnits] = useState<Unit[]>([]);
+  useUrlState(filters);
+  const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
+  const { data, error, busy, reload } = useApi<HistoryPage>('history?' + q);
+  useEffect(() => {
+    if (!filters.areaId) return setUnits([]);
+    getJson<{ items: Unit[] }>('equipment?area=' + filters.areaId)
+      .then((r) => setUnits(r.items))
+      .catch(() => setUnits([]));
+  }, [filters.areaId]);
+  const set = (key: keyof HistoryFilters) => (e: { target: { value: string } }) =>
+    setFilters((f) => ({
+      ...f,
+      [key]: e.target.value,
+      ...(key === 'areaId' || key === 'kind' ? { equipmentId: '' } : {}),
+    }));
+  const areaLabel = (id: string) => areas.find((a) => a.id === id)?.label ?? id;
+  const today = wibDate();
+  return (
+    <div className="cas-board" aria-busy={busy}>
+      <div className="cas-toolbar cas-filters">
+        <label>
+          Dari
+          <Input type="date" value={filters.from} max={filters.to} onChange={set('from')} />
+        </label>
+        <label>
+          Sampai
+          <Input type="date" value={filters.to} min={filters.from} max={today} onChange={set('to')} />
+        </label>
+        <label>
+          Area
+          <Select value={filters.areaId} onChange={set('areaId')}>
+            <option value="">Semua area</option>
+            {areas.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label>
+          Jenis
+          <Select searchable={false} value={filters.kind} onChange={set('kind')}>
+            <option value="">Semua jenis</option>
+            {Object.entries(casKindLabels).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </label>
+        {filters.areaId && (
+          <label>
+            Aset
+            <Select value={filters.equipmentId} onChange={set('equipmentId')}>
+              <option value="">Semua aset</option>
+              {units
+                .filter((u) => !filters.kind || u.kind === filters.kind)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.sec}
+                  </option>
+                ))}
+            </Select>
+          </label>
+        )}
+        <label>
+          Status
+          <Select searchable={false} value={filters.status} onChange={set('status')}>
+            <option value="">Semua status</option>
+            {Object.entries(casStatusLabels).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </label>
+      </div>
+      <div className="cas-export">
+        <ExportButton path={`export/inspections?${q}`} label="Export bacaan" />
+        <ExportButton path={`export/breakdowns?${q}`} label="Export breakdown" />
+        <ExportButton path={`export/watchlist?${q}`} label="Export Watchlist" />
+        <p className="fine">
+          XLSX berisi sheet Data dan Info (filter, waktu export, sumber). Maksimal 366 hari dan 50.000 baris;
+          export trend tersedia di panel trend.
+        </p>
+      </div>
+      <ErrorNotice error={error} retry={reload} />
+      {data && (
+        <p className="muted" role="status">
+          {data.total.toLocaleString('id-ID')} bacaan terverifikasi {formatDay(data.from)} –{' '}
+          {formatDay(data.to)}
+          {data.truncated ? '; tabel menampilkan 500 terbaru, export untuk semua.' : '.'}
+        </p>
+      )}
+      {!data ? (
+        !error && <TableSkeleton rows={8} />
+      ) : !data.items.length ? (
+        <EmptyState
+          title="Tidak ada bacaan"
+          description="Tidak ada inspeksi terkirim yang cocok dengan filter ini."
+        />
+      ) : (
+        <div className="scroll-table" tabIndex={0} role="region" aria-label="History bacaan">
+          <table className="audit-table cas-table cas-stack">
+            <thead>
+              <tr>
+                <th scope="col">Aset</th>
+                <th scope="col">Status</th>
+                <th scope="col">Tanggal</th>
+                <th scope="col">Area</th>
+                <th scope="col">Nilai</th>
+                <th scope="col">Condensate</th>
+                <th scope="col">Catatan</th>
+                <th scope="col">Dikirim</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((r) => (
+                <tr key={r.id}>
+                  <td data-label="Aset">
+                    <a
+                      className="code-text cas-row-open"
+                      href={`/compressed-air/equipment/${r.equipmentId}?date=${r.date}`}
+                    >
+                      {r.sec}
+                    </a>
+                  </td>
+                  <td data-label="Status">{r.status ? (stateLabels[r.status] ?? r.status) : '–'}</td>
+                  <td data-label="Tanggal">{formatDay(r.date)}</td>
+                  <td data-label="Area">{areaLabel(r.areaId)}</td>
+                  <td data-label="Nilai">{mainValues(r.kind, r)}</td>
+                  <td data-label="Condensate">{r.condensate ?? '–'}</td>
+                  <td data-label="Catatan">{r.remarks || '–'}</td>
+                  <td data-label="Dikirim">
+                    {formatWib(r.measuredAt)} · {r.submittedByName}
+                    {r.revision > 1 ? ` · revisi ${r.revision}` : ''}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

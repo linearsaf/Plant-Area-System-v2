@@ -1,4 +1,5 @@
 'use client';
+import { wibInput, wibToIso } from '@plant/contracts';
 // Helper fetch klien: galat API `{ error, code }` menjadi Error dengan pesan Indonesia.
 export class ApiError extends Error {
   constructor(
@@ -49,6 +50,16 @@ export async function sendJson<T>(
     }),
   );
 }
+/** Mengunduh file dari API; galat (mis. 413 terlalu banyak baris) dilempar sebagai ApiError. */
+export async function download(path: string) {
+  const response = await fetch('/compressed-air/api/' + path, { cache: 'no-store' });
+  if (!response.ok) await parse(response);
+  const name =
+    /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? 'export.xlsx';
+  const url = URL.createObjectURL(await response.blob());
+  Object.assign(document.createElement('a'), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 export const newKey = () => crypto.randomUUID();
 const wib = new Intl.DateTimeFormat('id-ID', {
   timeZone: 'Asia/Jakarta',
@@ -57,3 +68,13 @@ const wib = new Intl.DateTimeFormat('id-ID', {
 });
 export const formatWib = (value: string | null | undefined) =>
   value ? `${wib.format(new Date(value))} WIB` : '–';
+/** Nilai `datetime-local` (jam dinding WIB) dari ISO, dan sebaliknya; isian tidak valid menjadi null. */
+export const toWibInput = (value: string | null | undefined) =>
+  value && Number.isFinite(new Date(value).getTime()) ? wibInput(new Date(value).getTime()) : '';
+export const fromWibInput = (value: string) => {
+  try {
+    return value ? wibToIso(value) : null;
+  } catch {
+    return null;
+  }
+};

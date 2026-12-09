@@ -1,6 +1,6 @@
 export { getCompressedAirDb, getCompressedAirPool, closeCompressedAirDb } from './database';
 export * as compressedAirSchema from './schema';
-export { requireCas } from './support';
+export { requireCas, writeDeniedAudit } from './support';
 export {
   areasOverview,
   inspectionContext,
@@ -13,7 +13,37 @@ export {
   type SubmitHooks,
 } from './inspection';
 export { listBreakdowns, breakdownDetail, addBreakdownUpdate } from './breakdowns';
-export { listEquipment, updateEquipment, createEquipment, retireEquipment } from './master';
+export {
+  listEquipment,
+  updateEquipment,
+  createEquipment,
+  retireEquipment,
+  listThresholds,
+  createThreshold,
+  linkDryer,
+  endRelationship,
+  createMeterEvent,
+  type ThresholdList,
+} from './master';
+export {
+  plantDashboard,
+  areaDetail,
+  equipmentDetail,
+  type PlantDashboard,
+  type AreaDetail,
+  type EquipmentDetail,
+} from './dashboard';
+export { trendSeries, type TrendResult, type TrendSeries } from './trends';
+export {
+  watchlistView,
+  watchDetail,
+  createWatch,
+  addWatchUpdate,
+  closeWatch,
+  type WatchlistView,
+  type WatchDetail,
+} from './watchlist';
+export { historyReadings, exportWorkbook, type HistoryPage } from './history';
 export {
   compressedAirPortalSummary,
   compressedAirActivity,
@@ -21,3 +51,12 @@ export {
   compressedAirAudit,
   compressedAirDatabaseReady,
 } from './summary';
+export { readLegacyCsv, planLegacyImport, type LegacyPlan, type LegacyContext } from './legacy-import';
+export {
+  listImports,
+  importDetail,
+  stageImport,
+  commitImport,
+  rollbackImport,
+  discardImport,
+} from './imports';

@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { wibDate } from '@plant/contracts';
+import { casKindLabels, wibDate } from '@plant/contracts';
 import { Button, EmptyState, Input, Overlay, Select, TableSkeleton, Textarea, Toast } from '@plant/ui';
 import { getJson, sendJson } from '../client-api';
 
@@ -22,7 +22,6 @@ type Unit = {
   retiredOn: string | null;
   version: number;
 };
-const kindLabels = { compressor: 'Kompresor', dryer: 'Air dryer', vessel: 'Pressure vessel' } as const;
 const metaFields = [
   ['name', 'Nama'],
   ['manufacturer', 'Manufaktur'],
@@ -116,7 +115,7 @@ export function MasterList({ areas }: { areas: { id: string; label: string }[] }
                       {u.sec}
                     </button>
                   </td>
-                  <td data-label="Jenis">{kindLabels[u.kind]}</td>
+                  <td data-label="Jenis">{casKindLabels[u.kind]}</td>
                   <td data-label="Model">{[u.manufacturer, u.model].filter(Boolean).join(' ') || '–'}</td>
                   <td data-label="Berlaku" className="code-text">
                     {u.effectiveFrom}

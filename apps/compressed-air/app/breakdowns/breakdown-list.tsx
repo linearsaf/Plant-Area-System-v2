@@ -21,6 +21,8 @@ type Item = {
   resolvedBy: string | null;
   openedByName: string;
   closedByName: string | null;
+  imported: boolean;
+  endEstimated: boolean;
   latestUpdate: Update | null;
 };
 type Detail = Item & { updates: Update[]; canUpdate: boolean };
@@ -168,9 +170,11 @@ export function BreakdownList({
                     <span className={`badge ${b.status === 'active' ? 'orange' : 'neutral'}`}>
                       {b.status === 'active' ? 'Aktif' : 'Solved'}
                     </span>
+                    {b.imported && <small className="muted"> · Impor legacy</small>}
                   </td>
                   <td data-label="Mulai">{formatWib(b.startedAt)}</td>
                   <td data-label="Durasi" className="code-text">
+                    {b.endEstimated ? '± ' : ''}
                     {elapsed(b.startedAt, b.endedAt)}
                   </td>
                   <td data-label="Alasan dan PIC">
@@ -281,7 +285,8 @@ function BreakdownSheet({
               </dd>
               <dt>Mulai</dt>
               <dd>
-                {formatWib(detail.startedAt)} · dilaporkan {detail.openedByName}
+                {formatWib(detail.startedAt)} · {detail.imported ? 'dari impor legacy' : 'dilaporkan'}{' '}
+                {detail.openedByName}
               </dd>
               <dt>Temuan</dt>
               <dd>{detail.reason}</dd>
@@ -297,10 +302,13 @@ function BreakdownSheet({
                 <>
                   <dt>Selesai</dt>
                   <dd>
-                    {formatWib(detail.endedAt)} · {detail.resolvedBy}
+                    {formatWib(detail.endedAt)}
+                    {detail.endEstimated
+                      ? ' · waktu selesai perkiraan (bacaan non-breakdown berikutnya)'
+                      : ` · ${detail.resolvedBy}`}
                   </dd>
                   <dt>Perbaikan</dt>
-                  <dd>{detail.resolutionAction}</dd>
+                  <dd>{detail.resolutionAction ?? '–'}</dd>
                 </>
               )}
             </dl>
