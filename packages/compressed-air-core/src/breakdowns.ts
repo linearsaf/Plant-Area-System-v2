@@ -23,6 +23,7 @@ import {
   iso,
   parse,
   requireCas,
+  lockCasAreas,
   writeAudit,
 } from './support';
 
@@ -188,6 +189,7 @@ export async function addBreakdownUpdate(actor: Identity, id: string, input: unk
   const event = await findEvent(actor, id);
   const body = parse(updateSchema, input);
   return idempotent(actor, key, 'breakdown.progress', { id, ...body }, async (tx) => {
+    await lockCasAreas(tx, [event.areaId]);
     const [locked] = await tx.select().from(breakdowns).where(eq(breakdowns.id, event.id)).for('update');
     if (!locked || locked.endedAt)
       throw new AppError(409, 'Breakdown sudah Solved; progres tidak dapat ditambahkan.', 'BREAKDOWN_SOLVED');

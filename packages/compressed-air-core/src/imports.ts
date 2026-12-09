@@ -41,6 +41,7 @@ import {
   isDuplicate,
   iso,
   isUuid,
+  lockCasAreas,
   parse,
   requireCas,
   versionConflict,
@@ -306,6 +307,7 @@ export async function commitImport(actor: Identity, id: string, input: unknown) 
   try {
     return await db().transaction(async (tx) => {
       const batch = await lockBatch(tx, id, body.expectedVersion, 'staged');
+      await lockCasAreas(tx, casAreaIds);
       const { rows, unknownColumns, plan } = await planFor(tx, batch.content);
       if (!plan.sessions.length)
         throw new AppError(409, 'Tidak ada data yang dapat di-commit dari file ini.', 'IMPORT_EMPTY');
@@ -421,6 +423,7 @@ export async function rollbackImport(actor: Identity, id: string, input: unknown
   const body = parse(closeSchema, input);
   return db().transaction(async (tx) => {
     const batch = await lockBatch(tx, id, body.expectedVersion, 'committed');
+    await lockCasAreas(tx, casAreaIds);
     const own = tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.importBatchId, id));
     const events = tx.select({ id: breakdowns.id }).from(breakdowns).where(eq(breakdowns.importBatchId, id));
     const count = async (query: Promise<{ n: number }[]>) => Number((await query)[0]?.n ?? 0);

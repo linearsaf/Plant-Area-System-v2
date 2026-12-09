@@ -173,4 +173,9 @@ test('planLegacyImport menolak tanggal yang belum berjalan', () => {
   const p = plan({ today: '2026-11-10' });
   assert.match(row(p, 12).issues.join(), /belum berjalan/);
   assert.equal(p.reconciliation.at(-1)!.quarantined, 4);
+  const [future] = readLegacyCsv(csv).rows;
+  const futurePlan = planLegacyImport([future], context({ today: '2026-11-02' }));
+  assert.equal(futurePlan.rows[0].disposition, 'quarantined');
+  assert.deepEqual(futurePlan.sessions, []);
+  assert.equal(futurePlan.reconciliation[0].pv, 0);
 });

@@ -115,21 +115,26 @@ export function meterIntervals(readings: readonly MeterReading[], events: readon
   const points = [...readings].sort((a, b) => ms(a.at) - ms(b.at)),
     marks = [...events].sort((a, b) => ms(a.at) - ms(b.at));
   const result: MeterInterval[] = [];
+  let nextMark = 0;
   for (let i = 1; i < points.length; i++) {
     const prev = points[i - 1],
       cur = points[i];
-    const event = marks.filter((e) => ms(e.at) > ms(prev.at) && ms(e.at) <= ms(cur.at)).at(-1);
-    if (!event) {
-      const r = interval(ms(prev.at), ms(cur.at), prev.value, cur.value);
-      if (r) result.push(r);
-      continue;
+    let fromAt = ms(prev.at);
+    let from = prev.value;
+    const toAt = ms(cur.at);
+    while (nextMark < marks.length && ms(marks[nextMark].at) <= fromAt) nextMark++;
+    while (nextMark < marks.length && ms(marks[nextMark].at) <= toAt) {
+      const event = marks[nextMark++];
+      const at = ms(event.at);
+      if (typeof event.before === 'number') {
+        const segment = interval(fromAt, at, from, event.before);
+        if (segment) result.push(segment);
+      }
+      fromAt = at;
+      from = event.after;
     }
-    if (typeof event.before === 'number') {
-      const r = interval(ms(prev.at), ms(event.at), prev.value, event.before);
-      if (r) result.push(r);
-    }
-    const r = interval(ms(event.at), ms(cur.at), event.after, cur.value);
-    if (r) result.push(r);
+    const segment = interval(fromAt, toAt, from, cur.value);
+    if (segment) result.push(segment);
   }
   return result;
 }

@@ -99,7 +99,7 @@ export async function verifiedReadings(unitIds: string[], from: string, to: stri
  */
 export async function latestReadings(
   unitIds: string[],
-  bound: { to?: string; before?: string },
+  bound: { to?: string; before?: string; hasRunningHours?: boolean },
   depth = 1,
   q: Q = db(),
 ) {
@@ -108,6 +108,7 @@ export async function latestReadings(
   const limit = bound.before
     ? sql`s.business_date < ${bound.before}`
     : sql`s.business_date <= ${bound.to ?? '9999-12-31'}`;
+  const meterFilter = bound.hasRunningHours ? sql` AND r.running_hours IS NOT NULL` : sql``;
   // Tanggal bisnis terakhir yang boleh; window dibatasi LOOKBACK_DAYS lalu diulang tanpa batas bila kurang.
   const last = bound.before ? wibDate(wibDayRange(bound.before).start.getTime() - 1) : bound.to;
   const query = async (ids: string[], recent: boolean) => {
@@ -119,7 +120,7 @@ export async function latestReadings(
     const [rows] = await q.execute(
       sql`SELECT * FROM (SELECT ${columns},
           ROW_NUMBER() OVER (PARTITION BY r.equipment_id ORDER BY s.business_date DESC, r.measured_at DESC, r.id DESC) AS rn
-          ${joins} WHERE r.equipment_id IN (${list(ids)}) AND ${limit}${range}) x
+          ${joins} WHERE r.equipment_id IN (${list(ids)}) AND ${limit}${meterFilter}${range}) x
         WHERE x.rn <= ${depth} ORDER BY x.rn`,
     );
     return rows as unknown as Record<string, unknown>[];

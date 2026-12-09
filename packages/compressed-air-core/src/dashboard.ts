@@ -1,5 +1,5 @@
 // Dashboard plant, detail area dan detail aset (PRD §9, CAS-DS-001..005, CAS-PV-003).
-import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import {
   AppError,
   canCas,
@@ -242,7 +242,11 @@ export async function plantDashboard(actor: Identity, dateInput: string | null) 
       .from(watchlist)
       .innerJoin(equipment, eq(equipment.id, watchlist.equipmentId))
       .where(
-        and(inArray(watchlist.areaId, scope), eq(watchlist.status, 'open'), lte(watchlist.startedAt, at)),
+        and(
+          inArray(watchlist.areaId, scope),
+          lte(watchlist.startedAt, at),
+          or(isNull(watchlist.closedAt), gt(watchlist.closedAt, at)),
+        ),
       )
       .orderBy(watchlist.startedAt),
   ]);

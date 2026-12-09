@@ -17,13 +17,14 @@ import {
 import { currentFindings, dashboardDate } from './dashboard';
 import { activeAt } from './inspection';
 import { latestReadings, limitsAt, unitsOn } from './observations';
-import { breakdowns, equipment, watchlist, watchlistUpdates } from './schema';
+import { breakdowns, equipment, readings, sessions, watchlist, watchlistUpdates } from './schema';
 import {
   db,
   idempotent,
   isDuplicate,
   isUuid,
   iso,
+  lockCasAreas,
   parse,
   pastTime,
   requireArea,
@@ -196,6 +197,21 @@ export async function createWatch(actor: Identity, input: unknown, key: string |
   const now = new Date();
   const startedAt = pastTime(body.startedAt, 'Waktu mulai', now);
   return idempotent(actor, key, 'watch.create', body, async (tx) => {
+    if (body.sourceRef) {
+      await lockCasAreas(tx, [unit.areaId]);
+      const [source] = await tx
+        .select({ id: readings.id })
+        .from(readings)
+        .innerJoin(sessions, eq(sessions.id, readings.sessionId))
+        .where(
+          and(
+            eq(readings.id, body.sourceRef),
+            eq(readings.equipmentId, unit.id),
+            eq(sessions.status, 'submitted'),
+          ),
+        );
+      if (!source) throw new AppError(404, 'Bacaan sumber Watchlist tidak ditemukan.');
+    }
     const row: Item = {
       id: randomUUID(),
       equipmentId: unit.id,

@@ -91,6 +91,32 @@ test('negative meter delta is flagged unless a meter event explains it (UAT-22)'
   close(weightedUtilization(fixed), 133.33);
 });
 
+test('multiple meter events preserve each segment with both boundary readings', () => {
+  const day = (n: number) => new Date(Date.UTC(2026, 11, n));
+  const readings = [
+    { at: day(1), value: 100 },
+    { at: day(4), value: 15 },
+  ];
+  const resets = [
+    { at: day(2), before: 120, after: 0 },
+    { at: day(3), before: 20, after: 0 },
+  ];
+  const intervals = meterIntervals(readings, resets);
+  assert.deepEqual(
+    intervals.map((i) => [i.increment, i.hours, i.flagged]),
+    [
+      [20, 24, false],
+      [20, 24, false],
+      [15, 24, false],
+    ],
+  );
+  close(weightedUtilization(intervals), 76.39);
+  assert.deepEqual(
+    meterIntervals(readings, [resets[0], { ...resets[1], before: null }]).map((i) => i.increment),
+    [20, 15],
+  );
+});
+
 test('threshold direction, finding rules and date helpers', () => {
   assert.equal(exceedsThreshold('pv_min_bar', 8.3, 8.5), true);
   assert.equal(exceedsThreshold('pv_min_bar', 8.5, 8.5), false, 'equal is not low');

@@ -239,6 +239,87 @@ test('legacy import stages, previews, commits and feeds dashboards (UAT-02/45/46
   assert.equal(audit, 7, 'staged ×3, committed ×2, rolled_back, discarded');
 });
 
+test('import corrections preserve individual timestamps and serialize with rollback', async () => {
+  const area = 'rmk1-non-process';
+  for (const day of ['11', '12']) {
+    const date = `2026-10-${day}`;
+    const csv = [
+      'Timestamp,Date,Kompresor,Status Kompressor,Condensate,Pressure D32-PV1 (bar)',
+      `${day}/10/2026 08:00:00,${day}/10/2026,D32-CX1,Standby,Normal,8.2`,
+      `${day}/10/2026 11:00:00,${day}/10/2026,D32-CX2,Standby,Normal,8.2`,
+    ].join('\n');
+    const staged = await stageImport(u.admin, upload(Buffer.from(csv)));
+    const batch = await commitImport(u.admin, staged.batch.id, { expectedVersion: 1 });
+    const ctx = await inspectionContext(u.admin, area, date);
+    const session = ctx.session!;
+    const correction = () =>
+      correctInspection(
+        u.admin,
+        session.id,
+        {
+          expectedVersion: session.version,
+          reason: 'Koreksi tekanan PV',
+          values: { ...session.values!, pressureBar: '8.3' },
+        },
+        key(),
+      );
+    const rollback = () => rollbackImport(u.admin, batch.id, { expectedVersion: 2, reason: 'Uji rollback' });
+    const history = () =>
+      historyReadings(u.viewer, new URLSearchParams({ from: date, to: date, areaId: area }));
+    const before = (await history()).items.map((r) => [r.sec, r.measuredAt]).sort();
+    assert.equal(new Set(before.map((r) => r[1])).size, 2);
+    if (day === '11') {
+      await correction();
+      const revised = (await history()).items;
+      assert.deepEqual(revised.map((r) => [r.sec, r.measuredAt]).sort(), before);
+      assert.ok(revised.every((r) => r.revision === 2));
+      await assert.rejects(rollback(), rejects(409, 'IMPORT_DEPENDENT'));
+    } else {
+      const [edited, removed] = await Promise.allSettled([correction(), rollback()]);
+      if (edited.status === 'fulfilled') {
+        assert.ok(removed.status === 'rejected' && rejects(409, 'IMPORT_DEPENDENT')(removed.reason));
+        assert.ok((await history()).items.some((r) => r.revision === 2));
+      } else {
+        assert.ok(rejects(404)(edited.reason));
+        assert.equal(removed.status, 'fulfilled');
+        assert.equal((await history()).items.length, 0);
+      }
+    }
+  }
+});
+
+test('a Watchlist source and import rollback cannot leave a dangling reading reference', async () => {
+  const csv = Buffer.from('Date,Kompresor,Status Kompressor\n13/10/2026,D32-CX1,Standby\n');
+  const staged = await stageImport(u.admin, upload(csv));
+  const batch = await commitImport(u.admin, staged.batch.id, { expectedVersion: 1 });
+  const readings = () =>
+    historyReadings(u.viewer, new URLSearchParams({ from: '2026-10-13', to: '2026-10-13' }));
+  const [source] = (await readings()).items;
+  const body = {
+    equipmentId: source.equipmentId,
+    parameter: 'output_c',
+    finding: 'Verifikasi sumber',
+    pic: 'A',
+    sourceRef: source.id,
+  };
+  await assert.rejects(
+    createWatch(u.inspector, { ...body, equipmentId: ids['D32-CX2'] }, key()),
+    rejects(404),
+  );
+  const [watch, removed] = await Promise.allSettled([
+    createWatch(u.inspector, body, key()),
+    rollbackImport(u.admin, batch.id, { expectedVersion: 2, reason: 'Uji rollback' }),
+  ]);
+  if (watch.status === 'fulfilled') {
+    assert.ok(removed.status === 'rejected' && rejects(409, 'IMPORT_DEPENDENT')(removed.reason));
+    assert.equal((await readings()).items[0].id, source.id);
+  } else {
+    assert.ok(rejects(404)(watch.reason));
+    assert.equal(removed.status, 'fulfilled');
+    assert.deepEqual((await readings()).items, []);
+  }
+});
+
 test('mutations deny viewers and out-of-scope users; inputs stay data (CAS-NF-001)', async () => {
   const any = randomUUID();
   const mutations: [string, (actor: Identity) => Promise<unknown>][] = [

@@ -32,6 +32,7 @@ import {
   isDuplicate,
   isUuid,
   iso,
+  lockCasAreas,
   parse,
   requireArea,
   requireCas,
@@ -592,6 +593,7 @@ export async function submitInspection(
   requireEditableDate(actor, date);
   const body = parse(submitSchema, input);
   return idempotent(actor, key, 'inspection.submit', { areaId, date, ...body }, async (tx) => {
+    await lockCasAreas(tx, [areaId]);
     const now = new Date();
     const values = body.values;
     const measuredAt = measuredAtFor(values.measuredAt, date, now);
@@ -604,6 +606,12 @@ export async function submitInspection(
     if (row && row.ownerId !== actor.id) throw draftOwned(row);
     if ((row?.version ?? null) !== body.expectedVersion) throw versionConflict();
     const units = await rosterOn(tx, areaId, date);
+    if (units.filter((unit) => unit.kind === 'vessel').length !== 1)
+      throw new AppError(
+        409,
+        'Area harus memiliki tepat satu pressure vessel aktif pada tanggal inspeksi.',
+        'VESSEL_ROSTER',
+      );
     const unitIds = units.map((u) => u.id);
     for (const id of Object.keys(values.entries))
       if (!unitIds.includes(id))
@@ -841,7 +849,13 @@ export async function correctInspection(
   requireCas(actor, 'correct');
   if (!isUuid(sessionId)) throw new AppError(404, 'Sesi tidak ditemukan.');
   const body = parse(correctionSchema, input);
+  const [target] = await db()
+    .select({ areaId: sessions.areaId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!target || !canCasArea(actor, target.areaId)) throw new AppError(404, 'Sesi tidak ditemukan.');
   return idempotent(actor, key, 'inspection.correct', { sessionId, ...body }, async (tx) => {
+    await lockCasAreas(tx, [target.areaId]);
     const now = new Date();
     const [row] = await tx.select().from(sessions).where(eq(sessions.id, sessionId)).for('update');
     if (!row || !canCasArea(actor, row.areaId)) throw new AppError(404, 'Sesi tidak ditemukan.');
@@ -895,7 +909,7 @@ export async function correctInspection(
     const pressure = casDecimal(values.pressureBar)!;
     const rows = units.map((u, i) => {
       const r = original.get(u.id)!;
-      if (u.kind === 'vessel') return readingRow(row.id, revision, u, null, {}, measuredAt, null, pressure);
+      if (u.kind === 'vessel') return readingRow(row.id, revision, u, null, {}, r.measuredAt, null, pressure);
       const entry = values.entries[u.id] ?? {};
       return readingRow(
         row.id,
@@ -903,7 +917,7 @@ export async function correctInspection(
         u,
         effectiveStatus(roster[i], entry),
         entry,
-        measuredAt,
+        r.measuredAt,
         r.breakdownId,
       );
     });
