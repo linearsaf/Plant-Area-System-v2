@@ -339,6 +339,13 @@ Role Viewer, Inspector, dan Admin beserta pilihan area diberikan lewat **Kelola 
 - **History** (`/compressed-air/history`): bacaan terverifikasi dengan filter, dan export XLSX untuk bacaan, breakdown, Watchlist, dan trend (maks. 366 hari).
 - **Master aset** untuk admin: versi threshold (hanya ditambah, tidak diedit), relasi kompresor ke air dryer, dan meter event (reset, penggantian, overhaul).
 
+### Compressed Air Supply v1 (PR3: impor data lama dan hardening)
+
+- **Impor data** (`/compressed-air/imports`, admin semua area): unggah CSV export Google Sheets lama, tinjau preview (rekonsiliasi per tanggal, karantina beserta alasan, event breakdown), lalu commit atau buang. Batch yang sudah di-commit bisa di-rollback selama belum dipakai data live. Langkah go-live ada di [OPERATIONS](docs/OPERATIONS.md#impor-data-google-sheets-lama-go-live).
+- Breakdown hasil impor diberi label "dari impor legacy"; waktu selesainya bertanda perkiraan.
+- Mutasi yang ditolak (403/404) tercatat di Audit sebagai "Mutasi ditolak".
+- `scripts/cas-load-test.ts`: uji beban 5 tahun data pada MySQL sekali pakai.
+
 Persyaratan ada di [PRD Compressed Air Supply](docs/COMPRESSED-AIR-PRD.md) dan kontrak di [API](docs/API.md#compressed-air-supply-v1-pr1). Database lama di volume MySQL yang sudah ada dibuat oleh job `migrate` atau `pnpm compressed-air:provision`; isi `COMPRESSED_AIR_DB_PASSWORD` di `.env` sebelum rilis.
 
 ## Dokumentasi

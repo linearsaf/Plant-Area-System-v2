@@ -1,6 +1,6 @@
 export { getCompressedAirDb, getCompressedAirPool, closeCompressedAirDb } from './database';
 export * as compressedAirSchema from './schema';
-export { requireCas } from './support';
+export { requireCas, writeDeniedAudit } from './support';
 export {
   areasOverview,
   inspectionContext,
@@ -51,3 +51,12 @@ export {
   compressedAirAudit,
   compressedAirDatabaseReady,
 } from './summary';
+export { readLegacyCsv, planLegacyImport, type LegacyPlan, type LegacyContext } from './legacy-import';
+export {
+  listImports,
+  importDetail,
+  stageImport,
+  commitImport,
+  rollbackImport,
+  discardImport,
+} from './imports';

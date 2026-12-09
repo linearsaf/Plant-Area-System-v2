@@ -75,6 +75,8 @@ export type MeterInterval = {
 };
 const ms = (at: string | Date) => new Date(at).getTime();
 const HOUR = 3_600_000;
+/** Nomor hari WIB (UTC+7, tanpa DST); selisihnya = selisih tanggal WIB tanpa membentuk string tanggal. */
+const wibDay = (at: number) => Math.floor((at + 7 * HOUR) / (24 * HOUR));
 
 function interval(fromAt: number, toAt: number, from: number, to: number): MeterInterval | null {
   const hours = (toAt - fromAt) / HOUR;
@@ -88,7 +90,7 @@ function interval(fromAt: number, toAt: number, from: number, to: number): Meter
     hours,
     utilization: flagged ? null : (increment / hours) * 100,
     perDay: flagged ? null : increment / (hours / 24),
-    estimated: daysBetween(wibDate(fromAt), wibDate(toAt)) > 1,
+    estimated: wibDay(toAt) - wibDay(fromAt) > 1,
     flagged,
   };
 }

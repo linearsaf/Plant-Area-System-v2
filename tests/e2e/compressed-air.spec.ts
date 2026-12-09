@@ -10,6 +10,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { createUser, setAppGrant, changePassword, closeAuthDb } from '@plant/auth-core';
 import { wibDate, type CasRole, type Identity } from '@plant/contracts';
 
@@ -17,7 +18,7 @@ const origin = process.env.PUBLIC_ORIGIN!;
 const suffix = randomUUID().slice(0, 8);
 const password = 'Compressed-air-e2e-password-2026';
 type Person = { id: string; email: string; api: APIRequestContext };
-const people: Partial<Record<'inspector' | 'viewer' | 'outsider', Person>> = {};
+const people: Partial<Record<'inspector' | 'viewer' | 'admin' | 'outsider', Person>> = {};
 const operator: Identity = {
   id: randomUUID(),
   name: 'Compressed Air E2E',
@@ -62,6 +63,7 @@ test.beforeAll(async () => {
   const roles: [keyof typeof people, CasRole | null][] = [
     ['inspector', 'inspector'],
     ['viewer', 'viewer'],
+    ['admin', 'admin'],
     ['outsider', null],
   ];
   for (const [key, role] of roles) {
@@ -201,6 +203,43 @@ test('Dashboard drills down to area and unit; Watchlist item and export download
     page.getByRole('button', { name: 'Export bacaan' }).click(),
   ]);
   expect(file.suggestedFilename()).toMatch(/^cas-inspections-.+\.xlsx$/);
+});
+
+test('admin imports legacy CSV: preview, commit, rollback; denied mutations are audited (PR3)', async ({
+  page,
+}) => {
+  const admin = people.admin!;
+  const denied = await people.viewer!.api.post('/compressed-air/api/imports', {
+    headers: { origin },
+    data: { filename: 'x.csv', content: 'eA==' },
+  });
+  expect(denied.status()).toBe(403);
+  await login(page, admin);
+  await page.goto('/compressed-air/imports');
+  await expect(page.getByRole('heading', { level: 1, name: 'Impor data' })).toBeVisible();
+  await page
+    .getByLabel('File CSV')
+    .setInputFiles(fileURLToPath(new URL('../fixtures/cas-legacy-sample.csv', import.meta.url)));
+  await page.getByRole('button', { name: 'Unggah dan preview' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'cas-legacy-sample.csv' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Data karantina' })).toContainText('D37-CX4');
+  await expect(page.getByRole('region', { name: 'Event breakdown dari impor' })).toContainText('D31-CX2');
+  await page.getByRole('button', { name: 'Commit', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Commit impor' })
+    .getByRole('button', { name: 'Commit', exact: true })
+    .click();
+  await expect(page.getByText('Impor di-commit.')).toBeVisible();
+  // Rollback agar data impor tidak memengaruhi tes lain pada deployment uji.
+  await page.getByRole('button', { name: 'Rollback', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rollback impor' });
+  await dialog.getByLabel('Alasan').fill('Uji E2E selesai');
+  await dialog.getByRole('button', { name: 'Rollback', exact: true }).click();
+  await expect(page.getByText('Impor di-rollback.')).toBeVisible();
+  const audit = await (await admin.api.get('/compressed-air/api/audit')).json();
+  expect(audit.items.map((i: { action: string }) => i.action)).toEqual(
+    expect.arrayContaining(['mutation.denied', 'import.committed', 'import.rolled_back']),
+  );
 });
 
 for (const [width, theme] of [

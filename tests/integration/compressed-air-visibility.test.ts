@@ -134,6 +134,8 @@ function unzip(buf: Buffer) {
 
 before(async () => {
   for (const table of [
+    'cas_import_rows',
+    'cas_import_batches',
     'cas_watchlist_updates',
     'cas_watchlist',
     'cas_meter_events',

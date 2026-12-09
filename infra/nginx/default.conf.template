@@ -135,8 +135,21 @@ server {
         proxy_set_header X-Original-URI $request_uri;
         proxy_connect_timeout 3s;
         proxy_read_timeout 5s;
+        # Sama dengan /_verify_drawings: subrequest mewarisi Content-Length impor CSV.
+        client_max_body_size 8m;
     }
     location ^~ /compressed-air/_next/ {
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://compressed_air_upstream;
+    }
+    # Impor CSV data lama (base64 dalam JSON). Batas tepat 5 MB ditegakkan aplikasi.
+    location = /compressed-air/api/imports {
+        auth_request /_verify_compressed-air;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 413 = @api_import_too_large;
+        error_page 500 502 504 = @api_unavailable;
+        client_max_body_size 8m;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://compressed_air_upstream;
     }
@@ -295,6 +308,7 @@ server {
     location @unavailable { default_type text/html; return 503 '<!doctype html><html lang="id"><meta charset="utf-8"><title>Layanan belum tersedia</title><h1>Layanan sementara tidak tersedia</h1><p>Coba lagi beberapa saat kemudian.</p></html>'; }
     location @api_unauthorized { default_type application/json; return 401 '{"error":"Silakan login atau ganti password sementara.","code":"UNAUTHENTICATED"}'; }
     location @api_forbidden { default_type application/json; return 403 '{"error":"Akses aplikasi belum diberikan.","code":"FORBIDDEN"}'; }
+    location @api_import_too_large { default_type application/json; return 413 '{"error":"File impor terlalu besar. Batas 5 MB.","code":"IMPORT_INVALID"}'; }
     location @api_too_large { default_type application/json; return 413 '{"error":"File terlalu besar. Batas PDF dan gambar 25 MB.","code":"FILE_INVALID"}'; }
     location @api_unavailable { default_type application/json; return 503 '{"error":"Layanan autentikasi tidak tersedia.","code":"AUTH_UNAVAILABLE"}'; }
 }

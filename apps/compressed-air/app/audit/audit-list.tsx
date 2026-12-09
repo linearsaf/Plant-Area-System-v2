@@ -23,6 +23,11 @@ const labels: Record<string, string> = {
   'equipment.created': 'Aset ditambahkan',
   'equipment.updated': 'Aset diubah',
   'equipment.retired': 'Aset di-retire',
+  'import.staged': 'Impor diunggah',
+  'import.committed': 'Impor di-commit',
+  'import.rolled_back': 'Impor di-rollback',
+  'import.discarded': 'Impor dibuang',
+  'mutation.denied': 'Mutasi ditolak',
 };
 const summary = (e: Entry) => {
   const d = e.details as {
@@ -31,8 +36,14 @@ const summary = (e: Entry) => {
     reason?: string;
     note?: string;
     after?: { sec?: string };
+    filename?: string;
+    method?: string;
+    path?: string;
   };
-  return [d.sec ?? d.after?.sec, d.date, d.reason ?? d.note].filter(Boolean).join(' · ');
+  const request = d.method && d.path ? `${d.method} ${d.path}` : null;
+  return [d.sec ?? d.after?.sec ?? d.filename ?? request, d.date, d.reason ?? d.note]
+    .filter(Boolean)
+    .join(' · ');
 };
 
 export function AuditList() {

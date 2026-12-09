@@ -224,6 +224,7 @@ const navigation: { key: string; label: string; path: string; action: CasAction 
   { key: 'watchlist', label: 'Watchlist', path: '/watchlist', action: 'read' },
   { key: 'history', label: 'History', path: '/history', action: 'read' },
   { key: 'master', label: 'Master aset', path: '/master', action: 'manage' },
+  { key: 'imports', label: 'Impor data', path: '/imports', action: 'manage' },
   { key: 'audit', label: 'Audit', path: '/audit', action: 'audit' },
 ];
 export function casNavigation(identity: Identity): CasNavItem[] {
@@ -355,7 +356,8 @@ export type CasValidation = {
 };
 
 const has = (v: string | null | undefined) => typeof v === 'string' && v.trim() !== '';
-const RANGES = {
+/** Rentang nilai ukur yang diterima (inspeksi dan impor legacy). */
+export const casRanges = {
   pressureBar: [0, 100],
   temperature: [-100, 400],
   runningHours: [0, 9_999_999],
@@ -396,7 +398,7 @@ export function validateInspection(
     complete = 0;
   const before = () => issues.length;
   let mark = before();
-  numberField(issues, 'pressureBar', 'Tekanan PV', values.pressureBar, true, RANGES.pressureBar);
+  numberField(issues, 'pressureBar', 'Tekanan PV', values.pressureBar, true, casRanges.pressureBar);
   if (issues.length === mark) complete++;
   if (area.line) {
     required++;
@@ -409,7 +411,7 @@ export function validateInspection(
         field: 'line.coolingTower',
         message: `Status Cooling Tower ${area.line} wajib dipilih.`,
       });
-    numberField(issues, 'line.flow', 'Flow Cooling Tower', l.flow, true, RANGES.flow);
+    numberField(issues, 'line.flow', 'Flow Cooling Tower', l.flow, true, casRanges.flow);
     if (issues.length === mark) complete++;
   }
   for (const item of roster) {
@@ -465,12 +467,12 @@ function entryIssues(issues: CasIssue[], item: CasRosterItem, entry: CasEntry) {
       `${label}: running hours`,
       entry.runningHours,
       false,
-      RANGES.runningHours,
+      casRanges.runningHours,
     );
     condensateField(issues, f('condensate'), label, entry.condensate, false);
     return;
   }
-  const t = RANGES.temperature;
+  const t = casRanges.temperature;
   if (item.kind === 'compressor') {
     const operating = status === 'load' || status === 'unload';
     numberField(issues, f('elementOutletC'), `${label}: Element Outlet`, entry.elementOutletC, operating, t);
@@ -481,7 +483,7 @@ function entryIssues(issues: CasIssue[], item: CasRosterItem, entry: CasEntry) {
       `${label}: running hours`,
       entry.runningHours,
       operating,
-      RANGES.runningHours,
+      casRanges.runningHours,
     );
   } else {
     const operating = status === 'load';

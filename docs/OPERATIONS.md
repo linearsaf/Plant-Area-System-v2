@@ -243,13 +243,42 @@ Rilis PR1 menambah container `compressed-air` (port internal 3000, dev 3005) dan
 
 **Migrasi.** Job `migrate` membuat database dan user pada volume lama (`provisionCompressedAir`, juga `pnpm compressed-air:provision`), menjalankan migrasi `packages/compressed-air-core/migrations` (skema + seed 10 area, 78 aset, minimum PV), dan data migration `compressed-air-v1` yang mendaftarkan aplikasi serta memberi role Admin semua area kepada akun bootstrap aktif satu kali.
 
-**Gateway.** `/_verify_compressed-air` mengirim `X-Plant-App compressed-air`; `/compressed-air/internal` dan `/compressed-air/health` diblokir; favicon publik. Nginx host tidak berubah.
+**Gateway.** `/_verify_compressed-air` mengirim `X-Plant-App compressed-air`; `/compressed-air/internal` dan `/compressed-air/health` diblokir; favicon publik. Sejak PR3, `= /compressed-air/api/imports` menerima body hingga 8 MB (CSV 5 MB dalam base64) pada gateway dan Nginx host, dan subrequest `/_verify_compressed-air` memakai batas yang sama. Rilis PR3 karena itu mengubah `infra/deploy/nginx-host.https.conf` (pasang ulang vhost host) dan template gateway (`--force-recreate nginx`).
 
 **Health.** `/compressed-air/health/live` dan `/compressed-air/health/ready` (migrasi + seed aset + Auth).
 
 **Backup dan restore.** Layanan `backup`, `scripts/database-backup.mjs`, dan `scripts/database-snapshot.ts` menyertakan `plant_compressed_air` bila database itu ada. Restore: pulihkan dump, lalu provision user runtime di server tujuan (`pnpm compressed-air:provision` atau job `migrate`).
 
-**Akses.** Grant role (Viewer, Inspector, Admin) dengan scope area dari **Kelola akses**; scope disimpan di `app_grants.scope`. Menonaktifkan aplikasi di Katalog aplikasi menutup akses tanpa menghapus grant. Data inspeksi, revisi, event breakdown, dan audit tidak pernah dihapus aplikasi.
+**Akses.** Grant role (Viewer, Inspector, Admin) dengan scope area dari **Kelola akses**; scope disimpan di `app_grants.scope`. Menonaktifkan aplikasi di Katalog aplikasi menutup akses tanpa menghapus grant. Data inspeksi, revisi, event breakdown, dan audit tidak pernah dihapus aplikasi, kecuali rollback batch impor yang menghapus hasil batch itu saja (batch, baris staging, dan audit tetap).
+
+### Impor data Google Sheets lama (go-live)
+
+Aturan baca, karantina, dan breakdown ada di header [PRD](COMPRESSED-AIR-PRD.md); kontrak di [API](API.md#compressed-air-supply-v1-pr3-impor-data-lama-dan-hardening). File export adalah data perusahaan: unggah langsung dari komputer admin, jangan disimpan di repo atau server.
+
+1. Sebelum inspeksi live dimulai, konfigurasi relasi kompresor → air dryer di **Master aset**. Data dryer di export tidak bertag dan hanya masuk lewat tepat satu relasi aktif; tanpa relasi bagian dryer dikarantina.
+2. Di Google Sheets: File → Download → Comma-separated values (.csv). Jangan buka lalu simpan ulang di Excel (encoding bisa berubah).
+3. **Impor data** → unggah CSV. Tinjau KPI, rekonsiliasi per tanggal (baris, tag, bacaan, PV, event), tabel karantina, event breakdown, dan catatan per baris. Perbaiki master/relasi bila perlu; preview dihitung ulang setiap dimuat. Breakdown yang baris penutupnya dikarantina (misalnya tag+tanggal ganda) tetap aktif setelah commit. Sebelum commit, perbaiki baris itu di Sheets, **Buang** batch ini, lalu unggah ulang; atau selesaikan nanti lewat inspeksi live. File salah → **Buang** dengan alasan.
+4. **Commit**. Rencana dihitung ulang di dalam transaksi; area+tanggal yang sudah punya sesi live tetap tidak disentuh.
+5. Bila hasil salah dan belum dipakai data live: **Rollback** dengan alasan. Rollback ditolak bila sesi impor sudah dikoreksi, breakdown impor sudah diteruskan/diselesaikan/diberi progres oleh inspeksi live, atau Watchlist merujuk bacaan impor; perbaiki lewat koreksi biasa.
+
+Restore drill: backup harian menyertakan `cas_import_batches` dan `cas_import_rows`; `scripts/test-operations.ts` (README, lingkungan uji) membandingkan jumlah sesi, bacaan, breakdown, audit, Watchlist, relasi, meter event, dan batch impor sebelum dan sesudah restore.
+
+### Uji beban (CAS-NF-002)
+
+`scripts/cas-load-test.ts` hanya berjalan pada MySQL sekali pakai (`TEST_DATABASE=1`, `127.0.0.1:13306`) dan menghapus transaksi CAS sebelum seed. Script men-seed 5 tahun inspeksi harian untuk seluruh 78 aset (`CAS_LOAD_YEARS` mengubahnya), lalu mengukur 25 permintaan paralel per API setelah satu pemanasan.
+
+Hasil 9 Desember 2026 (PC pengembang: 24 CPU, 15 GB, MySQL 8.4.13 konfigurasi bawaan di Docker, Node 26.12.1; service dipanggil langsung dalam satu proses Node tanpa HTTP/nginx; 142.350 bacaan). Target PRD: p95 ≤ 2 detik untuk 25 pengguna serentak.
+
+| API                               | p50 (ms) | p95 (ms) |
+| --------------------------------- | -------: | -------: |
+| Dashboard                         |       98 |      128 |
+| Trend plant 30 hari               |       57 |       85 |
+| Trend plant 366 hari              |      551 |      848 |
+| Trend area 366 hari               |      516 |      808 |
+| Trend unit running hours 366 hari |    1.217 |    1.618 |
+| Riwayat 30 hari                   |       26 |       36 |
+
+Pengukuran pertama gagal (Dashboard p95 8,5 detik, running hours 366 hari 80 detik). Penyebabnya, query bacaan memindai seluruh riwayat dan perhitungan per interval meter berulang; query kini dibatasi rentang `measured_at` dan perhitungannya dikelompokkan per tanggal. Jalankan ulang setelah perubahan query atau tren; running hours paling dekat ke batas.
 
 ## YOLO-MODE (`YOLO_ADMIN_EMAILS`) & migrasi Bag Filter `0004`
 
