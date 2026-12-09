@@ -110,26 +110,19 @@ export function meterPlausibility(
   if (hours >= 0 && increment > hours + 1) return { kind: 'faster', increment, hours };
   return null;
 }
-/** Interval antar-bacaan meter valid. Meter event di antara dua bacaan memecah interval di titik event. */
+/** Bacaan dan meter event sama-sama bisa menjadi batas interval yang terukur. */
 export function meterIntervals(readings: readonly MeterReading[], events: readonly MeterEvent[] = []) {
-  const points = [...readings].sort((a, b) => ms(a.at) - ms(b.at)),
-    marks = [...events].sort((a, b) => ms(a.at) - ms(b.at));
+  const points = [
+    ...events.map((event) => ({ at: ms(event.at), before: event.before, after: event.after })),
+    ...readings.map((reading) => ({ at: ms(reading.at), before: reading.value, after: reading.value })),
+  ].sort((a, b) => a.at - b.at);
   const result: MeterInterval[] = [];
   for (let i = 1; i < points.length; i++) {
-    const prev = points[i - 1],
-      cur = points[i];
-    const event = marks.filter((e) => ms(e.at) > ms(prev.at) && ms(e.at) <= ms(cur.at)).at(-1);
-    if (!event) {
-      const r = interval(ms(prev.at), ms(cur.at), prev.value, cur.value);
-      if (r) result.push(r);
-      continue;
-    }
-    if (typeof event.before === 'number') {
-      const r = interval(ms(prev.at), ms(event.at), prev.value, event.before);
-      if (r) result.push(r);
-    }
-    const r = interval(ms(event.at), ms(cur.at), event.after, cur.value);
-    if (r) result.push(r);
+    const previous = points[i - 1];
+    const current = points[i];
+    if (current.before == null) continue;
+    const segment = interval(previous.at, current.at, previous.after, current.before);
+    if (segment) result.push(segment);
   }
   return result;
 }

@@ -337,6 +337,15 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
     ).ok(),
   ).toBe(true);
   expect((await post(viewer.request, '/auth/api/sign-in/email', { email, password })).ok()).toBe(true);
+  const casGrantPath = `/api/admin/users/${id}/grants/compressed-air`;
+  const casGrant = { appId: 'compressed-air', role: 'viewer', areas: ['rmk1-process'] };
+  expect((await post(adminRequest, casGrantPath, { grant: casGrant })).status()).toBe(200);
+  const casIdentity = await viewer.request.get('/compressed-air/api/me');
+  expect(casIdentity.status()).toBe(200);
+  expect(await casIdentity.json()).toMatchObject({ role: casGrant.role, areas: casGrant.areas });
+  expect((await post(adminRequest, casGrantPath, { grant: null })).status()).toBe(200);
+  expect((await viewer.request.get('/compressed-air/api/me')).status()).toBe(403);
+
   const payload = {
     equipmentCode: '561-BF1',
     positions: [{ side: 'Utara', compartment: 1, column: 1, row: 1 }],

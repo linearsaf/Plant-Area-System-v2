@@ -41,6 +41,7 @@ import {
   isDuplicate,
   iso,
   isUuid,
+  lockCasAreas,
   parse,
   requireCas,
   versionConflict,
@@ -280,12 +281,14 @@ const closeSchema = z
     reason: z.string().trim().min(5, 'Alasan minimal 5 karakter.').max(500),
   })
   .strict();
-async function lockBatch(tx: Tx, id: string, expectedVersion: number, status: Batch['status']) {
-  const batch = await findBatch(tx, id, true);
+function checkBatch(batch: Batch, expectedVersion: number, status: Batch['status']) {
   if (batch.version !== expectedVersion) throw versionConflict();
   if (batch.status !== status)
     throw new AppError(409, 'Status batch impor tidak mengizinkan tindakan ini.', 'IMPORT_STATE');
   return batch;
+}
+async function lockBatch(tx: Tx, id: string, expectedVersion: number, status: Batch['status']) {
+  return checkBatch(await findBatch(tx, id, true), expectedVersion, status);
 }
 const closed = (batch: Batch, status: string, now: Date, reason: string | null) => ({
   status,
@@ -303,10 +306,20 @@ const closed = (batch: Batch, status: string, now: Date, reason: string | null) 
 export async function commitImport(actor: Identity, id: string, input: unknown) {
   requireImporter(actor);
   const body = parse(versionSchema, input);
+  const staged = checkBatch(await findBatch(db(), id), body.expectedVersion, 'staged');
+  const { rows, unknownColumns, plan: preview } = await planFor(db(), staged.content);
+  const areaIds = new Set(preview.sessions.map((session) => session.areaId));
   try {
     return await db().transaction(async (tx) => {
       const batch = await lockBatch(tx, id, body.expectedVersion, 'staged');
-      const { rows, unknownColumns, plan } = await planFor(tx, batch.content);
+      await lockCasAreas(tx, [...areaIds]);
+      const plan = planLegacyImport(rows, await loadContext(tx, rows));
+      if (plan.sessions.some((session) => !areaIds.has(session.areaId)))
+        throw new AppError(
+          409,
+          'Area target impor berubah. Muat ulang preview lalu coba lagi.',
+          'IMPORT_CONFLICT',
+        );
       if (!plan.sessions.length)
         throw new AppError(409, 'Tidak ada data yang dapat di-commit dari file ini.', 'IMPORT_EMPTY');
       const now = new Date();
@@ -419,8 +432,18 @@ export async function commitImport(actor: Identity, id: string, input: unknown) 
 export async function rollbackImport(actor: Identity, id: string, input: unknown) {
   requireImporter(actor);
   const body = parse(closeSchema, input);
+  // Area batch committed tidak berubah. Versi diperiksa lagi setelah batch dikunci.
+  checkBatch(await findBatch(db(), id), body.expectedVersion, 'committed');
+  const importedAreas = await db()
+    .selectDistinct({ areaId: sessions.areaId })
+    .from(sessions)
+    .where(eq(sessions.importBatchId, id));
   return db().transaction(async (tx) => {
     const batch = await lockBatch(tx, id, body.expectedVersion, 'committed');
+    await lockCasAreas(
+      tx,
+      importedAreas.map((area) => area.areaId),
+    );
     const own = tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.importBatchId, id));
     const events = tx.select({ id: breakdowns.id }).from(breakdowns).where(eq(breakdowns.importBatchId, id));
     const count = async (query: Promise<{ n: number }[]>) => Number((await query)[0]?.n ?? 0);

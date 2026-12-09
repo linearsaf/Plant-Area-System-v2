@@ -406,6 +406,7 @@ export function validateInspection(
   area: Pick<CasAreaDefinition, 'line'>,
   roster: CasRosterItem[],
   values: CasValues,
+  originalImport?: CasValues | null,
 ): CasValidation {
   const issues: CasIssue[] = [];
   let required = 1,
@@ -436,6 +437,27 @@ export function validateInspection(
     if (issues.length === mark) complete++;
   }
   isoField(issues, 'measuredAt', 'Waktu inspeksi', values.measuredAt);
+  if (originalImport && issues.length) {
+    const originalIssues = validateInspection(area, roster, originalImport).issues;
+    const blank = (record: CasValues, field: string) => {
+      const value = field
+        .split('.')
+        .reduce<unknown>(
+          (part, key) =>
+            part && typeof part === 'object' ? (part as Record<string, unknown>)[key] : undefined,
+          record,
+        );
+      return value == null || (typeof value === 'string' && value.trim() === '');
+    };
+    const gaps = new Set(
+      originalIssues.filter((issue) => blank(originalImport, issue.field)).map((issue) => issue.field),
+    );
+    return {
+      required,
+      complete,
+      issues: issues.filter((issue) => !gaps.has(issue.field) || !blank(values, issue.field)),
+    };
+  }
   return { issues, required, complete };
 }
 

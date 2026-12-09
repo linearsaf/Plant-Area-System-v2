@@ -528,7 +528,7 @@ export function planLegacyImport(rows: LegacyRow[], ctx: LegacyContext) {
   const pv = new Map<string, Map<string, number[]>>(),
     line = new Map<string, Map<string, number[]>>();
   for (const row of rows) {
-    if (!row.date) continue;
+    if (!row.date || row.date > ctx.today) continue;
     for (const [vessel, bar] of Object.entries(row.pressures))
       collect(pv, `${vessel}|${row.date}`, bar, row.rowNo);
     for (const [n, l] of Object.entries(row.lines))
@@ -655,18 +655,29 @@ export function planLegacyImport(rows: LegacyRow[], ctx: LegacyContext) {
     disposition: o.disposition === 'ready' && o.issues.length ? 'warning' : o.disposition,
   }));
   const planned = [...sessions.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
-  const dates = [...new Set(rows.map((r) => r.date).filter((d): d is string => !!d))].sort();
+  const sourceByDate = groupBy(
+    rows.filter((r) => r.date),
+    (r) => r.date!,
+  );
+  const plansByDate = groupBy(planned, (s) => s.date);
+  const runsByDate = groupBy(runs, (r) => wibDate(r.startedAt));
+  const quarantineByDate = groupBy(
+    rowsOut.filter((o) => o.date && o.disposition === 'quarantined'),
+    (o) => o.date!,
+  );
+  const dates = [...sourceByDate.keys()].sort();
   const reconciliation = dates.map((date) => {
-    const source = rows.filter((r) => r.date === date);
-    const inDate = planned.filter((s) => s.date === date).flatMap((s) => s.readings);
+    const source = sourceByDate.get(date)!;
+    const inDate = (plansByDate.get(date) ?? []).flatMap((s) => s.readings);
+    const vessels = inDate.filter((r) => r.kind === 'vessel').length;
     return {
       date,
       rows: source.length,
       tags: new Set(source.map((r) => r.sec)).size,
-      readings: inDate.filter((r) => r.kind !== 'vessel').length,
-      pv: inDate.filter((r) => r.kind === 'vessel').length,
-      events: runs.filter((r) => wibDate(r.startedAt) === date).length,
-      quarantined: rowsOut.filter((o) => o.date === date && o.disposition === 'quarantined').length,
+      readings: inDate.length - vessels,
+      pv: vessels,
+      events: runsByDate.get(date)?.length ?? 0,
+      quarantined: quarantineByDate.get(date)?.length ?? 0,
     };
   });
   const count = (d: RowDisposition) => rowsOut.filter((o) => o.disposition === d).length;

@@ -11,6 +11,8 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
+- CAS and Portal grant sources incrementally refreshed through `571be39b`. The CSS typography supplement now includes the touch-input font token.
+- The base corpus and community summaries below still use their previous snapshot.
 - Built from commit: `b5dd5bec`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).

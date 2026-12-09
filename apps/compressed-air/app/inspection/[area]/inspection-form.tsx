@@ -75,6 +75,7 @@ type Context = {
     submittedAt: string | null;
     revision: number | null;
     submittedByName: string | null;
+    imported: boolean;
     correctionReason: string | null;
     values: CasValues | null;
   } | null;
@@ -170,8 +171,14 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
     [roster, mode, values.entries],
   );
   const check = useMemo(
-    () => validateInspection(area, mode === 'correct' ? correctionRoster : roster, values),
-    [area, roster, correctionRoster, values, mode],
+    () =>
+      validateInspection(
+        area,
+        mode === 'correct' ? correctionRoster : roster,
+        values,
+        mode === 'correct' && ctx?.session?.imported ? ctx.session.values : null,
+      ),
+    [area, roster, correctionRoster, values, mode, ctx?.session],
   );
   const issues = useMemo(() => new Map(check.issues.map((i) => [i.field, i.message])), [check]);
   const errorFor = (field: string) => (showAll || touched.has(field) ? issues.get(field) : undefined);
@@ -932,41 +939,43 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
               </p>
             </section>
           )}
-          <section className="panel" aria-labelledby="cas-pv">
-            <div className="section-title">
-              <h2 id="cas-pv">Pressure vessel</h2>
-              <span className="code-text">{vessel?.sec}</span>
-            </div>
-            <div className="cas-grid">
-              {num(
-                'pressureBar',
-                'Tekanan aktual',
-                'bar',
-                values.pressureBar,
-                (v) => update((x) => ({ ...x, pressureBar: v })),
-                `Minimum ${decimal(ctx.minimumBar)} bar. Bacaan di bawah minimum tetap diterima dan ditandai.`,
-              )}
-              <div className="cas-field cas-pv-facts">
-                {pressure !== null && minimum !== null && (
-                  <p role="status">
-                    <span
-                      className={`badge ${classifyPressure(pressure, minimum) === 'low' ? 'orange' : 'success'}`}
-                    >
-                      {pressureText(classifyPressure(pressure, minimum) === 'low')}
-                    </span>{' '}
-                    margin {signed(pressureMargin(pressure, minimum))} bar
-                  </p>
-                )}
-                <p className="fine">
-                  Bacaan terverifikasi sebelumnya:{' '}
-                  {ctx.previousPressure?.value
-                    ? `${decimal(ctx.previousPressure.value)} bar (${formatDay(ctx.previousPressure.date)})`
-                    : 'belum ada'}
-                </p>
-                <p className="fine">Tekanan rancangan {decimal(ctx.reference.bar)} bar (bukan bacaan).</p>
+          {(mode !== 'correct' || vessel) && (
+            <section className="panel" aria-labelledby="cas-pv">
+              <div className="section-title">
+                <h2 id="cas-pv">Pressure vessel</h2>
+                <span className="code-text">{vessel?.sec}</span>
               </div>
-            </div>
-          </section>
+              <div className="cas-grid">
+                {num(
+                  'pressureBar',
+                  'Tekanan aktual',
+                  'bar',
+                  values.pressureBar,
+                  (v) => update((x) => ({ ...x, pressureBar: v })),
+                  `Minimum ${decimal(ctx.minimumBar)} bar. Bacaan di bawah minimum tetap diterima dan ditandai.`,
+                )}
+                <div className="cas-field cas-pv-facts">
+                  {pressure !== null && minimum !== null && (
+                    <p role="status">
+                      <span
+                        className={`badge ${classifyPressure(pressure, minimum) === 'low' ? 'orange' : 'success'}`}
+                      >
+                        {pressureText(classifyPressure(pressure, minimum) === 'low')}
+                      </span>{' '}
+                      margin {signed(pressureMargin(pressure, minimum))} bar
+                    </p>
+                  )}
+                  <p className="fine">
+                    Bacaan terverifikasi sebelumnya:{' '}
+                    {ctx.previousPressure?.value
+                      ? `${decimal(ctx.previousPressure.value)} bar (${formatDay(ctx.previousPressure.date)})`
+                      : 'belum ada'}
+                  </p>
+                  <p className="fine">Tekanan rancangan {decimal(ctx.reference.bar)} bar (bukan bacaan).</p>
+                </div>
+              </div>
+            </section>
+          )}
 
           {ctx.area.line && (
             <section className="panel" aria-labelledby="cas-line">
@@ -1076,7 +1085,8 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
       >
         <div className="form-stack">
           <p>
-            {ctx.area.label} · {formatDay(ctx.date)} · PV {decimal(values.pressureBar)} bar
+            {ctx.area.label} · {formatDay(ctx.date)}
+            {vessel && ` · PV ${decimal(values.pressureBar)} bar`}
             {pressure !== null && minimum !== null && classifyPressure(pressure, minimum) === 'low' && (
               <>
                 {' '}

@@ -34,7 +34,7 @@ import {
   type VerifiedReading,
 } from './observations';
 import { breakdowns, equipment, meterEvents, relationships, revisions, sessions, watchlist } from './schema';
-import { dateParam, db, isUuid, iso, requireArea, requireCas } from './support';
+import { dateParam, db, isUuid, iso, requireArea, requireCas, watchOpenAt } from './support';
 
 type Event = typeof breakdowns.$inferSelect;
 
@@ -241,9 +241,7 @@ export async function plantDashboard(actor: Identity, dateInput: string | null) 
       .select({ item: watchlist, sec: equipment.displaySec })
       .from(watchlist)
       .innerJoin(equipment, eq(equipment.id, watchlist.equipmentId))
-      .where(
-        and(inArray(watchlist.areaId, scope), eq(watchlist.status, 'open'), lte(watchlist.startedAt, at)),
-      )
+      .where(and(inArray(watchlist.areaId, scope), watchOpenAt(at)))
       .orderBy(watchlist.startedAt),
   ]);
   const findings = currentFindings(units, latest, limits, date).map((f) => ({

@@ -10,6 +10,7 @@ import {
   closeWatch,
   compressedAirPortalSummary,
   createMeterEvent,
+  createEquipment,
   createThreshold,
   createWatch,
   endRelationship,
@@ -19,10 +20,13 @@ import {
   historyReadings,
   inspectionContext,
   linkDryer,
+  listEquipment,
   listThresholds,
   plantDashboard,
+  retireEquipment,
   submitInspection,
   trendSeries,
+  updateEquipment,
   watchDetail,
   watchlistView,
 } from '@plant/compressed-air-core';
@@ -285,7 +289,13 @@ test('watchlist items reject open duplicates and keep notes after closing (UAT-4
   const ctx = await inspectionContext(u.admin, A, today);
   const cx = secs(ctx, 'compressor')[0];
   const before = (await plantDashboard(u.admin, yesterday)).totals.availability;
-  const body = { equipmentId: cx.id, parameter: 'output_c', finding: 'Output tinggi', pic: 'Mekanik B' };
+  const body = {
+    equipmentId: cx.id,
+    parameter: 'output_c',
+    finding: 'Output tinggi',
+    pic: 'Mekanik B',
+    startedAt: at(yesterday),
+  };
   await assert.rejects(createWatch(u.viewer, body, key()), rejects(403));
   await assert.rejects(createWatch(u.inspector, { ...body, parameter: 'pdp_c' }, key()), rejects(400));
   const k = key();
@@ -313,6 +323,16 @@ test('watchlist items reject open duplicates and keep notes after closing (UAT-4
   );
   const closed = await closeWatch(u.admin, id, { reason: 'Normal kembali', expectedVersion: 2 }, key());
   assert.equal(closed.body.item.status, 'closed');
+  assert.ok((await plantDashboard(u.viewer, yesterday)).watchItems.some((item) => item.id === id));
+  assert.ok(!(await plantDashboard(u.viewer, today)).watchItems.some((item) => item.id === id));
+  const historical = await watchlistView(u.viewer, params({ date: yesterday, status: 'open' }));
+  const historicalItem = historical.items.find((item) => item.id === id)!;
+  assert.deepEqual(
+    [historicalItem.status, historicalItem.closedAt, historicalItem.lastUpdateAt],
+    ['open', null, null],
+  );
+  const closedBefore = await watchlistView(u.viewer, params({ date: yesterday, status: 'closed' }));
+  assert.ok(!closedBefore.items.some((item) => item.id === id));
   const detail = await watchDetail(u.viewer, id);
   assert.equal(detail.updates.length, 1);
   assert.equal(detail.item.closeReason, 'Normal kembali');
@@ -413,9 +433,12 @@ test('running hours trend uses meter intervals and meter events (UAT-22/35)', as
   const rh = (value: string): Record<string, CasEntry> => ({
     [cx.sec]: { status: 'load', condensate: 'normal', runningHours: value },
   });
-  await inspect(D, d8, rh('1000'));
+  const secondCx = secs(ctx, 'compressor')[1];
+  const idle = { [secondCx.sec]: { status: 'standby', runningHours: '0' } } as const;
+  await inspect(D, d8, { ...rh('1000'), ...idle });
+  await inspect(D, daysAgo(3));
   await inspect(D, d2, rh('1120'));
-  await inspect(D, d1, rh('20'));
+  await inspect(D, d1, { ...rh('20'), ...idle });
   const trend = () =>
     trendSeries(
       u.viewer,
@@ -430,6 +453,28 @@ test('running hours trend uses meter intervals and meter events (UAT-22/35)', as
   assert.equal(series.values[i1], null, 'a negative interval is flagged, not clamped');
   assert.ok(Math.abs(series.utilization! - 83.333) < 0.01);
   assert.equal(first.flagged.length, 1);
+  const narrow = await trendSeries(
+    u.viewer,
+    params({
+      metric: 'running_hours',
+      scope: 'unit',
+      equipmentId: cx.id,
+      from: d2,
+      to: d2,
+    }),
+  );
+  assert.deepEqual(narrow.series[0].values, [20]);
+  const areaUtilization = await trendSeries(
+    u.viewer,
+    params({
+      metric: 'running_hours',
+      scope: 'area',
+      areaId: D,
+      from: d8,
+      to: d1,
+    }),
+  );
+  assert.equal(areaUtilization.series[0].utilization, (120 / (144 + 168)) * 100);
 
   await assert.rejects(
     createMeterEvent(u.inspector, cx.id, {
@@ -467,6 +512,92 @@ test('running hours trend uses meter intervals and meter events (UAT-22/35)', as
   // Area tanpa air dryer: metric AY tidak berlaku.
   const na = await trendSeries(u.viewer, params({ metric: 'pdp_c', scope: 'area', areaId: A }));
   assert.equal(na.notApplicable, true);
+});
+
+test('a reset day has the same running hours with or without the next inspection', async () => {
+  const area = 'rmk2-process';
+  const [from, reset, next] = [22, 21, 20].map(daysAgo);
+  const ctx = await inspectionContext(u.admin, area, from);
+  const cx = secs(ctx, 'compressor')[0];
+  const reading = (runningHours: string) => ({ [cx.sec]: { status: 'load', runningHours } });
+  await inspect(area, from, reading('100'));
+  await inspect(area, next, reading('12'));
+  await createMeterEvent(u.admin, cx.id, {
+    type: 'reset',
+    occurredAt: at(reset),
+    meterBefore: '120',
+    meterAfter: '0',
+    notes: 'Ganti meter',
+  });
+  for (const to of [reset, next]) {
+    const chart = await trendSeries(
+      u.viewer,
+      params({ metric: 'running_hours', scope: 'unit', equipmentId: cx.id, from: reset, to }),
+    );
+    assert.equal(chart.series[0].values[0], 20);
+  }
+});
+
+test('equipment dates preserve recorded history and allow only one vessel at cutover', async () => {
+  const area = 'fmd2-process';
+  const recordedOn = daysAgo(4);
+  await inspect(area, recordedOn);
+  const { items } = await listEquipment(u.admin, params({ area }));
+  const compressor = items.find((item) => item.kind === 'compressor')!;
+  const vessel = items.find((item) => item.kind === 'vessel')!;
+  await assert.rejects(
+    updateEquipment(u.admin, compressor.id, {
+      expectedVersion: compressor.version,
+      effectiveFrom: daysAgo(3),
+    }),
+    rejects(409, 'EQUIPMENT_READING_DATES'),
+  );
+  await assert.rejects(
+    retireEquipment(u.admin, compressor.id, {
+      expectedVersion: compressor.version,
+      retiredOn: recordedOn,
+    }),
+    rejects(409, 'EQUIPMENT_READING_DATES'),
+  );
+
+  const replacements: string[] = [];
+  try {
+    await retireEquipment(u.admin, vessel.id, { expectedVersion: vessel.version, retiredOn: yesterday });
+    await assert.rejects(inspect(area, yesterday), rejects(409, 'VESSEL_ROSTER'));
+    await assert.rejects(
+      createEquipment(u.admin, { areaId: area, sec: 'D37-PV98', effectiveFrom: daysAgo(2) }),
+      rejects(409, 'VESSEL_OVERLAP'),
+    );
+    const results = await Promise.allSettled(
+      ['D37-PV98', 'D37-PV99'].map((sec) =>
+        createEquipment(u.admin, { areaId: area, sec, effectiveFrom: yesterday }),
+      ),
+    );
+    for (const result of results)
+      if (result.status === 'fulfilled') replacements.push(result.value.equipment.id);
+    assert.equal(replacements.length, 1);
+    const rejected = results.find((r) => r.status === 'rejected');
+    assert.ok(rejected && rejects(409, 'VESSEL_OVERLAP')(rejected.reason));
+    const now = await inspectionContext(u.admin, area, yesterday);
+    assert.deepEqual(
+      now.roster.filter((item) => item.kind === 'vessel').map((item) => item.id),
+      replacements,
+    );
+    await assert.rejects(
+      updateEquipment(u.admin, replacements[0], {
+        expectedVersion: 1,
+        effectiveFrom: daysAgo(2),
+      }),
+      rejects(409, 'VESSEL_OVERLAP'),
+    );
+  } finally {
+    for (const id of replacements) await pool().execute('DELETE FROM cas_equipment WHERE id = ?', [id]);
+    await pool().execute('UPDATE cas_equipment SET retired_on = ?, version = ? WHERE id = ?', [
+      vessel.retiredOn,
+      vessel.version,
+      vessel.id,
+    ]);
+  }
 });
 
 test('exports are typed, scoped, limited and audited (UAT-44, A-08)', async () => {

@@ -1,6 +1,6 @@
 // Master aset CX/CP, AY dan PV (PRD §4, CAS-EM-001..003). Aset tidak dihapus, hanya di-retire.
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, max, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, max, ne, or, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   AppError,
@@ -21,11 +21,13 @@ import {
   type Identity,
 } from '@plant/contracts';
 import { appliesOn } from './observations';
-import { breakdowns, equipment, meterEvents, relationships, thresholds } from './schema';
+import { breakdowns, equipment, meterEvents, readings, relationships, sessions, thresholds } from './schema';
 import {
+  dateParam,
   db,
   isDuplicate,
   isUuid,
+  lockCasAreas,
   pastTime,
   parse,
   requireArea,
@@ -135,15 +137,59 @@ async function lockUnit(actor: Identity, tx: Tx, id: string, version: number) {
   return row;
 }
 
+async function requireVesselWindow(tx: Tx, areaId: string, from: string, until: string | null, id?: string) {
+  const [overlap] = await tx
+    .select({ id: equipment.id })
+    .from(equipment)
+    .where(
+      and(
+        eq(equipment.areaId, areaId),
+        eq(equipment.kind, 'vessel'),
+        or(isNull(equipment.retiredOn), gt(equipment.retiredOn, from)),
+        until ? lt(equipment.effectiveFrom, until) : undefined,
+        id ? ne(equipment.id, id) : undefined,
+      ),
+    )
+    .limit(1);
+  if (overlap)
+    throw new AppError(
+      409,
+      'Tanggal berlaku pressure vessel bertumpang tindih dengan aset lain di area ini.',
+      'VESSEL_OVERLAP',
+    );
+}
+
+async function protectReadingDates(tx: Tx, equipmentId: string, outside: SQL) {
+  const [reading] = await tx
+    .select({ id: readings.id })
+    .from(readings)
+    .innerJoin(sessions, eq(sessions.id, readings.sessionId))
+    .where(and(eq(readings.equipmentId, equipmentId), eq(sessions.status, 'submitted'), outside))
+    .limit(1);
+  if (reading)
+    throw new AppError(
+      409,
+      'Perubahan tanggal akan mengeluarkan bacaan inspeksi yang sudah terkirim dari riwayat aset.',
+      'EQUIPMENT_READING_DATES',
+    );
+}
+
 /** Mengubah metadata aset; audit menyimpan nilai sebelum dan sesudah (CAS-PM-002). */
 export async function updateEquipment(actor: Identity, id: string, input: unknown) {
   requireCas(actor, 'manage');
   const body = parse(updateSchema, input);
+  dateParam(body.effectiveFrom, 'Tanggal berlaku');
+  const { areaId } = await unitInScope(actor, id);
   return db().transaction(async (tx) => {
+    await lockCasAreas(tx, [areaId]);
     const row = await lockUnit(actor, tx, id, body.expectedVersion);
     const { expectedVersion: _, ...patch } = body;
     if (row.retiredOn && patch.effectiveFrom >= row.retiredOn)
       throw new AppError(400, 'Tanggal berlaku harus sebelum tanggal retire.');
+    if (patch.effectiveFrom > row.effectiveFrom)
+      await protectReadingDates(tx, id, lt(sessions.businessDate, patch.effectiveFrom));
+    if (row.kind === 'vessel' && patch.effectiveFrom !== row.effectiveFrom)
+      await requireVesselWindow(tx, areaId, patch.effectiveFrom, row.retiredOn, id);
     const now = new Date();
     await tx
       .update(equipment)
@@ -169,17 +215,10 @@ export async function createEquipment(actor: Identity, input: unknown) {
     throw new AppError(400, 'Jenis aset tidak dikenal.');
   if (kind === 'dryer' && !casArea(body.areaId)!.dryers.length)
     throw new AppError(400, 'Area ini tidak memiliki air dryer.');
+  dateParam(body.effectiveFrom, 'Tanggal berlaku');
   return db().transaction(async (tx) => {
-    if (kind === 'vessel') {
-      const [vessel] = await tx
-        .select({ id: equipment.id })
-        .from(equipment)
-        .where(
-          and(eq(equipment.areaId, body.areaId), eq(equipment.kind, 'vessel'), isNull(equipment.retiredOn)),
-        );
-      if (vessel)
-        throw new AppError(409, 'Area ini sudah memiliki pressure vessel aktif. Retire PV lama lebih dulu.');
-    }
+    await lockCasAreas(tx, [body.areaId]);
+    if (kind === 'vessel') await requireVesselWindow(tx, body.areaId, body.effectiveFrom, null);
     const [{ top }] = await tx
       .select({ top: max(equipment.sortOrder) })
       .from(equipment)
@@ -216,13 +255,17 @@ export async function createEquipment(actor: Identity, input: unknown) {
 export async function retireEquipment(actor: Identity, id: string, input: unknown) {
   requireCas(actor, 'manage');
   const body = parse(retireSchema, input);
+  dateParam(body.retiredOn, 'Tanggal retire');
+  const { areaId } = await unitInScope(actor, id);
   return db().transaction(async (tx) => {
+    await lockCasAreas(tx, [areaId]);
     const row = await lockUnit(actor, tx, id, body.expectedVersion);
     if (row.retiredOn) throw new AppError(409, 'Aset sudah retired.');
     if (body.retiredOn <= row.effectiveFrom)
       throw new AppError(400, 'Tanggal retire harus setelah tanggal berlaku.');
     if (body.retiredOn > wibDate(Date.now() + 366 * 86_400_000))
       throw new AppError(400, 'Tanggal retire terlalu jauh di masa depan.');
+    await protectReadingDates(tx, id, gte(sessions.businessDate, body.retiredOn));
     const [open] = await tx
       .select({ id: breakdowns.id })
       .from(breakdowns)

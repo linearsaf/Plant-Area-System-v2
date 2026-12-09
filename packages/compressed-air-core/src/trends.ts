@@ -55,8 +55,7 @@ export function dateRange(params: URLSearchParams, days = 30) {
 type Daily = {
   values: (number | null)[];
   estimated: boolean[];
-  utilization: number | null;
-  flagged: MeterInterval[];
+  intervals: MeterInterval[];
 };
 const meterEvent = (m: typeof meterEvents.$inferSelect) => ({
   at: m.occurredAt,
@@ -79,8 +78,7 @@ async function dailyValues(metric: CasMetric, units: Unit[], from: string, to: s
   const blank = (): Daily => ({
     values: dates.map(() => null),
     estimated: dates.map(() => false),
-    utilization: null,
-    flagged: [],
+    intervals: [],
   });
   const result = new Map<string, Daily>(units.map((u) => [u.id, blank()]));
   const byUnit = groupBy(await verifiedReadings(ids, from, to));
@@ -94,7 +92,7 @@ async function dailyValues(metric: CasMetric, units: Unit[], from: string, to: s
     return result;
   }
   const [prior, events] = await Promise.all([
-    latestReadings(ids, { before: from }, 1),
+    latestReadings(ids, { before: from, hasRunningHours: true }, 1),
     ids.length
       ? db()
           .select()
@@ -123,8 +121,7 @@ async function dailyValues(metric: CasMetric, units: Unit[], from: string, to: s
       row.values[i] = hours > 0 ? ok.reduce((n, iv) => n + iv.increment, 0) / (hours / 24) : null;
       row.estimated[i] = ok.some((iv) => iv.estimated);
     });
-    row.utilization = weightedUtilization(intervals);
-    row.flagged = intervals.filter((iv) => iv.flagged);
+    row.intervals = intervals;
   }
   return result;
 }
@@ -260,7 +257,7 @@ export async function trendSeries(actor: Identity, params: URLSearchParams) {
       estimated: d.estimated,
       coverage: null,
       period: meanWithCoverage(d.values.filter((_, i) => appliesOn(u, dates[i]))),
-      utilization: d.utilization,
+      utilization: weightedUtilization(d.intervals),
     };
   };
   const meanSeries = (id: string, label: string, role: 'area' | 'plant', group: Unit[]): TrendSeries => {
@@ -277,7 +274,7 @@ export async function trendSeries(actor: Identity, params: URLSearchParams) {
       period: meanWithCoverage(daily.filter((m) => m.applicable).map((m) => m.value)),
       utilization:
         metric === 'running_hours'
-          ? meanWithCoverage(group.map((u) => data.get(u.id)!.utilization)).value
+          ? weightedUtilization(group.flatMap((u) => data.get(u.id)!.intervals))
           : null,
     };
   };
@@ -304,13 +301,16 @@ export async function trendSeries(actor: Identity, params: URLSearchParams) {
     reference: await referenceLine(metric, lined, dates),
     /** Interval meter negatif tanpa meter event: ditandai, tidak ikut rata-rata (CAS-CX-003). */
     flagged: shown.flatMap((u) =>
-      data.get(u.id)!.flagged.map((iv) => ({
-        equipmentId: u.id,
-        sec: u.displaySec,
-        from: iv.from,
-        to: iv.to,
-        increment: iv.increment,
-      })),
+      data
+        .get(u.id)!
+        .intervals.filter((iv) => iv.flagged)
+        .map((iv) => ({
+          equipmentId: u.id,
+          sec: u.displaySec,
+          from: iv.from,
+          to: iv.to,
+          increment: iv.increment,
+        })),
     ),
     units: members.map((u) => ({ id: u.id, sec: u.displaySec })),
   };
