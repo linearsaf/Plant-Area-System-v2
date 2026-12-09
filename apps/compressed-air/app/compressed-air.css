@@ -208,28 +208,8 @@
     gap: var(--space-3);
     margin: 0;
   }
-  a.cas-kpi-link {
-    color: inherit;
-    text-decoration: none;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    a.cas-kpi-link:hover {
-      border-color: var(--borderStrong);
-    }
-  }
-  .cas-area-card {
-    display: grid;
-    align-content: start;
-    gap: var(--space-2);
-  }
-  .cas-area-card p,
-  .cas-pressure p,
-  .cas-availability {
+  .cas-pressure p {
     margin: 0;
-  }
-  .cas-availability strong {
-    font-size: var(--type-headline);
-    line-height: var(--leading-headline);
   }
   .cas-chips {
     display: flex;
@@ -334,6 +314,425 @@
   .notice.warning {
     background: var(--warning-bg);
     color: var(--warning-text);
+  }
+  /* ---------- Dashboard plant exception-first (docs/design/CAS-DASHBOARD-MANAGER-AUDIT.md) ---------- */
+  /* Status unit: lime = tersedia (Load pekat, Standby muda), abu = Unload/No Load, oranye + hatch = Breakdown,
+     placeholder = Unknown (tanpa data). Pasangan gelap dipilih sendiri dan divalidasi pada surface gelap. */
+  .cas-dashboard {
+    --cas-load: var(--primary-600);
+    --cas-standby: var(--primary-300);
+    --cas-idle: var(--gray-500);
+    --cas-breakdown: var(--secondary-600);
+    /* Heatmap margin PV: makin jauh dari nol makin kontras terhadap surface; sisi di bawah minimum
+       juga diberi hatch karena oranye dan lime sekecerahan tertukar bagi pembaca deutan. */
+    --cas-margin-under-3: var(--secondary-800);
+    --cas-margin-under-2: var(--secondary-600);
+    --cas-margin-under-1: var(--secondary-400);
+    --cas-margin-over-1: var(--primary-300);
+    --cas-margin-over-2: var(--primary-500);
+    --cas-margin-over-3: var(--primary-700);
+  }
+  :root[data-theme='dark'] .cas-dashboard {
+    --cas-load: var(--primary-400);
+    --cas-standby: var(--primary-700);
+    --cas-idle: var(--gray-400);
+    --cas-breakdown: var(--secondary-400);
+    --cas-margin-under-3: var(--secondary-300);
+    --cas-margin-under-2: var(--secondary-500);
+    --cas-margin-under-1: var(--secondary-700);
+    --cas-margin-over-1: var(--primary-700);
+    --cas-margin-over-2: var(--primary-500);
+    --cas-margin-over-3: var(--primary-300);
+  }
+  .cas-state-load {
+    background: var(--cas-load);
+  }
+  .cas-state-standby {
+    background: var(--cas-standby);
+  }
+  .cas-state-unload,
+  .cas-state-no-load {
+    background: var(--cas-idle);
+  }
+  .cas-state-breakdown {
+    background: var(--cas-breakdown);
+  }
+  .cas-state-unknown {
+    background: var(--placeholder);
+  }
+  .cas-date {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 180px;
+    font-size: var(--type-footnote);
+  }
+  /* Data tanggal sebelumnya tetap terlihat saat tanggal baru dimuat, diredam agar tidak dibaca sebagai baru. */
+  .cas-dashboard[data-stale] {
+    opacity: 0.7;
+  }
+  .cas-hero .chart-panel {
+    display: grid;
+    align-content: start;
+    gap: var(--space-5);
+  }
+  .cas-hero .chart-panel p {
+    margin: 0;
+  }
+  .cas-hero .trend-row {
+    margin-top: var(--space-2);
+  }
+  .cas-status {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .cas-status-title {
+    font-size: var(--type-footnote);
+    line-height: var(--leading-footnote);
+    color: var(--textSecondary);
+  }
+  .cas-status .cas-status-bar,
+  .cas-status .cas-status-legend {
+    margin: 0;
+  }
+  .cas-status-legend {
+    padding: 0;
+    list-style: none;
+  }
+  .cas-status-legend li {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+  }
+  .cas-status-legend strong {
+    color: var(--textPrimary);
+  }
+  .cas-kpi-rail .metric-block > strong small {
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-regular);
+    letter-spacing: 0;
+    color: var(--textSecondary);
+  }
+  /* Matriks area: tabel karena membandingkan 10 area adalah membaca satu kolom dari atas ke bawah. */
+  .dashboard-main > .cas-matrix-card {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .cas-matrix-card .section-head p,
+  .cas-matrix-card > p {
+    margin: var(--space-1) 0 0;
+  }
+  .cas-matrix-wrap {
+    overflow-x: auto;
+    margin: 0 calc(-1 * var(--space-2));
+    border-radius: var(--radius-input);
+  }
+  .cas-matrix {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--type-footnote);
+    line-height: var(--leading-footnote);
+  }
+  .cas-matrix th,
+  .cas-matrix td {
+    padding: var(--space-2);
+    border-top: 1px solid var(--divider);
+    text-align: left;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+  .cas-matrix thead th {
+    border-top: 0;
+    font-size: var(--type-caption);
+    line-height: var(--leading-caption);
+    font-weight: var(--weight-regular);
+    color: var(--textSecondary);
+  }
+  .cas-matrix tbody th {
+    font-weight: var(--weight-medium);
+    white-space: normal;
+  }
+  .cas-matrix tbody th small {
+    display: block;
+    font-weight: var(--weight-regular);
+    color: var(--textSecondary);
+  }
+  /* Seluruh baris bisa diklik lewat satu link (tetap satu tujuan per area untuk pembaca layar). */
+  .cas-matrix tbody tr {
+    position: relative;
+  }
+  .cas-row-link {
+    color: inherit;
+    text-decoration: none;
+  }
+  .cas-row-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .cas-matrix tbody tr:hover {
+      background: var(--surfaceMuted);
+    }
+    .cas-matrix tbody tr:hover .cas-row-link {
+      text-decoration: underline;
+    }
+  }
+  .cas-cells {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    max-width: 104px;
+    margin-right: var(--space-2);
+    vertical-align: middle;
+  }
+  .cas-cells i {
+    position: relative;
+    width: 11px;
+    height: 11px;
+    border-radius: var(--radius-bagCell);
+  }
+  /* Unit dengan temuan: takik sudut seperti bag ≥ 1.260 hari di peta, terbaca tanpa warna. */
+  .cas-cells i[data-finding]::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 6px;
+    height: 6px;
+    background: var(--ink);
+    clip-path: polygon(0 0, 100% 0, 100% 100%);
+    z-index: 1;
+  }
+  .cas-pv {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .cas-pv[data-stale] > .code-text {
+    color: var(--textSecondary);
+  }
+  .cas-pv small {
+    color: var(--textSecondary);
+  }
+  /* Batang margin: garis nol = batas; kiri oranye = melewati batas, kanan lime = di dalam batas. */
+  .cas-margin-bar {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: 56px;
+    height: 8px;
+    border-radius: var(--radius-progress);
+    background: var(--placeholder);
+  }
+  .cas-margin-bar.is-wide {
+    display: block;
+    width: 100%;
+    height: 14px;
+    margin: var(--space-2) 0 var(--space-1);
+  }
+  .cas-margin-bar::before {
+    content: '';
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    left: 50%;
+    width: 1px;
+    background: var(--textSecondary);
+    z-index: 1;
+  }
+  .cas-margin-bar > i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: var(--radius-progress);
+    background: var(--primary-400);
+  }
+  .cas-margin-bar > i.is-under,
+  .cas-key-under {
+    background: var(--secondary-500);
+  }
+  .cas-key-within {
+    background: var(--primary-400);
+  }
+  .cas-margin-bar[data-muted] > i {
+    background: var(--gray-400);
+  }
+  .cas-headroom .progress-list {
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+  }
+  .cas-headroom .progress-list > a {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+  }
+  .cas-headroom .progress-list > a > div:first-child > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cas-headroom .progress-list > a > div:first-child > b {
+    flex: none;
+    font-weight: var(--weight-medium);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .cas-headroom .progress-list > a:hover strong {
+      text-decoration: underline;
+    }
+  }
+  .cas-headroom > p.fine:last-child {
+    margin: var(--space-4) 0 0;
+  }
+  /* Panel utama setinggi isinya; kartu antrian di rail yang mengisi sisa tinggi (seperti Aktivitas terbaru). */
+  .cas-dashboard .dashboard-main {
+    align-content: start;
+  }
+  .cas-dashboard .dashboard-rail {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    align-content: start;
+  }
+  .cas-action-list.activity-scroll {
+    max-height: none;
+  }
+  .cas-action-list:not([data-expanded]) > li:nth-child(n + 6) {
+    display: none;
+  }
+  .cas-action-card .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .cas-action-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cas-action-list .activity-row {
+    color: inherit;
+    text-decoration: none;
+  }
+  .cas-action-more {
+    width: 100%;
+    margin-top: var(--space-2);
+  }
+  .cas-priority h2 {
+    margin: var(--space-3) 0 var(--space-1);
+  }
+  .cas-priority .display-xl {
+    display: block;
+    position: relative;
+  }
+  .cas-heatmap-card .section-head {
+    align-items: flex-start;
+  }
+  .cas-heatmap-card .section-head p {
+    margin: var(--space-1) 0 0;
+  }
+  .cas-heatmap-skeleton {
+    display: block;
+    height: 280px;
+    margin-top: var(--space-4);
+    border-radius: var(--radius-input);
+  }
+  .cas-dashboard > .dashboard-rail > .panel {
+    margin: 0;
+  }
+  @media (min-width: 768px) and (max-width: 1279px) {
+    /* Belum ada rail kanan (aturan host): prioritas + antrian langsung di bawah hero, berdampingan. */
+    .dashboard-grid.cas-dashboard {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .cas-dashboard > .dashboard-main,
+    .cas-dashboard > .dashboard-rail {
+      display: contents;
+    }
+    .cas-dashboard > .dashboard-main > *,
+    .cas-dashboard .cas-headroom {
+      grid-column: 1 / -1;
+    }
+    .cas-dashboard .cas-priority {
+      order: 1;
+    }
+    .cas-dashboard .cas-action-card {
+      order: 2;
+    }
+    .cas-dashboard .cas-matrix-card {
+      order: 3;
+    }
+    .cas-dashboard .cas-heatmap-card {
+      order: 4;
+    }
+    .cas-dashboard .cas-headroom {
+      order: 5;
+    }
+  }
+  @media (max-width: 639px) {
+    /* Pilihan tanggal turun di bawah judul agar deskripsi tidak terjepit. */
+    .heading:has(.cas-date) {
+      flex-wrap: wrap;
+    }
+    .heading-actions:has(.cas-date),
+    .cas-date {
+      width: 100%;
+    }
+  }
+  @media (max-width: 767px) {
+    .cas-hero .kpi-rail {
+      order: -1;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    /* Ponsel: antrian tindakan langsung di bawah kartu prioritas, 5 baris pertama. */
+    .cas-dashboard > .dashboard-rail > .cas-action-card {
+      order: -1;
+    }
+    .cas-action-more {
+      min-height: 44px;
+    }
+    /* Matriks menjadi daftar ringkas dua baris per area. */
+    .cas-matrix-wrap {
+      overflow: visible;
+      margin: 0;
+    }
+    .cas-matrix thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .cas-matrix,
+    .cas-matrix tbody {
+      display: block;
+    }
+    .cas-matrix tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-1) var(--space-3);
+      padding: var(--space-3) 0;
+      border-top: 1px solid var(--divider);
+    }
+    .cas-matrix tbody th,
+    .cas-matrix tbody td {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
+    .cas-matrix tbody th {
+      flex: 0 0 100%;
+    }
+    /* Kolom kosong tidak memakan baris di ponsel; nilai yang ada tetap berlabel. */
+    .cas-matrix tbody td[data-empty] {
+      display: none;
+    }
+    .cas-matrix
+      tbody
+      td:is([data-label='Cadangan'], [data-label='Breakdown'], [data-label='Temuan'])::before {
+      content: attr(data-label) ' ';
+      color: var(--textSecondary);
+      font-weight: var(--weight-regular);
+    }
   }
   @media (max-width: 1023px) {
     .cas-area-row {

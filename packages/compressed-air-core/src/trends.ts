@@ -8,6 +8,8 @@ import {
   casDateRange,
   casMetricIds,
   casMetrics,
+  casThresholdParameterIds,
+  casThresholdParameters,
   casTrendScopes,
   daysBetween,
   meanWithCoverage,
@@ -18,6 +20,7 @@ import {
   type CasAreaDefinition,
   type CasMean,
   type CasMetric,
+  type CasThresholdParameter,
   type CasTrendScope,
   type Identity,
   type MeterInterval,
@@ -126,27 +129,57 @@ async function dailyValues(metric: CasMetric, units: Unit[], from: string, to: s
   return result;
 }
 
-/** Garis minimum PV per tanggal (bertangga saat versi threshold berganti); scope equipment menang. */
-async function minimumLine(vessel: Unit, dates: string[]) {
+/** Garis threshold per unit per tanggal (bertangga saat versi threshold berganti); scope equipment menang. */
+async function thresholdLines(parameter: CasThresholdParameter, units: Unit[], dates: string[]) {
+  if (!units.length) return new Map<string, (number | null)[]>();
   const rows = await db()
     .select()
     .from(thresholds)
     .where(
       and(
-        eq(thresholds.parameter, 'pv_min_bar'),
+        eq(thresholds.parameter, parameter),
         or(
-          and(eq(thresholds.scopeType, 'area'), eq(thresholds.scopeId, vessel.areaId)),
-          and(eq(thresholds.scopeType, 'equipment'), eq(thresholds.scopeId, vessel.id)),
+          and(
+            eq(thresholds.scopeType, 'area'),
+            inArray(thresholds.scopeId, [...new Set(units.map((u) => u.areaId))]),
+          ),
+          and(
+            eq(thresholds.scopeType, 'equipment'),
+            inArray(
+              thresholds.scopeId,
+              units.map((u) => u.id),
+            ),
+          ),
         ),
       ),
     )
     .orderBy(desc(thresholds.effectiveFrom));
-  return dates.map((d) => {
-    const at = asOfDate(d);
-    const pick = (type: string) => rows.find((r) => r.scopeType === type && r.effectiveFrom <= at);
-    const row = pick('equipment') ?? pick('area');
-    return row ? Number(row.value) : null;
-  });
+  const ats = dates.map((d) => asOfDate(d));
+  return new Map(
+    units.map((u) => [
+      u.id,
+      ats.map((at) => {
+        const pick = (type: string, id: string) =>
+          rows.find((r) => r.scopeType === type && r.scopeId === id && r.effectiveFrom <= at);
+        const row = pick('equipment', u.id) ?? pick('area', u.areaId);
+        return row ? Number(row.value) : null;
+      }),
+    ]),
+  );
+}
+/** Garis referensi trend: satu garis bila semua unit yang ditampilkan berbagi threshold yang sama (CAS-WL-003). */
+async function referenceLine(metric: CasMetric, units: Unit[], dates: string[]) {
+  const parameter = casThresholdParameterIds.find(
+    (p) => casThresholdParameters[p].field === casMetrics[metric].field,
+  );
+  if (!parameter) return null;
+  const lines = [...(await thresholdLines(parameter, units, dates)).values()];
+  const [first] = lines;
+  if (!first?.some((v) => v !== null) || lines.some((l) => l.join() !== first.join())) return null;
+  return {
+    label: parameter === 'pv_min_bar' ? 'Minimum PV' : casThresholdParameters[parameter].label,
+    values: first,
+  };
 }
 
 export type TrendSeries = {
@@ -260,14 +293,15 @@ export async function trendSeries(actor: Identity, params: URLSearchParams) {
         : scope === 'unit'
           ? [unitSeries(focus!), areaMean(), plant()]
           : [...members.map(unitSeries), areaMean()];
-  const vessel = pressure ? (focus ?? members[0]) : null;
   const shown = focus ? [focus] : members;
+  // PV tetap memakai minimum vessel area itu sendiri; rata-rata plant tidak punya satu batas (lintas area).
+  const lined = pressure ? [focus ?? members[0]] : scope === 'plant' ? [] : shown;
   return {
     ...base,
     equipmentId: focus?.id ?? null,
     notApplicable: false,
     series,
-    reference: vessel ? { label: 'Minimum PV', values: await minimumLine(vessel, dates) } : null,
+    reference: await referenceLine(metric, lined, dates),
     /** Interval meter negatif tanpa meter event: ditandai, tidak ikut rata-rata (CAS-CX-003). */
     flagged: shown.flatMap((u) =>
       data.get(u.id)!.flagged.map((iv) => ({
@@ -282,3 +316,35 @@ export async function trendSeries(actor: Identity, params: URLSearchParams) {
   };
 }
 export type TrendResult = Awaited<ReturnType<typeof trendSeries>>;
+
+/**
+ * Heatmap margin PV (CAS-PV-004, asumsi A-11): tekanan harian tiap vessel dalam cakupan beserta minimumnya
+ * sendiri. Tidak ada rata-rata lintas area; margin dihitung per sel di klien (tekanan − minimum).
+ */
+export async function pressureMargins(actor: Identity, params: URLSearchParams) {
+  requireCas(actor);
+  const { from, to } = dateRange(params);
+  const dates = casDateRange(from, to);
+  const scope = casAreaScope(actor);
+  const vessels = (await unitsDuring(scope, from, to))
+    .filter((u) => u.kind === 'vessel')
+    .sort((a, b) => scope.findIndex((id) => id === a.areaId) - scope.findIndex((id) => id === b.areaId));
+  const [data, minimum] = await Promise.all([
+    dailyValues('pressure', vessels, from, to, dates),
+    thresholdLines('pv_min_bar', vessels, dates),
+  ]);
+  return {
+    from,
+    to,
+    dates,
+    rows: vessels.map((u) => ({
+      areaId: u.areaId,
+      label: casArea(u.areaId)?.label ?? u.areaId,
+      equipmentId: u.id,
+      sec: u.displaySec,
+      values: data.get(u.id)!.values,
+      minimum: minimum.get(u.id)!,
+    })),
+  };
+}
+export type PressureMargins = Awaited<ReturnType<typeof pressureMargins>>;

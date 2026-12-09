@@ -7,6 +7,7 @@ import {
   casAreaScope,
   casAvailability,
   casFindings,
+  casHeadroom,
   casNumber,
   casPlantAvailability,
   casUnitState,
@@ -144,22 +145,22 @@ function pressureSummary(
   };
 }
 
-/** Temuan terhitung dari bacaan terverifikasi tanggal terpilih saja (bacaan lama tidak dianggap terkini). */
+/** Bacaan terverifikasi tanggal terpilih saja (bacaan lama tidak dianggap terkini) dalam bentuk temuan. */
+function currentInputs(u: Unit, latest: Map<string, VerifiedReading[]>, date: string) {
+  const last = latest.get(u.id)?.[0];
+  const reading = last && last.businessDate === date ? last : null;
+  return [
+    { id: u.id, sec: u.displaySec, kind: u.kind as CasEquipmentKind, areaId: u.areaId },
+    reading ? { ...values(reading), id: reading.id, measuredAt: reading.measuredAt.toISOString() } : null,
+  ] as const;
+}
 export function currentFindings(
   units: Unit[],
   latest: Map<string, VerifiedReading[]>,
   limits: Map<string, Limits>,
   date: string,
 ): CasFinding[] {
-  return units.flatMap((u) => {
-    const last = latest.get(u.id)?.[0];
-    const reading = last && last.businessDate === date ? last : null;
-    return casFindings(
-      { id: u.id, sec: u.displaySec, kind: u.kind as CasEquipmentKind, areaId: u.areaId },
-      reading ? { ...values(reading), id: reading.id, measuredAt: reading.measuredAt.toISOString() } : null,
-      limits.get(u.id) ?? {},
-    );
-  });
+  return units.flatMap((u) => casFindings(...currentInputs(u, latest, date), limits.get(u.id) ?? {}));
 }
 
 async function activeEvents(unitIds: string[], at: Date) {
@@ -216,7 +217,7 @@ export async function plantDashboard(actor: Identity, dateInput: string | null) 
   const scope = casAreaScope(actor);
   const units = await unitsOn(scope, date);
   const ids = units.map((u) => u.id);
-  const [events, latest, limits, daySessions, [open]] = await Promise.all([
+  const [events, latest, limits, daySessions, open] = await Promise.all([
     activeEvents(ids, at),
     latestReadings(ids, { to: date }, 2),
     limitsAt(units, at),
@@ -225,12 +226,20 @@ export async function plantDashboard(actor: Identity, dateInput: string | null) 
       .from(sessions)
       .where(and(eq(sessions.businessDate, date), inArray(sessions.areaId, scope))),
     db()
-      .select({ n: sql<number>`COUNT(*)` })
+      .select({ item: watchlist, sec: equipment.displaySec })
       .from(watchlist)
+      .innerJoin(equipment, eq(equipment.id, watchlist.equipmentId))
       .where(
         and(inArray(watchlist.areaId, scope), eq(watchlist.status, 'open'), lte(watchlist.startedAt, at)),
-      ),
+      )
+      .orderBy(watchlist.startedAt),
   ]);
+  const findings = currentFindings(units, latest, limits, date).map((f) => ({
+    ...f,
+    registeredId:
+      open.find((o) => o.item.equipmentId === f.equipmentId && o.item.parameter === f.parameter)?.item.id ??
+      null,
+  }));
   const areas = scope.map((id) => {
     const s = daySessions.find((r) => r.areaId === id);
     return {
@@ -243,6 +252,7 @@ export async function plantDashboard(actor: Identity, dateInput: string | null) 
         date,
       ),
       session: s ? { status: s.status, ownerName: s.ownerName, submittedAt: iso(s.submittedAt) } : null,
+      findings: findings.filter((f) => f.areaId === id).length,
     };
   });
   const submitted = daySessions.filter((s) => s.status === 'submitted');
@@ -262,10 +272,7 @@ export async function plantDashboard(actor: Identity, dateInput: string | null) 
       },
       coverage: { submitted: submitted.length, total: scope.length },
       lowPressure: areas.filter((a) => a.pressure?.reading?.current && a.pressure.reading.low).length,
-      watchlist: {
-        manual: Number(open?.n ?? 0),
-        findings: currentFindings(units, latest, limits, date).length,
-      },
+      watchlist: { manual: open.length, findings: findings.length },
       lastSubmittedAt: iso(
         submitted.reduce<Date | null>(
           (m, s) => (s.submittedAt && (!m || s.submittedAt > m) ? s.submittedAt : m),
@@ -274,6 +281,23 @@ export async function plantDashboard(actor: Identity, dateInput: string | null) 
       ),
     },
     areas,
+    /** Temuan tanggal terpilih; `registeredId` = item Watchlist terbuka untuk aset + parameter yang sama. */
+    findings,
+    watchItems: open.map(({ item: w, sec }) => ({
+      id: w.id,
+      equipmentId: w.equipmentId,
+      sec,
+      areaId: w.areaId,
+      parameter: w.parameter,
+      finding: w.finding,
+      startedAt: w.startedAt.toISOString(),
+      pic: w.pic,
+    })),
+    /** Jarak bacaan tanggal terpilih ke threshold suhu/PDP yang berlaku, paling dekat atau sudah lewat dulu. */
+    headroom: units
+      .filter((u) => u.kind !== 'vessel')
+      .flatMap((u) => casHeadroom(...currentInputs(u, latest, date), limits.get(u.id) ?? {}))
+      .sort((a, b) => a.margin - b.margin),
   };
 }
 

@@ -31,6 +31,7 @@ import {
   listImports,
   listThresholds,
   plantDashboard,
+  pressureMargins,
   requireCas,
   retireEquipment,
   rollbackImport,
@@ -86,6 +87,7 @@ export async function GET(request: Request, context: Context) {
     if (segments.length === 3 && segments[0] === 'equipment' && segments[2] === 'detail')
       return json(await equipmentDetail(actor, segments[1], params.get('date')));
     if (path === 'trends') return json(await trendSeries(actor, params));
+    if (path === 'pressure-margins') return json(await pressureMargins(actor, params));
     if (path === 'watchlist') return json(await watchlistView(actor, params));
     if (segments.length === 2 && segments[0] === 'watchlist')
       return json(await watchDetail(actor, segments[1]));

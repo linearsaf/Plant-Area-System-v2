@@ -288,6 +288,48 @@ export function casFindings(
   return result;
 }
 
+export type CasHeadroom = {
+  equipmentId: string;
+  sec: string;
+  areaId: string;
+  parameter: CasThresholdParameter;
+  value: number;
+  limit: number;
+  unit: string;
+  /** Jarak ke batas dalam satuan parameter: positif = masih di dalam batas, negatif = melewati batas. */
+  margin: number;
+};
+/**
+ * Jarak bacaan tanggal terpilih ke setiap threshold yang berlaku (dashboard "Jarak ke batas").
+ * Dihitung dalam seperseribu seperti `exceedsThreshold`, jadi margin < 0 tepat bila temuan muncul.
+ */
+export function casHeadroom(
+  unit: { id: string; sec: string; kind: CasEquipmentKind; areaId: string },
+  reading: CasFindingReading | null,
+  limits: Partial<Record<CasThresholdParameter, string>>,
+): CasHeadroom[] {
+  if (!reading) return [];
+  return casThresholdParameterIds.flatMap((parameter) => {
+    const p = casThresholdParameters[parameter];
+    const value = casNumber(reading[p.field] ?? null),
+      limit = casNumber(limits[parameter] ?? null);
+    if (p.kind !== unit.kind || value === null || limit === null) return [];
+    const [over, under] = p.direction === 'min' ? [value, limit] : [limit, value];
+    return [
+      {
+        equipmentId: unit.id,
+        sec: unit.sec,
+        areaId: unit.areaId,
+        parameter,
+        value,
+        limit,
+        unit: p.unit,
+        margin: (thousandths(over) - thousandths(under)) / 1000,
+      },
+    ];
+  });
+}
+
 // ---------- Skema input fase 4 ----------
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal harus YYYY-MM-DD.');

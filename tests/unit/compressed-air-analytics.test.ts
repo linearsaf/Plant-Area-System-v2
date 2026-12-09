@@ -4,6 +4,7 @@ import {
   casAvailability,
   casDateRange,
   casFindings,
+  casHeadroom,
   casPlantAvailability,
   casUnitState,
   exceedsThreshold,
@@ -118,6 +119,21 @@ test('threshold direction, finding rules and date helpers', () => {
     low.map((f) => [f.parameter, f.value]),
     [['pressure', '8.3']],
   );
+  // Jarak ke batas: tanda margin sama dengan klasifikasi temuan, termasuk tepat di batas.
+  assert.deepEqual(
+    casHeadroom(unit, reading, { pdp_c_max: '9', outlet_c_max: '45.5' }).map((h) => [h.parameter, h.margin]),
+    [
+      ['outlet_c_max', -14.5],
+      ['pdp_c_max', 0],
+    ],
+  );
+  assert.deepEqual(
+    casHeadroom(vessel, { id: 'r', measuredAt: 'x', pressureBar: '8.3' }, { pv_min_bar: '8.5' }).map(
+      (h) => h.margin,
+    ),
+    [-0.2],
+  );
+  assert.deepEqual(casHeadroom(unit, null, { pdp_c_max: '3' }), []);
   assert.equal(normalizeFinding('  Tekanan   RENDAH '), 'tekanan rendah');
   assert.deepEqual(casDateRange('2026-12-30', '2027-01-02'), [
     '2026-12-30',

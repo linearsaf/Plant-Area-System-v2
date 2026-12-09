@@ -8,19 +8,22 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
   const { date } = await searchParams;
   return (
     <Shell identity={identity} active="compressed-air" activePath="/compressed-air">
-      <Heading
-        eyebrow="Utilities / Compressed Air Supply"
-        title="Dashboard"
-        description="Availability kompresor, breakdown aktif dan tekanan PV seluruh area dalam akses Anda."
-      />
       {canCas(identity, 'read') ? (
+        // Heading dirender DashboardView agar pilihan tanggal berada di aksi heading (pola Bag Filter).
         <DashboardView
           initialDate={date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= wibDate() ? date : wibDate()}
         />
       ) : (
-        <p className="notice error" role="alert">
-          Akses aplikasi belum diberikan.
-        </p>
+        <>
+          <Heading
+            eyebrow="Utilities / Compressed Air Supply"
+            title="Dashboard"
+            description="Masalah terbuka, cadangan kompresor dan tekanan PV seluruh area dalam akses Anda."
+          />
+          <p className="notice error" role="alert">
+            Akses aplikasi belum diberikan.
+          </p>
+        </>
       )}
     </Shell>
   );

@@ -74,8 +74,48 @@ export const fmt = (v: string | number | null | undefined, digits = 2) =>
     : Number(v).toLocaleString('id-ID', { maximumFractionDigits: digits });
 const dayFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'UTC' });
 export const formatDay = (date: string) => dayFormat.format(new Date(`${date}T00:00:00Z`));
-export const percent = (p: number | null) => (p === null ? 'N/A' : `${fmt(p, 2)}%`);
-const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${fmt(Math.abs(n), 3)}`;
+const shortFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const shortDay = (date: string) => shortFormat.format(new Date(`${date}T00:00:00Z`));
+/** Availability bulat: satu unit dari 38 = 2,6 poin, jadi desimal memberi kesan presisi palsu (F-15). */
+export const percent = (p: number | null) => (p === null ? 'N/A' : `${fmt(p, 0)}%`);
+/** Tekanan dan suhu: minimal 1 desimal agar 6,0 dan 6,45 tetap terbaca apa adanya. */
+export const decimal = (v: string | number | null | undefined) =>
+  v === null || v === undefined || v === '' || !Number.isFinite(Number(v))
+    ? '–'
+    : Number(v).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 3 });
+export const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${decimal(Math.abs(n))}`;
+
+/**
+ * Batang margin terhadap batas: garis nol di tengah, kiri (oranye, hatch) = melewati batas, kanan (lime)
+ * = masih di dalam batas. `range` = margin absolut terbesar yang dipakai bersama satu daftar.
+ */
+export function MarginBar({
+  margin,
+  range,
+  muted,
+  wide,
+}: {
+  margin: number;
+  range: number;
+  /** Bacaan lama: abu-abu, tanpa hatch. */
+  muted?: boolean;
+  /** Selebar baris progress-list (14 px), bukan batang mini tabel. */
+  wide?: boolean;
+}) {
+  const width = Math.min(50, (Math.abs(margin) / (range || 1)) * 50);
+  return (
+    <span
+      className={`cas-margin-bar${wide ? ' is-wide' : ''}`}
+      data-muted={muted ? '' : undefined}
+      aria-hidden="true"
+    >
+      <i
+        className={margin < 0 && !muted ? 'is-under hatched' : margin < 0 ? 'is-under' : undefined}
+        style={margin < 0 ? { width: `${width}%`, right: '50%' } : { width: `${width}%`, left: '50%' }}
+      />
+    </span>
+  );
+}
 
 type Pressure = NonNullable<PlantDashboard['areas'][number]['pressure']>;
 /** PV: nilai terverifikasi terakhir, kondisi vs minimum, waktu dan delta; referensi tanpa tanggal dipisah. */
@@ -85,8 +125,8 @@ export function PressureSummary({ pressure, date }: { pressure: Pressure | null;
   return (
     <div className="cas-pressure">
       {r ? (
-        <span className="big-number code-text">
-          {fmt(r.value, 3)} <small>bar</small>
+        <span className={`big-number code-text${r.current ? '' : ' muted'}`}>
+          {decimal(r.value)} <small>bar</small>
         </span>
       ) : (
         <span className="big-number muted">
@@ -96,12 +136,17 @@ export function PressureSummary({ pressure, date }: { pressure: Pressure | null;
       <p>
         {r && r.low !== null && (
           <>
-            <span className={`badge ${r.low ? 'orange' : 'success'}`}>
-              {r.low ? 'LOW' : 'AT/ABOVE MIN'}
+            {/* Bacaan lama tidak tampil sebagai kondisi terkini (PRD §11, CAS-WL-004). */}
+            <span className={`badge ${!r.current ? 'neutral' : r.low ? 'orange' : 'success'}`}>
+              {r.current
+                ? r.low
+                  ? 'LOW'
+                  : 'AT/ABOVE MIN'
+                : `Terakhir ${r.low ? 'LOW' : 'di atas min'} · ${shortDay(r.date)}`}
             </span>{' '}
           </>
         )}
-        min {pressure.minimum ? `${fmt(pressure.minimum, 3)} bar` : 'belum ditetapkan'}
+        min {pressure.minimum ? `${decimal(pressure.minimum)} bar` : 'belum ditetapkan'}
         {r && r.margin !== null ? ` · margin ${signed(r.margin)} bar` : ''}
       </p>
       {r ? (
@@ -113,7 +158,7 @@ export function PressureSummary({ pressure, date }: { pressure: Pressure | null;
         </p>
       ) : (
         <p className="fine">
-          Belum ada bacaan PV terkirim. Referensi PRD {fmt(pressure.reference, 3)} bar (tanpa tanggal, bukan
+          Belum ada bacaan PV terkirim. Referensi PRD {decimal(pressure.reference)} bar (tanpa tanggal, bukan
           bacaan).
         </p>
       )}
