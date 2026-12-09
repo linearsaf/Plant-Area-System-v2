@@ -94,6 +94,22 @@ function interval(fromAt: number, toAt: number, from: number, to: number): Meter
     flagged,
   };
 }
+/**
+ * Peringatan lunak saat mengisi hour meter kumulatif (audit F-02): lebih kecil dari bacaan sebelumnya,
+ * atau naik lebih dari jam yang berlalu (+1 jam toleransi resolusi meter). Tidak memblokir kirim;
+ * reset atau ganti meter dicatat lewat meter event.
+ */
+export function meterPlausibility(
+  previous: { value: number; at: string | Date } | null,
+  current: { value: number | null; at: string | Date },
+): { kind: 'lower' | 'faster'; increment: number; hours: number } | null {
+  if (!previous || current.value === null) return null;
+  const increment = current.value - previous.value;
+  const hours = (new Date(current.at).getTime() - new Date(previous.at).getTime()) / 3_600_000;
+  if (increment < 0) return { kind: 'lower', increment, hours };
+  if (hours >= 0 && increment > hours + 1) return { kind: 'faster', increment, hours };
+  return null;
+}
 /** Interval antar-bacaan meter valid. Meter event di antara dua bacaan memecah interval di titik event. */
 export function meterIntervals(readings: readonly MeterReading[], events: readonly MeterEvent[] = []) {
   const points = [...readings].sort((a, b) => ms(a.at) - ms(b.at)),

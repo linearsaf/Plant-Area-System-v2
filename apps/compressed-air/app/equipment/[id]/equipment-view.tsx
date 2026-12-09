@@ -28,8 +28,11 @@ import { formatWib, fromWibInput, getJson, sendJson } from '../../client-api';
 import {
   ErrorNotice,
   PressureSummary,
+  ReadingValues,
   StateBadge,
   condensateText,
+  fieldLabels,
+  readingParts,
   fmt,
   formatDay,
   stateLabels,
@@ -37,7 +40,7 @@ import {
   useUrlState,
 } from '../../cas-ui';
 import { TrendPanel } from '../../trend-panel';
-import { mainValues } from '../../areas/[area]/area-view';
+import { CreateSheet } from '../../watch-sheet';
 
 type Detail = EquipmentDetail;
 
@@ -45,6 +48,7 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
   const today = wibDate();
   const [date, setDate] = useState(initialDate);
   const [toast, setToast] = useState('');
+  const [watching, setWatching] = useState(false);
   useUrlState({ date: date === today ? '' : date });
   const { data, error, busy, reload } = useApi<Detail>(`equipment/${id}/detail?date=${date}`);
   const done = (message: string) => {
@@ -86,6 +90,11 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
               onChange={(e) => e.target.value && setDate(e.target.value)}
             />
           </label>
+          {data?.canWatch && (
+            <button type="button" className="secondary" onClick={() => setWatching(true)}>
+              Catat ke Watchlist
+            </button>
+          )}
         </div>
       </Heading>
     </div>
@@ -124,7 +133,7 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
                   ? formatWib(s.last.measuredAt)
                   : `${formatDay(s.last.date)} (bukan ${formatDay(date)})`}
                 {' · '}
-                {mainValues(u.kind, s.last)}
+                <ReadingValues kind={u.kind} r={s.last} />
               </>
             ) : (
               'Belum ada bacaan terkirim'
@@ -202,8 +211,21 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
       <section className="panel">
         <div className="section-head">
           <h2>Bacaan terverifikasi</h2>
-          <a href={`/compressed-air/history?equipmentId=${u.id}&areaId=${u.areaId}`}>History lengkap</a>
+          <a href={`/compressed-air/history?equipmentId=${u.id}&areaId=${u.areaId}&kind=${u.kind}`}>
+            History lengkap
+          </a>
         </div>
+        {/* Pola melewati batas dalam bacaan yang ditampilkan, agar terlihat tanpa membaca 30 baris (audit E-02). */}
+        {(readingParts[u.kind] ?? []).map(([, field]) => {
+          const measured = data.readings.filter((r) => r[field as keyof typeof r] !== null);
+          const over = measured.filter((r) => r.over.some((o) => o.field === field));
+          return over.length ? (
+            <p key={field} className="notice warning">
+              <strong>{fieldLabels[field]} melewati batas</strong> pada {over.length} dari {measured.length}{' '}
+              bacaan terakhir; terakhir {formatDay(over[0].date)}.
+            </p>
+          ) : null;
+        })}
         {data.readings.length ? (
           <div className="scroll-table" tabIndex={0} role="region" aria-label={`Bacaan ${u.sec}`}>
             <table className="audit-table cas-table cas-stack">
@@ -224,7 +246,9 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
                     <td data-label="Tanggal">{formatDay(r.date)}</td>
                     <td data-label="Status">{r.status ? (stateLabels[r.status] ?? r.status) : '–'}</td>
                     <td data-label="Waktu">{formatWib(r.measuredAt)}</td>
-                    <td data-label="Nilai">{mainValues(u.kind, r)}</td>
+                    <td data-label="Nilai">
+                      <ReadingValues kind={u.kind} r={r} />
+                    </td>
                     <td data-label="Condensate">{condensateText(r.condensate)}</td>
                     <td data-label="Catatan">{r.remarks || '–'}</td>
                     <td data-label="Pengirim">
@@ -317,6 +341,14 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
           {data.canManage && <MeterEventSheet unitId={u.id} onDone={done} />}
         </section>
       )}
+      <CreateSheet
+        prefill={watching ? { equipmentId: u.id, parameter: '', finding: '', sourceRef: null } : null}
+        onClose={() => setWatching(false)}
+        onCreated={() => {
+          setWatching(false);
+          done('Item Watchlist dicatat.');
+        }}
+      />
       {toast && <Toast message={toast} onDismiss={() => setToast('')} />}
     </div>
   );

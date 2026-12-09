@@ -8,6 +8,7 @@ import { formatWib } from '../../client-api';
 import {
   ErrorNotice,
   PressureSummary,
+  ReadingValues,
   StateBadge,
   fmt,
   formatDay,
@@ -16,27 +17,6 @@ import {
   useUrlState,
 } from '../../cas-ui';
 import { TrendPanel } from '../../trend-panel';
-
-type Unit = AreaDetail['compressors'][number];
-/** Nilai utama per jenis aset dari bacaan terakhir. */
-/** Nilai utama bacaan; isian kosong (mis. unit Standby) tidak ditampilkan. */
-export function mainValues(kind: string, r: NonNullable<Unit['last']>) {
-  const parts: [string, string | null, string, number?][] =
-    kind === 'compressor'
-      ? [
-          ['Output', r.outputC, '°C'],
-          ['Element', r.elementOutletC, '°C'],
-          ['RH', r.runningHours, 'j', 1],
-        ]
-      : kind === 'dryer'
-        ? [
-            ['PDP', r.pdpC, '°C'],
-            ['Outlet', r.outletC, '°C'],
-          ]
-        : [['PV', r.pressureBar, 'bar', 3]];
-  const shown = parts.filter(([, v]) => v !== null && v !== '');
-  return shown.length ? shown.map(([l, v, u, d]) => `${l} ${fmt(v, d)} ${u}`).join(' · ') : '–';
-}
 
 export function AreaView({
   areaId,
@@ -52,6 +32,8 @@ export function AreaView({
   useUrlState({ date: date === today ? '' : date });
   const { data, error, busy, reload } = useApi<AreaDetail>(`areas/${areaId}/detail?date=${date}`);
   const units = data ? [...data.compressors, ...data.dryers] : [];
+  const findings = new Map<string, number>();
+  for (const f of data?.findings ?? []) findings.set(f.equipmentId, (findings.get(f.equipmentId) ?? 0) + 1);
   const context = data?.context ? new Map(data.context.map((c) => [c.date, c])) : null;
   return (
     <div className="cas-board" aria-busy={busy}>
@@ -184,6 +166,9 @@ export function AreaView({
                       </td>
                       <td data-label="Status">
                         <StateBadge state={u.state} />
+                        {findings.get(u.id) ? (
+                          <small className="warning-text"> · {findings.get(u.id)} temuan</small>
+                        ) : null}
                       </td>
                       <td data-label="Jenis">{casKindLabels[u.kind]}</td>
                       <td data-label="Bacaan terakhir">
@@ -197,7 +182,7 @@ export function AreaView({
                           <span className="muted">Belum ada</span>
                         )}
                       </td>
-                      <td data-label="Nilai">{u.last ? mainValues(u.kind, u.last) : '–'}</td>
+                      <td data-label="Nilai">{u.last ? <ReadingValues kind={u.kind} r={u.last} /> : '–'}</td>
                       <td data-label="Breakdown">
                         {u.breakdown ? (
                           <a href={`/compressed-air/breakdowns?status=active&id=${u.breakdown.id}`}>

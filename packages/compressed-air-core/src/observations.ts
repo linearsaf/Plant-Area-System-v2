@@ -2,7 +2,9 @@
 // "Terverifikasi" = bacaan revisi terkini dari sesi terkirim; draft dan revisi lama tidak pernah dipakai.
 import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import {
+  casHeadroom,
   casThresholdParameterIds,
+  casThresholdParameters,
   wibDate,
   wibDayRange,
   type CasEquipmentKind,
@@ -221,3 +223,67 @@ export async function limitsAt(units: Pick<Unit, 'id' | 'areaId'>[], at: Date, q
   }
   return result;
 }
+
+/**
+ * Threshold per unit untuk tanggal mana pun dari satu query: dipakai saat bacaan dari banyak tanggal
+ * ditampilkan bersama (History, bacaan aset), karena versi threshold bisa berganti di tengah rentang.
+ * Hanya parameter untuk jenis unit itu.
+ */
+export async function limitsResolver(units: Pick<Unit, 'id' | 'areaId' | 'kind'>[], q: Q = db()) {
+  const rows = units.length
+    ? await q
+        .select()
+        .from(thresholds)
+        .where(
+          and(
+            inArray(thresholds.parameter, casThresholdParameterIds),
+            or(
+              and(
+                eq(thresholds.scopeType, 'area'),
+                inArray(thresholds.scopeId, [...new Set(units.map((u) => u.areaId))]),
+              ),
+              and(
+                eq(thresholds.scopeType, 'equipment'),
+                inArray(
+                  thresholds.scopeId,
+                  units.map((u) => u.id),
+                ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(thresholds.effectiveFrom))
+    : [];
+  return (unit: Pick<Unit, 'id' | 'areaId' | 'kind'>, date: string): Limits => {
+    const at = Math.min(wibDayRange(date).end.getTime() - 1, Date.now());
+    const limits: Limits = {};
+    for (const p of casThresholdParameterIds) {
+      if (casThresholdParameters[p].kind !== unit.kind) continue;
+      const pick = (type: string, id: string) =>
+        rows.find(
+          (r) =>
+            r.parameter === p && r.scopeType === type && r.scopeId === id && r.effectiveFrom.getTime() <= at,
+        );
+      const row = pick('equipment', unit.id) ?? pick('area', unit.areaId);
+      if (row) limits[p] = String(Number(row.value));
+    }
+    return limits;
+  };
+}
+
+type Measured = Partial<
+  Pick<VerifiedReading, 'pressureBar' | 'outputC' | 'elementOutletC' | 'outletC' | 'pdpC'>
+>;
+/** Field bacaan yang melewati threshold yang berlaku, dengan nilai batasnya (sama dengan aturan temuan). */
+export const overOf = (
+  unit: Pick<Unit, 'id' | 'areaId' | 'kind' | 'displaySec'>,
+  r: Measured,
+  limits: Limits,
+) =>
+  casHeadroom(
+    { id: unit.id, sec: unit.displaySec, kind: unit.kind as CasEquipmentKind, areaId: unit.areaId },
+    { id: '', measuredAt: '', ...r },
+    limits,
+  )
+    .filter((h) => h.margin < 0)
+    .map((h) => ({ field: casThresholdParameters[h.parameter].field as string, limit: h.limit }));

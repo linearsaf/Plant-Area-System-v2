@@ -4,7 +4,12 @@ import {
   casArea,
   casNumber,
   casStatusLabels,
+  casThresholdParameterIds,
+  casThresholdParameters,
   classifyPressure,
+  exceedsThreshold,
+  meterPlausibility,
+  type CasThresholdParameter,
   condensateLabels,
   condensateValues,
   effectiveStatus,
@@ -21,7 +26,16 @@ import {
 } from '@plant/contracts';
 import { Button, DateTimeField, EmptyState, Input, Overlay, Select, Textarea, Toast } from '@plant/ui';
 import { ApiError, formatWib, fromWibInput, getJson, newKey, sendJson, toWibInput } from '../../client-api';
-import { condensateText, decimal, fmt, formatDay, pressureText, signed } from '../../cas-ui';
+import {
+  ReadingValue,
+  condensateText,
+  decimal,
+  fmt,
+  formatDay,
+  pressureText,
+  shortDay,
+  signed,
+} from '../../cas-ui';
 import type { AreaSummary } from '../area-board';
 
 type ActiveBreakdown = {
@@ -37,7 +51,11 @@ type RosterUnit = {
   sec: string;
   kind: CasEquipmentKind;
   activeBreakdown: ActiveBreakdown | null;
+  /** Bacaan terverifikasi sebelum tanggal ini; pembanding di bawah field (audit F-02). */
+  previous: (Partial<Record<MeasureField, string | null>> & { date: string; measuredAt: string }) | null;
+  limits: Partial<Record<CasThresholdParameter, string>>;
 };
+type MeasureField = 'elementOutletC' | 'outputC' | 'runningHours' | 'pdpC' | 'inletC' | 'outletC';
 type Context = {
   area: { id: string; label: string; line: 1 | 2 | null };
   date: string;
@@ -272,7 +290,8 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
     unit: string,
     value: string | null | undefined,
     onChange: (v: string) => void,
-    hint?: string,
+    hint?: React.ReactNode,
+    alert?: string | null,
   ) => {
     const error = errorFor(field);
     return (
@@ -292,6 +311,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
           onBlur={() => touch(field)}
         />
         {hint && <small className="fine">{hint}</small>}
+        {alert && <small className="warning-text cas-field-alert">{alert}</small>}
         {error && (
           <small className="error-text" id={fieldId(field) + '-err'}>
             {error}
@@ -408,23 +428,65 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       .filter((s) => !(active && s === 'breakdown') && !(mode === 'correct' && s === 'breakdown'))
       .map((s) => ({ value: s, label: casStatusLabels[s] }));
     const incomplete = [...issues.keys()].some((k) => k.startsWith(`entries.${u.id}.`));
+    // Pembanding dan penanda per field: bacaan sebelumnya, batas yang berlaku, peringatan lunak (audit F-02).
+    const prev = u.previous;
+    const limitOf = (field: MeasureField) => {
+      const p = casThresholdParameterIds.find(
+        (x) => casThresholdParameters[x].field === field && casThresholdParameters[x].kind === u.kind,
+      );
+      return p && u.limits[p] !== undefined ? { p, limit: Number(u.limits[p]) } : null;
+    };
+    const measure = (field: MeasureField, label: string, unitText: string) => {
+      const raw = entry[field];
+      const value = casNumber(raw ?? null);
+      const lim = limitOf(field);
+      const before = prev?.[field];
+      const hint =
+        before || lim ? (
+          <>
+            {before
+              ? `Sebelumnya ${field === 'runningHours' ? fmt(before, 1) : decimal(before)} ${unitText} (${shortDay(prev!.date)})`
+              : ''}
+            {before && lim ? ' · ' : ''}
+            {lim ? `batas ${decimal(lim.limit)} ${unitText}` : ''}
+          </>
+        ) : undefined;
+      let alert: string | null = null;
+      if (value !== null && lim && exceedsThreshold(lim.p, value, lim.limit))
+        alert = `Di atas batas ${decimal(lim.limit)} ${unitText}; tetap bisa dikirim dan menjadi temuan.`;
+      if (field === 'runningHours' && value !== null && before) {
+        const check = meterPlausibility(
+          { value: Number(before), at: prev!.measuredAt },
+          { value, at: values.measuredAt ?? new Date() },
+        );
+        if (check?.kind === 'lower')
+          alert = `Lebih kecil dari bacaan sebelumnya ${fmt(before, 1)} j. Periksa angka, atau catat meter event bila hour meter diganti.`;
+        if (check?.kind === 'faster')
+          alert = `Naik ${fmt(check.increment, 1)} j dalam ${fmt(check.hours, 0)} jam sejak bacaan sebelumnya. Periksa angka.`;
+      }
+      return num(
+        f(field),
+        field === 'runningHours' ? 'Running hours kumulatif' : label,
+        unitText,
+        raw,
+        (v) => setEntry(u.id, { [field]: v }),
+        hint,
+        alert,
+      );
+    };
     const measures =
       status && status !== 'breakdown' ? (
         u.kind === 'compressor' ? (
           <>
-            {num(f('elementOutletC'), 'Element Outlet', '°C', entry.elementOutletC, (v) =>
-              setEntry(u.id, { elementOutletC: v }),
-            )}
-            {num(f('outputC'), 'Output CX', '°C', entry.outputC, (v) => setEntry(u.id, { outputC: v }))}
-            {num(f('runningHours'), 'Running hours kumulatif', 'j', entry.runningHours, (v) =>
-              setEntry(u.id, { runningHours: v }),
-            )}
+            {measure('elementOutletC', 'Element Outlet', '°C')}
+            {measure('outputC', 'Output CX', '°C')}
+            {measure('runningHours', 'Running hours kumulatif', 'j')}
           </>
         ) : (
           <>
-            {num(f('pdpC'), 'PDP', '°C', entry.pdpC, (v) => setEntry(u.id, { pdpC: v }))}
-            {num(f('inletC'), 'Inlet', '°C', entry.inletC, (v) => setEntry(u.id, { inletC: v }))}
-            {num(f('outletC'), 'Outlet', '°C', entry.outletC, (v) => setEntry(u.id, { outletC: v }))}
+            {measure('pdpC', 'PDP', '°C')}
+            {measure('inletC', 'Inlet', '°C')}
+            {measure('outletC', 'Outlet', '°C')}
           </>
         )
       ) : null;
@@ -577,7 +639,20 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
         </>
       );
     };
-    const table = (title: string, units: RosterUnit[], cols: [string, (e: CasEntry) => string][]) =>
+    /** Field yang melewati batas unit itu, dalam bentuk yang dipakai ReadingValue. */
+    const overFor = (u: RosterUnit, e: CasEntry) =>
+      casThresholdParameterIds.flatMap((p) => {
+        const field = casThresholdParameters[p].field as MeasureField;
+        const raw = casNumber((e as Record<string, string | null | undefined>)[field] ?? null);
+        const lim = u.limits[p];
+        return casThresholdParameters[p].kind === u.kind &&
+          raw !== null &&
+          lim !== undefined &&
+          exceedsThreshold(p, raw, Number(lim))
+          ? [{ field, limit: Number(lim) }]
+          : [];
+      });
+    const table = (title: string, units: RosterUnit[], cols: [string, MeasureField][]) =>
       units.length > 0 && (
         <section className="panel" aria-labelledby={`sum-${title}`}>
           <div className="section-title">
@@ -618,9 +693,15 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
                         </a>
                       </td>
                       <td data-label="Status">{status(u)}</td>
-                      {cols.map(([h, get]) => (
+                      {cols.map(([h, field]) => (
                         <td data-label={h} key={h} className="code-text">
-                          {get(e)}
+                          <ReadingValue
+                            value={e[field]}
+                            unit=""
+                            field={field}
+                            over={overFor(u, e)}
+                            whole={field === 'runningHours'}
+                          />
                         </td>
                       ))}
                       <td data-label="Condensate">{condensateText(e.condensate)}</td>
@@ -671,14 +752,14 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
           )}
         </section>
         {table('Kompresor', compressors, [
-          ['Element Outlet (°C)', (e) => v(e.elementOutletC)],
-          ['Output CX (°C)', (e) => v(e.outputC)],
-          ['Running hours (j)', (e) => (e.runningHours ? fmt(e.runningHours, 1) : '–')],
+          ['Element Outlet (°C)', 'elementOutletC'],
+          ['Output CX (°C)', 'outputC'],
+          ['Running hours (j)', 'runningHours'],
         ])}
         {table('Air dryer', dryers, [
-          ['PDP (°C)', (e) => v(e.pdpC)],
-          ['Inlet (°C)', (e) => v(e.inletC)],
-          ['Outlet (°C)', (e) => v(e.outletC)],
+          ['PDP (°C)', 'pdpC'],
+          ['Inlet (°C)', 'inletC'],
+          ['Outlet (°C)', 'outletC'],
         ])}
       </>
     );

@@ -325,6 +325,7 @@ test('watchlist items reject open duplicates and keep notes after closing (UAT-4
   assert.deepEqual((await plantDashboard(u.admin, yesterday)).totals.availability, before);
   const view = await watchlistView(u.viewer, params({ date: today, status: 'all' }));
   assert.equal(view.items.length, 2);
+  assert.ok(view.items.find((i) => i.id === id)?.lastUpdateAt, 'last monitoring note is exposed (W-01)');
   assert.equal(view.canWatch, false);
   assert.equal(await count("SELECT COUNT(*) AS n FROM cas_audit WHERE target_type = 'watchlist'"), 4);
 });
@@ -378,6 +379,17 @@ test('thresholds are versioned and classify findings without creating records (U
   const found = await findings();
   assert.equal(found.length, 1);
   assert.equal(found[0].limit, '100', 'the version in force on that date applies');
+  // Bacaan lama dinilai dengan versi threshold pada tanggal bacaannya, bukan versi terbaru (audit X-02).
+  const history = await historyReadings(u.admin, params({ areaId: C, from: d, to: d }));
+  assert.deepEqual(history.items.find((i) => i.equipmentId === cx.id)?.over, [
+    { field: 'outputC', limit: 100 },
+  ]);
+  const asset = await equipmentDetail(u.admin, cx.id, today);
+  assert.deepEqual(asset.readings.find((r) => r.date === d)?.over, [{ field: 'outputC', limit: 100 }]);
+  assert.equal('pv_min_bar' in asset.limits, false, 'only thresholds for this equipment kind (E-01)');
+  const next = (await inspectionContext(u.admin, C, yesterday)).roster.find((r) => r.id === cx.id)!;
+  assert.equal(Number(next.previous?.outputC), 105, 'form shows the previous verified reading (F-02)');
+  assert.equal(next.limits.output_c_max, '95');
   assert.equal(found[0].registeredId, null);
   assert.equal(
     await count('SELECT COUNT(*) AS n FROM cas_watchlist'),

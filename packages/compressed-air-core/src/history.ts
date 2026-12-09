@@ -21,7 +21,14 @@ import {
   type Condensate,
   type Identity,
 } from '@plant/contracts';
-import { unitsDuring, verifiedReadings, type Unit, type VerifiedReading } from './observations';
+import {
+  limitsResolver,
+  overOf,
+  unitsDuring,
+  verifiedReadings,
+  type Unit,
+  type VerifiedReading,
+} from './observations';
 import { breakdowns, equipment, watchlist } from './schema';
 import { db, isUuid, requireArea, requireCas, writeAudit } from './support';
 import { dateRange, trendSeries } from './trends';
@@ -63,6 +70,7 @@ export async function historyReadings(actor: Identity, params: URLSearchParams) 
   const filter = await readingFilter(actor, params);
   const rows = await filteredReadings(filter);
   const units = new Map(filter.units.map((u) => [u.id, u]));
+  const limits = await limitsResolver(filter.units);
   return {
     from: filter.from,
     to: filter.to,
@@ -89,6 +97,10 @@ export async function historyReadings(actor: Identity, params: URLSearchParams) 
       sessionId: r.sessionId,
       revision: r.revision,
       submittedByName: r.submittedByName,
+      /** Field yang melewati threshold yang berlaku pada tanggal bacaan itu. */
+      over: units.has(r.equipmentId)
+        ? overOf(units.get(r.equipmentId)!, r, limits(units.get(r.equipmentId)!, r.businessDate))
+        : [],
     })),
   };
 }

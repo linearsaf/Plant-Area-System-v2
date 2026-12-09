@@ -240,3 +240,97 @@ export function ExportMenu({ items }: { items: { label: string; path: string }[]
     </>
   );
 }
+
+export type Over = { field: string; limit: number }[];
+export const fieldLabels: Record<string, string> = {
+  outputC: 'Output CX',
+  elementOutletC: 'Element Outlet',
+  runningHours: 'Running hours',
+  pdpC: 'PDP',
+  inletC: 'Inlet',
+  outletC: 'Outlet',
+  pressureBar: 'Tekanan PV',
+};
+/** Kolom angka per jenis aset untuk tabel yang difilter satu jenis (audit H-02). */
+export const kindColumns: Record<string, [field: string, unit: string, whole?: boolean][]> = {
+  compressor: [
+    ['elementOutletC', '°C'],
+    ['outputC', '°C'],
+    ['runningHours', 'j', true],
+  ],
+  dryer: [
+    ['pdpC', '°C'],
+    ['inletC', '°C'],
+    ['outletC', '°C'],
+  ],
+  vessel: [['pressureBar', 'bar']],
+};
+type Part = [label: string, field: string, unit: string, whole?: boolean];
+/** Nilai utama per jenis aset; `whole` = running hours tanpa desimal. */
+export const readingParts: Record<string, Part[]> = {
+  compressor: [
+    ['Output', 'outputC', '°C'],
+    ['Element', 'elementOutletC', '°C'],
+    ['RH', 'runningHours', 'j', true],
+  ],
+  dryer: [
+    ['PDP', 'pdpC', '°C'],
+    ['Outlet', 'outletC', '°C'],
+  ],
+  vessel: [['PV', 'pressureBar', 'bar']],
+};
+/**
+ * Satu nilai bacaan; bila melewati threshold yang berlaku: teks oranye plus "batas …" sebagai teks,
+ * bukan warna saja (audit X-02). `over` dihitung server dengan threshold pada tanggal bacaan.
+ */
+export function ReadingValue({
+  value,
+  unit,
+  field,
+  over,
+  whole,
+  label,
+}: {
+  value: string | null | undefined;
+  unit: string;
+  field: string;
+  over?: Over;
+  whole?: boolean;
+  label?: string;
+}) {
+  if (value === null || value === undefined || value === '') return <span className="muted">–</span>;
+  const hit = over?.find((o) => o.field === field);
+  const text = `${label ? `${label} ` : ''}${whole ? fmt(value, 1) : decimal(value)} ${unit}`;
+  return hit ? (
+    <span className="cas-over">
+      {text} <small>batas {decimal(hit.limit)}</small>
+      <span className="sr-only"> melewati batas</span>
+    </span>
+  ) : (
+    <span>{text}</span>
+  );
+}
+/** Nilai utama satu bacaan dipisah titik tengah; isian kosong (mis. unit Standby) tidak ditampilkan. */
+export function ReadingValues({ kind, r }: { kind: string; r: Record<string, unknown> & { over?: Over } }) {
+  const shown = (readingParts[kind] ?? []).filter(
+    ([, f]) => r[f] !== null && r[f] !== undefined && r[f] !== '',
+  );
+  if (!shown.length) return <span className="muted">–</span>;
+  return (
+    <span className="cas-values">
+      {shown.map(([label, field, unit, whole], i) => (
+        <span key={field}>
+          {i > 0 && ' · '}
+          <ReadingValue
+            label={label}
+            value={r[field] as string}
+            unit={unit}
+            field={field}
+            over={r.over}
+            whole={whole}
+          />
+        </span>
+      ))}
+    </span>
+  );
+}

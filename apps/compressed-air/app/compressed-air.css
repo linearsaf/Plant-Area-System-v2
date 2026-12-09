@@ -156,6 +156,10 @@
     .cas-grid > .cas-segmented {
       grid-column: span 2;
     }
+    /* Status (empat pilihan) selalu baris sendiri di atas field angka. */
+    .cas-grid > .cas-segmented:first-child {
+      grid-column: 1 / -1;
+    }
   }
   .cas-add-note {
     justify-self: start;
@@ -435,6 +439,17 @@
       align-items: center;
       min-height: 44px;
     }
+  }
+  /* Nilai di atas batas (audit X-02): teks oranye plus kata "batas" sebagai penanda selain warna. */
+  .cas-over {
+    color: var(--warningText);
+    font-weight: var(--weight-medium);
+  }
+  .cas-over small {
+    font-weight: var(--weight-regular);
+  }
+  .cas-field-alert {
+    font-weight: var(--weight-medium);
   }
   /* Impor data: aksi batch di kanan judul. */
   .cas-head-actions {

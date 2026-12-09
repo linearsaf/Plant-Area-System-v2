@@ -26,6 +26,8 @@ import { equipmentView } from './master';
 import {
   latestReadings,
   limitsAt,
+  limitsResolver,
+  overOf,
   unitsOn,
   type Limits,
   type Unit,
@@ -106,6 +108,15 @@ function unitSummary(
   };
 }
 export type UnitSummary = ReturnType<typeof unitSummary>;
+type Resolve = Awaited<ReturnType<typeof limitsResolver>>;
+/** Bacaan terakhir diberi tanda field yang melewati threshold pada tanggal bacaan itu (audit X-02). */
+function flagLast<S extends { last: ReturnType<typeof readingView> | null }>(
+  u: Unit,
+  s: S,
+  resolve: Resolve,
+) {
+  return { ...s, last: s.last ? { ...s.last, over: overOf(u, s.last, resolve(u, s.last.date)) } : null };
+}
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 /** PV: bacaan terverifikasi terakhir, minimum, margin, delta dari bacaan sebelumnya dan kesegaran. */
@@ -350,10 +361,14 @@ export async function areaDetail(actor: Identity, areaId: string, dateInput: str
       : Promise.resolve([]),
   ]);
   const summary = areaSummary(def, units, latest, events, limits, date);
+  const resolve = await limitsResolver(units);
+  const unitOf = (id: string) => units.find((u) => u.id === id)!;
   return {
     date,
     today,
     ...summary,
+    compressors: summary.compressors.map((c) => flagLast(unitOf(c.id), c, resolve)),
+    dryers: summary.dryers.map((d) => flagLast(unitOf(d.id), d, resolve)),
     vessel: def.vessel,
     session: session
       ? { status: session.status, ownerName: session.ownerName, submittedAt: iso(session.submittedAt) }
@@ -392,7 +407,7 @@ export async function equipmentDetail(actor: Identity, id: string, dateInput: st
   const activeLinks = links.filter((l) => l.effectiveFrom <= date && (!l.endedOn || l.endedOn > date));
   const relatedIds = activeLinks.map((l) => (unit.kind === 'dryer' ? l.compressorId : l.dryerId));
   const allLinkedIds = [...new Set(links.map((l) => (unit.kind === 'dryer' ? l.compressorId : l.dryerId)))];
-  const [history, events, meters, items, linkedUnits, limits] = await Promise.all([
+  const [history, events, meters, items, linkedUnits, limits, resolve] = await Promise.all([
     latestReadings([unit.id], { to: date }, HISTORY),
     db()
       .select()
@@ -415,6 +430,7 @@ export async function equipmentDetail(actor: Identity, id: string, dateInput: st
       ? db().select().from(equipment).where(inArray(equipment.id, allLinkedIds))
       : Promise.resolve([] as Unit[]),
     limitsAt([unit], at),
+    limitsResolver([unit]),
   ]);
   const readings = history.get(unit.id) ?? [];
   const active = events.find((e) => e.startedAt <= at && (!e.endedAt || e.endedAt > at));
@@ -440,7 +456,7 @@ export async function equipmentDetail(actor: Identity, id: string, dateInput: st
     date,
     today,
     unit: equipmentView(unit),
-    summary: unitSummary(unit, readings, active, date),
+    summary: flagLast(unit, unitSummary(unit, readings, active, date), resolve),
     pressure: unit.kind === 'vessel' ? pressureSummary(def, unit, readings, limits.get(unit.id), date) : null,
     /** Hanya threshold yang berlaku untuk jenis aset ini; threshold area mencakup semua jenis. */
     limits: Object.fromEntries(
@@ -448,7 +464,10 @@ export async function equipmentDetail(actor: Identity, id: string, dateInput: st
         ([p]) => casThresholdParameters[p as keyof typeof casThresholdParameters]?.kind === unit.kind,
       ),
     ) as Limits,
-    readings: readings.map(readingView),
+    readings: readings.map((r) => ({
+      ...readingView(r),
+      over: overOf(unit, r, resolve(unit, r.businessDate)),
+    })),
     meter: {
       last: intervals.at(-1) ?? null,
       flagged: intervals.filter((i) => i.flagged),

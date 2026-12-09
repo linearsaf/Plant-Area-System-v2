@@ -10,6 +10,7 @@ import {
   exceedsThreshold,
   meanWithCoverage,
   meterIntervals,
+  meterPlausibility,
   normalizeFinding,
   weightedUtilization,
 } from '@plant/contracts';
@@ -141,4 +142,18 @@ test('threshold direction, finding rules and date helpers', () => {
     '2027-01-01',
     '2027-01-02',
   ]);
+});
+
+test('hour meter entry warns when lower than last reading or faster than elapsed time (F-02)', () => {
+  const prev = { value: 31_638, at: '2026-12-08T01:00:00Z' };
+  assert.equal(meterPlausibility(prev, { value: 31_662, at: '2026-12-09T01:00:00Z' }), null, '24 h in 24 h');
+  assert.equal(
+    meterPlausibility(prev, { value: 31_663, at: '2026-12-09T01:00:00Z' }),
+    null,
+    '1 h meter tolerance',
+  );
+  assert.equal(meterPlausibility(prev, { value: 31_368, at: '2026-12-09T01:00:00Z' })?.kind, 'lower');
+  assert.equal(meterPlausibility(prev, { value: 31_700, at: '2026-12-09T01:00:00Z' })?.kind, 'faster');
+  assert.equal(meterPlausibility(null, { value: 5, at: '2026-12-09T01:00:00Z' }), null);
+  assert.equal(meterPlausibility(prev, { value: null, at: '2026-12-09T01:00:00Z' }), null);
 });

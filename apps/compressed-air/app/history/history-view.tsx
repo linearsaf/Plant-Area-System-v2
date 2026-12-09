@@ -8,13 +8,16 @@ import { formatWib, getJson } from '../client-api';
 import {
   ErrorNotice,
   ExportMenu,
+  ReadingValue,
+  ReadingValues,
   condensateText,
+  fieldLabels,
   formatDay,
+  kindColumns,
   stateLabels,
   useApi,
   useUrlState,
 } from '../cas-ui';
-import { mainValues } from '../areas/[area]/area-view';
 
 export type HistoryFilters = {
   from: string;
@@ -55,6 +58,8 @@ export function HistoryView({
       ...(key === 'areaId' || key === 'kind' ? { equipmentId: '' } : {}),
     }));
   const areaLabel = (id: string) => areas.find((a) => a.id === id)?.label ?? id;
+  // Satu jenis dipilih: kolom angka per parameter agar bisa dibandingkan dari atas ke bawah (audit H-02).
+  const columns = filters.kind ? kindColumns[filters.kind] : null;
   const today = wibDate();
   return (
     <div className="cas-board" aria-busy={busy}>
@@ -152,7 +157,15 @@ export function HistoryView({
                 <th scope="col">Status</th>
                 <th scope="col">Tanggal</th>
                 <th scope="col">Area</th>
-                <th scope="col">Nilai</th>
+                {columns ? (
+                  columns.map(([field, unit]) => (
+                    <th scope="col" key={field}>
+                      {fieldLabels[field]} ({unit})
+                    </th>
+                  ))
+                ) : (
+                  <th scope="col">Nilai</th>
+                )}
                 <th scope="col">Condensate</th>
                 <th scope="col">Catatan</th>
                 <th scope="col">Dikirim</th>
@@ -172,7 +185,23 @@ export function HistoryView({
                   <td data-label="Status">{r.status ? (stateLabels[r.status] ?? r.status) : '–'}</td>
                   <td data-label="Tanggal">{formatDay(r.date)}</td>
                   <td data-label="Area">{areaLabel(r.areaId)}</td>
-                  <td data-label="Nilai">{mainValues(r.kind, r)}</td>
+                  {columns ? (
+                    columns.map(([field, , whole]) => (
+                      <td data-label={fieldLabels[field]} key={field} className="code-text">
+                        <ReadingValue
+                          value={r[field as keyof typeof r] as string | null}
+                          unit=""
+                          field={field}
+                          over={r.over}
+                          whole={whole}
+                        />
+                      </td>
+                    ))
+                  ) : (
+                    <td data-label="Nilai">
+                      <ReadingValues kind={r.kind} r={r} />
+                    </td>
+                  )}
                   <td data-label="Condensate">{condensateText(r.condensate)}</td>
                   <td data-label="Catatan">{r.remarks || '–'}</td>
                   <td data-label="Dikirim">
