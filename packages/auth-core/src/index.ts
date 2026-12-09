@@ -16,6 +16,8 @@ import {
   drawingsRoles,
   isDrawingsRole,
   type DrawingsRole,
+  isCasRole,
+  validCasGrantAreas,
   mysqlCode,
 } from '@plant/contracts';
 import { getAuth, publicOrigin } from './auth';
@@ -72,6 +74,11 @@ function decodeGrant(g: {
       return { appId: 'consumables', role: g.role as (typeof consumablesRoles)[number] };
     }
     if (g.appId === 'drawings' && isDrawingsRole(g.role)) return { appId: 'drawings', role: g.role };
+    if (g.appId === 'compressed-air' && isCasRole(g.role)) {
+      // Scope area Compressed Air Supply disimpan di kolom `scope`: "all" atau array id area.
+      const areas = g.scope ? JSON.parse(g.scope) : null;
+      return validCasGrantAreas(areas) ? { appId: 'compressed-air', role: g.role, areas } : null;
+    }
   } catch {}
   return null;
 }
@@ -79,6 +86,10 @@ export async function setAppGrant(actor: Identity, id: string, appId: string, in
   requireAdmin(actor);
   if (appId === 'bag-filter') {
     await setGrant(actor, id, input);
+    return;
+  }
+  if (appId === 'compressed-air') {
+    await setCompressedAirGrant(actor, id, input);
     return;
   }
   // Role-only grants: Consumable Room and Drawing Database have no equipment or location scope.
@@ -122,6 +133,37 @@ export async function setAppGrant(actor: Identity, id: string, appId: string, in
     await tx.insert(audit).values(auditEntry(actor, 'grant.updated', id, { appId, grant }));
   });
 }
+/** Grant Compressed Air Supply: satu role dan scope area (`"all"` atau daftar area). */
+async function setCompressedAirGrant(actor: Identity, id: string, input: unknown) {
+  let grant: { role: string; areas: unknown } | null = null;
+  if (input !== null) {
+    if (!input || typeof input !== 'object') throw new AppError(400, 'Grant tidak valid.');
+    const g = input as { appId?: unknown; role?: unknown; areas?: unknown };
+    if (
+      g.appId !== 'compressed-air' ||
+      !isCasRole(g.role) ||
+      !validCasGrantAreas(g.areas) ||
+      Object.keys(g).some((k) => !['appId', 'role', 'areas'].includes(k))
+    )
+      throw new AppError(400, 'Grant Compressed Air Supply harus berisi satu role dan minimal satu area.');
+    grant = { role: g.role, areas: g.areas };
+  }
+  await getAuthDb().transaction(async (tx) => {
+    const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
+    if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
+    assertCanManageYoloTarget(actor, target.email);
+    await tx.delete(grants).where(and(eq(grants.userId, id), eq(grants.appId, 'compressed-air')));
+    if (grant)
+      await tx.insert(grants).values({
+        userId: id,
+        appId: 'compressed-air',
+        role: grant.role,
+        equipment: '[]',
+        scope: JSON.stringify(grant.areas),
+      });
+    await tx.insert(audit).values(auditEntry(actor, 'grant.updated', id, { appId: 'compressed-air', grant }));
+  });
+}
 export async function identityForCookie(cookie: string, allowPasswordChange = false): Promise<Identity> {
   const current = await getAuth().api.getSession({
     headers: new Headers({ cookie }),
@@ -149,7 +191,7 @@ export async function identityForCookie(cookie: string, allowPasswordChange = fa
     const appRows = await db.select({ id: applications.id, status: applications.status }).from(applications);
     const activeAppSet = new Set(appRows.filter((a) => a.status === 'active').map((a) => a.id));
     const grantedAppSet = new Set(decodedGrants.map((g) => g.appId));
-    const bypassed = (['bag-filter', 'consumables', 'drawings'] as const).filter(
+    const bypassed = (['bag-filter', 'consumables', 'drawings', 'compressed-air'] as const).filter(
       (appId) => !activeAppSet.has(appId) || !grantedAppSet.has(appId),
     );
     if (bypassed.length) yoloBypassedApps = bypassed;
@@ -157,6 +199,7 @@ export async function identityForCookie(cookie: string, allowPasswordChange = fa
       { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] },
       { appId: 'consumables', role: 'admin' },
       { appId: 'drawings', role: 'admin' },
+      { appId: 'compressed-air', role: 'admin', areas: 'all' },
     ];
   }
   return {
@@ -199,7 +242,7 @@ export async function setApplicationStatus(actor: Identity, id: string, status: 
   )
     throw new AppError(403, 'Hanya pengelola sistem yang ditentukan yang dapat mengubah status aplikasi.');
   if (
-    !['bag-filter', 'consumables', 'drawings'].includes(id) ||
+    !['bag-filter', 'consumables', 'drawings', 'compressed-air'].includes(id) ||
     (status !== 'active' && status !== 'disabled')
   )
     throw new AppError(400, 'Hanya aplikasi yang telah dirilis dapat diaktifkan atau dinonaktifkan.');

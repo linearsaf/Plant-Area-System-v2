@@ -7,13 +7,14 @@
 // - A spec that is missing from `specAreas` runs on every partial selection.
 // - The full suite still runs on main, on manual runs, and whenever the change set is unknown.
 
-export type Area = 'bag-filter' | 'consumables' | 'drawings';
+export type Area = 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air';
 
 /** Code owned by a single app. A change here only needs that app's specs. */
 const areaPaths: Record<Area, RegExp[]> = {
   'bag-filter': [/^apps\/bag-filter\//, /^packages\/bag-core\//],
   consumables: [/^apps\/consumables\//, /^packages\/consumables-core\//],
   drawings: [/^apps\/drawings\//, /^packages\/drawings-core\//, /^services\/drawings-renderer\//],
+  'compressed-air': [/^apps\/compressed-air\//, /^packages\/compressed-air-core\//],
 };
 
 /** Paths that cannot change what a browser sees. Unit and integration tests still run for them. */
@@ -47,6 +48,7 @@ export const specAreas: Record<string, Area[]> = {
   'tests/e2e/ui-interactions.spec.ts': ['bag-filter', 'consumables'],
   'tests/e2e/ui-audit.spec.ts': ['bag-filter', 'consumables', 'drawings'],
   'tests/e2e/drawings.spec.ts': ['drawings'],
+  'tests/e2e/compressed-air.spec.ts': ['compressed-air'],
 };
 
 export type Selection =

@@ -33,6 +33,7 @@ services:
       BAG_DB_PASSWORD: ${BAG_DB_PASSWORD:?Set BAG_DB_PASSWORD}
       CONSUMABLES_DB_PASSWORD: ${CONSUMABLES_DB_PASSWORD:?Set CONSUMABLES_DB_PASSWORD}
       DRAWINGS_DB_PASSWORD: ${DRAWINGS_DB_PASSWORD:?Set DRAWINGS_DB_PASSWORD}
+      COMPRESSED_AIR_DB_PASSWORD: ${COMPRESSED_AIR_DB_PASSWORD:?Set COMPRESSED_AIR_DB_PASSWORD}
     command:
       [--character-set-server=utf8mb4, --collation-server=utf8mb4_0900_ai_ci, --default-time-zone=+00:00]
     volumes:
@@ -62,6 +63,8 @@ services:
       CONSUMABLES_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_consumables
       DRAWINGS_DATABASE_URL: mysql://plant_drawings:${DRAWINGS_DB_PASSWORD}@mysql:3306/plant_drawings
       DRAWINGS_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_drawings
+      COMPRESSED_AIR_DATABASE_URL: mysql://plant_compressed_air:${COMPRESSED_AIR_DB_PASSWORD}@mysql:3306/plant_compressed_air
+      COMPRESSED_AIR_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_compressed_air
       AUTH_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_auth
       BAG_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_bag_filter
     networks: [private]
@@ -185,6 +188,27 @@ services:
       timeout: 8s
       retries: 3
       start_period: 30s
+  compressed-air:
+    <<: *runtime
+    build: { context: ., dockerfile: infra/Dockerfile, args: { APP: compressed-air } }
+    image: plant-compressed-air:${RELEASE_TAG:-local}
+    environment:
+      <<: *app-env
+      COMPRESSED_AIR_DATABASE_URL: mysql://plant_compressed_air:${COMPRESSED_AIR_DB_PASSWORD}@mysql:3306/plant_compressed_air
+    depends_on:
+      { auth: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:3000/compressed-air/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
   # PDF preview/tile renderer for the mobile viewer (services/drawings-renderer). Private network only:
   # no host port, no database or S3 credentials; drawings streams PDFs to it after a cache miss.
   drawings-renderer:
@@ -251,6 +275,7 @@ services:
         bag-filter: { condition: service_healthy },
         consumables: { condition: service_healthy },
         drawings: { condition: service_healthy },
+        compressed-air: { condition: service_healthy },
       }
   backup:
     image: mysql:8.4

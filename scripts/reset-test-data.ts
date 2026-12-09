@@ -6,6 +6,18 @@ for (const [key, tables] of [
     ['bag_audit', 'batch_cancellations', 'installations', 'replacement_batches'],
   ],
   [
+    'COMPRESSED_AIR_MIGRATION_DATABASE_URL',
+    [
+      'cas_breakdown_updates',
+      'cas_readings',
+      'cas_session_revisions',
+      'cas_breakdowns',
+      'cas_sessions',
+      'cas_idempotency',
+      'cas_audit',
+    ],
+  ],
+  [
     'AUTH_MIGRATION_DATABASE_URL',
     ['auth_audit', 'app_grants', 'sessions', 'accounts', 'verifications', 'login_attempts', 'users'],
   ],

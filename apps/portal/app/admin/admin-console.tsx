@@ -362,6 +362,7 @@ export function AdminConsole({
                 <option value="bag-filter">Bag Filter</option>
                 <option value="consumables">Consumable Room</option>
                 <option value="drawings">Drawing Control</option>
+                <option value="compressed-air">Compressed Air Supply</option>
                 <option value="none">Tanpa akses aplikasi</option>
               </Select>
             </label>

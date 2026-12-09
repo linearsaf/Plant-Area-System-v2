@@ -82,3 +82,12 @@ test('a spec added without a mapping is never skipped', () => {
   assert.ok(s.specs.includes('tests/e2e/consumables.spec.ts'));
   assert.ok(!s.specs.includes('tests/e2e/drawings.spec.ts'));
 });
+
+test('a Compressed Air Supply change runs only its own spec', () => {
+  const s = selectE2e(
+    ['apps/compressed-air/app/inspection/page.tsx', 'packages/compressed-air-core/src/inspection.ts'],
+    specs,
+  );
+  assert.equal(s.mode, 'partial');
+  assert.deepEqual(s.specs, ['tests/e2e/compressed-air.spec.ts']);
+});

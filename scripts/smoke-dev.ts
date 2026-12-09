@@ -85,6 +85,8 @@ async function verifyIsolatedRuntime() {
     'CONSUMABLES_MIGRATION_DATABASE_URL',
     'DRAWINGS_DATABASE_URL',
     'DRAWINGS_MIGRATION_DATABASE_URL',
+    'COMPRESSED_AIR_DATABASE_URL',
+    'COMPRESSED_AIR_MIGRATION_DATABASE_URL',
   ]) {
     const value = hostEnv[key] || '';
     assert.ok(value.includes('@127.0.0.1:14306/plant_'), `${key} harus menuju 127.0.0.1:14306`);
@@ -127,6 +129,7 @@ async function verifyIsolatedRuntime() {
     ['plant-v2-dev-bag-filter-1', true],
     ['plant-v2-dev-consumables-1', true],
     ['plant-v2-dev-drawings-1', true],
+    ['plant-v2-dev-compressed-air-1', true],
     ['plant-v2-dev-nginx-1', false],
   ] as const;
 
@@ -163,6 +166,7 @@ async function verifyIsolatedRuntime() {
     ['bag-filter', '/bag-filter/health/ready'],
     ['consumables', '/consumables/health/ready'],
     ['drawings', '/drawings/health/ready'],
+    ['compressed-air', '/compressed-air/health/ready'],
   ] as const) {
     await docker([
       'exec',
@@ -179,6 +183,7 @@ async function verifyIsolatedRuntime() {
     '/bag-filter/_next/hmr',
     '/consumables/_next/hmr',
     '/drawings/_next/hmr',
+    '/compressed-air/_next/hmr',
   ]) {
     await new Promise<void>((resolveUpgrade, rejectUpgrade) => {
       const req = https.request(
@@ -236,7 +241,7 @@ try {
   const [appRows] = await db.query<mysql.RowDataPacket[]>(
     'SELECT id, status FROM plant_auth.applications ORDER BY id',
   );
-  assert.equal(appRows.length, 5, 'Katalog aplikasi harus berisi 5 entri');
+  assert.equal(appRows.length, 6, 'Katalog aplikasi harus berisi 6 entri');
 
   const api = await playwrightRequest.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
   try {
@@ -250,6 +255,7 @@ try {
       '/bag-filter/favicon.svg',
       '/consumables/favicon.svg',
       '/drawings/favicon.svg',
+      '/compressed-air/favicon.svg',
     ]) {
       const fav = await api.get(faviconPath, { maxRedirects: 0 });
       assert.equal(fav.status(), 200, `${faviconPath} status`);
@@ -266,6 +272,9 @@ try {
       '/_verify_drawings',
       '/drawings/internal/x',
       '/drawings/health/ready',
+      '/_verify_compressed-air',
+      '/compressed-air/internal/x',
+      '/compressed-air/health/ready',
       '/health/ready',
       '/auth/health/ready',
       '/bag-filter/health/ready',
@@ -282,6 +291,7 @@ try {
       '/bag-filter/api/equipment',
       '/consumables/api/inventory',
       '/drawings/api/me',
+      '/compressed-air/api/me',
     ]) {
       const res = await api.get(protectedApi, {
         headers: {

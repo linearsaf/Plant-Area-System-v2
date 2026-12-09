@@ -5,6 +5,11 @@ import {
   drawingsRoles,
   drawingsRoleLabels,
   drawingsRoleDescriptions,
+  casRoles,
+  casRoleLabels,
+  casRoleDescriptions,
+  type CasAreaId,
+  type CasRole,
   type BagRole,
   type ConsumablesRole,
   type DrawingsRole,
@@ -42,7 +47,7 @@ export type AuditEvent = {
 
 export type AdminTab = 'users' | 'applications' | 'audit' | 'yolo';
 export type UserStatusFilter = 'all' | 'active' | 'inactive' | 'admin' | 'no-access' | 'must-change';
-export type UserAppFilter = 'all' | 'bag-filter' | 'consumables' | 'drawings' | 'none';
+export type UserAppFilter = 'all' | 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air' | 'none';
 export type AuditScope = 'admin' | 'login' | 'all';
 
 export type AccessDraft = {
@@ -50,9 +55,12 @@ export type AccessDraft = {
   bagEquipment: EquipmentCode[];
   consumablesRole: ConsumablesRole | '';
   drawingsRole: DrawingsRole | '';
+  casRole: CasRole | '';
+  /** `'all'` = semua area, termasuk area yang ditambahkan nanti. */
+  casAreas: CasAreaId[] | 'all';
 };
 
-export const RELEASED_APP_IDS = ['bag-filter', 'consumables', 'drawings'] as const;
+export const RELEASED_APP_IDS = ['bag-filter', 'consumables', 'drawings', 'compressed-air'] as const;
 export type ReleasedAppId = (typeof RELEASED_APP_IDS)[number];
 
 export const BAG_ROLE_LABELS: Record<BagRole, string> = {
@@ -98,6 +106,15 @@ export const DRAWINGS_ROLE_OPTIONS = drawingsRoles.map((value) => ({
   label: drawingsRoleLabels[value],
   description: drawingsRoleDescriptions[value],
 }));
+
+export const CAS_ROLE_OPTIONS = casRoles.map((value) => ({
+  value,
+  label: casRoleLabels[value],
+  description: casRoleDescriptions[value],
+}));
+
+const sameAreas = (a: CasAreaId[] | 'all', b: CasAreaId[] | 'all') =>
+  a === 'all' || b === 'all' ? a === b : [...a].sort().join(',') === [...b].sort().join(',');
 
 async function parseAdminJson<T>(response: Response, fallbackError: string): Promise<T> {
   const contentType = response.headers.get('content-type') || '';
@@ -168,6 +185,7 @@ const SHORT_APP_NAMES: Record<ReleasedAppId, string> = {
   'bag-filter': 'Bag Filter',
   consumables: 'R22',
   drawings: 'Drawing',
+  'compressed-air': 'CAS',
 };
 
 export type GrantSummaryItem = {
@@ -213,6 +231,16 @@ export function summarizeUserGrants(
       disabled: appStatusMap.drawings === 'disabled',
     });
   }
+  const cas = user.grants.find((g) => g.appId === 'compressed-air');
+  if (cas) {
+    items.push({
+      appId: 'compressed-air',
+      shortAppName: SHORT_APP_NAMES['compressed-air'],
+      roleLabel: casRoleLabels[cas.role] || cas.role,
+      detail: cas.areas === 'all' ? 'semua area' : `${cas.areas.length} area`,
+      disabled: appStatusMap['compressed-air'] === 'disabled',
+    });
+  }
   return items;
 }
 
@@ -220,11 +248,14 @@ export function draftFromUser(user: ManagedUser): AccessDraft {
   const bf = user.grants.find((g) => g.appId === 'bag-filter');
   const r22 = user.grants.find((g) => g.appId === 'consumables');
   const drw = user.grants.find((g) => g.appId === 'drawings');
+  const cas = user.grants.find((g) => g.appId === 'compressed-air');
   return {
     bagRole: bf?.role ?? '',
     bagEquipment: bf ? [...bf.equipment].sort() : [],
     consumablesRole: r22?.role ?? '',
     drawingsRole: drw?.role ?? '',
+    casRole: cas?.role ?? '',
+    casAreas: cas ? (cas.areas === 'all' ? 'all' : [...cas.areas].sort()) : 'all',
   };
 }
 
@@ -232,6 +263,7 @@ export type AccessDraftDiff = {
   changedApps: ReleasedAppId[];
   revokedApps: ReleasedAppId[];
   bagEquipmentError: string;
+  casAreasError: string;
   isDirty: boolean;
   isValid: boolean;
 };
@@ -259,17 +291,30 @@ export function diffAccessDraft(user: ManagedUser, draft: AccessDraft): AccessDr
     if (baseline.drawingsRole && !draft.drawingsRole) revokedApps.push('drawings');
   }
 
+  if (
+    baseline.casRole !== draft.casRole ||
+    (draft.casRole && !sameAreas(baseline.casAreas, draft.casAreas))
+  ) {
+    changedApps.push('compressed-air');
+    if (baseline.casRole && !draft.casRole) revokedApps.push('compressed-air');
+  }
+
   const bagEquipmentError =
     draft.bagRole && draft.bagEquipment.length === 0
       ? 'Pilih minimal satu equipment untuk akses Bag Filter.'
+      : '';
+  const casAreasError =
+    draft.casRole && draft.casAreas !== 'all' && draft.casAreas.length === 0
+      ? 'Pilih minimal satu area untuk akses Compressed Air Supply.'
       : '';
 
   return {
     changedApps,
     revokedApps,
     bagEquipmentError,
+    casAreasError,
     isDirty: changedApps.length > 0,
-    isValid: !bagEquipmentError,
+    isValid: !bagEquipmentError && !casAreasError,
   };
 }
 
@@ -306,6 +351,9 @@ export function filterUsers(
         }
         if (g.appId === 'consumables') {
           return `consumable room r22 ${CONSUMABLES_ROLE_LABELS[g.role]} ${g.role}`;
+        }
+        if (g.appId === 'compressed-air') {
+          return `compressed air supply cas ${casRoleLabels[g.role]} ${g.role}`;
         }
         return `drawing database ${drawingsRoleLabels[g.role]} ${g.role}`;
       })

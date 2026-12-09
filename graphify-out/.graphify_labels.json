@@ -1,7 +1,6 @@
 {
   "0": "Button",
   "7": "drawings-core/src/drawings.ts",
-  "8": "Desain: kompresi gambar Drawing Database ke WebP",
   "12": "integration/consumables.test.ts",
   "17": "0000_absent_thunderball.sql",
   "19": "requests.ts",
@@ -23,7 +22,6 @@
   "48": "Langkah Eksekusi di VPS (`/opt/tq-cmms`)",
   "50": "Consumable Room v1.1 R22",
   "54": "Compose Runtime Services",
-  "55": "test-gateway-recovery.ts",
   "56": "Consumables Core Dependencies",
   "58": "select-e2e.ts",
   "59": "Container Build Arguments",
@@ -53,7 +51,6 @@
   "90": "package.json",
   "92": "0000_amazing_impossible_man.sql",
   "94": "Panduan agen untuk Plant Area System v2",
-  "95": "Database Migration Containers",
   "97": "Domain Contract Dependencies",
   "99": "services",
   "101": "0000_opposite_betty_ross.sql",

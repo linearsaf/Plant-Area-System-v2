@@ -9,8 +9,13 @@ export const bagAgeScaleDays = 6 * bagAgeIntervalDays;
 export const bagRoles = ['viewer', 'operator', 'admin'] as const;
 export type BagRole = (typeof bagRoles)[number];
 export type BagGrant = { appId: 'bag-filter'; role: BagRole; equipment: EquipmentCode[] };
-export type Grant = BagGrant | import('./consumables').ConsumablesGrant | import('./drawings').DrawingsGrant;
+export type Grant =
+  | BagGrant
+  | import('./consumables').ConsumablesGrant
+  | import('./drawings').DrawingsGrant
+  | import('./compressed-air').CompressedAirGrant;
 export * from './consumables';
+export * from './compressed-air';
 export * from './drawings';
 export * from './drawings-model';
 export * from './drawings-workflow';
@@ -408,6 +413,15 @@ export const appCatalog = [
     status: 'active',
   },
   {
+    id: 'compressed-air',
+    icon: 'air',
+    name: 'Compressed Air Supply',
+    description: 'Inspeksi harian kompresor, air dryer dan tekanan pressure vessel.',
+    path: '/compressed-air',
+    portalSummary: '/compressed-air/api/portal-summary',
+    status: 'active',
+  },
+  {
     id: 'rca',
     icon: 'rca',
     name: 'Root Cause Analysis',
@@ -448,6 +462,7 @@ export type PortalIconName =
   | 'calendar'
   | 'filter'
   | 'drawing'
+  | 'air'
   | 'rca'
   | 'cost'
   | 'info'

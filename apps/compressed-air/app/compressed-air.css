@@ -1,0 +1,266 @@
+/* Compressed Air Supply — tata letak form dan daftar. Hanya token @plant/ui; tanpa palet atau tema baru. */
+@layer components {
+  .cas-board,
+  .cas-form,
+  .cas-form > form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .cas-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-3) var(--space-4);
+  }
+  .cas-toolbar > label {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 180px;
+  }
+  .cas-filters > label {
+    flex: 1 1 160px;
+  }
+  .cas-area-grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+  .cas-card-skeleton {
+    display: block;
+    min-height: 180px;
+    border-radius: var(--radius-card);
+  }
+  .cas-session {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+  }
+  .cas-session p {
+    margin: 0;
+  }
+  .cas-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: var(--space-3) var(--space-4);
+    align-items: start;
+  }
+  .cas-field {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .cas-field-wide {
+    grid-column: 1 / -1;
+  }
+  .cas-form > form > .panel {
+    display: grid;
+    gap: var(--space-4);
+  }
+  /* The global section title spacing is for page sections; inside a panel the grid gap applies. */
+  .cas-form > form > .panel > .section-title {
+    margin: 0;
+  }
+  .cas-pv-facts p {
+    margin: 0;
+  }
+  @media (min-width: 768px) {
+    .cas-pv-facts {
+      grid-column: span 2;
+    }
+  }
+  .cas-units {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .cas-unit {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    min-width: 0;
+  }
+  .cas-unit[data-incomplete] {
+    border-color: var(--warningText);
+  }
+  .cas-unit legend {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    padding: 0 var(--space-1);
+  }
+  .cas-breakdown-card {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    background: var(--surfaceMuted);
+  }
+  .cas-breakdown-card p {
+    margin: 0;
+  }
+  .cas-choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .cas-choice legend {
+    width: 100%;
+    margin-bottom: var(--space-1);
+    padding: 0;
+    font-size: var(--type-footnote);
+    line-height: var(--leading-footnote);
+    font-weight: var(--weight-medium);
+  }
+  .cas-choice label {
+    display: inline-flex;
+    /* base.css stacks labels in a column; a radio option reads left to right. */
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 44px;
+  }
+  /* Opens the breakdown sheet; sits on the row's text baseline like a drawings row-link. */
+  .cas-row-open {
+    min-height: 0;
+    padding: 0;
+    font-weight: var(--weight-medium);
+    text-align: left;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.cas-row-open:hover:not(:disabled) {
+      background: none;
+      text-decoration: underline;
+    }
+  }
+  .cas-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+  }
+  .cas-actions p {
+    margin: 0 auto 0 0;
+  }
+  .cas-review {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: 40vh;
+    overflow: auto;
+  }
+  .cas-table td,
+  .cas-table th {
+    vertical-align: top;
+  }
+  .cas-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+  }
+  .cas-facts dt {
+    color: var(--textMuted);
+  }
+  .cas-facts dd {
+    margin: 0;
+  }
+  /* In the sheet's form-stack the gap already spaces children; keep the heading nearer its own list. */
+  .cas-facts + h3 {
+    margin: var(--space-2) 0 0;
+  }
+  .cas-timeline {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding-left: var(--space-4);
+  }
+  .cas-timeline p {
+    margin: var(--space-half) 0 0;
+  }
+  .cas-retire {
+    margin-top: var(--space-6);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--divider);
+  }
+  @media (max-width: 767px) {
+    .cas-facts {
+      grid-template-columns: 1fr;
+    }
+    /* Breakdown rows stack on phones (as drawings' stack-table) so status and reason stay in view.
+       Qualified with .audit-table to outrank its shared cell padding and nowrap. */
+    .audit-table.cas-stack thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .audit-table.cas-stack,
+    .audit-table.cas-stack tbody {
+      display: block;
+    }
+    .audit-table.cas-stack tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-3);
+      padding: var(--space-3) 0;
+      border-bottom: 1px solid var(--divider);
+    }
+    .audit-table.cas-stack td {
+      order: 3;
+      flex: 0 0 100%;
+      display: block;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      white-space: normal;
+    }
+    .audit-table.cas-stack td[data-label='Aset'] {
+      order: 1;
+      flex: none;
+    }
+    .audit-table.cas-stack td[data-label='Status'] {
+      order: 2;
+      flex: none;
+    }
+    .audit-table.cas-stack td:not([data-label='Aset'], [data-label='Status'])::before {
+      content: attr(data-label) ': ';
+      color: var(--textSecondary);
+    }
+    .cas-actions {
+      gap: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+    }
+    .cas-actions p {
+      flex: 1 1 100%;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .cas-actions .busy-button {
+      flex: 1 1 auto;
+    }
+  }
+}

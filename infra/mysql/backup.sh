@@ -13,6 +13,9 @@ while true; do
   if mysql -h "${MYSQL_HOST:-mysql}" -uroot -N -e 'USE plant_drawings' >/dev/null 2>&1; then
     databases="$databases plant_drawings"
   fi
+  if mysql -h "${MYSQL_HOST:-mysql}" -uroot -N -e 'USE plant_compressed_air' >/dev/null 2>&1; then
+    databases="$databases plant_compressed_air"
+  fi
   # shellcheck disable=SC2086
   mysqldump -h "${MYSQL_HOST:-mysql}" -uroot --single-transaction --no-tablespaces --set-gtid-purged=OFF --databases $databases | gzip > "$temporary"
   gzip -t "$temporary"

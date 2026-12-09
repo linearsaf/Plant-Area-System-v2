@@ -5,7 +5,7 @@ import { Icon, type IconName } from './icon';
 import { Overlay } from './overlay';
 
 type Item = { label: string; href: string; count?: number; countLabel?: string };
-type App = 'bag-filter' | 'consumables' | 'drawings';
+type App = 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air';
 function NavigationTree({
   id,
   label,
@@ -39,6 +39,7 @@ export function SidebarNavigation({
   equipmentLinks,
   stockLinks,
   drawingLinks = [],
+  casLinks = [],
 }: {
   identity: Identity;
   activeHref: string;
@@ -47,6 +48,7 @@ export function SidebarNavigation({
   equipmentLinks: Item[];
   stockLinks: Item[];
   drawingLinks?: Item[];
+  casLinks?: Item[];
 }) {
   const [openApp, setOpenApp] = useState<string | null>(context),
     [equipmentOpen, setEquipmentOpen] = useState(true),
@@ -78,6 +80,16 @@ export function SidebarNavigation({
             label: 'Drawing Control',
             icon: 'drawing' as const,
             items: drawingLinks,
+          },
+        ]
+      : []),
+    ...(casLinks.length
+      ? [
+          {
+            id: 'compressed-air' as const,
+            label: 'Compressed Air Supply',
+            icon: 'air' as const,
+            items: casLinks,
           },
         ]
       : []),

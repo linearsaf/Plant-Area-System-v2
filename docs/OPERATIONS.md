@@ -235,6 +235,22 @@ docker compose -f compose.yaml -f infra/deploy/compose.drawings-s3.yaml --profil
 
 **Akses.** Grant hanya role (Viewer, Drafter, Draft Leader, Approver L1, Head, Admin) dari **Kelola akses**. Menonaktifkan aplikasi di Katalog aplikasi menutup akses semua pengguna tanpa menghapus grant. Approver yang dinonaktifkan atau kehilangan role muncul sebagai **Approver tidak aktif** pada Tugas saya Draft Leader/Admin.
 
+## Compressed Air Supply: instalasi dan upgrade
+
+Rilis PR1 menambah container `compressed-air` (port internal 3000, dev 3005) dan database `plant_compressed_air` dengan user runtime DML `plant_compressed_air`. Tidak ada volume file.
+
+**Environment.** `COMPRESSED_AIR_DB_PASSWORD` (wajib, random hex) harus ditambahkan ke `.env` sebelum `dc config`; tanpa nilai itu Compose menolak berjalan. Script host memakai `COMPRESSED_AIR_DATABASE_URL` dan `COMPRESSED_AIR_MIGRATION_DATABASE_URL`.
+
+**Migrasi.** Job `migrate` membuat database dan user pada volume lama (`provisionCompressedAir`, juga `pnpm compressed-air:provision`), menjalankan migrasi `packages/compressed-air-core/migrations` (skema + seed 10 area, 78 aset, minimum PV), dan data migration `compressed-air-v1` yang mendaftarkan aplikasi serta memberi role Admin semua area kepada akun bootstrap aktif satu kali.
+
+**Gateway.** `/_verify_compressed-air` mengirim `X-Plant-App compressed-air`; `/compressed-air/internal` dan `/compressed-air/health` diblokir; favicon publik. Nginx host tidak berubah.
+
+**Health.** `/compressed-air/health/live` dan `/compressed-air/health/ready` (migrasi + seed aset + Auth).
+
+**Backup dan restore.** Layanan `backup`, `scripts/database-backup.mjs`, dan `scripts/database-snapshot.ts` menyertakan `plant_compressed_air` bila database itu ada. Restore: pulihkan dump, lalu provision user runtime di server tujuan (`pnpm compressed-air:provision` atau job `migrate`).
+
+**Akses.** Grant role (Viewer, Inspector, Admin) dengan scope area dari **Kelola akses**; scope disimpan di `app_grants.scope`. Menonaktifkan aplikasi di Katalog aplikasi menutup akses tanpa menghapus grant. Data inspeksi, revisi, event breakdown, dan audit tidak pernah dihapus aplikasi.
+
 ## YOLO-MODE (`YOLO_ADMIN_EMAILS`) & migrasi Bag Filter `0004`
 
 - **Environment:** `APP_STATUS_ADMIN_EMAILS` diganti menjadi `YOLO_ADMIN_EMAILS` (dipakai kelima layanan via anchor `&app-env` di `compose.yaml`). Bersifat **fail-closed**: jika kosong atau tidak diset, seluruh fitur YOLO-MODE nonaktif; wildcard `*` tidak diterima. Di `.env` produksi VPS, ganti key lama menjadi `YOLO_ADMIN_EMAILS=me@linearsaf.com`.
