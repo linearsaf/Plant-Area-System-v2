@@ -320,6 +320,14 @@
       border-color var(--duration-fast) ease,
       transform 160ms var(--ease-enter);
   }
+  /* Spesifisitas dua kelas semu agar mengalahkan ukuran khusus komponen (mis. pencarian, field ringkas). */
+  @media (pointer: coarse) {
+    input:not([type='checkbox']):not([type='radio']),
+    select:not([multiple]):not([size]),
+    textarea:not([disabled]):not([readonly]) {
+      font-size: var(--type-input-touch);
+    }
+  }
   :root[data-theme='dark'] :is(input, select, textarea, .select-trigger) {
     background: var(--surfaceSunken);
   }

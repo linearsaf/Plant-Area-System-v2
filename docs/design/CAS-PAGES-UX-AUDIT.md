@@ -222,6 +222,16 @@ Status: **Tahap 3 selesai** (9 Desember 2026). Nilai di atas batas ditandai (tek
 
 Status: **Tahap 4 selesai** (9 Desember 2026). Di bawah 640 px, filter Breakdown, History, Watchlist dan Audit menjadi satu tombol "Filter · N aktif" dengan ringkasan, isi filter di sheet, plus "Atur ulang"; baris pertama Breakdown di ponsel mulai di 312 px. Rentang tanggal Breakdown disembunyikan saat status Aktif. Audit punya filter kelompok aksi, area dan tanggal (parameter aditif di API, diuji integration), label untuk semua aksi, baris bertumpuk di ponsel, dan pesan kosong khusus filter. Konteks Raw Mill / Cooling Tower di halaman area menjadi strip 30 hari dengan komponen `Heatmap` (flow di readout); halaman RMK1 3.838 menjadi 2.606 px. Sisa rencana: Tahap 5 menunggu keputusan D-01 s.d. D-05.
 
+Status: **Tahap 5 selesai** (9 Desember 2026), sesuai keputusan pemilik:
+
+| #    | Keputusan                                       | Hasil                                                                                                                                                                                                        |
+| ---- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D-01 | Input 16 px di perangkat sentuh, semua aplikasi | Token `--type-input-touch` di `packages/ui`; terukur 16 px di Bag Filter, Consumables, Drawings dan CAS pada emulasi sentuh, desktop tetap 14 px                                                             |
+| D-02 | Toleransi running hours 1 jam                   | Tetap seperti Tahap 3 (`meterPlausibility`)                                                                                                                                                                  |
+| D-03 | Sinyal bisa putus: simpan salinan lokal         | Salinan per pengguna, area dan tanggal di penyimpanan browser; dihapus saat server menyimpan, mengirim atau membuang; tawaran "Pulihkan isian / Buang salinan" saat dibuka lagi; dibersihkan setelah 14 hari |
+| D-04 | Tidak ditanyakan                                | Teks "Tekanan rancangan … (bukan bacaan)" dari Tahap 1 dipertahankan                                                                                                                                         |
+| D-05 | Urutan unit tetap kompresor lalu air dryer      | Tidak ada perubahan                                                                                                                                                                                          |
+
 Catatan pelaksanaan:
 
 - Setiap tahap menjaga satu link per area di Dashboard dan selector e2e yang ada; perubahan yang mengubah selector (F-01, X-04) memperbarui `tests/e2e/compressed-air.spec.ts` dalam perubahan yang sama.

@@ -37,6 +37,7 @@ import {
   signed,
 } from '../../cas-ui';
 import type { AreaSummary } from '../area-board';
+import { backupKey, clearBackup, pendingBackup, writeBackup, type Backup } from './draft-backup';
 
 type ActiveBreakdown = {
   id: string;
@@ -85,7 +86,9 @@ type SaveState = { kind: 'idle' | 'saving' | 'saved' | 'error'; at?: string; mes
 const fieldId = (field: string) => 'f-' + field.replace(/[^A-Za-z0-9_-]/g, '-');
 
 /** Form Daily Inspection satu area: PV, konteks RMK, CX/CP dan AY, draft, review dan submit. */
-export function InspectionForm({ areaId, date }: { areaId: string; date: string }) {
+export function InspectionForm({ areaId, date, userId }: { areaId: string; date: string; userId: string }) {
+  const backup = backupKey(userId, areaId, date);
+  const [restore, setRestore] = useState<Backup | null>(null);
   const area = casArea(areaId)!;
   const [ctx, setCtx] = useState<Context | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -115,7 +118,18 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
       setCtx(next);
       setValues(next.session?.values ?? emptyCasValues());
       setVersion(next.session?.status === 'draft' ? next.session.version : (next.session?.version ?? null));
-      setMode(next.permissions.edit && next.session?.status !== 'submitted' ? 'edit' : 'view');
+      const editing = next.permissions.edit && next.session?.status !== 'submitted';
+      setMode(editing ? 'edit' : 'view');
+      if (next.session?.status === 'submitted') clearBackup(localStorage, backup);
+      // Isian yang belum sampai server dari kunjungan sebelumnya ditawarkan, tidak dipakai diam-diam (D-03).
+      setRestore(
+        editing
+          ? pendingBackup(localStorage, backup, {
+              values: next.session?.values ?? null,
+              updatedAt: next.session?.status === 'draft' ? next.session.updatedAt : null,
+            })
+          : null,
+      );
       setDirty(false);
       setTouched(new Set());
       setShowAll(false);
@@ -126,7 +140,11 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
     } catch (e) {
       setLoadError((e as Error).message);
     }
-  }, [areaId, date]);
+  }, [areaId, date, backup]);
+  // Setiap perubahan disalin ke perangkat sebelum autosave; dihapus begitu server menyimpan.
+  useEffect(() => {
+    if (mode === 'edit' && dirty) writeBackup(localStorage, backup, values);
+  }, [values, dirty, mode, backup]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -178,9 +196,16 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
           setToast('Draft yang sudah tersimpan dimuat.');
         }
         setDirty(false);
+        clearBackup(localStorage, backup);
         setSave({ kind: 'saved', at: r.session.updatedAt });
       } catch (e) {
-        setSave({ kind: 'error', message: (e as Error).message });
+        setSave({
+          kind: 'error',
+          message:
+            e instanceof ApiError && e.code === 'NETWORK'
+              ? 'Belum tersimpan ke server; salinan aman di perangkat ini.'
+              : (e as Error).message,
+        });
         if (e instanceof ApiError && e.status === 409) setDirty(false);
       } finally {
         saving.current = false;
@@ -192,6 +217,8 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
   const update = (fn: (v: CasValues) => CasValues) => {
     setValues((v) => fn(v));
     setDirty(true);
+    // Mulai mengisi berarti memilih isian baru; tawaran pulihkan ditutup agar tidak menimpanya.
+    setRestore(null);
   };
   const setEntry = (id: string, patch: Partial<CasEntry>) =>
     update((v) => ({ ...v, entries: { ...v.entries, [id]: { ...(v.entries[id] ?? {}), ...patch } } }));
@@ -254,6 +281,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
         if (submitKey.current?.payload !== payload) submitKey.current = { payload, key: newKey() };
         await sendJson('POST', `inspections/${areaId}/${date}/submit`, body, submitKey.current.key);
         setToast('Inspeksi terkirim.');
+        clearBackup(localStorage, backup);
         void getJson<{ areas: AreaSummary[] }>('areas?date=' + date)
           .then(({ areas }) => {
             const i = areas.findIndex((a) => a.id === areaId);
@@ -274,6 +302,7 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
     }
   };
   const discard = async () => {
+    clearBackup(localStorage, backup);
     if (version === null) return load();
     try {
       await sendJson('POST', `inspections/${areaId}/${date}/discard`, { expectedVersion: version });
@@ -778,6 +807,37 @@ export function InspectionForm({ areaId, date }: { areaId: string; date: string 
 
   return (
     <div className="cas-form">
+      {restore && mode === 'edit' && (
+        <section className="panel cas-restore" role="status">
+          <p>
+            <strong>Ada isian yang belum tersimpan ke server</strong>, disimpan di perangkat ini{' '}
+            {formatWib(new Date(restore.savedAt).toISOString())}.
+          </p>
+          <div className="cas-head-actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setValues(restore.values);
+                setDirty(true);
+                setRestore(null);
+              }}
+            >
+              Pulihkan isian
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                clearBackup(localStorage, backup);
+                setRestore(null);
+              }}
+            >
+              Buang salinan
+            </button>
+          </div>
+        </section>
+      )}
       <section className="panel cas-session" aria-label="Status sesi">
         <p>
           <strong>{formatDay(ctx.date)}</strong>{' '}
