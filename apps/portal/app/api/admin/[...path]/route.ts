@@ -5,7 +5,7 @@ async function handler(request: Request, context: { params: Promise<{ path: stri
   try {
     const path = (await context.params).path.join('/');
     if (
-      !/^(users|audit|applications|applications\/(bag-filter|consumables|drawings)|users\/[a-zA-Z0-9-]{1,36}\/(access|grant|password|profile|grants\/(bag-filter|consumables|drawings))|yolo\/(tables|tables\/[a-z_]{1,64}\/(rows|update|delete)|utilities|utilities\/[a-z0-9-]{1,64}|users\/(preview-delete|delete|revoke-sessions|[a-zA-Z0-9-]{1,36})|login-attempts\/clear))$/.test(
+      !/^(users|audit|applications|applications\/(bag-filter|consumables|drawings)|users\/[a-zA-Z0-9-]{1,36}\/(access|grant|password|profile|grants\/(bag-filter|consumables|drawings|compressed-air))|yolo\/(tables|tables\/[a-z_]{1,64}\/(rows|update|delete)|utilities|utilities\/[a-z0-9-]{1,64}|users\/(preview-delete|delete|revoke-sessions|[a-zA-Z0-9-]{1,36})|login-attempts\/clear))$/.test(
         path,
       )
     )
