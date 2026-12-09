@@ -117,6 +117,17 @@ test('multiple meter events preserve each segment with both boundary readings', 
   );
 });
 
+test('a recorded pre-reset value closes an interval without a later inspection', () => {
+  const readings = [{ at: '2026-12-01T01:00:00Z', value: 100 }];
+  const events = [{ at: '2026-12-02T01:00:00Z', before: 120, after: 0 }];
+  const [resetDay] = meterIntervals(readings, events);
+  assert.equal(resetDay.perDay, 20);
+  assert.deepEqual(
+    meterIntervals([...readings, { at: '2026-12-03T01:00:00Z', value: 12 }], events)[0],
+    resetDay,
+  );
+});
+
 test('threshold direction, finding rules and date helpers', () => {
   assert.equal(exceedsThreshold('pv_min_bar', 8.3, 8.5), true);
   assert.equal(exceedsThreshold('pv_min_bar', 8.5, 8.5), false, 'equal is not low');

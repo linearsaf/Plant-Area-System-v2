@@ -1,5 +1,5 @@
 // Dashboard plant, detail area dan detail aset (PRD §9, CAS-DS-001..005, CAS-PV-003).
-import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import {
   AppError,
   canCas,
@@ -34,7 +34,7 @@ import {
   type VerifiedReading,
 } from './observations';
 import { breakdowns, equipment, meterEvents, relationships, revisions, sessions, watchlist } from './schema';
-import { dateParam, db, isUuid, iso, requireArea, requireCas } from './support';
+import { dateParam, db, isUuid, iso, requireArea, requireCas, watchOpenAt } from './support';
 
 type Event = typeof breakdowns.$inferSelect;
 
@@ -241,13 +241,7 @@ export async function plantDashboard(actor: Identity, dateInput: string | null) 
       .select({ item: watchlist, sec: equipment.displaySec })
       .from(watchlist)
       .innerJoin(equipment, eq(equipment.id, watchlist.equipmentId))
-      .where(
-        and(
-          inArray(watchlist.areaId, scope),
-          lte(watchlist.startedAt, at),
-          or(isNull(watchlist.closedAt), gt(watchlist.closedAt, at)),
-        ),
-      )
+      .where(and(inArray(watchlist.areaId, scope), watchOpenAt(at)))
       .orderBy(watchlist.startedAt),
   ]);
   const findings = currentFindings(units, latest, limits, date).map((f) => ({

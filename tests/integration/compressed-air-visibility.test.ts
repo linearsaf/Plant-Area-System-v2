@@ -325,6 +325,14 @@ test('watchlist items reject open duplicates and keep notes after closing (UAT-4
   assert.equal(closed.body.item.status, 'closed');
   assert.ok((await plantDashboard(u.viewer, yesterday)).watchItems.some((item) => item.id === id));
   assert.ok(!(await plantDashboard(u.viewer, today)).watchItems.some((item) => item.id === id));
+  const historical = await watchlistView(u.viewer, params({ date: yesterday, status: 'open' }));
+  const historicalItem = historical.items.find((item) => item.id === id)!;
+  assert.deepEqual(
+    [historicalItem.status, historicalItem.closedAt, historicalItem.lastUpdateAt],
+    ['open', null, null],
+  );
+  const closedBefore = await watchlistView(u.viewer, params({ date: yesterday, status: 'closed' }));
+  assert.ok(!closedBefore.items.some((item) => item.id === id));
   const detail = await watchDetail(u.viewer, id);
   assert.equal(detail.updates.length, 1);
   assert.equal(detail.item.closeReason, 'Normal kembali');
@@ -504,6 +512,30 @@ test('running hours trend uses meter intervals and meter events (UAT-22/35)', as
   // Area tanpa air dryer: metric AY tidak berlaku.
   const na = await trendSeries(u.viewer, params({ metric: 'pdp_c', scope: 'area', areaId: A }));
   assert.equal(na.notApplicable, true);
+});
+
+test('a reset day has the same running hours with or without the next inspection', async () => {
+  const area = 'rmk2-process';
+  const [from, reset, next] = [22, 21, 20].map(daysAgo);
+  const ctx = await inspectionContext(u.admin, area, from);
+  const cx = secs(ctx, 'compressor')[0];
+  const reading = (runningHours: string) => ({ [cx.sec]: { status: 'load', runningHours } });
+  await inspect(area, from, reading('100'));
+  await inspect(area, next, reading('12'));
+  await createMeterEvent(u.admin, cx.id, {
+    type: 'reset',
+    occurredAt: at(reset),
+    meterBefore: '120',
+    meterAfter: '0',
+    notes: 'Ganti meter',
+  });
+  for (const to of [reset, next]) {
+    const chart = await trendSeries(
+      u.viewer,
+      params({ metric: 'running_hours', scope: 'unit', equipmentId: cx.id, from: reset, to }),
+    );
+    assert.equal(chart.series[0].values[0], 20);
+  }
 });
 
 test('equipment dates preserve recorded history and allow only one vessel at cutover', async () => {

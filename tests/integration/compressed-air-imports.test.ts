@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
 import {
   addBreakdownUpdate,
   addWatchUpdate,
@@ -252,6 +253,10 @@ test('import corrections preserve individual timestamps and serialize with rollb
     const batch = await commitImport(u.admin, staged.batch.id, { expectedVersion: 1 });
     const ctx = await inspectionContext(u.admin, area, date);
     const session = ctx.session!;
+    assert.deepEqual(
+      ctx.roster.map((unit) => unit.sec),
+      ['D32-CX1', 'D32-CX2', 'D32-PV1'],
+    );
     const correction = () =>
       correctInspection(
         u.admin,
@@ -285,6 +290,64 @@ test('import corrections preserve individual timestamps and serialize with rollb
         assert.equal((await history()).items.length, 0);
       }
     }
+  }
+});
+
+test('a partial import without vessel readings can be corrected without inventing data', async () => {
+  const csv = Buffer.from(
+    'Date,Kompresor,Status Kompressor,Flow Cooling Tower TQ.1\n14/10/2026,D31-CX1,Standby,900\n',
+  );
+  const staged = await stageImport(u.admin, upload(csv));
+  await commitImport(u.admin, staged.batch.id, { expectedVersion: 1 });
+  const context = () => inspectionContext(u.admin, 'rmk1-process', '2026-10-14');
+  const ctx = await context();
+  const session = ctx.session!;
+  assert.deepEqual(
+    ctx.roster.map((unit) => unit.sec),
+    ['D31-CX1'],
+  );
+  assert.equal(session.values?.line?.flow, '900');
+  const values = { ...session.values!, line: { ...session.values!.line, flow: '950' } };
+  await correctInspection(
+    u.admin,
+    session.id,
+    { expectedVersion: 1, reason: 'Koreksi nilai flow', values },
+    key(),
+  );
+  const corrected = (await context()).session!;
+  assert.equal(corrected.values?.line?.flow, '950');
+  assert.equal(corrected.values?.pressureBar, '');
+  assert.equal(corrected.values?.entries[ids['D31-CX1']].condensate, null);
+});
+
+test('an import does not wait on an unrelated area lock during commit or rollback', async () => {
+  const staged = await stageImport(
+    u.admin,
+    upload(Buffer.from('Date,Kompresor,Status Kompressor\n15/10/2026,D32-CX1,Standby\n')),
+  );
+  const connection = await pool().getConnection();
+  const timer = new AbortController();
+  try {
+    await connection.beginTransaction();
+    await connection.execute('SELECT id FROM cas_areas WHERE id = ? FOR UPDATE', ['jetty-process']);
+    const deadline = setTimeout(4000, null, { signal: timer.signal }).then(() => {
+      throw Error('Import waited on the unrelated Jetty area lock');
+    });
+    await Promise.race([
+      deadline,
+      (async () => {
+        const batch = await commitImport(u.admin, staged.batch.id, { expectedVersion: 1 });
+        const result = await rollbackImport(u.admin, batch.id, {
+          expectedVersion: 2,
+          reason: 'Uji area terpisah',
+        });
+        assert.equal(result.sessions, 1);
+      })(),
+    ]);
+  } finally {
+    timer.abort();
+    await connection.rollback();
+    connection.release();
   }
 });
 

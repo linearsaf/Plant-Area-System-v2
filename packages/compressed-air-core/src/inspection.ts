@@ -232,13 +232,14 @@ async function revisionValues(q: Q, sessionId: string, revision: number) {
     : [];
   const values: CasValues = {
     pressureBar: casDecimal(rows.find((r) => r.kind === 'vessel')?.pressureBar) ?? '',
-    line: rev?.rawMill
-      ? {
-          rawMill: rev.rawMill as 'run' | 'stop',
-          coolingTower: rev.coolingTower as 'run' | 'stop',
-          flow: casDecimal(rev.flow),
-        }
-      : null,
+    line:
+      rev && (rev.rawMill || rev.coolingTower || rev.flow !== null)
+        ? {
+            rawMill: rev.rawMill as 'run' | 'stop' | null,
+            coolingTower: rev.coolingTower as 'run' | 'stop' | null,
+            flow: casDecimal(rev.flow),
+          }
+        : null,
     measuredAt: iso(rev?.measuredAt),
     entries: {},
   };
@@ -278,13 +279,35 @@ async function revisionValues(q: Q, sessionId: string, revision: number) {
   };
 }
 
+async function recordedRoster(q: Q, rows: (typeof readings.$inferSelect)[]) {
+  if (!rows.length) return [];
+  return q
+    .select()
+    .from(equipment)
+    .where(
+      inArray(
+        equipment.id,
+        rows.map((row) => row.equipmentId),
+      ),
+    )
+    .orderBy(asc(equipment.sortOrder));
+}
+
 /** Konteks form Daily Inspection satu area dan tanggal (CAS-DI-001). */
 export async function inspectionContext(actor: Identity, areaId: string, dateInput: string) {
   requireCas(actor);
   const area = resolveArea(actor, areaId);
   const date = dateParam(dateInput);
   const at = asOfDate(date);
-  const units = await rosterOn(db(), areaId, date);
+  const [session] = await db()
+    .select()
+    .from(sessions)
+    .where(and(eq(sessions.areaId, areaId), eq(sessions.businessDate, date)));
+  const stored =
+    session?.status === 'submitted' && session.currentRevision
+      ? await revisionValues(db(), session.id, session.currentRevision)
+      : null;
+  const units = stored ? await recordedRoster(db(), stored.readings) : await rosterOn(db(), areaId, date);
   const events = await eventsAt(
     db(),
     units.map((u) => u.id),
@@ -302,10 +325,6 @@ export async function inspectionContext(actor: Identity, areaId: string, dateInp
         )
         .orderBy(desc(breakdownUpdates.createdAt))
     : [];
-  const [session] = await db()
-    .select()
-    .from(sessions)
-    .where(and(eq(sessions.areaId, areaId), eq(sessions.businessDate, date)));
   const minimum = (await pvMinimums(db(), [areaId], at)).get(areaId) ?? null;
   const measured = units.filter((u) => u.kind !== 'vessel');
   const [prior, resolve] = await Promise.all([
@@ -335,9 +354,6 @@ export async function inspectionContext(actor: Identity, areaId: string, dateInp
         .orderBy(desc(sessions.businessDate))
         .limit(1)
     : [];
-  let stored: Awaited<ReturnType<typeof revisionValues>> | null = null;
-  if (session?.status === 'submitted' && session.currentRevision)
-    stored = await revisionValues(db(), session.id, session.currentRevision);
   const current = today();
   const dateAllowed = date === current || (date < current && canCas(actor, 'correct'));
   const ownDraft = !session || (session.status === 'draft' && session.ownerId === actor.id);
@@ -401,6 +417,7 @@ export async function inspectionContext(actor: Identity, areaId: string, dateInp
           updatedAt: session.updatedAt.toISOString(),
           submittedAt: iso(session.submittedAt),
           revision: session.currentRevision,
+          imported: session.importBatchId !== null,
           submittedByName: stored?.revision?.submittedByName ?? null,
           correctionReason: stored?.revision?.reason ?? null,
           values: stored ? stored.values : session.draft ? (JSON.parse(session.draft) as CasValues) : null,
@@ -864,9 +881,7 @@ export async function correctInspection(
     if (row.version !== body.expectedVersion) throw versionConflict();
     const area = casArea(row.areaId)!;
     const before = await revisionValues(tx, row.id, row.currentRevision);
-    const unitIds = before.readings.map((r) => r.equipmentId);
-    const units = await tx.select().from(equipment).where(inArray(equipment.id, unitIds));
-    units.sort((a, b) => a.sortOrder - b.sortOrder);
+    const units = await recordedRoster(tx, before.readings);
     const original = new Map(before.readings.map((r) => [r.equipmentId, r]));
     for (const id of Object.keys(body.values.entries))
       if (!original.has(id))
@@ -902,11 +917,13 @@ export async function correctInspection(
           'INSPECTION_INVALID',
         );
     }
-    const check = validateInspection(area, roster, values);
+    if (!roster.some((item) => item.kind === 'vessel') && trimmed(values.pressureBar))
+      throw new AppError(400, 'Revisi ini tidak memiliki bacaan pressure vessel.', 'INSPECTION_INVALID');
+    const check = validateInspection(area, roster, values, row.importBatchId ? before.values : null);
     if (check.issues.length) throw new AppError(400, check.issues[0].message, 'INSPECTION_INVALID');
     const revision = row.currentRevision + 1;
     const measuredAt = before.revision!.measuredAt;
-    const pressure = casDecimal(values.pressureBar)!;
+    const pressure = casDecimal(values.pressureBar);
     const rows = units.map((u, i) => {
       const r = original.get(u.id)!;
       if (u.kind === 'vessel') return readingRow(row.id, revision, u, null, {}, r.measuredAt, null, pressure);
@@ -932,7 +949,7 @@ export async function correctInspection(
       reason: body.reason,
       ...lineColumns(area, values),
     });
-    await tx.insert(readings).values(rows);
+    if (rows.length) await tx.insert(readings).values(rows);
     await tx
       .update(sessions)
       .set({ currentRevision: revision, version: row.version + 1, updatedAt: now })

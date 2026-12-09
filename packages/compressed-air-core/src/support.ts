@@ -1,7 +1,7 @@
 // Helper bersama service Compressed Air Supply: audit, parsing input, idempotensi, cursor dan scope.
 // Pola sama dengan packages/drawings-core/src/support.ts.
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   AppError,
@@ -14,7 +14,7 @@ import {
   type Identity,
 } from '@plant/contracts';
 import { getCompressedAirDb } from './database';
-import { areas, audit, idempotency } from './schema';
+import { areas, audit, idempotency, watchlist } from './schema';
 
 export const db = () => getCompressedAirDb();
 export type Db = ReturnType<typeof getCompressedAirDb>;
@@ -29,6 +29,9 @@ export async function lockCasAreas(tx: Tx, areaIds: readonly string[]) {
     .orderBy(asc(areas.id))
     .for('update');
 }
+
+export const watchOpenAt = (at: Date) =>
+  and(lte(watchlist.startedAt, at), or(isNull(watchlist.closedAt), gt(watchlist.closedAt, at)));
 
 export { mysqlCode };
 export function mysqlMessage(e: unknown): string {

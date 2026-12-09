@@ -250,6 +250,34 @@ test('admin imports legacy CSV: preview, commit, rollback; denied mutations are 
   );
 });
 
+test('admin corrects a partial import using the recorded inspection roster', async ({ page }) => {
+  const admin = people.admin!;
+  const date = wibDate(Date.now() - 40 * 86_400_000);
+  const legacyDate = date.split('-').reverse().join('/');
+  const csv = `Date,Kompresor,Status Kompressor,Pressure D32-PV1 (bar)\n${legacyDate},D32-CX1,Standby,8.2\n`;
+  const staged = await admin.api.post('/compressed-air/api/imports', {
+    headers: { origin },
+    data: { filename: 'cas-partial-correction.csv', content: Buffer.from(csv).toString('base64') },
+  });
+  expect(staged.status()).toBe(201);
+  const { batch } = await staged.json();
+  const committed = await admin.api.post(`/compressed-air/api/imports/${batch.id}/commit`, {
+    headers: { origin },
+    data: { expectedVersion: batch.version },
+  });
+  expect(committed.status()).toBe(200);
+  await login(page, admin);
+  await page.goto(`/compressed-air/inspection/rmk1-non-process?date=${date}`);
+  await page.getByRole('button', { name: 'Koreksi inspeksi', exact: true }).click();
+  await expect(page.getByText('D32-CX2', { exact: true })).toHaveCount(0);
+  await page.getByLabel('Tekanan aktual').fill('8.3');
+  await page.getByRole('button', { name: 'Tinjau koreksi', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Tinjau koreksi' });
+  await review.getByLabel('Alasan koreksi').fill('Koreksi tekanan dari log operator');
+  await review.getByRole('button', { name: 'Simpan koreksi', exact: true }).click();
+  await expect(page.getByText('Koreksi tersimpan sebagai revisi baru.')).toBeVisible();
+});
+
 for (const [width, theme] of [
   [390, 'light'],
   [390, 'dark'],

@@ -1,6 +1,6 @@
 // Watchlist (PRD §11, CAS-WL-001..004): breakdown aktif, temuan terhitung (read-only) dan item manual.
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import {
   AppError,
   canCas,
@@ -30,6 +30,7 @@ import {
   requireArea,
   requireCas,
   versionConflict,
+  watchOpenAt,
   writeAudit,
   type Tx,
 } from './support';
@@ -37,26 +38,29 @@ import {
 type Item = typeof watchlist.$inferSelect;
 type Update = typeof watchlistUpdates.$inferSelect;
 
-export const watchItemView = (w: Item, sec: string) => ({
-  id: w.id,
-  equipmentId: w.equipmentId,
-  sec,
-  areaId: w.areaId,
-  parameter: w.parameter,
-  finding: w.finding,
-  startedAt: w.startedAt.toISOString(),
-  pic: w.pic,
-  recommendedAction: w.recommendedAction,
-  condition: w.condition,
-  status: w.status as 'open' | 'closed',
-  closedAt: iso(w.closedAt),
-  closeReason: w.closeReason,
-  closedByName: w.closedByName,
-  sourceRef: w.sourceRef,
-  createdByName: w.createdByName,
-  version: w.version,
-  updatedAt: w.updatedAt.toISOString(),
-});
+export const watchItemView = (w: Item, sec: string, at?: Date) => {
+  const closed = w.closedAt && (!at || w.closedAt <= at);
+  return {
+    id: w.id,
+    equipmentId: w.equipmentId,
+    sec,
+    areaId: w.areaId,
+    parameter: w.parameter,
+    finding: w.finding,
+    startedAt: w.startedAt.toISOString(),
+    pic: w.pic,
+    recommendedAction: w.recommendedAction,
+    condition: w.condition,
+    status: closed ? ('closed' as const) : ('open' as const),
+    closedAt: closed ? iso(w.closedAt) : null,
+    closeReason: closed ? w.closeReason : null,
+    closedByName: closed ? w.closedByName : null,
+    sourceRef: w.sourceRef,
+    createdByName: w.createdByName,
+    version: w.version,
+    updatedAt: w.updatedAt.toISOString(),
+  };
+};
 const updateView = (u: Update) => ({
   id: u.id,
   note: u.note,
@@ -95,13 +99,17 @@ export async function watchlistView(actor: Identity, params: URLSearchParams) {
     db()
       .select({ id: watchlist.id, equipmentId: watchlist.equipmentId, parameter: watchlist.parameter })
       .from(watchlist)
-      .where(and(inArray(watchlist.areaId, scope), eq(watchlist.status, 'open'))),
+      .where(and(inArray(watchlist.areaId, scope), watchOpenAt(at))),
     db()
       .select({ item: watchlist, sec: equipment.displaySec })
       .from(watchlist)
       .innerJoin(equipment, eq(equipment.id, watchlist.equipmentId))
       .where(
-        and(inArray(watchlist.areaId, scope), status === 'all' ? undefined : eq(watchlist.status, status)),
+        and(
+          inArray(watchlist.areaId, scope),
+          lte(watchlist.startedAt, at),
+          status === 'open' ? watchOpenAt(at) : status === 'closed' ? lte(watchlist.closedAt, at) : undefined,
+        ),
       )
       .orderBy(desc(watchlist.startedAt), desc(watchlist.id))
       // shortcut: newest 200 items only; add a cursor when one filter returns more than that.
@@ -113,9 +121,12 @@ export async function watchlistView(actor: Identity, params: URLSearchParams) {
         .select({ id: watchlistUpdates.watchlistId, at: sql<Date>`MAX(${watchlistUpdates.createdAt})` })
         .from(watchlistUpdates)
         .where(
-          inArray(
-            watchlistUpdates.watchlistId,
-            shownItems.map((r) => r.item.id),
+          and(
+            inArray(
+              watchlistUpdates.watchlistId,
+              shownItems.map((r) => r.item.id),
+            ),
+            lte(watchlistUpdates.createdAt, at),
           ),
         )
         .groupBy(watchlistUpdates.watchlistId)
@@ -146,7 +157,7 @@ export async function watchlistView(actor: Identity, params: URLSearchParams) {
     })),
     /** `lastUpdateAt` = catatan pemantauan terakhir; null bila belum pernah diperbarui (audit W-01). */
     items: shownItems.map((r) => ({
-      ...watchItemView(r.item, r.sec),
+      ...watchItemView(r.item, r.sec, at),
       lastUpdateAt: lastUpdate.get(r.item.id) ?? null,
     })),
     truncated: rows.length > LIMIT,
