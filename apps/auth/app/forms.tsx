@@ -7,6 +7,7 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
     [error, setError] = useState('');
   return (
     <form
+      method="post"
       className="form-stack"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -66,6 +67,7 @@ export function PasswordForm({ temporary }: { temporary: boolean }) {
     [error, setError] = useState('');
   return (
     <form
+      method="post"
       className="form-stack"
       onSubmit={async (e) => {
         e.preventDefault();
