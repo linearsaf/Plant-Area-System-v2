@@ -21,6 +21,31 @@ const restore = [
 ];
 const docker = (args: string[]) => run('docker', args, { maxBuffer: 2_000_000 });
 const delay = () => new Promise((r) => setTimeout(r, 1000));
+// Exit code 1 only means a referenced object is missing or differs; the JSON report is still printed.
+async function reconcile(project: string[]) {
+  const { stdout } = await docker([
+    ...project,
+    'run',
+    '--rm',
+    '--no-deps',
+    'drawings-ops',
+    'drawings:reconcile',
+    '--hash',
+  ]).catch((error: { stdout?: string }) => {
+    if (!error.stdout?.includes('"drawings.reconcile"')) throw error;
+    return { stdout: error.stdout };
+  });
+  const report = JSON.parse(stdout.slice(stdout.indexOf('{')));
+  for (const list of [
+    'missing',
+    'sizeMismatch',
+    'hashMismatch',
+    'orphanedObjectsRemaining',
+    'unknownObjects',
+  ])
+    report[list].sort();
+  return report;
+}
 
 function fingerprint(project: string[]) {
   const query = String.raw`
@@ -171,16 +196,16 @@ try {
   assert.ok((await readdir('backups')).includes(file));
   // Compute the comparison after the earlier HTTPS probes, before any new writes.
   const atBackup = fingerprint(source);
+  // Integration tests leave rows whose objects lived in a temporary folder, so compare with the source.
+  const filesAtBackup = await reconcile(source);
 
   restoreStarted = true;
   await docker([...restore, 'up', '-d', '--wait', '--wait-timeout', '90', 'postgres']);
   await docker([...restore, '--profile', 'restore', 'run', '--rm', '--no-deps', 'restore', file]);
   assert.deepEqual(fingerprint(restore), atBackup);
-  const check = (
-    await docker([...restore, 'run', '--rm', '--no-deps', 'drawings-ops', 'drawings:reconcile', '--hash'])
-  ).stdout;
-  const files = JSON.parse(check.slice(check.indexOf('{')));
-  assert.ok(files.hashChecked && files.rows === files.ok);
+  const files = await reconcile(restore);
+  assert.ok(files.hashChecked && files.ok > 0);
+  assert.deepEqual(files, filesAtBackup);
   await assert.rejects(
     docker([...restore, '--profile', 'restore', 'run', '--rm', '--no-deps', 'restore', file]),
     /tujuan harus kosong/,
