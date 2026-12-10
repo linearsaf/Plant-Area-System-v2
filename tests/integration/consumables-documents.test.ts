@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import mysql from 'mysql2/promise';
+import pg from 'pg';
 import { eq, sql } from 'drizzle-orm';
 import {
   saveMaterial,
@@ -365,17 +365,18 @@ test('R22 permissions, malformed quantities, shared stock and ranked search fail
 });
 test('R22 audit failure rolls back document, all balances, auto enrollment, idempotency and sequence', async () => {
   const f = await fixture(),
-    c = await mysql.createConnection(process.env.CONSUMABLES_MIGRATION_DATABASE_URL!),
+    c = new pg.Client({ connectionString: process.env.CONSUMABLES_MIGRATION_DATABASE_URL! }),
     k = key();
+  await c.connect();
   try {
     await c.query(
-      `CREATE TRIGGER r22_fail BEFORE INSERT ON consumables_audit FOR EACH ROW BEGIN IF NEW.actor_id='${actor.id}' AND NEW.action='document.consume' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='R22 injected failure'; END IF; END`,
+      "ALTER TABLE consumables_audit ADD CONSTRAINT r22_fail CHECK (action <> 'document.consume') NOT VALID",
     );
     await assert.rejects(createDocument(actor, 'consume', f.input, k));
     assert.equal(await f.quantity(), '10.000000');
     assert.equal((await listDocuments(actor, new URLSearchParams({ q: f.input.wo }))).items.length, 0);
   } finally {
-    await c.query('DROP TRIGGER IF EXISTS r22_fail');
+    await c.query('ALTER TABLE consumables_audit DROP CONSTRAINT IF EXISTS r22_fail');
     await c.end();
   }
   assert.equal((await createDocument(actor, 'consume', f.input, k)).replayed, false);

@@ -63,7 +63,9 @@ const rejects = (status: number, code?: string) => (e: unknown) =>
   e instanceof AppError && e.status === status && (!code || e.code === code);
 const pool = () => getCompressedAirPool();
 async function count(sql: string, values: unknown[] = []) {
-  const [[row]] = (await pool().query(sql, values)) as unknown as [[{ n: number }]];
+  const {
+    rows: [row],
+  } = await pool().query<{ n: string }>(sql, values);
   return Number(row.n);
 }
 const fixture = readFileSync(new URL('../fixtures/cas-legacy-sample.csv', import.meta.url));
@@ -117,10 +119,8 @@ before(async () => {
     'cas_idempotency',
     'cas_audit',
   ])
-    await pool().query(`DELETE FROM \`${table}\``);
-  const [rows] = (await pool().query('SELECT id, sec FROM cas_equipment')) as unknown as [
-    { id: string; sec: string }[],
-  ];
+    await pool().query(`DELETE FROM "${table}"`);
+  const { rows } = await pool().query<{ id: string; sec: string }>('SELECT id, sec FROM cas_equipment');
   ids = Object.fromEntries(rows.map((r) => [r.sec, r.id]));
 });
 after(async () => {
@@ -167,7 +167,7 @@ test('legacy import stages, previews, commits and feeds dashboards (UAT-02/45/46
   const committed = await commitImport(u.admin, staged.batch.id, { expectedVersion: 1 });
   assert.deepEqual([committed.sessions, committed.events], [6, 3]);
   assert.equal(
-    await count('SELECT COUNT(*) AS n FROM cas_sessions WHERE import_batch_id = ?', [committed.id]),
+    await count('SELECT COUNT(*) AS n FROM cas_sessions WHERE import_batch_id = $1', [committed.id]),
     6,
   );
   assert.equal(
@@ -177,7 +177,7 @@ test('legacy import stages, previews, commits and feeds dashboards (UAT-02/45/46
     1,
   );
   assert.equal(
-    await count('SELECT COUNT(*) AS n FROM cas_import_rows WHERE batch_id = ? AND session_id IS NOT NULL', [
+    await count('SELECT COUNT(*) AS n FROM cas_import_rows WHERE batch_id = $1 AND session_id IS NOT NULL', [
       committed.id,
     ]),
     8,
@@ -235,7 +235,10 @@ test('legacy import stages, previews, commits and feeds dashboards (UAT-02/45/46
     rollbackImport(u.admin, live.id, { expectedVersion: 2, reason: 'Uji dependensi' }),
     rejects(409, 'IMPORT_DEPENDENT'),
   );
-  assert.equal(await count('SELECT COUNT(*) AS n FROM cas_sessions WHERE import_batch_id = ?', [live.id]), 6);
+  assert.equal(
+    await count('SELECT COUNT(*) AS n FROM cas_sessions WHERE import_batch_id = $1', [live.id]),
+    6,
+  );
   const audit = await count("SELECT COUNT(*) AS n FROM cas_audit WHERE target_type = 'import'");
   assert.equal(audit, 7, 'staged ×3, committed ×2, rolled_back, discarded');
 });
@@ -325,11 +328,11 @@ test('an import does not wait on an unrelated area lock during commit or rollbac
     u.admin,
     upload(Buffer.from('Date,Kompresor,Status Kompressor\n15/10/2026,D32-CX1,Standby\n')),
   );
-  const connection = await pool().getConnection();
+  const connection = await pool().connect();
   const timer = new AbortController();
   try {
-    await connection.beginTransaction();
-    await connection.execute('SELECT id FROM cas_areas WHERE id = ? FOR UPDATE', ['jetty-process']);
+    await connection.query('BEGIN');
+    await connection.query('SELECT id FROM cas_areas WHERE id = $1 FOR UPDATE', ['jetty-process']);
     const deadline = setTimeout(4000, null, { signal: timer.signal }).then(() => {
       throw Error('Import waited on the unrelated Jetty area lock');
     });
@@ -346,7 +349,7 @@ test('an import does not wait on an unrelated area lock during commit or rollbac
     ]);
   } finally {
     timer.abort();
-    await connection.rollback();
+    await connection.query('ROLLBACK');
     connection.release();
   }
 });

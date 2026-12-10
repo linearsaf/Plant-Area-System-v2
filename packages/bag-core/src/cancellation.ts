@@ -5,12 +5,12 @@ import {
   cancellationSchema,
   getEquipment,
   hasPermission,
-  mysqlCode,
+  databaseErrorCode,
   type Identity,
   type BatchCancellation,
 } from '@plant/contracts';
 import { getBagDb, dateString } from './database';
-import { batches, batchCancellations, bagAudit } from './schema';
+import { batches, batchCancellations, bagAudit } from './postgres-schema';
 
 export type CancellationColumns = {
   cancelledAt: Date | string | null;
@@ -108,7 +108,7 @@ export async function cancelReplacement(
       { isolationLevel: 'read committed' },
     );
   } catch (error) {
-    if (mysqlCode(error) === 'ER_DUP_ENTRY') {
+    if (databaseErrorCode(error) === '23505') {
       const [existing] = await db.select().from(batchCancellations).where(match);
       if (existing) return result(existing, true);
     }

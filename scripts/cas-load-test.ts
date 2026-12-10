@@ -12,6 +12,8 @@ import {
 } from '@plant/compressed-air-core';
 import { casAreas, wibDate, type Identity } from '@plant/contracts';
 
+import { insertCasFixtureRows } from './cas-fixture-insert';
+
 const url = process.env.COMPRESSED_AIR_DATABASE_URL ?? '';
 if (process.env.TEST_DATABASE !== '1' || !url.includes('127.0.0.1:13306/plant_compressed_air'))
   throw Error('Load test hanya untuk database sekali pakai (TEST_DATABASE=1, 127.0.0.1:13306).');
@@ -42,10 +44,10 @@ async function seed() {
     'cas_sessions',
     'cas_audit',
   ])
-    await pool.query(`DELETE FROM \`${table}\``);
-  const [units] = (await pool.query('SELECT id, area_id AS areaId, kind FROM cas_equipment')) as unknown as [
-    { id: string; areaId: string; kind: string }[],
-  ];
+    await pool.query(`DELETE FROM "${table}"`);
+  const { rows: units } = await pool.query<{ id: string; areaId: string; kind: string }>(
+    'SELECT id, area_id AS "areaId", kind FROM cas_equipment',
+  );
   const hours = new Map(units.map((u) => [u.id, 1000]));
   let sessions: unknown[][] = [],
     revisions: unknown[][] = [],
@@ -53,19 +55,64 @@ async function seed() {
   const flush = async (force = false) => {
     if (!force && readings.length < 5000) return;
     if (sessions.length)
-      await pool.query(
-        'INSERT INTO cas_sessions (id, area_id, business_date, status, owner_id, owner_name, current_revision, version, created_at, updated_at, submitted_at) VALUES ?',
-        [sessions],
+      await insertCasFixtureRows(
+        pool,
+        'cas_sessions',
+        [
+          'id',
+          'area_id',
+          'business_date',
+          'status',
+          'owner_id',
+          'owner_name',
+          'current_revision',
+          'version',
+          'created_at',
+          'updated_at',
+          'submitted_at',
+        ],
+        sessions,
       );
     if (revisions.length)
-      await pool.query(
-        'INSERT INTO cas_session_revisions (id, session_id, revision, measured_at, submitted_at, submitted_by_id, submitted_by_name, raw_mill, cooling_tower, flow) VALUES ?',
-        [revisions],
+      await insertCasFixtureRows(
+        pool,
+        'cas_session_revisions',
+        [
+          'id',
+          'session_id',
+          'revision',
+          'measured_at',
+          'submitted_at',
+          'submitted_by_id',
+          'submitted_by_name',
+          'raw_mill',
+          'cooling_tower',
+          'flow',
+        ],
+        revisions,
       );
     if (readings.length)
-      await pool.query(
-        'INSERT INTO cas_readings (id, session_id, revision, equipment_id, kind, status, pressure_bar, element_outlet_c, output_c, running_hours, pdp_c, inlet_c, outlet_c, condensate, measured_at) VALUES ?',
-        [readings],
+      await insertCasFixtureRows(
+        pool,
+        'cas_readings',
+        [
+          'id',
+          'session_id',
+          'revision',
+          'equipment_id',
+          'kind',
+          'status',
+          'pressure_bar',
+          'element_outlet_c',
+          'output_c',
+          'running_hours',
+          'pdp_c',
+          'inlet_c',
+          'outlet_c',
+          'condensate',
+          'measured_at',
+        ],
+        readings,
       );
     sessions = [];
     revisions = [];
@@ -92,9 +139,9 @@ async function seed() {
       await flush();
     }
   await flush(true);
-  const [[row]] = (await pool.query('SELECT COUNT(*) AS n FROM cas_readings')) as unknown as [
-    [{ n: number }],
-  ];
+  const {
+    rows: [row],
+  } = await pool.query<{ n: string }>('SELECT COUNT(*) AS n FROM cas_readings');
   return { units: units.length, days: days.length, readings: Number(row.n) };
 }
 
@@ -124,9 +171,9 @@ try {
       seconds: Math.round((performance.now() - started) / 1000),
     }),
   );
-  const [[cx1]] = (await pool.query("SELECT id FROM cas_equipment WHERE sec = 'D31-CX1'")) as unknown as [
-    [{ id: string }],
-  ];
+  const {
+    rows: [cx1],
+  } = await pool.query<{ id: string }>("SELECT id FROM cas_equipment WHERE sec = 'D31-CX1'");
   const from = (n: number) => wibDate(Date.now() - n * 86_400_000);
   const trend = (p: Record<string, string>) => () =>
     trendSeries(admin, new URLSearchParams({ to: today, ...p }));
@@ -146,12 +193,14 @@ try {
       historyReadings(admin, new URLSearchParams({ from: from(30), to: today, areaId: 'rmk1-process' })),
     ),
   ];
-  const [[version]] = (await pool.query('SELECT VERSION() AS v')) as unknown as [[{ v: string }]];
+  const {
+    rows: [version],
+  } = await pool.query<{ v: string }>('SELECT VERSION() AS v');
   console.log(
     JSON.stringify({
       event: 'cas.load.result',
       environment: {
-        mysql: version.v,
+        postgres: version.v,
         node: process.version,
         cpus: cpus().length,
         memoryGb: Math.round(totalmem() / 2 ** 30),

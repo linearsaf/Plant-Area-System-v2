@@ -337,7 +337,7 @@ export async function areaDetail(actor: Identity, areaId: string, dateInput: str
     def.line
       ? db()
           .select({
-            date: sql<string>`DATE_FORMAT(${sessions.businessDate}, '%Y-%m-%d')`,
+            date: sql<string>`to_char(${sessions.businessDate}::timestamp, 'YYYY-MM-DD')`,
             rawMill: revisions.rawMill,
             coolingTower: revisions.coolingTower,
             flow: revisions.flow,

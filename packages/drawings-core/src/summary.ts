@@ -13,7 +13,7 @@ import {
   type NotificationItem,
   type PortalSummary,
 } from '@plant/contracts';
-import { drawings, notifications, requests, revisions } from './schema';
+import { drawings, notifications, requests, revisions } from './postgres-schema';
 import { db, likeEscape } from './support';
 import { listTasks } from './approval';
 import { otherHacLike, type DirectoryPerson } from './drawings';
@@ -38,7 +38,7 @@ async function counts(actor: Identity) {
   const [wip] = await db()
     .select({
       total: sql<number>`COUNT(*)`,
-      rejected: sql<number>`COALESCE(SUM(${revisions.status} LIKE '%\\_rejected'), 0)`,
+      rejected: sql<number>`COUNT(*) FILTER (WHERE ${revisions.status} LIKE '%\\_rejected')`,
     })
     .from(drawings)
     .innerJoin(revisions, eq(revisions.id, drawings.currentRevisionId))
@@ -57,7 +57,7 @@ async function releases(from: Date, to: Date) {
   return db()
     .select({
       completedAt: revisions.completedAt,
-      legacy: sql<number>`(${drawings.source} = 'legacy' AND ${revisions.cycle} = 0)`,
+      legacy: sql<boolean>`(${drawings.source} = 'legacy' AND ${revisions.cycle} = 0)`,
     })
     .from(revisions)
     .innerJoin(drawings, eq(drawings.id, revisions.drawingId))
@@ -76,7 +76,7 @@ async function recentReleases(limit: number) {
     .from(drawings)
     .innerJoin(revisions, eq(revisions.id, drawings.releasedRevisionId))
     .where(isNull(drawings.voidedAt))
-    .orderBy(desc(drawings.releasedAt), desc(drawings.id))
+    .orderBy(sql`${drawings.releasedAt} DESC NULLS LAST`, desc(drawings.id))
     .limit(limit);
 }
 
@@ -99,7 +99,7 @@ export async function drawingsDashboard(
   const series = [1, 2, 3, 4].map((quarter) => ({ quarter, released: 0, legacy: 0 }));
   for (const r of rows) {
     const month = new Date(r.completedAt!.getTime() + WIB).getUTCMonth();
-    series[Math.floor(month / 3)][n(r.legacy) ? 'legacy' : 'released']++;
+    series[Math.floor(month / 3)][r.legacy ? 'legacy' : 'released']++;
   }
   const viewerOnly = c.inProgress === null;
   return {

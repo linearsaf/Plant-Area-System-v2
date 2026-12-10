@@ -1,19 +1,18 @@
 import {
-  mysqlTable,
-  varchar,
-  text,
+  pgTable,
   boolean,
-  int,
-  decimal,
+  integer,
+  numeric,
   timestamp,
   index,
   uniqueIndex,
   check,
   primaryKey,
   date,
-} from 'drizzle-orm/mysql-core';
+} from 'drizzle-orm/pg-core';
+import { text, varchar } from '@plant/server/postgres-schema';
 import { sql } from 'drizzle-orm';
-export const materials = mysqlTable(
+export const materials = pgTable(
   'materials',
   {
     id: varchar('id', { length: 36 }).primaryKey(),
@@ -28,24 +27,24 @@ export const materials = mysqlTable(
     category: varchar('category', { length: 100 }).notNull(),
     mrpType: varchar('mrp_type', { length: 30 }).notNull(),
     critical: boolean('critical').notNull(),
-    packSize: decimal('pack_size', { precision: 18, scale: 6 }),
+    packSize: numeric('pack_size', { precision: 18, scale: 6 }),
     active: boolean('active').notNull().default(true),
-    version: int('version').notNull().default(1),
+    version: integer('version').notNull().default(1),
     sourceBatch: varchar('source_batch', { length: 100 }),
     sourceDate: varchar('source_date', { length: 10 }),
-    createdAt: timestamp('created_at', { fsp: 3 }).notNull(),
-    updatedAt: timestamp('updated_at', { fsp: 3 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, precision: 3 }).notNull(),
   },
   (t) => [index('material_category_idx').on(t.category, t.id)],
 );
-export const locations = mysqlTable('locations', {
+export const locations = pgTable('locations', {
   id: varchar('id', { length: 36 }).primaryKey(),
   name: varchar('name', { length: 100 }).notNull().unique(),
   active: boolean('active').notNull().default(true),
-  version: int('version').notNull().default(1),
-  createdAt: timestamp('created_at', { fsp: 3 }).notNull(),
+  version: integer('version').notNull().default(1),
+  createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
 });
-export const inventory = mysqlTable(
+export const inventory = pgTable(
   'inventory',
   {
     id: varchar('id', { length: 36 }).primaryKey(),
@@ -56,10 +55,10 @@ export const inventory = mysqlTable(
       .notNull()
       .references(() => locations.id),
     rack: varchar('rack', { length: 100 }).notNull(),
-    quantity: decimal('quantity', { precision: 18, scale: 6 }).notNull().default('0'),
+    quantity: numeric('quantity', { precision: 18, scale: 6 }).notNull().default('0'),
     initialized: boolean('initialized').notNull().default(false),
     active: boolean('active').notNull().default(true),
-    version: int('version').notNull().default(1),
+    version: integer('version').notNull().default(1),
   },
   (t) => [
     uniqueIndex('inventory_material_location_uq').on(t.materialId, t.locationId),
@@ -67,7 +66,7 @@ export const inventory = mysqlTable(
     check('inventory_quantity_nonnegative', sql`${t.quantity} >= 0`),
   ],
 );
-export const documents = mysqlTable(
+export const documents = pgTable(
   'stock_documents',
   {
     id: varchar('id', { length: 36 }).primaryKey(),
@@ -89,10 +88,10 @@ export const documents = mysqlTable(
     functionalLocation: varchar('functional_location', { length: 100 }).notNull().default(''),
     costCenter: varchar('cost_center', { length: 40 }).notNull().default(''),
     requiredDate: date('required_date', { mode: 'string' }),
-    lineCount: int('line_count').notNull(),
+    lineCount: integer('line_count').notNull(),
     actorId: varchar('actor_id', { length: 64 }).notNull(),
     actorName: varchar('actor_name', { length: 100 }).notNull(),
-    createdAt: timestamp('created_at', { fsp: 3 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
   },
   (t) => [
     index('document_location_time_idx').on(t.locationId, t.createdAt, t.id),
@@ -102,24 +101,24 @@ export const documents = mysqlTable(
     index('document_reservation_idx').on(t.reservationNo),
   ],
 );
-export const documentSequences = mysqlTable(
+export const documentSequences = pgTable(
   'stock_document_sequences',
   {
     type: varchar('type', { length: 16 }).notNull(),
-    year: int('year').notNull(),
-    lastValue: int('last_value').notNull().default(0),
+    year: integer('year').notNull(),
+    lastValue: integer('last_value').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.type, t.year] })],
 );
-export const movements = mysqlTable(
+export const movements = pgTable(
   'stock_movements',
   {
     id: varchar('id', { length: 36 }).primaryKey(),
     documentId: varchar('document_id', { length: 36 }).references(() => documents.id),
-    lineNo: int('line_no'),
+    lineNo: integer('line_no'),
     commonName: varchar('common_name', { length: 160 }),
     sapUnit: varchar('sap_unit', { length: 30 }),
-    sapQuantity: decimal('sap_quantity', { precision: 18, scale: 6 }),
+    sapQuantity: numeric('sap_quantity', { precision: 18, scale: 6 }),
     inventoryId: varchar('inventory_id', { length: 36 })
       .notNull()
       .references(() => inventory.id),
@@ -134,17 +133,17 @@ export const movements = mysqlTable(
     unit: varchar('unit', { length: 30 }).notNull(),
     locationName: varchar('location_name', { length: 100 }).notNull(),
     type: varchar('type', { length: 16 }).notNull(),
-    quantity: decimal('quantity', { precision: 18, scale: 6 }).notNull(),
-    balanceAfter: decimal('balance_after', { precision: 18, scale: 6 }).notNull(),
-    packs: int('packs'),
-    packSize: decimal('pack_size', { precision: 18, scale: 6 }),
+    quantity: numeric('quantity', { precision: 18, scale: 6 }).notNull(),
+    balanceAfter: numeric('balance_after', { precision: 18, scale: 6 }).notNull(),
+    packs: integer('packs'),
+    packSize: numeric('pack_size', { precision: 18, scale: 6 }),
     reference: varchar('reference', { length: 200 }).notNull(),
     wo: varchar('wo', { length: 100 }).notNull(),
     job: varchar('job', { length: 500 }).notNull(),
     reason: varchar('reason', { length: 500 }).notNull(),
     actorId: varchar('actor_id', { length: 64 }).notNull(),
     actorName: varchar('actor_name', { length: 100 }).notNull(),
-    createdAt: timestamp('created_at', { fsp: 3 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
   },
   (t) => [
     index('movement_location_time_idx').on(t.locationId, t.createdAt, t.id),
@@ -152,7 +151,7 @@ export const movements = mysqlTable(
     uniqueIndex('movement_document_line_uq').on(t.documentId, t.lineNo),
   ],
 );
-export const idempotency = mysqlTable(
+export const idempotency = pgTable(
   'stock_idempotency',
   {
     id: varchar('id', { length: 36 }).primaryKey(),
@@ -170,7 +169,7 @@ export const idempotency = mysqlTable(
     ),
   ],
 );
-export const audit = mysqlTable(
+export const audit = pgTable(
   'consumables_audit',
   {
     id: varchar('id', { length: 36 }).primaryKey(),
@@ -179,13 +178,13 @@ export const audit = mysqlTable(
     action: varchar('action', { length: 64 }).notNull(),
     targetId: varchar('target_id', { length: 100 }).notNull(),
     details: text('details').notNull(),
-    createdAt: timestamp('created_at', { fsp: 3 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
   },
   (t) => [index('consumables_audit_time_idx').on(t.createdAt, t.id)],
 );
-export const imports = mysqlTable('catalog_imports', {
+export const imports = pgTable('catalog_imports', {
   id: varchar('id', { length: 100 }).primaryKey(),
   checksum: varchar('checksum', { length: 64 }).notNull(),
-  rowCount: int('row_count').notNull(),
-  createdAt: timestamp('created_at', { fsp: 3 }).notNull(),
+  rowCount: integer('row_count').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
 });

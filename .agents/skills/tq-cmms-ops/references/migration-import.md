@@ -1,16 +1,16 @@
 # Migrasi database dan impor data
 
-Sumber: `docs/OPERATIONS.md` (bagian upgrade per rilis, Consumable Room, Drawing Database), `docs/deployment/DRAWING-DATABASE-RELEASE.md` §2, §5–6, `docs/deployment/R22-UPGRADE.md`. Image `plant-tools` berentrypoint `pnpm`, jadi argumen job adalah script `package.json` (`db:migrate`, `consumables:preflight`, `drawings:provision`, ...) atau `exec tsx scripts/<file>.ts`.
+Sumber: `docs/OPERATIONS.md` (bagian upgrade per rilis, Consumable Room, Drawing Database), `docs/deployment/DRAWING-DATABASE-RELEASE.md` §2, §5–6, `docs/deployment/R22-UPGRADE.md`. Image `plant-tools` berentrypoint `pnpm`, jadi argumen job adalah script `package.json` (`db:migrate`, `consumables:reconcile`, `drawings:reconcile`, ...) atau `exec tsx scripts/<file>.ts`.
 
 Semua pekerjaan di sini butuh perintah eksplisit pemilik, backup terverifikasi sesaat sebelumnya (lihat [backup-restore.md](backup-restore.md)), dan tidak ada DDL yang berjalan bersamaan dengan backup.
 
 ## Migrasi schema/data
 
-- Migrasi berada di `packages/{auth,bag,consumables,drawings}-core/migrations/`; checkpoint data di tabel `data_migrations`. Keduanya dikelola migrator; isinya tidak diedit tangan.
+- Migrasi berada di `packages/{auth,bag,consumables,drawings,compressed-air}-core/postgres-migrations/`; checkpoint data di tabel `data_migrations`. Keduanya dikelola migrator; isinya tidak diedit tangan.
 - Jalankan: `dc up --no-deps --force-recreate --exit-code-from migrate migrate` atau `dc run --rm --no-deps migrate db:migrate`. Image tools harus dari SHA target (build dulu). Container job lama tidak di-`start`, karena bisa menjalankan seed lama.
-- Database baru pada volume lama butuh provisioning sebelum migrasi (`init.sh` hanya berjalan pada volume kosong): `dc run --rm --no-deps migrate drawings:provision`, atau `exec tsx scripts/provision-consumables.ts`.
-- Preflight read-only bila rilis menyediakannya (mis. `consumables:preflight`). Blocked = berhenti dan laporkan jumlahnya; data tidak digabung/dihapus untuk meloloskan.
-- MySQL DDL ter-commit sebagian. Migrasi error → maintenance tetap, simpan log + `SELECT * FROM <db>.__drizzle_migrations` (hash/created_at saja) ke evidence, berhenti. Tanpa loop ulang, tanpa menandai selesai manual. Lanjut di [incident.md](incident.md#migrasi-gagal).
+- Lima database dan role runtime dibuat `infra/postgres/init.sh` saat volume `postgres-data` masih kosong. Tidak ada langkah provisioning per rilis; database baru pada volume lama memerlukan catatan rilis tersendiri.
+- Preflight read-only bila rilis menyediakannya. Blocked = berhenti dan laporkan jumlahnya; data tidak digabung/dihapus untuk meloloskan.
+- Migrasi error → maintenance tetap, simpan log + `SELECT hash, created_at FROM drizzle.__drizzle_migrations` per database ke evidence, berhenti. Tanpa loop ulang, tanpa menandai selesai manual. Lanjut di [incident.md](incident.md#migrasi-gagal).
 - Tidak ada down migration. Perubahan destruktif butuh pola tambah → pindah pemakaian → hapus di rilis terpisah.
 
 ## Impor master Consumables (instalasi tanpa restore saja)

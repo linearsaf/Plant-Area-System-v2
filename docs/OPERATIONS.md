@@ -1,5 +1,7 @@
 # Operasional pilot
 
+Untuk kandidat PostgreSQL, gunakan panduan Compose, migrasi skema, readiness, backup, dan restore di runbook PostgreSQL. Bagian MySQL dalam dokumen ini berlaku untuk checkout rilis sumber dan prosedur rollback ke rilis tersebut. [Operasional PostgreSQL](deployment/POSTGRESQL-OPERATIONS.md)
+
 Logout tersedia melalui **Menu akun → Keluar akun** atau halaman **Profil** di Portal, Bag Filter, dan Consumable Room. Sidebar tidak lagi menampilkan sesi/countdown atau tombol logout. Sesi tetap absolut delapan jam; sign-out, reset dan pencabutan sesi tetap ditangani Auth. Smoke test pengakhiran sesi memakai menu akun dan memeriksa API menolak cookie yang sudah logout.
 
 Penyempurnaan halaman equipment 4 November 2026 mengubah komponen bersama `@plant/ui`: rilis memakai build empat aplikasi (`auth portal bag-filter consumables`) melalui runbook aktif. Perubahan ini tidak memerlukan migrasi database atau impor data. Periksa KPI umur aktual, penanda kompartemen aktif, pemilihan massal, riwayat kanan/vertikal, dan tombol pencatatan yang hanya muncul setelah ada pilihan.
@@ -159,7 +161,6 @@ Untuk rilis R22 pada produksi existing, ikuti [checkpoint upgrade R22](deploymen
 ```sh
 docker compose build auth portal bag-filter consumables migrate
 docker compose stop nginx portal bag-filter consumables auth
-docker compose run --rm migrate exec tsx scripts/provision-consumables.ts
 docker compose run --rm -e RUN_ONCE=true backup
 docker compose up --no-deps --force-recreate --exit-code-from migrate migrate
 docker compose up -d --wait auth portal bag-filter consumables nginx backup
@@ -214,11 +215,9 @@ Rilis ini menambah container `drawings` (port internal 3000, dev 3004), database
 
 **Backup.** Layanan `backup` menyertakan `plant_drawings` bila database tersebut ada, dan pada driver `fs` mengarsipkan volume `drawings-files` setiap hari ke `backups/drawings-files-<stamp>.tar.gz` (retensi 14 hari, read-only mount). File bersifat append-only, sehingga restore database ke waktu T tetap konsisten dengan arsip file yang lebih baru. Pada driver `s3` sidecar tidak membuat arsip file. R2 tidak punya versioning, jadi di VPS produksi job host `tq-cmms-drawings-offsite` (02:00 WIB) menyalin `r2:<bucket>/files` ke `onedrive:backup-vps/drawings-files` dengan `rclone copy --immutable` memakai token R2 read-only: tidak pernah menghapus di tujuan dan disimpan selamanya. Arsip file `fs` bisa besar; simpan salinan di luar host bersama dump. `scripts/database-backup.mjs` dan `scripts/database-snapshot.ts` juga mencakup `plant_drawings`.
 
-**Restore.** Pulihkan dump seperti biasa (database ikut dibuat), provision user runtime `plant_drawings` di server tujuan (`pnpm drawings:provision` atau job `migrate`), lalu ekstrak arsip file ke volume `drawings-files` dengan pemilik `node` (UID 1000):
+**Restore.** Paket PostgreSQL memuat dump dan, pada driver `fs`, file Drawing. Ikuti [restore PostgreSQL](deployment/POSTGRESQL-OPERATIONS.md#restore-drill-pada-project-terpisah). Role runtime dibuat init Compose, jadi tidak ada langkah provisioning. Setelah restore, jalankan:
 
 ```sh
-docker run --rm -v plant-area-v2_drawings-files:/data/drawings -v "$PWD/backups:/backups:ro" alpine \
-  sh -c 'tar -C /data/drawings -xzf /backups/drawings-files-<stamp>.tar.gz && chown -R 1000:1000 /data/drawings'
 docker compose --profile ops run --rm drawings-ops drawings:reconcile --hash
 ```
 
@@ -241,13 +240,13 @@ Rilis PR1 menambah container `compressed-air` (port internal 3000, dev 3005) dan
 
 **Environment.** `COMPRESSED_AIR_DB_PASSWORD` (wajib, random hex) harus ditambahkan ke `.env` sebelum `dc config`; tanpa nilai itu Compose menolak berjalan. Script host memakai `COMPRESSED_AIR_DATABASE_URL` dan `COMPRESSED_AIR_MIGRATION_DATABASE_URL`.
 
-**Migrasi.** Job `migrate` membuat database dan user pada volume lama (`provisionCompressedAir`, juga `pnpm compressed-air:provision`), menjalankan migrasi `packages/compressed-air-core/migrations` (skema + seed 10 area, 78 aset, minimum PV), dan data migration `compressed-air-v1` yang mendaftarkan aplikasi serta memberi role Admin semua area kepada akun bootstrap aktif satu kali.
+**Migrasi.** PostgreSQL menjalankan baseline CAS pada database `plant_compressed_air`. Instalasi kosong menerima seed 10 area, 78 aset, dan minimum PV. Untuk snapshot MySQL sebelum CAS, opsi `--initialize-cas` juga mendaftarkan aplikasi dan memberi role Admin semua area pada akun bootstrap aktif. Gunakan transfer standar bila CAS sudah ada di sumber. [Operasional PostgreSQL](deployment/POSTGRESQL-OPERATIONS.md)
 
 **Gateway.** `/_verify_compressed-air` mengirim `X-Plant-App compressed-air`; `/compressed-air/internal` dan `/compressed-air/health` diblokir; favicon publik. Sejak PR3, `= /compressed-air/api/imports` menerima body hingga 8 MB (CSV 5 MB dalam base64) pada gateway dan Nginx host, dan subrequest `/_verify_compressed-air` memakai batas yang sama. Rilis PR3 karena itu mengubah `infra/deploy/nginx-host.https.conf` (pasang ulang vhost host) dan template gateway (`--force-recreate nginx`).
 
 **Health.** `/compressed-air/health/live` dan `/compressed-air/health/ready` (migrasi + seed aset + Auth).
 
-**Backup dan restore.** Layanan `backup`, `scripts/database-backup.mjs`, dan `scripts/database-snapshot.ts` menyertakan `plant_compressed_air` bila database itu ada. Restore: pulihkan dump, lalu provision user runtime di server tujuan (`pnpm compressed-air:provision` atau job `migrate`).
+**Backup dan restore.** Paket PostgreSQL format 2 menyertakan `plant_compressed_air.dump`. Verifikasi fingerprint CAS setelah restore pada instance kosong. Untuk sumber MySQL, `scripts/database-backup.mjs` dan `scripts/database-snapshot.ts` menyertakan database CAS bila tersedia.
 
 **Akses.** Grant role (Viewer, Inspector, Admin) dengan scope area dari **Kelola akses**; scope disimpan di `app_grants.scope`. Menonaktifkan aplikasi di Katalog aplikasi menutup akses tanpa menghapus grant. Data inspeksi, revisi, event breakdown, dan audit tidak pernah dihapus aplikasi, kecuali rollback batch impor yang menghapus hasil batch itu saja (batch, baris staging, dan audit tetap).
 
@@ -265,7 +264,7 @@ Restore drill: backup harian menyertakan `cas_import_batches` dan `cas_import_ro
 
 ### Uji beban (CAS-NF-002)
 
-`scripts/cas-load-test.ts` hanya berjalan pada MySQL sekali pakai (`TEST_DATABASE=1`, `127.0.0.1:13306`) dan menghapus transaksi CAS sebelum seed. Script men-seed 5 tahun inspeksi harian untuk seluruh 78 aset (`CAS_LOAD_YEARS` mengubahnya), lalu mengukur 25 permintaan paralel per API setelah satu pemanasan.
+`scripts/cas-load-test.ts` hanya berjalan pada PostgreSQL sekali pakai (`TEST_DATABASE=1`, `127.0.0.1:13306`) dan menghapus transaksi CAS sebelum seed. Script men-seed 5 tahun inspeksi harian untuk seluruh 78 aset (`CAS_LOAD_YEARS` mengubahnya), lalu mengukur 25 permintaan paralel per API setelah satu pemanasan.
 
 Hasil 9 Desember 2026 (PC pengembang: 24 CPU, 15 GB, MySQL 8.4.13 konfigurasi bawaan di Docker, Node 26.12.1; service dipanggil langsung dalam satu proses Node tanpa HTTP/nginx; 142.350 bacaan). Target PRD: p95 ≤ 2 detik untuk 25 pengguna serentak.
 

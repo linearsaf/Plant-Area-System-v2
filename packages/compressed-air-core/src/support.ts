@@ -9,7 +9,7 @@ import {
   canCas,
   canCasArea,
   canonicalDocumentPayload,
-  mysqlCode,
+  databaseErrorCode,
   type CasAction,
   type Identity,
 } from '@plant/contracts';
@@ -33,15 +33,13 @@ export async function lockCasAreas(tx: Tx, areaIds: readonly string[]) {
 export const watchOpenAt = (at: Date) =>
   and(lte(watchlist.startedAt, at), or(isNull(watchlist.closedAt), gt(watchlist.closedAt, at)));
 
-export { mysqlCode };
-export function mysqlMessage(e: unknown): string {
-  if (!e || typeof e !== 'object') return '';
+export function isDuplicate(error: unknown, index: string): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const cause = error as { constraint?: string; code?: string; cause?: unknown };
   return (
-    String((e as { sqlMessage?: string }).sqlMessage ?? '') + mysqlMessage((e as { cause?: unknown }).cause)
+    (databaseErrorCode(cause) === '23505' && cause.constraint === index) || isDuplicate(cause.cause, index)
   );
 }
-export const isDuplicate = (e: unknown, index: string) =>
-  mysqlCode(e) === 'ER_DUP_ENTRY' && mysqlMessage(e).includes(index);
 
 export function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);

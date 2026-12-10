@@ -4,14 +4,15 @@ import { asc, eq } from 'drizzle-orm';
 import {
   AppError,
   canDraw,
+  databaseErrorCode,
   masterCreateSchema,
   masterUpdateSchema,
   type DrawingsMasters,
   type Identity,
   type MasterItem,
 } from '@plant/contracts';
-import { disciplines } from './schema';
-import { db, mysqlCode, parse, writeAudit, type Tx } from './support';
+import { disciplines } from './postgres-schema';
+import { db, parse, writeAudit, type Tx } from './support';
 
 export type MasterKind = 'disciplines';
 const tables = { disciplines } as const;
@@ -48,7 +49,7 @@ export async function createMaster(actor: Identity, kind: MasterKind, input: unk
       await writeAudit(tx, actor, `master.${kind}.created`, 'discipline', id, data);
     });
   } catch (e) {
-    if (mysqlCode(e) === 'ER_DUP_ENTRY')
+    if (databaseErrorCode(e) === '23505')
       throw new AppError(409, `${labels[kind]} dengan nama itu sudah ada.`, 'DUPLICATE');
     throw e;
   }
@@ -78,7 +79,7 @@ export async function updateMaster(actor: Identity, kind: MasterKind, id: string
       return toItem({ ...row, ...next });
     });
   } catch (e) {
-    if (mysqlCode(e) === 'ER_DUP_ENTRY')
+    if (databaseErrorCode(e) === '23505')
       throw new AppError(409, `${labels[kind]} dengan nama itu sudah ada.`, 'DUPLICATE');
     throw e;
   }

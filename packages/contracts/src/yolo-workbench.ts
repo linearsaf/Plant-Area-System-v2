@@ -1,4 +1,4 @@
-import { AppError } from './index';
+import { AppError, databaseErrorCode } from './index';
 import type { YoloColumnMeta, YoloRowKey, YoloTableMeta, YoloTablePage } from './yolo';
 
 export type YoloTableSpec = {
@@ -17,49 +17,6 @@ export interface YoloSqlExecutor {
   execute(sql: string, params?: unknown[]): Promise<{ affectedRows: number }>;
 }
 
-// The raw workbench statements and domain audit must share the same MySQL connection.
-interface QueryClient {
-  query(statement: string, params: unknown[]): Promise<[unknown, unknown]>;
-}
-interface WorkbenchConnection extends QueryClient {
-  beginTransaction(): Promise<void>;
-  commit(): Promise<void>;
-  rollback(): Promise<void>;
-  release(): void;
-}
-export function workbenchExecutor(client: QueryClient): YoloSqlExecutor {
-  return {
-    async query<T>(statement: string, params: unknown[] = []) {
-      const [rows] = await client.query(statement, params);
-      return rows as T[];
-    },
-    async execute(statement: string, params: unknown[] = []) {
-      const [res] = await client.query(statement, params);
-      return { affectedRows: (res as { affectedRows: number }).affectedRows };
-    },
-  };
-}
-
-export async function workbenchTransaction<C extends WorkbenchConnection, T>(
-  pool: { getConnection(): Promise<C> },
-  run: (exec: YoloSqlExecutor, connection: C) => Promise<T>,
-): Promise<T> {
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    try {
-      const result = await run(workbenchExecutor(connection), connection);
-      await connection.commit();
-      return result;
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    }
-  } finally {
-    connection.release();
-  }
-}
-
 export function optionalYoloFlag(value: unknown): boolean {
   if (value === undefined) return false;
   if (typeof value !== 'boolean') throw new AppError(400, 'Opsi YOLO harus berupa boolean.');
@@ -72,7 +29,7 @@ function quoteId(identifier: string): string {
   if (!IDENTIFIER_RE.test(identifier)) {
     throw new AppError(400, `Nama kolom atau tabel tidak valid: ${identifier}`);
   }
-  return `\`${identifier}\``;
+  return '"' + identifier + '"';
 }
 
 export function findTableSpec(specs: readonly YoloTableSpec[], name: string): YoloTableSpec {
@@ -154,7 +111,7 @@ export async function browseWorkbenchTable(
       const meta = spec.columns.find((c) => c.name === col);
       if (!meta) throw new AppError(500, `Kolom pencarian tidak terdaftar: ${col}`);
       params.push(like);
-      return `CAST(${quoteId(col)} AS CHAR) LIKE ?`;
+      return `CAST(${quoteId(col)} AS TEXT) LIKE ?`;
     });
     whereParts.push(`(${orParts.join(' OR ')})`);
   }
@@ -218,7 +175,7 @@ function validateAndCoerceKey(spec: YoloTableSpec, key: unknown): YoloRowKey {
   return coerced;
 }
 
-function formatUtcMysqlDatetime(date: Date): string {
+function formatUtcDatetime(date: Date): string {
   return date.toISOString().replace('T', ' ').slice(0, 23);
 }
 
@@ -261,7 +218,7 @@ function coerceColumnValue(col: YoloColumnMeta, value: unknown): unknown {
         : value.trim();
       const ms = Date.parse(normalized);
       if (!Number.isFinite(ms)) throw new AppError(400, `Format tanggal/waktu ${col.name} tidak valid.`);
-      return formatUtcMysqlDatetime(new Date(ms));
+      return formatUtcDatetime(new Date(ms));
     }
     case 'date': {
       if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
@@ -289,37 +246,28 @@ function coerceColumnValue(col: YoloColumnMeta, value: unknown): unknown {
   }
 }
 
-export function translateWorkbenchMysqlError(err: unknown): never {
+export function translateWorkbenchError(err: unknown, operation: 'update' | 'delete' = 'update'): never {
   if (err instanceof AppError) throw err;
-  const code = findMysqlCode(err);
-  if (code === 'ER_DUP_ENTRY') {
+  const code = databaseErrorCode(err);
+  if (code === '23505') {
     throw new AppError(409, 'Nilai unik sudah digunakan oleh baris lain.');
   }
-  if (code === 'ER_ROW_IS_REFERENCED_2' || code === 'ER_ROW_IS_REFERENCED') {
+  if (code === '23503' && operation === 'delete') {
     throw new AppError(
       409,
       'Baris masih dirujuk oleh tabel lain (foreign key). Gunakan hapus domain Smart Cascade atau hapus baris anak lebih dulu.',
     );
   }
-  if (code === 'ER_NO_REFERENCED_ROW_2' || code === 'ER_NO_REFERENCED_ROW') {
+  if (code === '23503') {
     throw new AppError(400, 'Nilai referensi foreign key tidak ditemukan.');
   }
-  if (code === 'ER_CHECK_CONSTRAINT_VIOLATED') {
+  if (code === '23514') {
     throw new AppError(400, 'Nilai melanggar batasan tabel (mis. quantity harus >= 0).');
   }
-  if (
-    code === 'ER_DATA_TOO_LONG' ||
-    code === 'ER_TRUNCATED_WRONG_VALUE' ||
-    code === 'ER_TRUNCATED_WRONG_VALUE_FOR_FIELD'
-  ) {
+  if (code === '22001' || code === '22003' || code === '22P02') {
     throw new AppError(400, 'Format atau panjang nilai tidak valid untuk kolom target.');
   }
   throw err;
-}
-
-function findMysqlCode(err: unknown): string | undefined {
-  if (!err || typeof err !== 'object') return undefined;
-  return (err as { code?: string }).code ?? findMysqlCode((err as { cause?: unknown }).cause);
 }
 
 export async function updateWorkbenchRow(
@@ -368,7 +316,7 @@ export async function updateWorkbenchRow(
     if (!updatedRows.length) throw new AppError(404, 'Baris tidak ditemukan.');
     return { updated: true, row: maskWorkbenchRow(spec, updatedRows[0]) };
   } catch (err) {
-    translateWorkbenchMysqlError(err);
+    translateWorkbenchError(err);
   }
 }
 
@@ -393,6 +341,6 @@ export async function deleteWorkbenchRows(
     const res = await exec.execute(`DELETE FROM ${quoteId(spec.name)} WHERE ${whereSql}`, params);
     return { deletedCount: res.affectedRows, keys: coercedKeys };
   } catch (err) {
-    translateWorkbenchMysqlError(err);
+    translateWorkbenchError(err, 'delete');
   }
 }

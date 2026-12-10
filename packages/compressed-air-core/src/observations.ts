@@ -3,14 +3,16 @@
 import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import {
   casHeadroom,
+  casMetrics,
   casThresholdParameterIds,
   casThresholdParameters,
   wibDate,
   wibDayRange,
   type CasEquipmentKind,
+  type CasMetric,
   type CasThresholdParameter,
 } from '@plant/contracts';
-import { equipment, thresholds } from './schema';
+import { equipment, readings, thresholds } from './schema';
 import { db, type Db, type Tx } from './support';
 
 type Q = Db | Tx;
@@ -42,11 +44,11 @@ export type VerifiedReading = {
   flow: string | null;
 };
 
-const columns = sql`r.id, r.equipment_id AS equipmentId, r.kind, r.status, r.pressure_bar AS pressureBar,
-  r.element_outlet_c AS elementOutletC, r.output_c AS outputC, r.running_hours AS runningHours, r.pdp_c AS pdpC,
-  r.inlet_c AS inletC, r.outlet_c AS outletC, r.condensate, r.remarks, r.breakdown_id AS breakdownId,
-  r.measured_at AS measuredAt, s.id AS sessionId, r.revision, DATE_FORMAT(s.business_date, '%Y-%m-%d') AS businessDate,
-  s.area_id AS areaId, v.submitted_by_name AS submittedByName, v.raw_mill AS rawMill, v.cooling_tower AS coolingTower,
+const columns = sql`r.id, r.equipment_id AS "equipmentId", r.kind, r.status, r.pressure_bar AS "pressureBar",
+  r.element_outlet_c AS "elementOutletC", r.output_c AS "outputC", r.running_hours AS "runningHours", r.pdp_c AS "pdpC",
+  r.inlet_c AS "inletC", r.outlet_c AS "outletC", r.condensate, r.remarks, r.breakdown_id AS "breakdownId",
+  to_char(r.measured_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "measuredAt", s.id AS "sessionId", r.revision, to_char(s.business_date::timestamp, 'YYYY-MM-DD') AS "businessDate",
+  s.area_id AS "areaId", v.submitted_by_name AS "submittedByName", v.raw_mill AS "rawMill", v.cooling_tower AS "coolingTower",
   v.flow`;
 const joins = sql`FROM cas_readings r
   INNER JOIN cas_sessions s ON s.id = r.session_id AND r.revision = s.current_revision AND s.status = 'submitted'
@@ -56,7 +58,7 @@ const list = (values: string[]) =>
     values.map((v) => sql`${v}`),
     sql`,`,
   );
-// measured_at selalu jatuh pada tanggal bisnisnya (WIB). Batas measured_at ±1 hari membuat MySQL memakai
+// measured_at selalu jatuh pada tanggal bisnisnya (WIB). Batas measured_at ±1 hari membantu PostgreSQL memakai
 // index (equipment_id, measured_at); filter business_date tetap yang menentukan hasil (uji beban PR3).
 const DAY = 86_400_000;
 const after = (date: string) => new Date(wibDayRange(date).start.getTime() - DAY);
@@ -76,21 +78,45 @@ function shape(row: Record<string, unknown>): VerifiedReading {
     inletC: decimal(row.inletC),
     outletC: decimal(row.outletC),
     flow: decimal(row.flow),
-    // Drizzle mengembalikan TIMESTAMP raw SQL sebagai string UTC tanpa offset; jangan biarkan TZ host menafsirkannya.
-    measuredAt: new Date(String(row.measuredAt).replace(' ', 'T') + 'Z'),
+    measuredAt: new Date(String(row.measuredAt)),
   };
 }
+
+const verifiedRange = (ids: string[], from: string, to: string) => sql`
+  r.equipment_id IN (${list(ids)}) AND s.business_date BETWEEN ${from} AND ${to}
+  AND r.measured_at >= ${after(from)} AND r.measured_at < ${until(to)}
+`;
 
 /** Bacaan terverifikasi unit-unit dengan tanggal bisnis `from`..`to` (inklusif), urut waktu ukur. */
 export async function verifiedReadings(unitIds: string[], from: string, to: string, q: Q = db()) {
   if (!unitIds.length) return [];
-  const [rows] = await q.execute(
+  const { rows } = await q.execute(
     sql`SELECT ${columns} ${joins}
-      WHERE r.equipment_id IN (${list(unitIds)}) AND s.business_date BETWEEN ${from} AND ${to}
-        AND r.measured_at >= ${after(from)} AND r.measured_at < ${until(to)}
+      WHERE ${verifiedRange(unitIds, from, to)}
       ORDER BY r.measured_at, r.id`,
   );
   return (rows as unknown as Record<string, unknown>[]).map(shape);
+}
+
+type TrendPoint = {
+  equipmentId: string;
+  businessDate: string;
+  measuredAtMs: number;
+  value: string;
+};
+
+/** Proyeksi ringkas dari revisi terverifikasi yang sama untuk deret hingga satu tahun. */
+export async function verifiedTrendPoints(metric: CasMetric, unitIds: string[], from: string, to: string) {
+  if (!unitIds.length) return [];
+  const value = sql`r.${sql.identifier(readings[casMetrics[metric].field].name)}`;
+  const { rows } = await db().execute<TrendPoint>(
+    sql`SELECT r.equipment_id AS "equipmentId", s.business_date::text AS "businessDate",
+      (EXTRACT(EPOCH FROM r.measured_at) * 1000)::float8 AS "measuredAtMs", ${value} AS value
+      ${joins}
+      WHERE ${verifiedRange(unitIds, from, to)} AND ${value} IS NOT NULL
+      ORDER BY r.measured_at, r.id`,
+  );
+  return rows;
 }
 
 /**
@@ -117,7 +143,7 @@ export async function latestReadings(
       : recent
         ? sql` AND r.measured_at >= ${new Date(after(last).getTime() - LOOKBACK_DAYS * DAY)} AND r.measured_at < ${until(last)}`
         : sql` AND r.measured_at < ${until(last)}`;
-    const [rows] = await q.execute(
+    const { rows } = await q.execute(
       sql`SELECT * FROM (SELECT ${columns},
           ROW_NUMBER() OVER (PARTITION BY r.equipment_id ORDER BY s.business_date DESC, r.measured_at DESC, r.id DESC) AS rn
           ${joins} WHERE r.equipment_id IN (${list(ids)}) AND ${limit}${meterFilter}${range}) x

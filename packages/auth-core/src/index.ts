@@ -18,14 +18,14 @@ import {
   type DrawingsRole,
   isCasRole,
   validCasGrantAreas,
-  mysqlCode,
+  databaseErrorCode,
 } from '@plant/contracts';
 import { getAuth, publicOrigin } from './auth';
 import { getAuthDb } from './database';
-import { user, session, account, grants, applications, audit, loginAttempts } from './schema';
+import { user, session, account, grants, applications, audit, loginAttempts } from './postgres-schema';
 export { getAuth, publicOrigin } from './auth';
 export { getAuthDb, getAuthPool, closeAuthDb } from './database';
-export * as authSchema from './schema';
+export * as authSchema from './postgres-schema';
 export * from './yolo';
 
 function stringField(value: unknown, label: string, min: number, max: number) {
@@ -307,7 +307,7 @@ export async function createUser(actor: Identity, input: Record<string, unknown>
       await tx.insert(audit).values(auditEntry(actor, 'user.created', id, { email }));
     });
   } catch (e) {
-    if (mysqlCode(e) === 'ER_DUP_ENTRY') throw new AppError(409, 'Email sudah terdaftar.');
+    if (databaseErrorCode(e) === '23505') throw new AppError(409, 'Email sudah terdaftar.');
     throw e;
   }
   return { id };
@@ -324,6 +324,7 @@ export async function updateUserAccess(actor: Identity, id: string, input: Recor
       .select()
       .from(user)
       .where(and(eq(user.portalAdmin, true), eq(user.active, true)))
+      .orderBy(user.id)
       .for('update');
     const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
     if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
@@ -488,7 +489,7 @@ export async function login(request: Request, body: Record<string, unknown>) {
     await tx
       .insert(loginAttempts)
       .values({ key, attempts: 0, resetAt })
-      .onDuplicateKeyUpdate({ set: { key: sql`${loginAttempts.key}` } });
+      .onConflictDoUpdate({ target: loginAttempts.key, set: { key: sql`${loginAttempts.key}` } });
     const [limit] = await tx.select().from(loginAttempts).where(eq(loginAttempts.key, key)).for('update');
     const failures = limit.resetAt > now ? limit.attempts : 0;
     if (failures >= 10)

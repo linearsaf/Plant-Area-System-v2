@@ -6,22 +6,20 @@ import {
   AppError,
   IDEMPOTENCY_KEY,
   canonicalDocumentPayload,
-  mysqlCode,
+  databaseErrorCode,
   type Identity,
 } from '@plant/contracts';
 import { getDrawingsDb } from './database';
-import { audit, drawings, idempotency } from './schema';
+import { audit, drawings, idempotency } from './postgres-schema';
 
 export const db = () => getDrawingsDb();
 export type Db = ReturnType<typeof getDrawingsDb>;
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-export { mysqlCode };
-export function mysqlMessage(e: unknown): string {
-  if (!e || typeof e !== 'object') return '';
-  return (
-    String((e as { sqlMessage?: string }).sqlMessage ?? '') + mysqlMessage((e as { cause?: unknown }).cause)
-  );
+export function uniqueConstraint(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const { code, constraint, cause } = error as { code?: string; constraint?: string; cause?: unknown };
+  return code === '23505' ? constraint : uniqueConstraint(cause);
 }
 
 export function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
@@ -159,10 +157,7 @@ export async function idempotent<T, P = undefined>(
     return result;
   } catch (e) {
     if (hooks && !committed) await hooks.rollback(prepared).catch(() => undefined);
-    if (
-      (e instanceof AppError && e.code === 'VERSION_CONFLICT') ||
-      (mysqlCode(e) === 'ER_DUP_ENTRY' && mysqlMessage(e).includes('drawing_idempotency_actor_key_uq'))
-    ) {
+    if ((e instanceof AppError && e.code === 'VERSION_CONFLICT') || databaseErrorCode(e) === '23505') {
       const value = await replay();
       if (value) return value;
     }

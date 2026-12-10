@@ -1,4 +1,4 @@
-import mysql from 'mysql2/promise';
+import pg from 'pg';
 if (process.env.TEST_DATABASE !== '1') throw Error('Only the isolated test deployment may be reset.');
 for (const [key, tables] of [
   [
@@ -28,11 +28,18 @@ for (const [key, tables] of [
     ['auth_audit', 'app_grants', 'sessions', 'accounts', 'verifications', 'login_attempts', 'users'],
   ],
 ] as const) {
-  const url = process.env[key];
-  if (!url?.includes('127.0.0.1:13306/plant_')) throw Error('Refusing a non-test database.');
-  const db = await mysql.createConnection(url);
+  const url = new URL(process.env[key] || '');
+  if (url.protocol !== 'postgresql:' || url.host !== '127.0.0.1:13306' || !url.pathname.startsWith('/plant_'))
+    throw Error('Refusing a non-test database.');
+  const db = new pg.Client({ connectionString: url.toString() });
+  await db.connect();
   try {
-    for (const table of tables) await db.query(`DELETE FROM \`${table}\``);
+    await db.query('BEGIN');
+    for (const table of tables) await db.query(`DELETE FROM "${table}"`);
+    await db.query('COMMIT');
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
   } finally {
     await db.end();
   }

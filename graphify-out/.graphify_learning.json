@@ -1,8 +1,72 @@
 {
-  "generated_at": "2026-12-08T18:02:30.296837+00:00",
+  "generated_at": "2026-12-10T15:26:41.418985+00:00",
   "nodes": {
+    "agents_skills_tq_cmms_ops_scripts_postgres_backup_select_backup": {
+      "code_fingerprint": "e53c6871a776b1f98ab2f9733cad89357f281c1d4784effd64724723dbd5ab22",
+      "label": "select_backup()",
+      "last": "2026-12-10T10:50:42.725928+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-10T10:50:42.725928+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana kandidat memeriksa paket dan bukti readback offsite PostgreSQL?"
+        }
+      ],
+      "score": 0.995581699,
+      "source_file": ".agents/skills/tq-cmms-ops/scripts/postgres-backup.py",
+      "status": "tentative",
+      "uses": 1
+    },
+    "agents_skills_tq_cmms_ops_scripts_postgres_backup_verify_backup": {
+      "code_fingerprint": "e53c6871a776b1f98ab2f9733cad89357f281c1d4784effd64724723dbd5ab22",
+      "label": "verify_backup()",
+      "last": "2026-12-10T10:50:42.725928+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-10T10:50:42.725928+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana kandidat memeriksa paket dan bukti readback offsite PostgreSQL?"
+        }
+      ],
+      "score": 0.995581699,
+      "source_file": ".agents/skills/tq-cmms-ops/scripts/postgres-backup.py",
+      "status": "tentative",
+      "uses": 1
+    },
+    "infra_postgres_backup_backup_once": {
+      "code_fingerprint": "836bcf63bebd373602e2318b8a2929c7332a41a7dac2c91c43b2c717be1ccd4e",
+      "label": "backup_once()",
+      "last": "2026-12-10T10:28:18.791420+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-10T10:28:18.791420+00:00",
+          "outcome": "useful",
+          "q": "Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
+        }
+      ],
+      "score": 0.995223959,
+      "source_file": "infra/postgres/backup.sh",
+      "status": "tentative",
+      "uses": 1
+    },
+    "infra_postgres_backup_restore_once": {
+      "code_fingerprint": "836bcf63bebd373602e2318b8a2929c7332a41a7dac2c91c43b2c717be1ccd4e",
+      "label": "restore_once()",
+      "last": "2026-12-10T10:28:18.791420+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-10T10:28:18.791420+00:00",
+          "outcome": "useful",
+          "q": "Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
+        }
+      ],
+      "score": 0.995223959,
+      "source_file": "infra/postgres/backup.sh",
+      "status": "tentative",
+      "uses": 1
+    },
     "packages_contracts_src_index_apperror": {
-      "code_fingerprint": "64008c8f4d939adcb5f7e9666774ad7f7ad698d8238de654788e03d435191460",
+      "code_fingerprint": "bc640e5d5d7282eaf79c71dbce16f9b1739065a2547ace14003191f3140e5760",
       "label": "AppError",
       "last": "2026-11-07T14:55:36.516014+00:00",
       "provenance": [
@@ -12,8 +76,72 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.487117042,
+      "score": 0.466283898,
       "source_file": "packages/contracts/src/index.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_drawings_core_src_database_getdrawingsdb": {
+      "code_fingerprint": "c0bce7e2145a48ceb3506c2c44c279b0090366a5cd5eaa0841d56e4102ba1106",
+      "label": "getDrawingsDb()",
+      "last": "2026-12-10T10:01:27.867622+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-10T10:01:27.867622+00:00",
+          "outcome": "useful",
+          "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
+        }
+      ],
+      "score": 0.994795319,
+      "source_file": "packages/drawings-core/src/database.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_drawings_core_src_requests_nextsequence": {
+      "code_fingerprint": "4d81aaff6a811fda43183406c933aa10109edbfa60f92d486afd988246d6dfce",
+      "label": "nextSequence()",
+      "last": "2026-12-10T10:01:27.867622+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-10T10:01:27.867622+00:00",
+          "outcome": "useful",
+          "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
+        }
+      ],
+      "score": 0.994795319,
+      "source_file": "packages/drawings-core/src/requests.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_drawings_core_src_support_uniqueconstraint": {
+      "code_fingerprint": "1b9da56993b972d26203f1442f201b49df35c78d7189b4f36ab1ba1879d3f430",
+      "label": "uniqueConstraint()",
+      "last": "2026-12-10T10:01:27.867622+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-10T10:01:27.867622+00:00",
+          "outcome": "useful",
+          "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
+        }
+      ],
+      "score": 0.994795319,
+      "source_file": "packages/drawings-core/src/support.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_server_src_postgres_postgresworkbenchexecutor": {
+      "code_fingerprint": "efe4157d93e06d2f2a871b3af693d7a0a430ac0f712da4b374bcda15888d2fe3",
+      "label": "postgresWorkbenchExecutor()",
+      "last": "2026-12-10T10:01:27.867622+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-10T10:01:27.867622+00:00",
+          "outcome": "useful",
+          "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
+        }
+      ],
+      "score": 0.994795319,
+      "source_file": "packages/server/src/postgres.ts",
       "status": "tentative",
       "uses": 1
     },
@@ -28,13 +156,13 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.487117042,
+      "score": 0.466283898,
       "source_file": "packages/ui/src/styles.css",
       "status": "tentative",
       "uses": 1
     },
     "packages_ui_src_tokens": {
-      "code_fingerprint": "405daf2e3587b763393c085ce701a8fe05ce70ff79e195c1e361036e90dd00f4",
+      "code_fingerprint": "f060494557fd438f51a128bce1c2b31d3891c02f61c58cbb6894785730bfb95c",
       "label": "tokens.css",
       "last": "2026-11-07T14:55:36.516014+00:00",
       "provenance": [
@@ -44,8 +172,24 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.487117042,
+      "score": 0.466283898,
       "source_file": "packages/ui/src/tokens.css",
+      "status": "tentative",
+      "uses": 1
+    },
+    "scripts_postgres_baseline_seedemptyinstallation": {
+      "code_fingerprint": "1f303a00582c28c41211d233509d688e1f2323eb6e8a217a33be59bc8354e746",
+      "label": "seedEmptyInstallation()",
+      "last": "2026-12-10T10:28:18.791420+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-10T10:28:18.791420+00:00",
+          "outcome": "useful",
+          "q": "Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
+        }
+      ],
+      "score": 0.995223959,
+      "source_file": "scripts/postgres-baseline.ts",
       "status": "tentative",
       "uses": 1
     }

@@ -1,8 +1,8 @@
-import { sql } from 'drizzle-orm';
 import { AppError, canDraw, type Identity } from '@plant/contracts';
 import { getDrawingsDb } from './database';
+import { disciplines } from './postgres-schema';
 export { getDrawingsDb, getDrawingsPool, closeDrawingsDb } from './database';
-export * as drawingsSchema from './schema';
+export * as drawingsSchema from './postgres-schema';
 export * from './yolo';
 export {
   maxPdfBytes,
@@ -106,9 +106,9 @@ export function requireDrawings(actor: Identity) {
   if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
 }
 
-/** Readiness database: memastikan migrasi `plant_drawings` sudah dijalankan. */
+/** Readiness database: memastikan role runtime bisa membaca tabel Drawing Control. */
 export async function drawingsDatabaseReady() {
-  await getDrawingsDb().execute(sql`SELECT id FROM __drizzle_migrations LIMIT 1`);
+  await getDrawingsDb().select({ id: disciplines.id }).from(disciplines).limit(1);
 }
 
 export { listMasters, createMaster, updateMaster, type MasterKind } from './masters';

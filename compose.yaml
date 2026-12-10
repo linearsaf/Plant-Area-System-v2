@@ -1,4 +1,11 @@
 name: plant-area-v2
+x-postgres-image: &postgres-image postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+x-database-urls:
+  migration: &migration-url postgresql://plant_migrate:${PLANT_POSTGRES_MIGRATION_PASSWORD:?Set PLANT_POSTGRES_MIGRATION_PASSWORD}@postgres:5432/plant_auth
+  auth: &auth-url postgresql://plant_auth:${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD}@postgres:5432/plant_auth
+  bag: &bag-url postgresql://plant_bag:${BAG_DB_PASSWORD:?Set BAG_DB_PASSWORD}@postgres:5432/plant_bag_filter
+  consumables: &consumables-url postgresql://plant_consumables:${CONSUMABLES_DB_PASSWORD:?Set CONSUMABLES_DB_PASSWORD}@postgres:5432/plant_consumables
+  drawings: &drawings-url postgresql://plant_drawings:${DRAWINGS_DB_PASSWORD:?Set DRAWINGS_DB_PASSWORD}@postgres:5432/plant_drawings
 x-runtime: &runtime
   restart: unless-stopped
   init: true
@@ -23,31 +30,31 @@ x-runtime: &runtime
     retries: 3
     start_period: 30s
 services:
-  mysql:
-    image: mysql:8.4
+  postgres:
+    image: *postgres-image
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
-      MYSQL_ROOT_HOST: '%'
+      COMPRESSED_AIR_DB_PASSWORD: ${COMPRESSED_AIR_DB_PASSWORD:?Set COMPRESSED_AIR_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      PLANT_POSTGRES_MIGRATION_PASSWORD: ${PLANT_POSTGRES_MIGRATION_PASSWORD:?Set PLANT_POSTGRES_MIGRATION_PASSWORD}
+      PLANT_POSTGRES_BACKUP_PASSWORD: ${PLANT_POSTGRES_BACKUP_PASSWORD:?Set PLANT_POSTGRES_BACKUP_PASSWORD}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD}
       BAG_DB_PASSWORD: ${BAG_DB_PASSWORD:?Set BAG_DB_PASSWORD}
       CONSUMABLES_DB_PASSWORD: ${CONSUMABLES_DB_PASSWORD:?Set CONSUMABLES_DB_PASSWORD}
       DRAWINGS_DB_PASSWORD: ${DRAWINGS_DB_PASSWORD:?Set DRAWINGS_DB_PASSWORD}
-      COMPRESSED_AIR_DB_PASSWORD: ${COMPRESSED_AIR_DB_PASSWORD:?Set COMPRESSED_AIR_DB_PASSWORD}
-    command:
-      [--character-set-server=utf8mb4, --collation-server=utf8mb4_0900_ai_ci, --default-time-zone=+00:00]
+    command: [postgres, -c, timezone=UTC]
+    shm_size: 128m
     volumes:
-      - mysql-data:/var/lib/mysql
-      - ./infra/mysql/init.sh:/docker-entrypoint-initdb.d/01-plant.sh:ro
+      - postgres-data:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/01-plant.sh:ro
     networks: [private]
     healthcheck:
-      # The initialization server only exposes a socket; require the final TCP
-      # server and both databases before migrations or dependent apps can start.
+      # The init server has no TCP listener. Check that provisioning created all five databases.
       test:
-        [
-          CMD-SHELL,
-          'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -uroot --silent --execute="USE plant_auth; USE plant_bag_filter; SELECT 1"',
-        ]
+        - CMD-SHELL
+        - >-
+          [ "$$(PGPASSWORD="$$POSTGRES_PASSWORD" psql -X -h 127.0.0.1 -U postgres -d postgres -At
+          -c "SELECT count(*) FROM pg_database WHERE datallowconn AND datname IN ('plant_auth','plant_bag_filter','plant_consumables','plant_drawings','plant_compressed_air')")" = 5 ]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -56,25 +63,16 @@ services:
     build: { context: ., dockerfile: infra/Dockerfile, target: tools }
     image: plant-tools:${RELEASE_TAG:-local}
     command: [db:migrate]
-    environment: &db-tools-env
-      AUTH_DATABASE_URL: mysql://plant_auth:${AUTH_DB_PASSWORD}@mysql:3306/plant_auth
-      BAG_DATABASE_URL: mysql://plant_bag:${BAG_DB_PASSWORD}@mysql:3306/plant_bag_filter
-      CONSUMABLES_DATABASE_URL: mysql://plant_consumables:${CONSUMABLES_DB_PASSWORD}@mysql:3306/plant_consumables
-      CONSUMABLES_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_consumables
-      DRAWINGS_DATABASE_URL: mysql://plant_drawings:${DRAWINGS_DB_PASSWORD}@mysql:3306/plant_drawings
-      DRAWINGS_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_drawings
-      COMPRESSED_AIR_DATABASE_URL: mysql://plant_compressed_air:${COMPRESSED_AIR_DB_PASSWORD}@mysql:3306/plant_compressed_air
-      COMPRESSED_AIR_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_compressed_air
-      AUTH_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_auth
-      BAG_MIGRATION_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/plant_bag_filter
+    environment:
+      PLANT_POSTGRES_TARGET_URL: *migration-url
     networks: [private]
-    depends_on: { mysql: { condition: service_healthy } }
+    depends_on: { postgres: { condition: service_healthy } }
   bootstrap:
     image: plant-tools:${RELEASE_TAG:-local}
     profiles: [setup]
     command: [bootstrap]
     environment:
-      <<: *db-tools-env
+      AUTH_DATABASE_URL: *auth-url
       BOOTSTRAP_EMAIL: ${BOOTSTRAP_EMAIL:-}
       BOOTSTRAP_NAME: ${BOOTSTRAP_NAME:-Admin Portal}
       BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:-}
@@ -86,7 +84,7 @@ services:
     image: plant-auth:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      AUTH_DATABASE_URL: mysql://plant_auth:${AUTH_DB_PASSWORD}@mysql:3306/plant_auth
+      AUTH_DATABASE_URL: *auth-url
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET}
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck:
@@ -114,7 +112,7 @@ services:
     image: plant-bag-filter:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      BAG_DATABASE_URL: mysql://plant_bag:${BAG_DB_PASSWORD}@mysql:3306/plant_bag_filter
+      BAG_DATABASE_URL: *bag-url
     depends_on:
       { auth: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
     healthcheck:
@@ -135,7 +133,7 @@ services:
     image: plant-consumables:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      CONSUMABLES_DATABASE_URL: mysql://plant_consumables:${CONSUMABLES_DB_PASSWORD}@mysql:3306/plant_consumables
+      CONSUMABLES_DATABASE_URL: *consumables-url
     depends_on:
       { auth: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
     healthcheck:
@@ -156,7 +154,7 @@ services:
     image: plant-drawings:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      DRAWINGS_DATABASE_URL: mysql://plant_drawings:${DRAWINGS_DB_PASSWORD}@mysql:3306/plant_drawings
+      DRAWINGS_DATABASE_URL: *drawings-url
       DRAWINGS_STORAGE_DRIVER: ${DRAWINGS_STORAGE_DRIVER:-fs}
       DRAWINGS_STORAGE_PATH: /data/drawings
       DRAWINGS_S3_ENDPOINT: ${DRAWINGS_S3_ENDPOINT:-}
@@ -194,7 +192,7 @@ services:
     image: plant-compressed-air:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      COMPRESSED_AIR_DATABASE_URL: mysql://plant_compressed_air:${COMPRESSED_AIR_DB_PASSWORD}@mysql:3306/plant_compressed_air
+      COMPRESSED_AIR_DATABASE_URL: postgresql://plant_compressed_air:${COMPRESSED_AIR_DB_PASSWORD:?Set COMPRESSED_AIR_DB_PASSWORD}@postgres:5432/plant_compressed_air
     depends_on:
       { auth: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
     healthcheck:
@@ -240,7 +238,7 @@ services:
     image: plant-tools:${RELEASE_TAG:-local}
     profiles: [ops]
     environment:
-      DRAWINGS_DATABASE_URL: mysql://plant_drawings:${DRAWINGS_DB_PASSWORD}@mysql:3306/plant_drawings
+      DRAWINGS_DATABASE_URL: *drawings-url
       DRAWINGS_STORAGE_DRIVER: ${DRAWINGS_STORAGE_DRIVER:-fs}
       DRAWINGS_STORAGE_PATH: /data/drawings
       DRAWINGS_S3_ENDPOINT: ${DRAWINGS_S3_ENDPOINT:-}
@@ -253,7 +251,7 @@ services:
     volumes:
       - drawings-files:/data/drawings:ro
     networks: [private]
-    depends_on: { mysql: { condition: service_healthy } }
+    depends_on: { migrate: { condition: service_completed_successfully } }
   nginx:
     image: nginx:stable-alpine
     restart: unless-stopped
@@ -278,25 +276,42 @@ services:
         compressed-air: { condition: service_healthy },
       }
   backup:
-    image: mysql:8.4
+    image: *postgres-image
     restart: unless-stopped
-    entrypoint: [bash, /scripts/backup.sh]
-    environment:
-      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_HOST: mysql
+    entrypoint: [bash, /scripts/backup.sh, backup]
+    command: []
+    environment: &archive-env
+      PGHOST: postgres
+      PGCONNECT_TIMEOUT: 10
+      PGUSER: plant_backup
+      PGPASSWORD: ${PLANT_POSTGRES_BACKUP_PASSWORD}
       DRAWINGS_STORAGE_DRIVER: ${DRAWINGS_STORAGE_DRIVER:-fs}
     volumes:
-      - ./infra/mysql/backup.sh:/scripts/backup.sh:ro
+      - ./infra/postgres/backup.sh:/scripts/backup.sh:ro
       - ./backups:/backups
-      # Read-only: archived daily for the Drawing Database fs storage driver only.
       - drawings-files:/drawings-files:ro
     networks: [private]
-    depends_on: { mysql: { condition: service_healthy } }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  restore:
+    image: *postgres-image
+    profiles: [restore]
+    entrypoint: [bash, /scripts/backup.sh, restore]
+    command: []
+    environment:
+      <<: *archive-env
+      PGUSER: plant_migrate
+      PGPASSWORD: ${PLANT_POSTGRES_MIGRATION_PASSWORD}
+    volumes:
+      - ./infra/postgres/backup.sh:/scripts/backup.sh:ro
+      - ./backups:/backups:ro
+      - drawings-files:/drawings-files
+    networks: [private]
+    depends_on: { postgres: { condition: service_healthy } }
 networks:
   gateway: {}
   private:
     internal: true
 volumes:
-  mysql-data:
+  postgres-data:
   drawings-files:
   drawings-renderer-cache:

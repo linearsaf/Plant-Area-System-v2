@@ -1,5 +1,7 @@
 # Backup, offsite, restore
 
+Untuk rilis PostgreSQL, ikuti panduan paket backup, restore pada project privat, dan adaptasi timer offsite. Langkah MySQL di halaman ini berlaku pada checkout rilis MySQL. [Operasional PostgreSQL](../../../../docs/deployment/POSTGRESQL-OPERATIONS.md)
+
 Sumber: `docs/deployment/VPS-TQ-CMMS.md` §14, `docs/OPERATIONS.md` "Backup harian", "Restore", dan "Drawing Database: Backup/Restore". Target pilot: RPO harian, RTO 4 jam.
 
 ## Yang dibuat sidecar `backup`
@@ -44,7 +46,7 @@ Keputusan pemilik. Urutan (`OPERATIONS.md` "Restore" langkah 1–7):
 3. Restore ke MySQL kosong atau terpisah.
 4. Verifikasi jumlah dan rekonsiliasi.
 5. `DELETE FROM plant_auth.sessions` pada target.
-6. Provision user runtime (`drawings:provision` dan seterusnya).
+6. Role runtime PostgreSQL sudah dibuat `infra/postgres/init.sh` pada volume baru; tidak ada langkah provisioning.
 7. File drawing: driver `fs` → ekstrak `drawings-files-*.tar.gz` dengan `chown 1000:1000`; driver `s3` → bila bucket kehilangan objek, `rclone copy onedrive:backup-vps/drawings-files <remote token Read & Write sementara>:<bucket>/files --immutable --size-only`, cabut token itu, lalu `drawings:reconcile --hash` (`OPERATIONS.md` "Drawing Database: Restore").
 8. Migrasi bila image memerlukannya.
 9. Start Auth → aplikasi → gateway.

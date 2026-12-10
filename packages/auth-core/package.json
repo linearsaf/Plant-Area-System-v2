@@ -5,12 +5,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema.ts"
+    "./schema": "./src/postgres-schema.ts"
   },
   "dependencies": {
     "@plant/contracts": "workspace:*",
+    "@plant/server": "workspace:*",
     "better-auth": "1.7.12",
     "drizzle-orm": "0.45.4",
-    "mysql2": "3.24.6"
+    "pg": "8.23.1"
   }
 }
