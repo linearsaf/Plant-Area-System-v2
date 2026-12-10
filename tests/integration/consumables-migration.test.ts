@@ -10,6 +10,14 @@ import { migrate } from 'drizzle-orm/mysql2/migrator';
 import { preflightSingleRoom } from '../../scripts/consumables-room-migration';
 import { R22_ROOM_ID } from '../../packages/consumables-core/src/room';
 
+async function cleanupMigrationFixture(connection: mysql.Connection, database: string, folder: string) {
+  try {
+    await connection.query(`DROP DATABASE IF EXISTS \`${database}\``);
+  } finally {
+    await Promise.all([connection.end(), rm(folder, { recursive: true, force: true })]);
+  }
+}
+
 test('R22 additive upgrade preserves v1 ledger, idempotency, quantities and pack snapshots', async () => {
   const uri = process.env.MYSQL_LEGACY_TEST_URL;
   if (process.env.TEST_DATABASE !== '1' || !uri?.includes('127.0.0.1:13307/mysql'))
@@ -99,10 +107,7 @@ test('R22 additive upgrade preserves v1 ledger, idempotency, quantities and pack
       ),
     );
   } finally {
-    await c.query('USE plant_consumables');
-    await c.query(`DROP DATABASE IF EXISTS \`${name}\``);
-    await c.end();
-    await rm(folder, { recursive: true, force: true });
+    await cleanupMigrationFixture(c, name, folder);
   }
 });
 
@@ -150,10 +155,7 @@ test('R22 single-room migration supports empty install, master-only upgrade and 
       await c.query("UPDATE locations SET name='Wrong' WHERE id=?", [R22_ROOM_ID]);
       assert.equal((await preflightSingleRoom(c)).ready, false);
     } finally {
-      await c.query('USE plant_consumables');
-      await c.query(`DROP DATABASE IF EXISTS \`${name}\``);
-      await c.end();
-      await rm(folder, { recursive: true, force: true });
+      await cleanupMigrationFixture(c, name, folder);
     }
   }
 });
