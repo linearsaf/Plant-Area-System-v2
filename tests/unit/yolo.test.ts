@@ -1,4 +1,7 @@
 import { authWorkbenchTables } from '@plant/auth-core';
+import { postgresWorkbenchExecutor } from '@plant/server/postgres';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -12,10 +15,9 @@ import {
   listWorkbenchTables,
   parseYesNoFlag,
   optionalYoloFlag,
-  workbenchTransaction,
   parseYoloAdmins,
   requiresTypedYoloConfirmation,
-  translateWorkbenchMysqlError,
+  translateWorkbenchError,
   updateWorkbenchRow,
   type YoloSqlExecutor,
   type YoloTableSpec,
@@ -251,7 +253,7 @@ test('updateWorkbenchRow enforces allowlist, readOnly, masked, generated, and ty
   assert.equal(updated.updated, true);
   assert.equal(updated.row.secret_hash, '••••••••');
   assert.equal(execCalls.length, 1);
-  assert.ok(execCalls[0].sql.startsWith('UPDATE `users` SET'));
+  assert.ok(execCalls[0].sql.startsWith('UPDATE "users" SET'));
   assert.deepEqual(execCalls[0].params, [
     'new@example.test',
     0,
@@ -264,7 +266,7 @@ test('updateWorkbenchRow enforces allowlist, readOnly, masked, generated, and ty
   ]);
 });
 
-test('deleteWorkbenchRows supports composite keys and translateWorkbenchMysqlError maps MySQL codes', async () => {
+test('deleteWorkbenchRows supports composite keys and translateWorkbenchError maps PostgreSQL codes', async () => {
   const execCalls: Array<{ sql: string; params: unknown[] }> = [];
   const exec: YoloSqlExecutor = {
     async query<T>() {
@@ -294,20 +296,20 @@ test('deleteWorkbenchRows supports composite keys and translateWorkbenchMysqlErr
   assert.equal(res.deletedCount, 2);
   assert.equal(
     execCalls[0].sql,
-    'DELETE FROM `app_grants` WHERE (`user_id` = ? AND `app_id` = ?) OR (`user_id` = ? AND `app_id` = ?)',
+    'DELETE FROM "app_grants" WHERE ("user_id" = ? AND "app_id" = ?) OR ("user_id" = ? AND "app_id" = ?)',
   );
   assert.deepEqual(execCalls[0].params, ['u1', 'bag-filter', 'u2', 'consumables']);
 
   assert.throws(
-    () => translateWorkbenchMysqlError({ code: 'ER_DUP_ENTRY' }),
+    () => translateWorkbenchError({ code: '23505' }),
     (e: unknown) => e instanceof AppError && e.status === 409,
   );
   assert.throws(
-    () => translateWorkbenchMysqlError({ cause: { code: 'ER_ROW_IS_REFERENCED_2' } }),
+    () => translateWorkbenchError({ cause: { code: '23503' } }, 'delete'),
     (e: unknown) => e instanceof AppError && e.status === 409,
   );
   assert.throws(
-    () => translateWorkbenchMysqlError({ code: 'ER_CHECK_CONSTRAINT_VIOLATED' }),
+    () => translateWorkbenchError({ code: '23514' }),
     (e: unknown) => e instanceof AppError && e.status === 400,
   );
 });
@@ -346,46 +348,6 @@ test('the generic user editor cannot change session-sensitive fields or disable 
   }
 });
 
-test('workbench uses one connection and rolls back the change when its audit fails', async () => {
-  const events: string[] = [];
-  const connection = {
-    async beginTransaction() {
-      events.push('begin');
-    },
-    async commit() {
-      events.push('commit');
-    },
-    async rollback() {
-      events.push('rollback');
-    },
-    release() {
-      events.push('release');
-    },
-    async query(statement: string): Promise<[unknown, unknown]> {
-      events.push(statement);
-      return [{ affectedRows: 1 }, []];
-    },
-  };
-  const pool = {
-    async getConnection() {
-      return connection;
-    },
-  };
-  for (const fail of [true, false]) {
-    events.length = 0;
-    const run = workbenchTransaction(pool, async (exec, conn) => {
-      assert.equal(conn, connection);
-      await exec.execute('update');
-      await conn.query('audit');
-      if (fail) throw Error('audit failed');
-      return 1;
-    });
-    if (fail) await assert.rejects(run, /audit failed/);
-    else assert.equal(await run, 1);
-    assert.deepEqual(events, ['begin', 'update', 'audit', fail ? 'rollback' : 'commit', 'release']);
-  }
-});
-
 test('writing an unchanged value still returns the masked row and missing rows return 404', async () => {
   for (const found of [true, false]) {
     let reads = 0;
@@ -403,4 +365,20 @@ test('writing an unchanged value still returns the masked row and missing rows r
     else await assert.rejects(run, (e) => e instanceof AppError && e.status === 404);
     assert.equal(reads, 1);
   }
+});
+
+test('the PostgreSQL executor binds every ? as a numbered parameter', async () => {
+  const seen: { sql: string; params: unknown[] }[] = [];
+  const exec = postgresWorkbenchExecutor({
+    async execute(query: SQL) {
+      seen.push(new PgDialect().sqlToQuery(query));
+      return { rows: [], fields: [], rowCount: 2 };
+    },
+  } as never);
+  assert.deepEqual(await exec.execute('DELETE FROM "t" WHERE "a" = ? AND "b" = ?', ['x', 1]), {
+    affectedRows: 2,
+  });
+  assert.equal(seen[0].sql, 'DELETE FROM "t" WHERE "a" = $1 AND "b" = $2');
+  assert.deepEqual(seen[0].params, ['x', 1]);
+  await assert.rejects(exec.query('SELECT ?', []), /Jumlah parameter/);
 });

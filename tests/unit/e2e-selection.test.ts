@@ -40,7 +40,7 @@ test('shared packages, auth, portal, infra and config run the full suite', () =>
     'pnpm-lock.yaml',
     'playwright.config.ts',
     '.github/workflows/ci.yml',
-    'scripts/migrate.ts',
+    'scripts/postgres-baseline.ts',
   ]) {
     const s = selectE2e([path], specs);
     assert.equal(s.mode, 'full', path);

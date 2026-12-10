@@ -386,7 +386,6 @@ export function databaseErrorCode(e: unknown): string | undefined {
   if (!e || typeof e !== 'object') return undefined;
   return (e as { code?: string }).code ?? databaseErrorCode((e as { cause?: unknown }).cause);
 }
-export const mysqlCode = databaseErrorCode;
 export const appCatalog = [
   {
     id: 'bag-filter',

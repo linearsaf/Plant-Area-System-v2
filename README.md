@@ -298,7 +298,6 @@ Satu stok R22 pada `/consumables`, tanpa pengelolaan lokasi. Rak tetap opsional.
 Mulai dari [PRD R22](docs/CONSUMABLE-ROOM-PRD.md), [kontrak API](docs/API.md), serta [upgrade R22 dan handover OpenClaw](docs/deployment/R22-UPGRADE.md). Migrasi aditif `0002`/`0003` mempertahankan master dan history. Preflight menolak data yang perlu digabungkan dan tidak mereset database. Produksi harus diperbarui melalui SHA teruji dan checkpoint backup/maintenance.
 
 ```sh
-pnpm consumables:preflight
 pnpm consumables:import-naming /private/naming.csv --dry-run
 pnpm consumables:import-naming /private/naming.csv --apply
 pnpm consumables:reconcile
@@ -323,7 +322,6 @@ Persyaratan ada di [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md), kontrak 
 Perintah operator:
 
 ```sh
-pnpm drawings:provision            # database/user plant_drawings pada volume MySQL lama
 pnpm drawings:reconcile --hash     # tabel file vs storage, read-only
 pnpm drawings:storage-copy --dry-run
 pnpm drawings:import-legacy --dir <folder> --dry-run --offline   # impor arsip Legacy Ready

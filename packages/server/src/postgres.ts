@@ -1,6 +1,6 @@
 import { databaseErrorCode, type YoloSqlExecutor } from '@plant/contracts';
 import { sql } from 'drizzle-orm';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg, { type QueryResult } from 'pg';
 
 export function createPostgresPool(variable: string, errorEvent: string) {
@@ -19,6 +19,42 @@ export function createPostgresPool(variable: string, errorEvent: string) {
     console.error(JSON.stringify({ event: errorEvent, code: databaseErrorCode(error) }));
   });
   return pool;
+}
+
+/** One lazily opened pool per app database, closed by `close`. */
+export function postgresDatabase<S extends Record<string, unknown>>(
+  variable: string,
+  errorEvent: string,
+  cacheKey: string,
+  schema: S,
+) {
+  // Next development recompiles modules; sockets must survive those module instances.
+  const development = process.env.NODE_ENV === 'development';
+  const cache = globalThis as Record<string, unknown>;
+  const create = (client: pg.Pool) => drizzle({ client, schema });
+  let pool = development ? (cache[cacheKey] as pg.Pool | undefined) : undefined;
+  let db: ReturnType<typeof create> | undefined;
+  function getDb() {
+    if (!db) {
+      pool ??= createPostgresPool(variable, errorEvent);
+      if (development) cache[cacheKey] = pool;
+      db = create(pool);
+    }
+    return db;
+  }
+  return {
+    getDb,
+    getPool() {
+      getDb();
+      return pool!;
+    },
+    async close() {
+      await pool?.end();
+      if (cache[cacheKey] === pool) delete cache[cacheKey];
+      pool = undefined;
+      db = undefined;
+    },
+  };
 }
 
 export function postgresResultRows({ rows, fields }: QueryResult) {
@@ -43,7 +79,6 @@ export function postgresWorkbenchExecutor(db: Pick<NodePgDatabase, 'execute'>): 
     return db.execute(query);
   }
   return {
-    dialect: 'postgres',
     async query<T>(statement: string, params: unknown[] = []) {
       return postgresResultRows(await run(statement, params)) as T[];
     },

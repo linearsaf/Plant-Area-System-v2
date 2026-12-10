@@ -1,3 +1,4 @@
+// MySQL source schema. Only the MySQL-to-PostgreSQL transfer test reads it.
 import {
   mysqlTable,
   varchar,

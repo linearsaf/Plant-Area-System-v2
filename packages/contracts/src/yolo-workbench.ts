@@ -13,52 +13,8 @@ export type YoloTableSpec = {
 };
 
 export interface YoloSqlExecutor {
-  dialect?: 'postgres';
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
   execute(sql: string, params?: unknown[]): Promise<{ affectedRows: number }>;
-}
-
-// The raw workbench statements and domain audit must share the same MySQL connection.
-interface QueryClient {
-  query(statement: string, params: unknown[]): Promise<[unknown, unknown]>;
-}
-interface WorkbenchConnection extends QueryClient {
-  beginTransaction(): Promise<void>;
-  commit(): Promise<void>;
-  rollback(): Promise<void>;
-  release(): void;
-}
-export function workbenchExecutor(client: QueryClient): YoloSqlExecutor {
-  return {
-    async query<T>(statement: string, params: unknown[] = []) {
-      const [rows] = await client.query(statement, params);
-      return rows as T[];
-    },
-    async execute(statement: string, params: unknown[] = []) {
-      const [res] = await client.query(statement, params);
-      return { affectedRows: (res as { affectedRows: number }).affectedRows };
-    },
-  };
-}
-
-export async function workbenchTransaction<C extends WorkbenchConnection, T>(
-  pool: { getConnection(): Promise<C> },
-  run: (exec: YoloSqlExecutor, connection: C) => Promise<T>,
-): Promise<T> {
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    try {
-      const result = await run(workbenchExecutor(connection), connection);
-      await connection.commit();
-      return result;
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    }
-  } finally {
-    connection.release();
-  }
 }
 
 export function optionalYoloFlag(value: unknown): boolean {
@@ -69,12 +25,11 @@ export function optionalYoloFlag(value: unknown): boolean {
 
 const IDENTIFIER_RE = /^[a-z_][a-z0-9_]*$/;
 
-function quoteId(identifier: string, exec: YoloSqlExecutor): string {
+function quoteId(identifier: string): string {
   if (!IDENTIFIER_RE.test(identifier)) {
     throw new AppError(400, `Nama kolom atau tabel tidak valid: ${identifier}`);
   }
-  const quote = exec.dialect === 'postgres' ? '"' : '`';
-  return quote + identifier + quote;
+  return '"' + identifier + '"';
 }
 
 export function findTableSpec(specs: readonly YoloTableSpec[], name: string): YoloTableSpec {
@@ -126,7 +81,7 @@ export async function listWorkbenchTables(
   const results: YoloTableMeta[] = [];
   for (const spec of specs) {
     const rows = await exec.query<{ cnt: number | string }>(
-      `SELECT COUNT(*) AS cnt FROM ${quoteId(spec.name, exec)}`,
+      `SELECT COUNT(*) AS cnt FROM ${quoteId(spec.name)}`,
     );
     results.push(toMeta(spec, Number(rows[0]?.cnt ?? 0)));
   }
@@ -156,31 +111,30 @@ export async function browseWorkbenchTable(
       const meta = spec.columns.find((c) => c.name === col);
       if (!meta) throw new AppError(500, `Kolom pencarian tidak terdaftar: ${col}`);
       params.push(like);
-      const castType = exec.dialect === 'postgres' ? 'TEXT' : 'CHAR';
-      return `CAST(${quoteId(col, exec)} AS ${castType}) LIKE ?`;
+      return `CAST(${quoteId(col)} AS TEXT) LIKE ?`;
     });
     whereParts.push(`(${orParts.join(' OR ')})`);
   }
   const whereSql = whereParts.length ? `WHERE ${whereParts.join(' AND ')}` : '';
 
   const countRows = await exec.query<{ cnt: number | string }>(
-    `SELECT COUNT(*) AS cnt FROM ${quoteId(spec.name, exec)} ${whereSql}`,
+    `SELECT COUNT(*) AS cnt FROM ${quoteId(spec.name)} ${whereSql}`,
     params,
   );
   const total = Number(countRows[0]?.cnt ?? 0);
 
-  const selectCols = spec.columns.map((c) => quoteId(c.name, exec)).join(', ');
-  const sortCol = quoteId(spec.defaultSort.column, exec);
+  const selectCols = spec.columns.map((c) => quoteId(c.name)).join(', ');
+  const sortCol = quoteId(spec.defaultSort.column);
   const sortDir = spec.defaultSort.dir === 'ASC' ? 'ASC' : 'DESC';
   const pkTie = spec.primaryKey
     .filter((pk) => pk !== spec.defaultSort.column)
-    .map((pk) => `${quoteId(pk, exec)} ${sortDir}`)
+    .map((pk) => `${quoteId(pk)} ${sortDir}`)
     .join(', ');
   const orderSql = pkTie ? `${sortCol} ${sortDir}, ${pkTie}` : `${sortCol} ${sortDir}`;
   const offset = (page - 1) * pageSize;
 
   const rawRows = await exec.query<Record<string, unknown>>(
-    `SELECT ${selectCols} FROM ${quoteId(spec.name, exec)} ${whereSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`,
+    `SELECT ${selectCols} FROM ${quoteId(spec.name)} ${whereSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`,
     [...params, pageSize, offset],
   );
 
@@ -221,7 +175,7 @@ function validateAndCoerceKey(spec: YoloTableSpec, key: unknown): YoloRowKey {
   return coerced;
 }
 
-function formatUtcMysqlDatetime(date: Date): string {
+function formatUtcDatetime(date: Date): string {
   return date.toISOString().replace('T', ' ').slice(0, 23);
 }
 
@@ -264,7 +218,7 @@ function coerceColumnValue(col: YoloColumnMeta, value: unknown): unknown {
         : value.trim();
       const ms = Date.parse(normalized);
       if (!Number.isFinite(ms)) throw new AppError(400, `Format tanggal/waktu ${col.name} tidak valid.`);
-      return formatUtcMysqlDatetime(new Date(ms));
+      return formatUtcDatetime(new Date(ms));
     }
     case 'date': {
       if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
@@ -292,42 +246,29 @@ function coerceColumnValue(col: YoloColumnMeta, value: unknown): unknown {
   }
 }
 
-function translateWorkbenchError(err: unknown, operation: 'update' | 'delete' = 'update'): never {
+export function translateWorkbenchError(err: unknown, operation: 'update' | 'delete' = 'update'): never {
   if (err instanceof AppError) throw err;
   const code = databaseErrorCode(err);
-  if (code === 'ER_DUP_ENTRY' || code === '23505') {
+  if (code === '23505') {
     throw new AppError(409, 'Nilai unik sudah digunakan oleh baris lain.');
   }
-  if (
-    code === 'ER_ROW_IS_REFERENCED_2' ||
-    code === 'ER_ROW_IS_REFERENCED' ||
-    (code === '23503' && operation === 'delete')
-  ) {
+  if (code === '23503' && operation === 'delete') {
     throw new AppError(
       409,
       'Baris masih dirujuk oleh tabel lain (foreign key). Gunakan hapus domain Smart Cascade atau hapus baris anak lebih dulu.',
     );
   }
-  if (code === 'ER_NO_REFERENCED_ROW_2' || code === 'ER_NO_REFERENCED_ROW' || code === '23503') {
+  if (code === '23503') {
     throw new AppError(400, 'Nilai referensi foreign key tidak ditemukan.');
   }
-  if (code === 'ER_CHECK_CONSTRAINT_VIOLATED' || code === '23514') {
+  if (code === '23514') {
     throw new AppError(400, 'Nilai melanggar batasan tabel (mis. quantity harus >= 0).');
   }
-  if (
-    code === 'ER_DATA_TOO_LONG' ||
-    code === 'ER_TRUNCATED_WRONG_VALUE' ||
-    code === 'ER_TRUNCATED_WRONG_VALUE_FOR_FIELD' ||
-    code === '22001' ||
-    code === '22003' ||
-    code === '22P02'
-  ) {
+  if (code === '22001' || code === '22003' || code === '22P02') {
     throw new AppError(400, 'Format atau panjang nilai tidak valid untuk kolom target.');
   }
   throw err;
 }
-
-export const translateWorkbenchMysqlError = translateWorkbenchError;
 
 export async function updateWorkbenchRow(
   specs: readonly YoloTableSpec[],
@@ -356,20 +297,20 @@ export async function updateWorkbenchRow(
     if (col.primaryKey || col.readOnly || col.masked || col.generated) {
       throw new AppError(400, `Kolom ${colName} tidak dapat diedit.`);
     }
-    setClauses.push(`${quoteId(col.name, exec)} = ?`);
+    setClauses.push(`${quoteId(col.name)} = ?`);
     setParams.push(coerceColumnValue(col, rawVal));
   }
 
-  const whereClauses = spec.primaryKey.map((pk) => `${quoteId(pk, exec)} = ?`);
+  const whereClauses = spec.primaryKey.map((pk) => `${quoteId(pk)} = ?`);
   const whereParams = spec.primaryKey.map((pk) => key[pk]);
 
   try {
     await exec.execute(
-      `UPDATE ${quoteId(spec.name, exec)} SET ${setClauses.join(', ')} WHERE ${whereClauses.join(' AND ')}`,
+      `UPDATE ${quoteId(spec.name)} SET ${setClauses.join(', ')} WHERE ${whereClauses.join(' AND ')}`,
       [...setParams, ...whereParams],
     );
     const updatedRows = await exec.query<Record<string, unknown>>(
-      `SELECT ${spec.columns.map((c) => quoteId(c.name, exec)).join(', ')} FROM ${quoteId(spec.name, exec)} WHERE ${whereClauses.join(' AND ')}`,
+      `SELECT ${spec.columns.map((c) => quoteId(c.name)).join(', ')} FROM ${quoteId(spec.name)} WHERE ${whereClauses.join(' AND ')}`,
       whereParams,
     );
     if (!updatedRows.length) throw new AppError(404, 'Baris tidak ditemukan.');
@@ -392,12 +333,12 @@ export async function deleteWorkbenchRows(
   }
   const coercedKeys = input.keys.map((k) => validateAndCoerceKey(spec, k));
 
-  const singleClause = `(${spec.primaryKey.map((pk) => `${quoteId(pk, exec)} = ?`).join(' AND ')})`;
+  const singleClause = `(${spec.primaryKey.map((pk) => `${quoteId(pk)} = ?`).join(' AND ')})`;
   const whereSql = coercedKeys.map(() => singleClause).join(' OR ');
   const params = coercedKeys.flatMap((k) => spec.primaryKey.map((pk) => k[pk]));
 
   try {
-    const res = await exec.execute(`DELETE FROM ${quoteId(spec.name, exec)} WHERE ${whereSql}`, params);
+    const res = await exec.execute(`DELETE FROM ${quoteId(spec.name)} WHERE ${whereSql}`, params);
     return { deletedCount: res.affectedRows, keys: coercedKeys };
   } catch (err) {
     translateWorkbenchError(err, 'delete');

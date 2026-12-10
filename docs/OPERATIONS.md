@@ -161,7 +161,6 @@ Untuk rilis R22 pada produksi existing, ikuti [checkpoint upgrade R22](deploymen
 ```sh
 docker compose build auth portal bag-filter consumables migrate
 docker compose stop nginx portal bag-filter consumables auth
-docker compose run --rm migrate exec tsx scripts/provision-consumables.ts
 docker compose run --rm -e RUN_ONCE=true backup
 docker compose up --no-deps --force-recreate --exit-code-from migrate migrate
 docker compose up -d --wait auth portal bag-filter consumables nginx backup
@@ -216,11 +215,9 @@ Rilis ini menambah container `drawings` (port internal 3000, dev 3004), database
 
 **Backup.** Layanan `backup` menyertakan `plant_drawings` bila database tersebut ada, dan pada driver `fs` mengarsipkan volume `drawings-files` setiap hari ke `backups/drawings-files-<stamp>.tar.gz` (retensi 14 hari, read-only mount). File bersifat append-only, sehingga restore database ke waktu T tetap konsisten dengan arsip file yang lebih baru. Pada driver `s3` sidecar tidak membuat arsip file. R2 tidak punya versioning, jadi di VPS produksi job host `tq-cmms-drawings-offsite` (02:00 WIB) menyalin `r2:<bucket>/files` ke `onedrive:backup-vps/drawings-files` dengan `rclone copy --immutable` memakai token R2 read-only: tidak pernah menghapus di tujuan dan disimpan selamanya. Arsip file `fs` bisa besar; simpan salinan di luar host bersama dump. `scripts/database-backup.mjs` dan `scripts/database-snapshot.ts` juga mencakup `plant_drawings`.
 
-**Restore.** Pulihkan dump seperti biasa (database ikut dibuat), provision user runtime `plant_drawings` di server tujuan (`pnpm drawings:provision` atau job `migrate`), lalu ekstrak arsip file ke volume `drawings-files` dengan pemilik `node` (UID 1000):
+**Restore.** Paket PostgreSQL memuat dump dan, pada driver `fs`, file Drawing. Ikuti [restore PostgreSQL](deployment/POSTGRESQL-OPERATIONS.md#restore-drill-pada-project-terpisah). Role runtime dibuat init Compose, jadi tidak ada langkah provisioning. Setelah restore, jalankan:
 
 ```sh
-docker run --rm -v plant-area-v2_drawings-files:/data/drawings -v "$PWD/backups:/backups:ro" alpine \
-  sh -c 'tar -C /data/drawings -xzf /backups/drawings-files-<stamp>.tar.gz && chown -R 1000:1000 /data/drawings'
 docker compose --profile ops run --rm drawings-ops drawings:reconcile --hash
 ```
 
