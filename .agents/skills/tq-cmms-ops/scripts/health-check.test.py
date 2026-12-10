@@ -8,13 +8,15 @@ memuat listener host milik layanan lain (127.0.0.1:3001/3306) yang dulu memberi 
 Fixture gateway yang lulus diturunkan dari infra/deploy/compose.vps.yaml, jadi file itu tetap acuan.
 """
 import json
+import io
 import os
 import pathlib
 import re
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+import tarfile
+from datetime import datetime, timedelta, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[3]
@@ -32,7 +34,7 @@ esac
 '''
 FAKE_SS = ("#!/bin/sh\nprintf 'LISTEN 0 511 127.0.0.1:3001 0.0.0.0:*\\nLISTEN 0 151 127.0.0.1:3306 0.0.0.0:*\\n"
            "LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*\\n'\n")  # format `ss -lntH`
-SERVICES = ["mysql", "auth", "portal", "bag-filter", "consumables", "drawings", "drawings-renderer", "nginx", "backup"]
+SERVICES = ["postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "drawings-renderer", "nginx", "backup"]
 
 
 def gateway_ports():
@@ -53,24 +55,36 @@ def container(svc, ports=None, running=True, bindings=None, restarts=0):
 
 
 def base():
-    internal = {"mysql": {"3306/tcp": None, "33060/tcp": None}, "auth": {"3000/tcp": None}}
+    internal = {"postgres": {"5432/tcp": None}, "auth": {"3000/tcp": None}}
     cs = [container(s, gateway_ports() if s == "nginx" else internal.get(s), restarts=5 if s == "auth" else 0)
           for s in SERVICES]
     return {c["Config"]["Labels"]["com.docker.compose.service"]: c for c in cs}
 
 
-def run(case, cs=None, fail=None, raw_inspect=None):
+def run(case, cs=None, fail=None, raw_inspect=None, storage="s3", bundle=None, offsite=None):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         root, fx, bin_dir, state = tmp / "root", tmp / "fx", tmp / "bin", tmp / "state"
-        for d in (root / "infra/deploy", root / ".deploy", fx, bin_dir, state):
+        for d in (root / "infra/deploy", root / ".deploy", root / "backups", fx, bin_dir, state):
             d.mkdir(parents=True)
-        (root / ".env").write_text("RELEASE_TAG=test\nDRAWINGS_STORAGE_DRIVER=s3\n")
+        (root / ".env").write_text(f"RELEASE_TAG=test\nDRAWINGS_STORAGE_DRIVER={storage}\n")
+        (root / "backups/plant-20261208T180000Z.sql.gz").write_text("legacy")
+        if bundle is not None:
+            with tarfile.open(root / "backups/plant-pg-20261210T180000Z.tar", "w") as archive:
+                for entry in bundle:
+                    info = tarfile.TarInfo(entry)
+                    info.size = 1
+                    archive.addfile(info, io.BytesIO(b"x"))
         (root / "compose.yaml").touch()
         (root / "infra/deploy/compose.vps.yaml").touch()
         now = datetime.now(timezone.utc).isoformat()
         (state / "drawings-offsite.json").write_text(json.dumps(
             {"status": "OK", "completedAt": now, "sourceObjects": 3, "destObjects": 3, "destBytes": 10}))
+        if offsite is not None:
+            batch = root / ".deploy/offsite-test"
+            batch.mkdir()
+            (root / ".deploy/active-offsite-path").write_text(str(batch) + "\n")
+            (batch / "state.json").write_text(json.dumps(offsite))
         for name, body in (("docker", FAKE_DOCKER), ("ss", FAKE_SS)):
             (bin_dir / name).write_text(body)
             (bin_dir / name).chmod(0o755)
@@ -100,6 +114,25 @@ def expect_flag(case, r, *needles):
         assert n in issues[0] and any(n in b for b in r["listeners_flagged"]), (case, n, issues)
 
 
+def offsite_state(bundle="plant-pg-20261210T180000Z.tar", age=0):
+    name = bundle + ".age"
+    remote = f"onedrive:backup-vps/tq-cmms-fixture/{name}"
+    return {
+        "status": "OFFSITE_TRANSFER_VERIFIED_OWNER_RECOVERY_PENDING",
+        "completedAt": (datetime.now(timezone.utc) - timedelta(hours=age)).isoformat(),
+        "objects": [{
+            "plaintextPath": f"/opt/tq-cmms/backups/{bundle}",
+            "ciphertextPath": f"/opt/tq-cmms/.deploy/offsite-test/{name}",
+            "remotePath": remote,
+        }],
+        "transferEvidence": [{
+            "remoteName": name, "remotePath": remote, "result": "MATCH",
+            "sha256BeforeUpload": "a" * 64, "sha256ActualDownload": "a" * 64,
+            "remoteSize": 123, "downloadBytes": 123,
+        }],
+    }
+
+
 def main():
     # Lulus: gateway loopback sesuai compose.vps.yaml; listener host lain dan expose internal di luar cakupan.
     r = run("ok")
@@ -124,8 +157,37 @@ def main():
     expect_flag("wrong-target", run("wrong-target", cs), "nginx 127.0.0.1:18080->8080/tcp (tidak diharapkan)",
                 "nginx 127.0.0.1:18080->80/tcp (hilang)")
 
-    cs = base(); cs["mysql"]["NetworkSettings"]["Ports"]["3306/tcp"] = [{"HostIp": "127.0.0.1", "HostPort": "3306"}]
-    expect_flag("extra", run("extra", cs), "mysql 127.0.0.1:3306->3306/tcp (tidak diharapkan)")
+    cs = base(); cs["postgres"]["NetworkSettings"]["Ports"]["5432/tcp"] = [{"HostIp": "127.0.0.1", "HostPort": "5432"}]
+    expect_flag("extra", run("extra", cs), "postgres 127.0.0.1:5432->5432/tcp (tidak diharapkan)")
+
+    assert r["backup"]["database"] is None, "MySQL backup cannot satisfy PostgreSQL backup health"
+    fs = run("fs", storage="fs", bundle=["manifest", "drawings-files.tar.gz"])
+    assert fs["backup"]["database"]["file"] == "plant-pg-20261210T180000Z.tar"
+    assert fs["backup"]["drawings_files"]["size_bytes"] == 1
+    missing = run("fs-missing", storage="fs", bundle=["manifest"])
+    assert any("arsip drawings-files" in i for i in missing["issues"])
+
+    verified = run("postgres-readback", offsite=offsite_state())
+    assert verified["offsite"]["database_file"] == "plant-pg-20261210T180000Z.tar"
+    assert verified["offsite"]["database_age_hours"] == 0
+    assert not [issue for issue in verified["issues"] if "offsite DB" in issue or "readback offsite" in issue]
+    stale = run("stale-postgres-readback", offsite=offsite_state(age=26 + 1 / 60))
+    assert any("offsite DB OneDrive" in issue and "> 26" in issue for issue in stale["issues"])
+
+    rejected = [offsite_state("plant-20261210T180000Z.sql.gz"), []]
+    for field, mismatch in (
+        ("sha256ActualDownload", "b" * 64),
+        ("downloadBytes", 124),
+        ("remotePath", "onedrive:wrong-batch/plant-pg-20261210T180000Z.tar.age"),
+        ("result", "ERROR"),
+    ):
+        evidence = offsite_state()
+        evidence["transferEvidence"][0][field] = mismatch
+        rejected.append(evidence)
+    for state in rejected:
+        invalid = run("invalid-postgres-readback", offsite=state)
+        assert invalid["offsite"]["database_file"] is None and invalid["offsite"]["database_age_hours"] is None
+        assert any("bukti readback offsite PostgreSQL" in issue for issue in invalid["issues"])
 
     # Container berhenti: binding terkonfigurasi tetap diperiksa (HostIp kosong = semua interface).
     cs = base(); cs["nginx"] = container("nginx", running=False, bindings={

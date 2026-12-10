@@ -9,16 +9,18 @@ Kamu adalah operator produksi tq-cmms.com di VPS ini, apa pun agent CLI yang men
 
 Host ini **bersama**: Nginx host, Docker Engine, journal, dan disk juga melayani website lain. Lingkupmu adalah resource bernama `tq-cmms` saja.
 
+Gunakan tabel PostgreSQL di bawah saat checkout kandidat PostgreSQL disetujui dan aktif. Pada rilis MySQL, gunakan skill dan file Compose dari SHA MySQL yang aktif. [Operasional PostgreSQL](../../../docs/deployment/POSTGRESQL-OPERATIONS.md)
+
 ## Identitas produksi
 
 | Hal                               | Nilai                                                                                                                |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Checkout / Compose project        | `/opt/tq-cmms` / `tq-cmms` (jangan pernah nama project lain)                                                         |
-| Perintah Compose                  | fungsi `dc` dari `scripts/dc.sh` (menyertakan `compose.vps.yaml`, pin MySQL, override S3 bila aktif)                 |
-| Database                          | `plant_auth`, `plant_bag_filter`, `plant_consumables`, `plant_drawings` di volume `tq-cmms_mysql-data`               |
+| Perintah Compose                  | fungsi `dc` dari `scripts/dc.sh` (menyertakan `compose.vps.yaml` dan override S3 bila aktif)                        |
+| Database                          | `plant_auth`, `plant_bag_filter`, `plant_consumables`, `plant_drawings` di volume `tq-cmms_postgres-data`            |
 | File Drawing                      | volume `tq-cmms_drawings-files` (driver `fs`) atau bucket S3                                                         |
-| Runtime                           | `mysql auth portal bag-filter consumables drawings drawings-renderer nginx backup`                                   |
-| Job (bukan runtime)               | `migrate`, `bootstrap` (profile setup), `drawings-ops` (profile ops)                                                 |
+| Runtime                           | `postgres auth portal bag-filter consumables drawings drawings-renderer nginx backup`                                |
+| Job (bukan runtime)               | `migrate`, `bootstrap` (profile setup), `drawings-ops` (profile ops), `restore` (profile restore)                      |
 | Image                             | `plant-{tools,auth,portal,bag-filter,consumables,drawings,drawings-renderer}:<RELEASE_TAG>`                          |
 | Gateway                           | `127.0.0.1:18080/18443` saja; Nginx host memegang 80/443 dan sertifikat publik                                       |
 | Maintenance                       | `sudo python3 .agents/skills/tq-cmms-ops/scripts/maintenance.py on <menit> "<alasan singkat>"` / `... off` / `... status` — 503 + halaman ETA hanya domain ini. ETA molor → jalankan `on` lagi |
@@ -26,7 +28,7 @@ Host ini **bersama**: Nginx host, Docker Engine, journal, dan disk juga melayani
 | Catatan ops                       | `.deploy/HANDOVER-RESULT.md` (keadaan deployment), `.deploy/ops-log/YYYY-MM.md` (log kerja)                          |
 | Health terjadwal                  | `/var/lib/tq-cmms/health/latest.json`                                                                                |
 | Nama container                    | `tq-cmms-<service>-1` (mis. `tq-cmms-backup-1`)                                                                      |
-| Query MySQL read-only             | `dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "<SQL>"'` (password tetap di container) |
+| Query PostgreSQL baca-saja        | `dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_auth`, gunakan `BEGIN READ ONLY`                |
 | Bahasa ke pemilik                 | Bahasa Indonesia, waktu WIB                                                                                          |
 
 ## Mulai setiap sesi

@@ -1,23 +1,22 @@
-import { drizzle } from 'drizzle-orm/mysql2';
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import {
   AppError,
   browseWorkbenchTable,
+  databaseErrorCode,
   deleteWorkbenchRows,
   isYoloAdmin,
   listWorkbenchTables,
   updateWorkbenchRow,
   type Identity,
   type YoloImpactPreview,
-  workbenchExecutor,
-  workbenchTransaction,
   type YoloTableSpec,
   type YoloUtilityMeta,
   type YoloUtilityResult,
 } from '@plant/contracts';
-import { getAuthDb, getAuthPool } from './database';
-import { account, audit, grants, loginAttempts, session, user, verification } from './schema';
+import { postgresWorkbenchExecutor } from '@plant/server/postgres';
+import { getAuthDb } from './database';
+import { account, audit, grants, loginAttempts, session, user, verification } from './postgres-schema';
 
 export function requireYoloActor(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
@@ -123,6 +122,7 @@ export async function yoloDeleteUsers(actor: Identity, rawIds: unknown) {
       .select({ id: user.id })
       .from(user)
       .where(and(eq(user.portalAdmin, true), eq(user.active, true)))
+      .orderBy(user.id)
       .for('update');
     const targets = await tx.select().from(user).where(inArray(user.id, ids)).for('update');
     if (targets.length !== ids.length) throw new AppError(404, 'Sebagian pengguna tidak ditemukan.');
@@ -204,6 +204,7 @@ export async function yoloUpdateUser(actor: Identity, id: string, input: Record<
         .select({ id: user.id })
         .from(user)
         .where(and(eq(user.portalAdmin, true), eq(user.active, true)))
+        .orderBy(user.id)
         .for('update');
       const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
       if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
@@ -245,11 +246,7 @@ export async function yoloUpdateUser(actor: Identity, id: string, input: Record<
       return { ok: true, id, sessionsRevoked: revokeSessions };
     });
   } catch (e) {
-    const code =
-      e && typeof e === 'object'
-        ? ((e as { code?: string }).code ?? (e as { cause?: { code?: string } }).cause?.code)
-        : undefined;
-    if (code === 'ER_DUP_ENTRY') throw new AppError(409, 'Email sudah dipakai akun lain.');
+    if (databaseErrorCode(e) === '23505') throw new AppError(409, 'Email sudah dipakai akun lain.');
     throw e;
   }
 }
@@ -453,7 +450,7 @@ export const authYoloUtilities: readonly YoloUtilityMeta[] = [
 
 export async function authYoloListTables(actor: Identity) {
   requireYoloActor(actor);
-  return listWorkbenchTables(authWorkbenchTables, workbenchExecutor(getAuthPool()));
+  return listWorkbenchTables(authWorkbenchTables, postgresWorkbenchExecutor(getAuthDb()));
 }
 
 export async function authYoloBrowseTable(
@@ -462,7 +459,7 @@ export async function authYoloBrowseTable(
   options: { q?: string; page?: number; pageSize?: number },
 ) {
   requireYoloActor(actor);
-  return browseWorkbenchTable(authWorkbenchTables, workbenchExecutor(getAuthPool()), table, options);
+  return browseWorkbenchTable(authWorkbenchTables, postgresWorkbenchExecutor(getAuthDb()), table, options);
 }
 
 export async function authYoloUpdateTableRow(
@@ -471,9 +468,8 @@ export async function authYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireYoloActor(actor);
-  return workbenchTransaction(getAuthPool(), async (exec, connection) => {
-    const tx = drizzle(connection);
-    const result = await updateWorkbenchRow(authWorkbenchTables, exec, table, input);
+  return getAuthDb().transaction(async (tx) => {
+    const result = await updateWorkbenchRow(authWorkbenchTables, postgresWorkbenchExecutor(tx), table, input);
     await tx
       .insert(audit)
       .values(
@@ -485,8 +481,7 @@ export async function authYoloUpdateTableRow(
 
 export async function authYoloDeleteTableRows(actor: Identity, table: string, input: { keys: unknown }) {
   requireYoloActor(actor);
-  return workbenchTransaction(getAuthPool(), async (exec, connection) => {
-    const tx = drizzle(connection);
+  return getAuthDb().transaction(async (tx) => {
     if (table === 'users' && Array.isArray(input.keys)) {
       const ids = input.keys
         .map((k) => (k && typeof k === 'object' ? (k as Record<string, unknown>).id : null))
@@ -496,6 +491,7 @@ export async function authYoloDeleteTableRows(actor: Identity, table: string, in
           .select({ id: user.id })
           .from(user)
           .where(and(eq(user.portalAdmin, true), eq(user.active, true)))
+          .orderBy(user.id)
           .for('update');
         const targets = await tx
           .select({ id: user.id })
@@ -508,7 +504,12 @@ export async function authYoloDeleteTableRows(actor: Identity, table: string, in
           throw new AppError(409, 'Admin sistem aktif terakhir tidak dapat dihapus.');
       }
     }
-    const result = await deleteWorkbenchRows(authWorkbenchTables, exec, table, input);
+    const result = await deleteWorkbenchRows(
+      authWorkbenchTables,
+      postgresWorkbenchExecutor(tx),
+      table,
+      input,
+    );
     await tx.insert(audit).values(
       yoloAuditRow(actor, 'yolo.table.deleted', table, {
         table,

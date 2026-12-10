@@ -374,11 +374,12 @@ export class AppError extends Error {
     return error;
   }
 }
-/** MySQL error code (e.g. `ER_DUP_ENTRY`), also when the driver error is wrapped in `cause`. */
-export function mysqlCode(e: unknown): string | undefined {
+/** Driver error code, including errors wrapped in `cause` by the ORM. */
+export function databaseErrorCode(e: unknown): string | undefined {
   if (!e || typeof e !== 'object') return undefined;
-  return (e as { code?: string }).code ?? mysqlCode((e as { cause?: unknown }).cause);
+  return (e as { code?: string }).code ?? databaseErrorCode((e as { cause?: unknown }).cause);
 }
+export const mysqlCode = databaseErrorCode;
 export const appCatalog = [
   {
     id: 'bag-filter',

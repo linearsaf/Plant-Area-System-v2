@@ -5,27 +5,19 @@ import { z } from 'zod';
 import {
   AppError,
   canConsume,
+  databaseErrorCode,
   decimalUnits,
   decimalString,
   type Identity,
   type StockAction,
 } from '@plant/contracts';
+import { postgresResultRows } from '@plant/server/postgres';
 import { getConsumablesDb } from './database';
 type Executor = Pick<ReturnType<typeof getConsumablesDb>, 'execute'>;
 export async function rows<T>(db: Executor, statement: SQL): Promise<T[]> {
-  const [result] = await db.execute(statement);
-  return JSON.parse(
-    JSON.stringify(result, (k, v) =>
-      (k === 'createdAt' || k === 'cursorSort') &&
-      typeof v === 'string' &&
-      /^\d{4}-\d{2}-\d{2} \d{2}:/.test(v)
-        ? v.replace(' ', 'T') + 'Z'
-        : v,
-    ),
-  ) as T[];
+  return postgresResultRows(await db.execute(statement)) as T[];
 }
 export const db = () => getConsumablesDb();
-export const utcSql = (date: Date) => date.toISOString().replace('T', ' ').slice(0, 23);
 export function requireStock(actor: Identity, action: StockAction) {
   if (!canConsume(actor, action)) throw new AppError(403, 'Akses Consumable Room belum diberikan.');
 }
@@ -73,7 +65,10 @@ export const recordId = z
   .string({ error: 'ID tidak valid.' })
   .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,35}$/, 'ID tidak valid.');
 
-export { mysqlCode as code } from '@plant/contracts';
+export { databaseErrorCode as code };
+
+export const retryableStockError = (error: unknown) =>
+  ['40001', '40P01', '55P03'].includes(databaseErrorCode(error) ?? '');
 
 export function search(value: string, columns: SQL[]) {
   if (value.length > 200) throw new AppError(400, 'Pencarian maksimal 200 karakter.');
@@ -110,7 +105,7 @@ export async function page<T extends { id: string }>(
   if (c) {
     if (dateSort && !Number.isFinite(Date.parse(c.sort)))
       throw AppError.technical(400, 'Cursor tidak valid.');
-    const s = dateSort ? utcSql(new Date(c.sort)) : c.sort;
+    const s = dateSort ? new Date(c.sort) : c.sort;
     conditions.push(
       dateSort
         ? sql`(${sort}<${s} OR (${sort}=${s} AND ${idColumn}<${c.id}))`
@@ -131,10 +126,28 @@ export async function page<T extends { id: string }>(
       : null;
   return { items: items.map(({ cursorSort, cursorId, ...item }) => item as unknown as T), nextCursor };
 }
-export const matCols = sql`m.id,m.mmid,m.description,m.common_name AS commonName,m.unit,m.sap_unit AS sapUnit,m.aliases,m.decimal_allowed AS decimalAllowed,m.conversion_reviewed AS conversionReviewed,EXISTS(SELECT 1 FROM stock_movements used WHERE used.material_id=m.id LIMIT 1) AS unitLocked,EXISTS(SELECT 1 FROM inventory inv WHERE inv.material_id=m.id AND inv.location_id=${R22_ROOM_ID} LIMIT 1) AS inStock,m.category,m.mrp_type AS mrpType,m.critical,m.pack_size AS packSize,m.active,m.version,m.source_batch AS sourceBatch,m.source_date AS sourceDate`;
-export const invCols = sql`${matCols},i.id AS inventoryId,i.rack,i.quantity,i.initialized,i.active AS inventoryActive,i.version AS inventoryVersion`;
+export const matCols = sql`m.id,m.mmid,m.description,m.common_name AS "commonName",m.unit,m.sap_unit AS "sapUnit",
+  m.aliases,m.decimal_allowed AS "decimalAllowed",m.conversion_reviewed AS "conversionReviewed",
+  EXISTS(SELECT 1 FROM stock_movements used WHERE used.material_id=m.id LIMIT 1) AS "unitLocked",
+  EXISTS(SELECT 1 FROM inventory inv WHERE inv.material_id=m.id AND inv.location_id=${R22_ROOM_ID} LIMIT 1) AS "inStock",
+  m.category,m.mrp_type AS "mrpType",m.critical,m.pack_size AS "packSize",
+  m.active,m.version,m.source_batch AS "sourceBatch",m.source_date AS "sourceDate"`;
+export const invCols = sql`${matCols},i.id AS "inventoryId",i.rack,i.quantity,i.initialized,
+  i.active AS "inventoryActive",i.version AS "inventoryVersion"`;
 export const joinInv = sql`inventory i JOIN materials m ON m.id=i.material_id JOIN locations l ON l.id=i.location_id`;
-export const moveCols = sql`v.id,v.material_id AS materialId,v.document_id AS documentId,v.line_no AS lineNo,v.common_name AS commonName,v.sap_unit AS sapUnit,v.sap_quantity AS sapQuantity,v.mmid,v.description,v.unit,v.type,v.quantity,v.balance_after AS balanceAfter,v.packs,v.pack_size AS packSize,v.reference,v.wo,v.job,v.reason,v.actor_id AS actorId,v.actor_name AS actorName,v.created_at AS createdAt`;
+export const moveCols = sql`v.id,v.material_id AS "materialId",v.document_id AS "documentId",v.line_no AS "lineNo",
+  v.common_name AS "commonName",v.sap_unit AS "sapUnit",v.sap_quantity AS "sapQuantity",v.mmid,v.description,
+  v.unit,v.type,v.quantity,v.balance_after AS "balanceAfter",v.packs,v.pack_size AS "packSize",v.reference,
+  v.wo,v.job,v.reason,v.actor_id AS "actorId",v.actor_name AS "actorName",v.created_at AS "createdAt"`;
+
+export function stockLedgerDifferences() {
+  return rows<{ id: string; quantity: string; ledger: string }>(
+    db(),
+    sql`SELECT i.id,i.quantity,COALESCE(SUM(v.quantity),0) AS ledger
+      FROM inventory i LEFT JOIN stock_movements v ON v.inventory_id=i.id
+      GROUP BY i.id,i.quantity HAVING i.quantity<>COALESCE(SUM(v.quantity),0)`,
+  );
+}
 export const normalize = <T extends Record<string, unknown>>(item: T) => {
   for (const k of [
     'active',

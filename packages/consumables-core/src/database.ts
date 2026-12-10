@@ -1,12 +1,13 @@
-import mysql from 'mysql2/promise';
-import { drizzle } from 'drizzle-orm/mysql2';
-import * as schema from './schema';
+import type pg from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { createPostgresPool } from '@plant/server/postgres';
+import * as schema from './postgres-schema';
 const development = process.env.NODE_ENV === 'development';
-const cache = globalThis as typeof globalThis & { __plantConsumablesPool?: mysql.Pool };
-let pool = development ? cache.__plantConsumablesPool : undefined;
+const cache = globalThis as typeof globalThis & { __plantConsumablesPgPool?: pg.Pool };
+let pool = development ? cache.__plantConsumablesPgPool : undefined;
 let db: ReturnType<typeof create> | undefined;
-function create(p: mysql.Pool) {
-  return drizzle(p, { schema, mode: 'default' });
+function create(p: pg.Pool) {
+  return drizzle({ client: p, schema });
 }
 export function getConsumablesPool() {
   getConsumablesDb();
@@ -14,21 +15,15 @@ export function getConsumablesPool() {
 }
 export function getConsumablesDb() {
   if (!db) {
-    if (!process.env.CONSUMABLES_DATABASE_URL) throw Error('CONSUMABLES_DATABASE_URL diperlukan.');
-    pool ??= mysql.createPool({
-      uri: process.env.CONSUMABLES_DATABASE_URL,
-      timezone: 'Z',
-      connectionLimit: 10,
-      ...(development ? { maxIdle: 2, idleTimeout: 60_000 } : {}),
-    });
-    if (development) cache.__plantConsumablesPool = pool;
+    pool ??= createPostgresPool('CONSUMABLES_DATABASE_URL', 'consumables.pool.error');
+    if (development) cache.__plantConsumablesPgPool = pool;
     db = create(pool);
   }
   return db;
 }
 export async function closeConsumablesDb() {
   await pool?.end();
-  if (cache.__plantConsumablesPool === pool) delete cache.__plantConsumablesPool;
+  if (cache.__plantConsumablesPgPool === pool) delete cache.__plantConsumablesPgPool;
   pool = undefined;
   db = undefined;
 }

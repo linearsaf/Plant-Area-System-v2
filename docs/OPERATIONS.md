@@ -1,5 +1,7 @@
 # Operasional pilot
 
+Untuk kandidat PostgreSQL, gunakan panduan Compose, migrasi skema, readiness, backup, dan restore di runbook PostgreSQL. Bagian MySQL dalam dokumen ini berlaku untuk checkout rilis sumber dan prosedur rollback ke rilis tersebut. [Operasional PostgreSQL](deployment/POSTGRESQL-OPERATIONS.md)
+
 Logout tersedia melalui **Menu akun → Keluar akun** atau halaman **Profil** di Portal, Bag Filter, dan Consumable Room. Sidebar tidak lagi menampilkan sesi/countdown atau tombol logout. Sesi tetap absolut delapan jam; sign-out, reset dan pencabutan sesi tetap ditangani Auth. Smoke test pengakhiran sesi memakai menu akun dan memeriksa API menolak cookie yang sudah logout.
 
 Penyempurnaan halaman equipment 4 November 2026 mengubah komponen bersama `@plant/ui`: rilis memakai build empat aplikasi (`auth portal bag-filter consumables`) melalui runbook aktif. Perubahan ini tidak memerlukan migrasi database atau impor data. Periksa KPI umur aktual, penanda kompartemen aktif, pemilihan massal, riwayat kanan/vertikal, dan tombol pencatatan yang hanya muncul setelah ada pilihan.

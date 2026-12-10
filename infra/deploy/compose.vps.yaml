@@ -10,17 +10,11 @@ x-app-budget: &app-budget
   cpus: 0.75
   logging: *bounded-logging
 services:
-  mysql:
+  postgres:
     mem_limit: 1280m
     cpus: 1.0
     logging: *bounded-logging
-    command:
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_0900_ai_ci
-      - --default-time-zone=+00:00
-      - --innodb-buffer-pool-size=384M
-      - --max-connections=80
-      - --binlog-expire-logs-seconds=604800
+    command: [postgres, -c, timezone=UTC, -c, shared_buffers=256MB, -c, max_connections=80]
   migrate:
     mem_limit: 768m
     cpus: 1.0
@@ -77,4 +71,8 @@ services:
   backup:
     mem_limit: 256m
     cpus: 0.5
+    logging: *bounded-logging
+  restore:
+    mem_limit: 512m
+    cpus: 1.0
     logging: *bounded-logging

@@ -34,22 +34,22 @@ export async function activity(codes: EquipmentCode[], query = '', limit = 12) {
   const filter = query.trim()
     ? sql`AND (wo LIKE ${q} OR reason LIKE ${q} OR brand LIKE ${q} OR equipment_code LIKE ${q} OR id=${query.trim()})`
     : sql``;
-  const [rows] = await getBagDb().execute(
-    sql`SELECT id,equipment_code AS equipmentCode,wo,reason,brand,position_count AS positionCount,actor_name AS actorName,installed_at AS installedAt,created_at AS createdAt FROM replacement_batches b WHERE equipment_code IN (${scope(catalog.map((e) => e.code))}) AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id) ${filter} ORDER BY created_at DESC,id DESC LIMIT ${Math.min(50, Math.max(1, limit))}`,
-  );
-  return (
-    rows as unknown as {
-      id: string;
-      equipmentCode: EquipmentCode;
-      wo: string;
-      reason: string;
-      brand: string | null;
-      positionCount: number;
-      actorName: string;
-      installedAt: Date | string;
-      createdAt: Date | string;
-    }[]
-  ).map((row) => ({
+  const { rows } = await getBagDb().execute<{
+    id: string;
+    equipmentCode: EquipmentCode;
+    wo: string;
+    reason: string;
+    brand: string | null;
+    positionCount: number;
+    actorName: string;
+    installedAt: Date | string;
+    createdAt: Date | string;
+  }>(sql`SELECT id,equipment_code AS "equipmentCode",wo,reason,brand,position_count AS "positionCount",
+      actor_name AS "actorName",installed_at AS "installedAt",created_at AS "createdAt"
+    FROM replacement_batches b WHERE equipment_code IN (${scope(catalog.map((e) => e.code))})
+      AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id)
+    ${filter} ORDER BY created_at DESC,id DESC LIMIT ${Math.min(50, Math.max(1, limit))}`);
+  return rows.map((row) => ({
     ...row,
     installedAt: dateString(row.installedAt),
     createdAt: dateString(row.createdAt),
@@ -93,15 +93,18 @@ export async function dashboard(codes: EquipmentCode[], year: number, now = Date
   let previousTotal = 0;
   if (catalog.length) {
     const list = scope(catalog.map((e) => e.code));
-    const [current] = await getBagDb().execute(
-      sql`SELECT equipment_code AS equipmentCode,side,compartment,installed_at AS installedAt FROM (SELECT equipment_code,side,compartment,installed_at,ROW_NUMBER() OVER(PARTITION BY equipment_code,side,compartment,col,row_no ORDER BY installed_at DESC,id DESC) AS rn FROM installations i WHERE equipment_code IN (${list}) AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)) r WHERE rn=1`,
-    );
-    for (const p of current as unknown as {
+    const { rows: current } = await getBagDb().execute<{
       equipmentCode: EquipmentCode;
       side: Position['side'];
-      compartment: number | string;
+      compartment: number;
       installedAt: Date | string;
-    }[]) {
+    }>(sql`SELECT equipment_code AS "equipmentCode",side,compartment,installed_at AS "installedAt"
+      FROM (SELECT equipment_code,side,compartment,installed_at,
+        ROW_NUMBER() OVER(PARTITION BY equipment_code,side,compartment,col,row_no ORDER BY installed_at DESC,id DESC) AS rn
+        FROM installations i WHERE equipment_code IN (${list})
+          AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)) r
+      WHERE rn=1`);
+    for (const p of current) {
       const installedAt = dateString(p.installedAt),
         hours = ageHours(installedAt, now)!;
       const bucket = ageBucket(hours);
@@ -112,7 +115,7 @@ export async function dashboard(codes: EquipmentCode[], year: number, now = Date
       // Preserve the legacy API field for older readers; current UI uses older1260.
       if (hours >= 900 * 24) target.older900++;
       if (hours >= bagAgeScaleDays * 24) target.older1260++;
-      const compartment = Number(p.compartment),
+      const compartment = p.compartment,
         key = `${p.equipmentCode}|${p.side}|${compartment}`;
       let load = compartmentLoads.get(key);
       if (!load) {
@@ -132,33 +135,37 @@ export async function dashboard(codes: EquipmentCode[], year: number, now = Date
       if (hours >= bagAgeScaleDays * 24) load.older1260++;
       else if (hours >= bagWarningDays * 24) load.warning++;
     }
-    const [history] = await getBagDb().execute(
-      sql`SELECT YEAR(DATE_ADD(installed_at,INTERVAL 7 HOUR)) AS year,QUARTER(DATE_ADD(installed_at,INTERVAL 7 HOUR)) AS quarter,brand,SUM(position_count) AS total FROM replacement_batches b WHERE equipment_code IN (${list}) AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id) AND installed_at>=${new Date(start)} AND installed_at<${new Date(end)} AND installed_at<=${new Date(now + 60000)} GROUP BY year,quarter,brand ORDER BY year,quarter`,
-    );
-    for (const h of history as unknown as {
+    const { rows: history } = await getBagDb().execute<{
       year: number;
       quarter: number;
       brand: string | null;
-      total: number | string;
-    }[]) {
-      if (Number(h.year) === year) {
-        const quarter = series[Number(h.quarter) - 1];
+      total: string;
+    }>(sql`SELECT EXTRACT(YEAR FROM installed_at AT TIME ZONE 'Asia/Jakarta')::int AS year,
+        EXTRACT(QUARTER FROM installed_at AT TIME ZONE 'Asia/Jakarta')::int AS quarter,brand,SUM(position_count) AS total
+      FROM replacement_batches b WHERE equipment_code IN (${list})
+        AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id)
+        AND installed_at>=${new Date(start)} AND installed_at<${new Date(end)} AND installed_at<=${new Date(now + 60000)}
+      GROUP BY year,quarter,brand ORDER BY year,quarter`);
+    for (const h of history) {
+      if (h.year === year) {
+        const quarter = series[h.quarter - 1];
         quarter.total += Number(h.total);
         quarter.brands[h.brand || 'Belum tercatat'] = Number(h.total);
       } else previousTotal += Number(h.total);
     }
     // Sama dengan hasWorkOrder: WO tanpa huruf/angka (mis. "-") dihitung tanpa WO.
-    const [wo] = await getBagDb().execute(
-      sql`SELECT COALESCE(wo,'') REGEXP '[[:alnum:]]' AS hasWo,COUNT(*) AS batches,COALESCE(SUM(position_count),0) AS bags FROM replacement_batches b WHERE equipment_code IN (${list}) AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id) AND installed_at>=${new Date(Date.parse(`${year}-01-01T00:00:00+07:00`))} AND installed_at<${new Date(end)} AND installed_at<=${new Date(now + 60000)} GROUP BY hasWo`,
+    const { rows: wo } = await getBagDb().execute<{ hasWo: boolean; batches: string; bags: string }>(
+      sql`SELECT (COALESCE(wo,'') COLLATE "und-x-icu" ~ '[[:alnum:]]') AS "hasWo",
+          COUNT(*) AS batches,COALESCE(SUM(position_count),0) AS bags
+        FROM replacement_batches b WHERE equipment_code IN (${list})
+          AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id)
+          AND installed_at>=${new Date(`${year}-01-01T00:00:00+07:00`)} AND installed_at<${new Date(end)}
+          AND installed_at<=${new Date(now + 60000)} GROUP BY "hasWo"`,
     );
-    for (const row of wo as unknown as {
-      hasWo: number | string;
-      batches: number | string;
-      bags: number | string;
-    }[]) {
+    for (const row of wo) {
       woCompliance.bags += Number(row.bags);
       woCompliance.batches += Number(row.batches);
-      if (Number(row.hasWo)) woCompliance.bagsWithWo += Number(row.bags);
+      if (row.hasWo) woCompliance.bagsWithWo += Number(row.bags);
       else woCompliance.batchesWithoutWo += Number(row.batches);
     }
   }
@@ -228,10 +235,18 @@ export async function portalSummary(actor: Identity, now = Date.now()): Promise<
   }));
   if (catalog.length) {
     const list = scope(catalog.map((e) => e.code));
-    const [current] = await getBagDb().execute(
-      sql`SELECT equipment_code AS equipmentCode,installed_at AS installedAt FROM (SELECT equipment_code,installed_at,ROW_NUMBER() OVER(PARTITION BY equipment_code,side,compartment,col,row_no ORDER BY installed_at DESC,id DESC) AS rn FROM installations i WHERE equipment_code IN (${list}) AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)) r WHERE rn=1`,
+    const { rows: current } = await getBagDb().execute<{
+      equipmentCode: EquipmentCode;
+      installedAt: Date | string;
+    }>(
+      sql`SELECT equipment_code AS "equipmentCode",installed_at AS "installedAt"
+        FROM (SELECT equipment_code,installed_at,
+          ROW_NUMBER() OVER(PARTITION BY equipment_code,side,compartment,col,row_no ORDER BY installed_at DESC,id DESC) AS rn
+          FROM installations i WHERE equipment_code IN (${list})
+            AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)) r
+        WHERE rn=1`,
     );
-    for (const p of current as unknown as { equipmentCode: EquipmentCode; installedAt: Date | string }[]) {
+    for (const p of current) {
       const hours = ageHours(dateString(p.installedAt), now)!;
       distribution[ageBucket(hours)]++;
       const target = perEquipment.find((e) => e.code === p.equipmentCode)!;
@@ -251,10 +266,13 @@ export async function portalSummary(actor: Identity, now = Date.now()): Promise<
   const weekCounts: Record<string, number> = Object.fromEntries(weeks.map((w) => [w.start, 0]));
   if (catalog.length) {
     const list = scope(catalog.map((e) => e.code));
-    const [batches] = await getBagDb().execute(
-      sql`SELECT installed_at AS installedAt FROM replacement_batches b WHERE equipment_code IN (${list}) AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id) AND installed_at >= ${new Date(weeks[0].startMs)} AND installed_at < ${new Date(weeks[11].endMs)} AND installed_at <= ${new Date(now + 60000)}`,
+    const { rows: batches } = await getBagDb().execute<{ installedAt: Date | string }>(
+      sql`SELECT installed_at AS "installedAt" FROM replacement_batches b WHERE equipment_code IN (${list})
+        AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id)
+        AND installed_at >= ${new Date(weeks[0].startMs)} AND installed_at < ${new Date(weeks[11].endMs)}
+        AND installed_at <= ${new Date(now + 60000)}`,
     );
-    for (const b of batches as unknown as { installedAt: Date | string }[]) {
+    for (const b of batches) {
       const t = Date.parse(dateString(b.installedAt));
       const targetWeek = weeks.find((w) => t >= w.startMs && t < w.endMs);
       if (targetWeek) weekCounts[targetWeek.start]++;

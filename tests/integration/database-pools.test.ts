@@ -32,8 +32,8 @@ test('development reloads share bounded pools, preserve the separate Auth adapte
           for (const [index, getter] of spec.getters.entries()) {
             const db = module[getter]();
             wrappers[index].add(db);
-            const [rows] = await db.execute('SELECT CONNECTION_ID() AS connectionId');
-            ids[index].add(Number(rows[0].connectionId));
+            const { rows } = await db.execute('SELECT pg_backend_pid() AS connection_id');
+            ids[index].add(Number(rows[0].connection_id));
           }
         }
         for (const [index, getter] of spec.getters.entries()) {
@@ -48,8 +48,8 @@ test('development reloads share bounded pools, preserve the separate Auth adapte
         const fresh = await import(freshUrl.href);
         modules.push(fresh);
         for (const [index, getter] of spec.getters.entries()) {
-          const [rows] = await fresh[getter]().execute('SELECT CONNECTION_ID() AS connectionId');
-          assert.ok(!ids[index].has(Number(rows[0].connectionId)), 'Closing must evict the cached pool');
+          const { rows } = await fresh[getter]().execute('SELECT pg_backend_pid() AS connection_id');
+          assert.ok(!ids[index].has(Number(rows[0].connection_id)), 'Closing must evict the cached pool');
         }
       } finally {
         await Promise.allSettled(modules.map((module) => module[spec.close]()));

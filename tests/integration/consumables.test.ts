@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import mysql from 'mysql2/promise';
+import pg from 'pg';
 import { eq, sql } from 'drizzle-orm';
 import {
   saveMaterial,
@@ -200,12 +200,13 @@ test('audit failure rolls back balance, movement and idempotency; same key can r
     { ...base, quantity: '0', reason: 'Count', expectedVersion: 1 },
     key(),
   );
-  const root = await mysql.createConnection(process.env.CONSUMABLES_MIGRATION_DATABASE_URL!);
+  const root = new pg.Client({ connectionString: process.env.CONSUMABLES_MIGRATION_DATABASE_URL! });
+  await root.connect();
   const k = key(),
     body = { ...base, mode: 'base', quantity: '2', reference: 'Rollback' };
   try {
     await root.query(
-      `CREATE TRIGGER test_audit_failure BEFORE INSERT ON consumables_audit FOR EACH ROW BEGIN IF NEW.actor_id='${actor.id}' AND NEW.action='stock.receipt' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected failure'; END IF; END`,
+      "ALTER TABLE consumables_audit ADD CONSTRAINT test_audit_failure CHECK (action <> 'stock.receipt') NOT VALID",
     );
     await assert.rejects(postMovement(actor, 'receipt', body, k));
     assert.equal((await state(f)).quantity, '0.000000');
@@ -214,7 +215,7 @@ test('audit failure rolls back balance, movement and idempotency; same key can r
       1,
     );
   } finally {
-    await root.query('DROP TRIGGER IF EXISTS test_audit_failure');
+    await root.query('ALTER TABLE consumables_audit DROP CONSTRAINT IF EXISTS test_audit_failure');
     await root.end();
   }
   const retry = await postMovement(actor, 'receipt', body, k);

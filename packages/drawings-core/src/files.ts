@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises';
 import { and, eq, lt } from 'drizzle-orm';
 import { AppError, canDraw, type Identity } from '@plant/contracts';
 import { getDrawingsDb } from './database';
-import { files, audit } from './schema';
+import { files, audit } from './postgres-schema';
 import { IMAGE_MAX_BYTES, STAGED_TTL_MS, maxPdfBytes } from './config';
 import { detectImage } from './pdf';
 import { processPdf } from './pdf-compress';
@@ -248,11 +248,11 @@ export async function cleanupStagedFiles(now = Date.now(), limit = 50) {
     .limit(limit);
   let removed = 0;
   for (const row of stale) {
-    const [result] = await db
+    const result = await db
       .update(files)
       .set({ status: 'orphaned', orphanedAt: new Date(now) })
       .where(and(eq(files.id, row.id), eq(files.status, 'staged')));
-    if (!result.affectedRows) continue;
+    if (!result.rowCount) continue;
     for (const o of fileObjects(row)) await withStorage((s) => s.delete(o.key));
     removed++;
   }

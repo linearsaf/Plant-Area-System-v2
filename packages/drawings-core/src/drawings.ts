@@ -1,7 +1,7 @@
 // Drawing inti (PRD §4.4–§4.7, §5, Fase 3): Create Drawing, edit draft, Upload Old Drawing,
 // koreksi admin, void, alih owner, Library, detail, jejak aktivitas dan penyajian file revisi.
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
   AppError,
   canDraw,
@@ -32,7 +32,7 @@ import {
   type TimelineEntry,
 } from '@plant/contracts';
 import { requireActiveMaster } from './masters';
-import { audit, disciplines, drawingHacs, drawings, files, revisions } from './schema';
+import { audit, disciplines, drawingHacs, drawings, files, revisions } from './postgres-schema';
 import {
   db,
   decodeCursor,
@@ -41,9 +41,8 @@ import {
   iso,
   likeEscape,
   lockDrawing,
-  mysqlCode,
-  mysqlMessage,
   parse,
+  uniqueConstraint,
   wibDayStart,
   writeAudit,
   type Tx,
@@ -63,11 +62,10 @@ export const facts = (d: DrawingRow) => ({
   releasedRevisionId: d.releasedRevisionId,
 });
 export const conflictNumber = (e: unknown) => {
-  if (mysqlCode(e) !== 'ER_DUP_ENTRY') return e;
-  const message = mysqlMessage(e);
-  if (message.includes('drawings_number_active_uq'))
+  const constraint = uniqueConstraint(e);
+  if (constraint === 'drawings_number_active_uq')
     return new AppError(409, 'Drawing Number sudah dipakai drawing lain yang aktif.', 'DUPLICATE_NUMBER');
-  if (message.includes('drawing_revisions_no_uq'))
+  if (constraint === 'drawing_revisions_no_uq')
     return new AppError(409, 'Nomor revisi sudah dipakai pada drawing ini.', 'DUPLICATE_REVISION');
   return e;
 };
@@ -515,7 +513,7 @@ function libraryWhere(actor: Identity, tab: LibraryTab, params: URLSearchParams)
   if (revision) where.push(eq(revisions.revisionNo, revision.slice(0, 20)));
   const from = params.get('from'),
     to = params.get('to');
-  if (from) where.push(sql`${sortTime} >= ${wibDayStart(from, 'Tanggal awal')}`);
+  if (from) where.push(gte(sortTime, wibDayStart(from, 'Tanggal awal')));
   if (to) where.push(lt(sortTime, new Date(wibDayStart(to, 'Tanggal akhir').getTime() + 86_400_000)));
   return {
     where,
@@ -558,7 +556,7 @@ export async function listDrawings(actor: Identity, params: URLSearchParams): Pr
       .leftJoin(disciplines, eq(disciplines.id, drawings.disciplineId))
       .innerJoin(revisions, eq(revisions.id, display))
       .where(and(...where))
-      .orderBy(desc(sortTime), desc(drawings.id))
+      .orderBy(sql`${sortTime} DESC NULLS LAST`, desc(drawings.id))
       .limit(PAGE + 1),
     // Hitungan per tab hanya pada halaman pertama, dengan filter yang sama dengan daftar.
     cursor

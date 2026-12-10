@@ -8,16 +8,23 @@ import {
   getEquipment,
   positionKey,
   equipmentPositions,
-  mysqlCode,
+  databaseErrorCode,
   type Identity,
   type Position,
 } from '@plant/contracts';
 import { getBagDb, dateString } from './database';
-import { equipmentTable, coordinates, batches, installations, bagAudit, batchCancellations } from './schema';
+import {
+  equipmentTable,
+  coordinates,
+  batches,
+  installations,
+  bagAudit,
+  batchCancellations,
+} from './postgres-schema';
 import { cancellationMetadata, type CancellationColumns } from './cancellation';
 export { cancelReplacement } from './cancellation';
 export { getBagDb, getBagPool, closeBagDb } from './database';
-export * as bagSchema from './schema';
+export * as bagSchema from './postgres-schema';
 export { dashboard, activity, portalSummary } from './insights';
 export * from './yolo';
 
@@ -106,7 +113,7 @@ export async function createReplacement(
       { isolationLevel: 'read committed' },
     );
   } catch (e) {
-    if (mysqlCode(e) === 'ER_DUP_ENTRY') {
+    if (databaseErrorCode(e) === '23505') {
       const [existing] = await db.select().from(batches).where(match);
       if (existing) {
         const [cancelled] = await db
@@ -119,20 +126,29 @@ export async function createReplacement(
     throw e;
   }
 }
-export async function seedEquipment() {
-  const db = getBagDb();
-  for (const eq of equipment) {
-    await db
-      .insert(equipmentTable)
-      .values({ code: eq.code, perSide: eq.perSide })
-      .onDuplicateKeyUpdate({ set: { code: eq.code } });
-    const rows = equipmentPositions(eq).map((p) => ({ equipmentCode: eq.code, ...p }));
-    for (let start = 0; start < rows.length; start += 500)
-      await db
-        .insert(coordinates)
-        .values(rows.slice(start, start + 500))
-        .onDuplicateKeyUpdate({ set: { equipmentCode: eq.code } });
-  }
+export async function seedEquipment(database: Pick<ReturnType<typeof getBagDb>, 'transaction'> = getBagDb()) {
+  await database.transaction(async (tx) => {
+    for (const eq of equipment) {
+      await tx
+        .insert(equipmentTable)
+        .values({ code: eq.code, perSide: eq.perSide })
+        .onConflictDoNothing({ target: equipmentTable.code });
+      const rows = equipmentPositions(eq).map((p) => ({ equipmentCode: eq.code, ...p }));
+      for (let start = 0; start < rows.length; start += 500)
+        await tx
+          .insert(coordinates)
+          .values(rows.slice(start, start + 500))
+          .onConflictDoNothing({
+            target: [
+              coordinates.equipmentCode,
+              coordinates.side,
+              coordinates.compartment,
+              coordinates.column,
+              coordinates.row,
+            ],
+          });
+    }
+  });
 }
 export type SnapshotPosition = Position & {
   id: string;
@@ -147,35 +163,39 @@ export async function snapshot(code: string, now = Date.now()) {
   const previousStart = new Date(`${year - 1}-01-01T00:00:00+07:00`);
   const currentStart = new Date(`${year}-01-01T00:00:00+07:00`);
   const nextStart = new Date(`${year + 1}-01-01T00:00:00+07:00`);
-  const [result] = await getBagDb().execute(sql`
-    SELECT CAST(r.id AS CHAR) AS id, r.batch_id AS batchId, r.side, r.compartment, r.col AS \`column\`, r.row_no AS \`row\`, r.installed_at AS installedAt, b.brand
+  const { rows: result } = await getBagDb().execute<
+    Position & {
+      id: string;
+      batchId: string;
+      installedAt: Date | string;
+      brand: string | null;
+    }
+  >(sql`
+    SELECT r.id::text AS id, r.batch_id AS "batchId", r.side, r.compartment, r.col AS "column", r.row_no AS "row", r.installed_at AS "installedAt", b.brand
     FROM (SELECT i.*, ROW_NUMBER() OVER (PARTITION BY side,compartment,col,row_no ORDER BY installed_at DESC,id DESC) AS rn
       FROM installations i WHERE equipment_code=${code}
       AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)) r INNER JOIN replacement_batches b ON b.id=r.batch_id WHERE r.rn=1`);
-  const positions = (
-    result as unknown as (Position & {
-      id: string;
-      batchId: string;
-      installedAt: Date;
-      brand: string | null;
-    })[]
-  ).map((p) => ({ ...p, installedAt: dateString(p.installedAt) }));
+  const positions = result.map((p) => ({ ...p, installedAt: dateString(p.installedAt) }));
   // Count every recorded bag replacement, not just each position's current installation.
   // Keep the year boundaries and future tolerance identical to the dashboard (WIB).
-  const [totals] = await getBagDb().execute(sql`
+  const {
+    rows: [counts],
+  } = await getBagDb().execute<{ total: number | string; previousTotal: number | string }>(sql`
     SELECT
       COALESCE(SUM(CASE WHEN installed_at>=${currentStart} THEN position_count ELSE 0 END),0) AS total,
-      COALESCE(SUM(CASE WHEN installed_at<${currentStart} THEN position_count ELSE 0 END),0) AS previousTotal
+      COALESCE(SUM(CASE WHEN installed_at<${currentStart} THEN position_count ELSE 0 END),0) AS "previousTotal"
     FROM replacement_batches b
     WHERE equipment_code=${code} AND installed_at>=${previousStart} AND installed_at<${nextStart}
       AND installed_at<=${new Date(now + 60000)}
       AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id)`);
-  const [counts] = totals as unknown as { total: number | string; previousTotal: number | string }[];
-  const [updates] = await getBagDb().execute(sql`SELECT MAX(changed_at) AS updatedAt FROM (
+  const {
+    rows: [lastUpdate],
+  } = await getBagDb().execute<{
+    updatedAt: Date | string | null;
+  }>(sql`SELECT MAX(changed_at) AS "updatedAt" FROM (
     SELECT created_at AS changed_at FROM replacement_batches WHERE equipment_code=${code}
     UNION ALL SELECT c.cancelled_at FROM batch_cancellations c JOIN replacement_batches b ON b.id=c.batch_id WHERE b.equipment_code=${code}
   ) changes`);
-  const [lastUpdate] = updates as unknown as { updatedAt: Date | string | null }[];
   return {
     equipment: config,
     positions,
@@ -222,10 +242,10 @@ export async function batchHistory(code: string, query = '', after: string | nul
   const compartmentLabel = sql`CASE ${sql.join(
     eq.sides.map(
       (s) =>
-        sql`WHEN p.side=${s.name} THEN ELT(p.compartment,${sql.join(
+        sql`WHEN p.side=${s.name} THEN (ARRAY[${sql.join(
           s.labels.map((label) => sql`${label}`),
           sql`,`,
-        )})`,
+        )}]::text[])[p.compartment]`,
     ),
     sql` `,
   )} ELSE '' END`;
@@ -235,31 +255,31 @@ export async function batchHistory(code: string, query = '', after: string | nul
   );
   const filter = query.trim()
     ? sql`AND (b.id=${query.trim()} OR b.wo LIKE ${q} OR b.reason LIKE ${q}
-    OR DATE_FORMAT(DATE_ADD(b.installed_at, INTERVAL 7 HOUR),'%Y-%m-%d %H:%i') LIKE ${q}
-    OR EXISTS (SELECT 1 FROM installations p WHERE p.batch_id=b.id AND CONCAT(${compartmentLabel},' ',ELT(p.col,${columnLabels}),p.row_no) LIKE ${q}))`
+    OR to_char(b.installed_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') LIKE ${q}
+    OR EXISTS (SELECT 1 FROM installations p WHERE p.batch_id=b.id
+      AND (${compartmentLabel} || ' ' || (ARRAY[${columnLabels}]::text[])[p.col] || p.row_no::text) COLLATE "public"."plant_ci" LIKE ${q}))`
     : sql``;
   const boundary = c
     ? sql`AND (b.created_at < ${new Date(c.at)} OR (b.created_at=${new Date(c.at)} AND b.id < ${c.id}))`
     : sql``;
-  const [raw] = await getBagDb()
-    .execute(sql`SELECT b.id,b.equipment_code AS equipmentCode,b.installed_at AS installedAt,b.created_at AS createdAt,
-    b.reason,b.wo,b.brand,b.actor_name AS actorName,b.position_count AS positionCount,
-    c.cancelled_at AS cancelledAt,c.actor_id AS cancelledById,c.actor_name AS cancelledByName,c.reason AS cancellationReason
-    FROM replacement_batches b LEFT JOIN batch_cancellations c ON c.batch_id=b.id WHERE b.equipment_code=${code}
-    ${filter} ${boundary} ORDER BY b.created_at DESC,b.id DESC LIMIT 51`);
   type Row = {
     id: string;
     equipmentCode: string;
-    installedAt: Date;
-    createdAt: Date;
+    installedAt: Date | string;
+    createdAt: Date | string;
     reason: string;
     wo: string;
     brand: string | null;
     actorName: string;
     positionCount: number;
   };
-  const rows = raw as unknown as (Row & CancellationColumns)[],
-    page = rows.slice(0, 50);
+  const { rows } = await getBagDb().execute<Row & CancellationColumns>(sql`
+    SELECT b.id,b.equipment_code AS "equipmentCode",b.installed_at AS "installedAt",b.created_at AS "createdAt",
+      b.reason,b.wo,b.brand,b.actor_name AS "actorName",b.position_count AS "positionCount",
+      c.cancelled_at AS "cancelledAt",c.actor_id AS "cancelledById",c.actor_name AS "cancelledByName",c.reason AS "cancellationReason"
+    FROM replacement_batches b LEFT JOIN batch_cancellations c ON c.batch_id=b.id WHERE b.equipment_code=${code}
+    ${filter} ${boundary} ORDER BY b.created_at DESC,b.id DESC LIMIT 51`);
+  const page = rows.slice(0, 50);
   const positions = page.length
     ? await getBagDb()
         .select({
@@ -293,35 +313,35 @@ export async function positionHistory(code: string, p: Position, after: string |
   const eq = getEquipment(code);
   if (!eq) throw new AppError(404, 'Equipment tidak ditemukan.');
   const c = cursor(after);
-  if (c && !/^\d+$/.test(c.id)) throw AppError.technical(400, 'Cursor koordinat tidak valid.');
+  if (c && (!/^\d+$/.test(c.id) || BigInt(c.id) > 9_223_372_036_854_775_807n))
+    throw AppError.technical(400, 'Cursor koordinat tidak valid.');
   const boundary = c
     ? sql`WHERE (r.installed_at < ${new Date(c.at)} OR (r.installed_at=${new Date(c.at)} AND r.id < ${c.id}))`
     : sql``;
-  const [raw] = await getBagDb().execute(sql`WITH coordinate AS (
-      SELECT i.* FROM installations i WHERE equipment_code=${code} AND side=${p.side} AND compartment=${p.compartment} AND col=${p.column} AND row_no=${p.row}
-    ), valid AS (
-      SELECT i.id,LEAD(i.installed_at) OVER (ORDER BY i.installed_at,i.id) AS endedAt FROM coordinate i
-      WHERE NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)
-    )
-    SELECT CAST(r.id AS CHAR) AS id,r.batch_id AS batchId,r.installed_at AS installedAt,v.endedAt,
-    b.reason,b.wo,b.brand,b.actor_name AS actorName,b.created_at AS createdAt,
-    c.cancelled_at AS cancelledAt,c.actor_id AS cancelledById,c.actor_name AS cancelledByName,c.reason AS cancellationReason
-    FROM coordinate r JOIN replacement_batches b ON b.id=r.batch_id
-    LEFT JOIN valid v ON v.id=r.id LEFT JOIN batch_cancellations c ON c.batch_id=b.id
-    ${boundary} ORDER BY r.installed_at DESC,r.id DESC LIMIT 51`);
   type Row = {
     id: string;
     batchId: string;
-    installedAt: Date;
-    endedAt: Date | null;
+    installedAt: Date | string;
+    endedAt: Date | string | null;
     reason: string;
     wo: string;
     brand: string | null;
     actorName: string;
-    createdAt: Date;
+    createdAt: Date | string;
   };
-  const rows = raw as unknown as (Row & CancellationColumns)[],
-    page = rows.slice(0, 50);
+  const { rows } = await getBagDb().execute<Row & CancellationColumns>(sql`WITH coordinate AS (
+      SELECT i.* FROM installations i WHERE equipment_code=${code} AND side=${p.side} AND compartment=${p.compartment} AND col=${p.column} AND row_no=${p.row}
+    ), valid AS (
+      SELECT i.id,LEAD(i.installed_at) OVER (ORDER BY i.installed_at,i.id) AS ended_at FROM coordinate i
+      WHERE NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)
+    )
+    SELECT r.id::text AS id,r.batch_id AS "batchId",r.installed_at AS "installedAt",v.ended_at AS "endedAt",
+    b.reason,b.wo,b.brand,b.actor_name AS "actorName",b.created_at AS "createdAt",
+    c.cancelled_at AS "cancelledAt",c.actor_id AS "cancelledById",c.actor_name AS "cancelledByName",c.reason AS "cancellationReason"
+    FROM coordinate r JOIN replacement_batches b ON b.id=r.batch_id
+    LEFT JOIN valid v ON v.id=r.id LEFT JOIN batch_cancellations c ON c.batch_id=b.id
+    ${boundary} ORDER BY r.installed_at DESC,r.id DESC LIMIT 51`);
+  const page = rows.slice(0, 50);
   return {
     items: page.map(({ cancelledAt, cancelledById, cancelledByName, cancellationReason, ...r }) => ({
       ...r,
@@ -344,20 +364,18 @@ export async function auditHistory(codes: string[], after: string | null = null)
     codes.map((code) => sql`${code}`),
     sql`, `,
   );
-  const [raw] = await getBagDb().execute(
-    sql`SELECT id,batch_id AS batchId,equipment_code AS equipmentCode,actor_id AS actorId,actor_name AS actorName,action,details,created_at AS createdAt FROM bag_audit WHERE equipment_code IN (${list}) ${boundary} ORDER BY created_at DESC,id DESC LIMIT 51`,
-  );
-  const rows = raw as unknown as {
-      id: string;
-      batchId: string | null;
-      equipmentCode: string;
-      actorId: string;
-      actorName: string;
-      action: string;
-      createdAt: Date;
-      details: string;
-    }[],
-    page = rows.slice(0, 50);
+  const { rows } = await getBagDb().execute<{
+    id: string;
+    batchId: string | null;
+    equipmentCode: string;
+    actorId: string;
+    actorName: string;
+    action: string;
+    createdAt: Date | string;
+    details: string;
+  }>(sql`SELECT id,batch_id AS "batchId",equipment_code AS "equipmentCode",actor_id AS "actorId",actor_name AS "actorName",action,details,created_at AS "createdAt"
+    FROM bag_audit WHERE equipment_code IN (${list}) ${boundary} ORDER BY created_at DESC,id DESC LIMIT 51`);
+  const page = rows.slice(0, 50);
   return {
     items: page.map((r) => ({ ...r, createdAt: dateString(r.createdAt), details: JSON.parse(r.details) })),
     nextCursor: rows.length > 50 ? encodeCursor(dateString(page[49].createdAt), page[49].id) : null,

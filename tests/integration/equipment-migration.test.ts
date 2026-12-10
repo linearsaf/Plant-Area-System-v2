@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise';
+import pg from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { getTableConfig } from 'drizzle-orm/pg-core';
+import { databases } from '../../scripts/postgres-databases';
+import { resetBagIdentity, transferTable } from '../../scripts/postgres-transfer';
 import { migrateEquipmentData, equipmentMigrationId } from '../../scripts/equipment-migration';
 import {
   createReplacement,
@@ -13,11 +19,14 @@ import {
   auditHistory,
 } from '@plant/bag-core';
 
-if (process.env.TEST_DATABASE !== '1' || !process.env.BAG_MIGRATION_DATABASE_URL?.includes('127.0.0.1:13306'))
+if (
+  process.env.TEST_DATABASE !== '1' ||
+  !process.env.MYSQL_LEGACY_TEST_URL?.includes('127.0.0.1:13307/mysql')
+)
   throw Error('Migration tests require the isolated MySQL test server.');
 
 async function fixture(kind: 'bag-core' | 'auth-core', run: (db: Connection, url: string) => Promise<void>) {
-  const url = new URL(process.env.BAG_MIGRATION_DATABASE_URL!);
+  const url = new URL(process.env.MYSQL_LEGACY_TEST_URL!);
   const name = `test_layout_${randomUUID().replaceAll('-', '')}`;
   const root = await mysql.createConnection({ uri: url.toString(), timezone: 'Z' });
   let db: Connection | undefined;
@@ -43,6 +52,50 @@ async function fixture(kind: 'bag-core' | 'auth-core', run: (db: Connection, url
 async function rows(db: Connection, query: string, values: unknown[] = []) {
   const [result] = await db.query<RowDataPacket[]>(query, values);
   return result;
+}
+
+async function withMigratedBag(sourceUrl: string, run: () => Promise<void>) {
+  const isolated = new URL(process.env.POSTGRES_TEST_ADMIN_URL!);
+  assert.equal(isolated.protocol, 'postgresql:');
+  assert.equal(isolated.host, '127.0.0.1:13306');
+  assert.equal(isolated.pathname, '/postgres');
+  const name = 'test_layout_' + randomUUID().replaceAll('-', '');
+  const admin = new pg.Client({ connectionString: isolated.toString() });
+  const previous = process.env.BAG_DATABASE_URL;
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE "${name}"`);
+    isolated.pathname = '/' + name;
+    const target = new pg.Client({ connectionString: isolated.toString() });
+    const mysqlUrl = new URL(sourceUrl);
+    const source = await mysql.createConnection({
+      uri: sourceUrl,
+      timezone: 'Z',
+      dateStrings: true,
+      supportBigNumbers: true,
+      bigNumberStrings: true,
+    });
+    try {
+      await target.connect();
+      await migrate(drizzle(target), { migrationsFolder: 'packages/bag-core/postgres-migrations' });
+      const sourceDb = mysqlUrl.pathname.slice(1);
+      const bag = databases.find(({ core }) => core === 'bag-core')!;
+      for (const table of bag.tables) await transferTable(source, target, sourceDb, getTableConfig(table));
+      await resetBagIdentity(source, target, sourceDb);
+      await closeBagDb();
+      process.env.BAG_DATABASE_URL = isolated.toString();
+      await run();
+    } finally {
+      await Promise.allSettled([source.end(), target.end(), closeBagDb()]);
+      process.env.BAG_DATABASE_URL = previous;
+    }
+  } finally {
+    try {
+      await admin.query(`DROP DATABASE IF EXISTS "${name}"`);
+    } finally {
+      await admin.end();
+    }
+  }
 }
 
 test('equipment migration preserves history, rolls back on failure and supports retry', async () => {
@@ -95,10 +148,7 @@ test('equipment migration preserves history, rolls back on failure and supports 
     assert.equal(savedBatch.installed_at.toISOString(), '2026-01-01T00:00:00.000Z');
     assert.equal(savedBatch.created_at.toISOString(), '2026-01-02T00:00:00.000Z');
     assert.equal((await rows(db, 'SELECT equipment_code FROM bag_audit'))[0].equipment_code, '422-BF1');
-    const originalUrl = process.env.BAG_DATABASE_URL;
-    await closeBagDb();
-    process.env.BAG_DATABASE_URL = url;
-    try {
+    await withMigratedBag(url, async () => {
       const replay = await createReplacement(
         { id: actor, name: 'Migration tester' },
         {
@@ -196,10 +246,7 @@ test('equipment migration preserves history, rolls back on failure and supports 
           assert.equal((await batchHistory(equipmentCode, label)).items[0].id, created.batchId);
         assert.equal((await positionHistory(equipmentCode, positions[1])).items[0].batchId, created.batchId);
       }
-    } finally {
-      await closeBagDb();
-      process.env.BAG_DATABASE_URL = originalUrl;
-    }
+    });
     await db.query("INSERT INTO coordinates VALUES ('421-BF1','Utara',1,1,17)");
     await assert.rejects(migrateEquipmentData(db, 'bag-core'), /Coordinates differ/);
     await db.query("DELETE FROM coordinates WHERE side='Utara' AND equipment_code='421-BF1'");

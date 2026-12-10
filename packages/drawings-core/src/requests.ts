@@ -24,7 +24,7 @@ import {
   type RequestStatus,
   type TaskItem,
 } from '@plant/contracts';
-import { drawings, files, requests, revisions, sequences } from './schema';
+import { drawings, files, requests, revisions, sequences } from './postgres-schema';
 import { notify } from './notifications';
 import { db, decodeCursor, encodeCursor, idempotent, parse, writeAudit, type Tx } from './support';
 import type { DirectoryPerson } from './drawings';
@@ -35,21 +35,15 @@ const link = (r: { id: string }) => `/drawings/requests/${r.id}`;
 
 /** Nomor berikutnya per jenis dan tahun; baris sekuens dikunci di dalam transaksi pemanggil. */
 async function nextSequence(tx: Tx, kind: string, year: number) {
-  await tx
-    .insert(sequences)
-    .values({ kind, year, lastValue: 0 })
-    .onDuplicateKeyUpdate({ set: { kind: sql`${sequences.kind}` } });
   const [row] = await tx
-    .select()
-    .from(sequences)
-    .where(and(eq(sequences.kind, kind), eq(sequences.year, year)))
-    .for('update');
-  const value = row.lastValue + 1;
-  await tx
-    .update(sequences)
-    .set({ lastValue: value })
-    .where(and(eq(sequences.kind, kind), eq(sequences.year, year)));
-  return value;
+    .insert(sequences)
+    .values({ kind, year, lastValue: 1 })
+    .onConflictDoUpdate({
+      target: [sequences.kind, sequences.year],
+      set: { lastValue: sql`${sequences.lastValue} + 1` },
+    })
+    .returning({ lastValue: sequences.lastValue });
+  return row.lastValue;
 }
 async function lockRequest(tx: Tx, actor: Identity, id: string, expectedVersion: number) {
   if (!isId(id)) throw new AppError(404, 'Request tidak ditemukan.');

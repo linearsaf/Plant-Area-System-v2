@@ -35,7 +35,7 @@ import {
   revisionStatusLabels,
   revisionStatusTone,
 } from '@plant/contracts';
-import { approvalActions, approvalSteps, drawings, files, revisions } from './schema';
+import { approvalActions, approvalSteps, drawings, files, revisions } from './postgres-schema';
 import {
   conflictNumber,
   drawingDetailBase,

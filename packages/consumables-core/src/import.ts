@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { AppError, allowsDecimals } from '@plant/contracts';
 import { getConsumablesDb } from './database';
-import { materials, imports, audit } from './schema';
+import { materials, imports, audit } from './postgres-schema';
 export function parseCatalog(contents: string) {
   let input: unknown;
   try {
@@ -70,8 +70,8 @@ export async function importCatalog(contents: string, apply = false) {
   const data = parseCatalog(contents),
     db = getConsumablesDb();
   return db.transaction(async (tx) => {
-    // Serialize imports against one another. Conflicts with manual creation also rollback the entire apply.
-    await tx.execute((await import('drizzle-orm')).sql`SELECT id FROM materials ORDER BY id FOR UPDATE`);
+    // Lock the catalog even when it is empty, so concurrent imports make one decision per batch.
+    await tx.execute(sql`LOCK TABLE ${materials} IN SHARE ROW EXCLUSIVE MODE`);
     const [old] = await tx.select().from(imports).where(eq(imports.id, data.batch)).for('update');
     if (old) {
       if (old.checksum !== data.checksum)

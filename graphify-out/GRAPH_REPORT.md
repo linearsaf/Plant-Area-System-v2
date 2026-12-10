@@ -11,6 +11,12 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
+- Pemilihan dan validasi paket offsite PostgreSQL serta pemeriksaan readback diperbarui secara inkremental.
+- Compose PostgreSQL, job backup/restore, readiness, dan script uji diperbarui secara inkremental. Tiga relasi ambigu antara script development dan fungsi gesture dikeluarkan dari graph. Catatan review tetap di EXTRACTION_AUDIT.json.
+- Runtime Drawing Control dan uji transfer PostgreSQL diperbarui secara inkremental. Ringkasan komunitas tetap mengacu pada basis graph.
+- Runtime R22, impor, dan rekonsiliasi PostgreSQL diperbarui secara inkremental. Ringkasan komunitas tetap mengacu pada basis graph.
+- Runtime Bag Filter dan utilitas PostgreSQL bersama diperbarui secara inkremental. Ringkasan komunitas tetap mengacu pada basis graph.
+- Auth dan Portal SSO untuk PostgreSQL diperbarui secara inkremental pada kandidat berbasis 15ddec1c5fb9. Ringkasan komunitas tetap mengacu pada basis graph.
 - Built from commit: `5f755a33`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).

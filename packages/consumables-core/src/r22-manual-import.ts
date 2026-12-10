@@ -12,7 +12,7 @@ import {
 import { getConsumablesDb } from './database';
 import { parseCsvTable } from './csv';
 import { R22_ROOM_ID } from './room';
-import { audit, imports, inventory, locations, materials, movements } from './schema';
+import { audit, imports, inventory, locations, materials, movements } from './postgres-schema';
 
 const headers = [
   'mmid',

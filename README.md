@@ -44,7 +44,7 @@ Acuan visual ada di [brief UI](docs/design/UI-REFRESH.md) dan [tema UI](docs/UI-
 
 - **Gateway:** Nginx menerima HTTPS dan meneruskan tiap prefix path ke aplikasinya.
 - **Aplikasi:** lima aplikasi Next.js yang dibangun dan dijalankan sebagai container terpisah.
-- **Database:** satu server MySQL 8.4 dengan database terpisah per domain (Auth, Bag Filter, Consumables, Drawings). Skema dan migrasi dikelola Drizzle.
+- **Database:** satu server PostgreSQL 18 dengan database terpisah per domain (Auth, Bag Filter, Consumables, Drawings). Skema dan migrasi dikelola Drizzle.
 - **File drawing:** object storage lewat driver `fs` (volume `drawings-files`, bawaan) atau `s3` (S3-compatible).
 - **Backup:** layanan `backup` di Compose; prosedurnya ada di [panduan operasional](docs/OPERATIONS.md).
 
@@ -103,7 +103,19 @@ Aktivasi hanya mengubah PATH terminal tersebut dan mendahulukan runtime project.
 
 ## Development lokal
 
-Dengan Node dan pnpm yang dipin serta Docker Engine lokal aktif, jalankan dari root workspace:
+### Uji kandidat PostgreSQL
+
+Runtime Auth, Bag Filter, R22, dan Drawing Control masing-masing membaca DSN PostgreSQL dari `AUTH_DATABASE_URL`, `BAG_DATABASE_URL`, `CONSUMABLES_DATABASE_URL`, dan `DRAWINGS_DATABASE_URL`. Portal meminta identitas melalui `AUTH_INTERNAL_URL`. Compose menyediakan PostgreSQL pada jaringan privat dan menunggu migrasi sebelum aplikasi dimulai. Uji transfer memakai data sintetis pada Docker Engine lokal. [Panduan Compose, backup, dan restore PostgreSQL](docs/deployment/POSTGRESQL-OPERATIONS.md)
+
+```sh
+pnpm db:postgres:test
+```
+
+Uji memindahkan fixture MySQL ke empat database PostgreSQL, lalu memeriksa sesi, grant, login bersamaan, dan Workbench Auth. Uji Bag Filter mencakup replay batch lama, pencatatan 500 posisi, batas tahun WIB, ID pemasangan 64-bit, serta pembatalan dan audit. Uji R22 mencakup nomor dokumen lanjutan, rollback saat audit gagal, konversi SAP dan saldo 6 desimal, koreksi stok, serta impor saldo awal. Uji Drawing membaca rekaman yang ditransfer, meneruskan nomor Drawing Request, dan memeriksa pencarian, benturan nomor aktif, serta replay saat permintaan dikirim bersamaan.
+
+### Runtime PostgreSQL
+
+Gunakan Node dan pnpm yang dipin serta Docker Engine lokal aktif. Jalankan dari root workspace dengan profil development PostgreSQL yang baru.
 
 ```sh
 pnpm dev:setup
@@ -118,12 +130,11 @@ Buka **https://localhost:9443**. Sertifikat localhost bersifat self-signed dan b
 
 **Runtime `plant-v2-dev`.**
 
-- Memakai volume baru, kredensial sendiri, dan binding loopback: HTTPS 9443, HTTP 9080, dan MySQL 14306.
+- Memakai volume PostgreSQL baru dan kredensial sendiri. Binding loopback memakai HTTPS 9443, HTTP 9080, dan PostgreSQL 14306.
 - Tidak memakai akun/data VPS atau database arsip `plant-v2-test`.
-- Data awal kosong, selain admin, katalog aplikasi, dan konfigurasi enam equipment.
+- Instalasi kosong menyiapkan admin, katalog aplikasi, enam equipment, lokasi R22, dan master discipline Drawing Control.
 - Seluruh rahasia, sertifikat, dan generated override berada di `.deploy/dev/`, yang diabaikan Git dan Docker.
 - Script menolak Docker context remote dan tidak memasang trust certificate ke OS.
-- Telah diuji pada PC Windows (`x86_64`) dan MacBook Apple Silicon (`arm64`).
 
 **Perintah sehari-hari.**
 
@@ -160,12 +171,12 @@ Suite integrasi, E2E, dan operasi memerlukan lingkungan uji terpisah di bawah. J
 > [!WARNING]
 > **Khusus PC sumber migrasi:** project `plant-v2-test` lama berisi data nyata dan tetap dibekukan sesudah cutover. Jangan menjalankan blok di bawah pada Docker Engine yang masih mempunyai project tersebut, termasuk dari clone lain: nama project dan sebagian port/nama container masih tetap dalam script uji. Suite lengkap dapat berjalan pada runner CI terpisah.
 
-Environment pengujian memakai project Compose **plant-v2-test**, volume sendiri, hostname localhost, HTTPS 8443, serta MySQL 13306 hanya pada loopback. Script uji tidak boleh diarahkan ke produksi.
+Environment pengujian memakai project Compose **plant-v2-test**, volume sendiri, HTTPS 8443, dan PostgreSQL pada loopback 13306. Fixture untuk migrasi historis memakai MySQL pada loopback 13307. Gunakan Docker Engine uji disposable.
 
 ```sh
 node --import tsx scripts/prepare-test.ts
-docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --wait mysql
-node --env-file=.test-runtime/host.env --import tsx scripts/migrate.ts
+docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --wait postgres mysql-legacy s3
+node --env-file=.test-runtime/host.env --import tsx scripts/postgres-baseline.ts --seed
 node --env-file=.test-runtime/host.env --import tsx scripts/bootstrap.ts
 ```
 
@@ -178,7 +189,7 @@ docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.ya
 
 Buka **https://localhost:8443**. Sertifikat pengujian tidak dipercaya browser secara otomatis. Kredensial bootstrap lokal ada di `.test-runtime/stack.env`; file ini diabaikan version control.
 
-Stack uji memuat layanan S3-compatible (`s3`, SeaweedFS) untuk uji driver `s3` Drawing Control; jalankan `up -d --wait mysql s3` sebelum suite integrasi.
+Layanan `s3` memakai SeaweedFS untuk uji driver S3 Drawing Control.
 
 ### Suite integrasi, E2E, dan operasi
 
@@ -191,7 +202,7 @@ node --env-file=.test-runtime/host.env --import tsx scripts/test-gateway-recover
 ```
 
 - Suite browser mengubah password akun pilot menjadi nilai khusus fixture di `tests/e2e/platform.spec.ts`.
-- Tes operasi me-restart MySQL, Bag Filter, Consumable Room, dan Drawing Control (termasuk persistensi file volume), menghentikan sementara Auth, dan membuat server restore sementara pada project uji. Jangan menjalankannya saat pengujian browser masih berlangsung.
+- Tes operasi memeriksa readiness saat PostgreSQL berhenti dan pulih, perilaku gateway saat Auth berhenti, persistensi data, serta restore ke project baru. Jalankan sesudah pengujian browser selesai.
 - Laporan browser ada di `playwright-report/` dan screenshot di `test-results/`; keduanya lokal dan tidak dikomit.
 - Untuk mengembalikan keadaan kosong, gunakan script reset hanya pada database uji lalu jalankan bootstrap lagi. Ini menghapus akun dan transaksi uji.
 
@@ -210,23 +221,23 @@ Hasil pemeriksaan aktual tiap rilis dicatat di [hasil validasi](docs/VALIDATION.
 
 ### Instalasi baru
 
-1. Salin `.env.example` menjadi `.env`. Isi `PUBLIC_ORIGIN` dengan origin HTTPS tanpa trailing slash, enam rahasia independen, dan akun bootstrap. Gunakan random hex 32 byte untuk password database dan secret layanan, misalnya `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Jangan memakai nilai contoh.
+1. Salin `.env.example` menjadi `.env`. Isi `PUBLIC_ORIGIN` dengan origin HTTPS tanpa trailing slash dan tentukan akun bootstrap. Buat nilai independen untuk tiap password database dan secret layanan dengan `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 2. Pasang sertifikat organisasi `infra/certs/tls.crt` dan private key `infra/certs/tls.key`. DNS hostname harus menunjuk ke server ini. Lindungi `.env`, key, dan folder backup dari akses pengguna lain.
 3. Jalankan urutan berikut dari root repositori:
 
    ```sh
    docker compose build
-   docker compose up -d mysql
-   docker compose run --rm migrate
+   docker compose up -d --wait postgres
+   docker compose up --no-deps --exit-code-from migrate migrate
    docker compose --profile setup run --rm bootstrap
-   docker compose up -d auth portal bag-filter nginx backup
+   docker compose up -d --wait nginx backup
    docker compose ps
    ```
 
 4. Buka `PUBLIC_ORIGIN`, login dengan akun bootstrap, dan ganti password sementara. Setelah itu buat akun dan scope melalui **Kelola akses**.
 5. Hapus `BOOTSTRAP_PASSWORD` dari `.env` dan simpan password baru di pengelola password organisasi.
 
-Akun bootstrap adalah admin sistem, admin Consumable Room, admin Drawing Control, serta admin Bag Filter untuk enam equipment (semuanya BF1). Bootstrap yang dijalankan ulang tidak mengubah akun yang sudah ada. Untuk upgrade dari katalog empat equipment, ikuti bagian migrasi equipment di [panduan operasional](docs/OPERATIONS.md).
+Akun bootstrap adalah admin sistem, admin Consumable Room, admin Drawing Control, serta admin Bag Filter untuk enam equipment. Ikuti runbook PostgreSQL untuk instalasi dari dump MySQL atau pemulihan backup. [Operasional PostgreSQL](docs/deployment/POSTGRESQL-OPERATIONS.md)
 
 > [!CAUTION]
 > Jangan memakai `docker compose down -v` pada deployment berisi data.

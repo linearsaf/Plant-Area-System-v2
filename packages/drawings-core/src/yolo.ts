@@ -1,4 +1,3 @@
-import { drizzle } from 'drizzle-orm/mysql2';
 import { desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -6,6 +5,7 @@ import {
   MAX_OTHER_HACS,
   browseWorkbenchTable,
   cleanOtherHacs,
+  databaseErrorCode,
   deleteWorkbenchRows,
   isYoloAdmin,
   listWorkbenchTables,
@@ -15,13 +15,11 @@ import {
   updateWorkbenchRow,
   type Identity,
   type YoloImpactPreview,
-  workbenchExecutor,
-  workbenchTransaction,
   type YoloTableSpec,
   type YoloUtilityMeta,
   type YoloUtilityResult,
 } from '@plant/contracts';
-import { getDrawingsPool } from './database';
+import { postgresWorkbenchExecutor } from '@plant/server/postgres';
 import {
   approvalActions,
   approvalSteps,
@@ -35,9 +33,9 @@ import {
   requests,
   revisions,
   sequences,
-} from './schema';
+} from './postgres-schema';
 import { getStorage } from './storage';
-import { auditEntry, db, mysqlCode, parse, writeAudit } from './support';
+import { auditEntry, db, parse, writeAudit } from './support';
 
 export function requireDrawingsYolo(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
@@ -764,7 +762,7 @@ export async function yoloForceUpdateDrawing(
       return { ok: true, id, version: patch.version };
     });
   } catch (e) {
-    if (mysqlCode(e) === 'ER_DUP_ENTRY') {
+    if (databaseErrorCode(e) === '23505') {
       throw new AppError(409, 'Nomor drawing aktif sudah digunakan drawing lain.', 'DUPLICATE_NUMBER');
     }
     throw e;
@@ -1075,7 +1073,7 @@ export const drawingsYoloUtilities: readonly YoloUtilityMeta[] = [
 
 export async function drawingsYoloListTables(actor: Identity) {
   requireDrawingsYolo(actor);
-  return listWorkbenchTables(drawingsWorkbenchTables, workbenchExecutor(getDrawingsPool()));
+  return listWorkbenchTables(drawingsWorkbenchTables, postgresWorkbenchExecutor(db()));
 }
 
 export async function drawingsYoloBrowseTable(
@@ -1084,7 +1082,7 @@ export async function drawingsYoloBrowseTable(
   options: { q?: string; page?: number; pageSize?: number },
 ) {
   requireDrawingsYolo(actor);
-  return browseWorkbenchTable(drawingsWorkbenchTables, workbenchExecutor(getDrawingsPool()), table, options);
+  return browseWorkbenchTable(drawingsWorkbenchTables, postgresWorkbenchExecutor(db()), table, options);
 }
 
 export async function drawingsYoloUpdateTableRow(
@@ -1093,9 +1091,13 @@ export async function drawingsYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireDrawingsYolo(actor);
-  return workbenchTransaction(getDrawingsPool(), async (exec, connection) => {
-    const tx = drizzle(connection);
-    const result = await updateWorkbenchRow(drawingsWorkbenchTables, exec, table, input);
+  return db().transaction(async (tx) => {
+    const result = await updateWorkbenchRow(
+      drawingsWorkbenchTables,
+      postgresWorkbenchExecutor(tx),
+      table,
+      input,
+    );
     await tx.insert(audit).values(
       auditEntry(actor, 'yolo.table.updated', 'drawing', table, {
         table,
@@ -1109,9 +1111,13 @@ export async function drawingsYoloUpdateTableRow(
 
 export async function drawingsYoloDeleteTableRows(actor: Identity, table: string, input: { keys: unknown }) {
   requireDrawingsYolo(actor);
-  return workbenchTransaction(getDrawingsPool(), async (exec, connection) => {
-    const tx = drizzle(connection);
-    const result = await deleteWorkbenchRows(drawingsWorkbenchTables, exec, table, input);
+  return db().transaction(async (tx) => {
+    const result = await deleteWorkbenchRows(
+      drawingsWorkbenchTables,
+      postgresWorkbenchExecutor(tx),
+      table,
+      input,
+    );
     await tx.insert(audit).values(
       auditEntry(actor, 'yolo.table.deleted', 'drawing', table, {
         table,

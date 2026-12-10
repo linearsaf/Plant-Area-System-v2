@@ -9,7 +9,7 @@ import https from 'node:https';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium, request as playwrightRequest } from '@playwright/test';
-import mysql from 'mysql2/promise';
+import pg from 'pg';
 import { equipmentCodes } from '@plant/contracts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,6 +64,7 @@ async function verifyIsolatedRuntime() {
 
   const marker = JSON.parse(await readFile(`${directory}/profile.json`, 'utf8'));
   assert.equal(marker.kind, 'plant-local-development');
+  assert.equal(marker.database, 'postgresql');
   assert.equal(marker.project, project);
   assert.equal(marker.origin, origin);
 
@@ -80,14 +81,14 @@ async function verifyIsolatedRuntime() {
     'AUTH_DATABASE_URL',
     'BAG_DATABASE_URL',
     'CONSUMABLES_DATABASE_URL',
-    'AUTH_MIGRATION_DATABASE_URL',
-    'BAG_MIGRATION_DATABASE_URL',
-    'CONSUMABLES_MIGRATION_DATABASE_URL',
     'DRAWINGS_DATABASE_URL',
-    'DRAWINGS_MIGRATION_DATABASE_URL',
+    'PLANT_POSTGRES_TARGET_URL',
   ]) {
     const value = hostEnv[key] || '';
-    assert.ok(value.includes('@127.0.0.1:14306/plant_'), `${key} harus menuju 127.0.0.1:14306`);
+    const url = new URL(value);
+    assert.equal(url.protocol, 'postgresql:');
+    assert.equal(url.host, '127.0.0.1:14306');
+    assert.match(url.pathname, /^\/plant_/);
     assert.ok(
       !value.includes('13306') && !value.includes('8443'),
       `${key} tidak boleh menuju port test lama`,
@@ -108,7 +109,7 @@ async function verifyIsolatedRuntime() {
   await docker([...composeArgs, 'config', '--quiet']);
   const merged = JSON.parse(await docker([...composeArgs, 'config', '--format', 'json']));
   assert.equal(merged.name, project);
-  assert.equal(merged.volumes?.['mysql-data']?.name, `${project}_mysql-data`);
+  assert.equal(merged.volumes?.['postgres-data']?.name, `${project}_postgres-data`);
 
   for (const [, service] of Object.entries(merged.services) as [
     string,
@@ -121,7 +122,7 @@ async function verifyIsolatedRuntime() {
   }
 
   const expectedContainers = [
-    ['plant-v2-dev-mysql-1', true],
+    ['plant-v2-dev-postgres-1', true],
     ['plant-v2-dev-auth-1', true],
     ['plant-v2-dev-portal-1', true],
     ['plant-v2-dev-bag-filter-1', true],
@@ -214,28 +215,26 @@ async function verifyIsolatedRuntime() {
 await mkdir(verificationDir, { recursive: true, mode: 0o700 });
 const { stackEnv, hostEnv } = await verifyIsolatedRuntime();
 
-const db = await mysql.createConnection({
-  uri: hostEnv.BAG_MIGRATION_DATABASE_URL,
-  timezone: 'Z',
+const target = new URL(hostEnv.PLANT_POSTGRES_TARGET_URL);
+const clients = ['plant_auth', 'plant_bag_filter', 'plant_consumables'].map((name) => {
+  const url = new URL(target);
+  url.pathname = '/' + name;
+  return new pg.Client({ connectionString: url.toString(), connectionTimeoutMillis: 5000 });
 });
+const [auth, bag, stock] = clients;
 
 try {
-  const [eqRows] = await db.query<mysql.RowDataPacket[]>(
-    'SELECT code FROM plant_bag_filter.equipment ORDER BY FIELD(code,"561-BF1","562-BF1","421-BF1","422-BF1","L61-BF1","L62-BF1")',
-  );
+  await Promise.all(clients.map((client) => client.connect()));
+  const { rows: eqRows } = await bag.query('SELECT code FROM equipment');
   assert.deepEqual(
-    eqRows.map((r) => r.code),
-    [...equipmentCodes],
+    eqRows.map((r) => r.code).sort(),
+    [...equipmentCodes].sort(),
     'Keenam equipment harus tersedia di plant_bag_filter',
   );
-  const [coordRows] = await db.query<mysql.RowDataPacket[]>(
-    'SELECT COUNT(*) AS total FROM plant_bag_filter.coordinates',
-  );
+  const { rows: coordRows } = await bag.query('SELECT COUNT(*) AS total FROM coordinates');
   assert.equal(Number(coordRows[0].total), 18784, 'Harus ada 18.784 koordinat di plant_bag_filter');
 
-  const [appRows] = await db.query<mysql.RowDataPacket[]>(
-    'SELECT id, status FROM plant_auth.applications ORDER BY id',
-  );
+  const { rows: appRows } = await auth.query('SELECT id, status FROM applications ORDER BY id');
   assert.equal(appRows.length, 5, 'Katalog aplikasi harus berisi 5 entri');
 
   const api = await playwrightRequest.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
@@ -303,8 +302,8 @@ try {
     await api.dispose();
   }
 
-  const [users] = await db.query<mysql.RowDataPacket[]>(
-    'SELECT id, email, must_change_password, position FROM plant_auth.users WHERE email = ?',
+  const { rows: users } = await auth.query(
+    'SELECT id, email, must_change_password, position FROM users WHERE email = $1',
     [stackEnv.BOOTSTRAP_EMAIL],
   );
   assert.equal(users.length, 1, 'Akun bootstrap development harus ada');
@@ -625,14 +624,17 @@ try {
     await browser.close();
   }
 } finally {
-  await db.query("DELETE FROM plant_consumables.stock_idempotency WHERE request_key LIKE 'smoke-open-%'");
-  await db.query("DELETE FROM plant_consumables.stock_movements WHERE mmid LIKE 'SMK-%'");
-  await db.query(
-    "DELETE i FROM plant_consumables.inventory i INNER JOIN plant_consumables.materials m ON m.id = i.material_id WHERE m.mmid LIKE 'SMK-%'",
-  );
-  await db.query("DELETE FROM plant_consumables.materials WHERE mmid LIKE 'SMK-%'");
-  await db.query(
-    "DELETE FROM plant_consumables.consumables_audit WHERE details LIKE '%SMK-%' OR details LIKE '%Smoke Rack%'",
-  );
-  await db.end();
+  try {
+    await stock.query("DELETE FROM stock_idempotency WHERE request_key LIKE 'smoke-open-%'");
+    await stock.query("DELETE FROM stock_movements WHERE mmid LIKE 'SMK-%'");
+    await stock.query(
+      "DELETE FROM inventory i USING materials m WHERE m.id = i.material_id AND m.mmid LIKE 'SMK-%'",
+    );
+    await stock.query("DELETE FROM materials WHERE mmid LIKE 'SMK-%'");
+    await stock.query(
+      "DELETE FROM consumables_audit WHERE details LIKE '%SMK-%' OR details LIKE '%Smoke Rack%'",
+    );
+  } finally {
+    await Promise.allSettled(clients.map((client) => client.end()));
+  }
 }
