@@ -1,10 +1,10 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import mysql from 'mysql2/promise';
+import pg from 'pg';
 import { and, eq, inArray } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/mysql2';
-import { migrate } from 'drizzle-orm/mysql2/migrator';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import {
   AppError,
   equipmentCodes,
@@ -280,10 +280,11 @@ test('concurrent retry and competing admins create exactly one cancellation and 
 
 test('audit failure rolls back cancellation without touching original records', async () => {
   const batch = await create([{ ...p, compartment: 11 }]);
-  const db = await mysql.createConnection(process.env.BAG_MIGRATION_DATABASE_URL!);
+  const db = new pg.Client({ connectionString: process.env.BAG_MIGRATION_DATABASE_URL! });
+  await db.connect();
   try {
     await db.query(
-      "CREATE TRIGGER test_cancel_audit BEFORE INSERT ON bag_audit FOR EACH ROW BEGIN IF NEW.action='bag.batch_cancelled' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected'; END IF; END",
+      "ALTER TABLE bag_audit ADD CONSTRAINT test_cancel_audit CHECK (action <> 'bag.batch_cancelled') NOT VALID",
     );
     await assert.rejects(
       cancelReplacement(actor, '421-BF1', batch.batchId, { reason: 'Salah' }, randomUUID()),
@@ -291,7 +292,7 @@ test('audit failure rolls back cancellation without touching original records', 
     assert.equal((await batchHistory('421-BF1', batch.batchId)).items[0].status, 'active');
     assert.ok((await snapshot('421-BF1')).positions.some((x) => x.batchId === batch.batchId));
   } finally {
-    await db.query('DROP TRIGGER IF EXISTS test_cancel_audit');
+    await db.query('ALTER TABLE bag_audit DROP CONSTRAINT IF EXISTS test_cancel_audit');
     await db.end();
   }
 });
@@ -302,13 +303,10 @@ test('500 positions across compartments cancel as one batch and migration replay
   await cancelReplacement(actor, 'L61-BF1', batch.batchId, { reason: 'Salah equipment' }, randomUUID());
   assert.equal((await snapshot('L61-BF1')).positions.filter((x) => x.batchId === batch.batchId).length, 0);
   assert.equal((await batchHistory('L61-BF1', batch.batchId)).items[0].positions.length, 500);
-  const db = await mysql.createConnection({
-    uri: process.env.BAG_MIGRATION_DATABASE_URL!,
-    multipleStatements: true,
-    timezone: 'Z',
-  });
+  const db = new pg.Client({ connectionString: process.env.BAG_MIGRATION_DATABASE_URL! });
+  await db.connect();
   try {
-    await migrate(drizzle(db), { migrationsFolder: 'packages/bag-core/migrations' });
+    await migrate(drizzle(db), { migrationsFolder: 'packages/bag-core/postgres-migrations' });
   } finally {
     await db.end();
   }

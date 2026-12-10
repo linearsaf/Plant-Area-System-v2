@@ -1,38 +1,37 @@
 // Schema Drizzle database `plant_compressed_air` (PRD docs/COMPRESSED-AIR-PRD.md).
 // Semua tabel berawalan `cas_`. Waktu disimpan UTC; tanggal bisnis (`business_date`) dalam WIB.
 import {
-  mysqlTable,
+  pgTable,
   varchar,
   char,
-  int,
+  integer,
   text,
   timestamp,
   date,
-  decimal,
+  numeric,
   boolean,
-  mediumtext,
   index,
   uniqueIndex,
-} from 'drizzle-orm/mysql-core';
+} from 'drizzle-orm/pg-core';
 
 const id = () => varchar('id', { length: 36 }).primaryKey();
-const at = (name: string) => timestamp(name, { fsp: 3 });
-const measure = (name: string) => decimal(name, { precision: 10, scale: 3 });
+const at = (name: string) => timestamp(name, { precision: 3, withTimezone: true });
+const measure = (name: string) => numeric(name, { precision: 10, scale: 3 });
 
 /** Sepuluh area operasi (seed dari `casAreas`). */
-export const areas = mysqlTable('cas_areas', {
+export const areas = pgTable('cas_areas', {
   id: varchar('id', { length: 32 }).primaryKey(),
   label: varchar('label', { length: 80 }).notNull(),
   secPrefix: varchar('sec_prefix', { length: 8 }).notNull(),
-  line: int('line'),
-  sortOrder: int('sort_order').notNull(),
+  line: integer('line'),
+  sortOrder: integer('sort_order').notNull(),
 });
 
 /**
  * Master aset CX/CP, AY dan PV. `sec` unik ternormalisasi; `display_sec` mempertahankan ejaan asli.
  * Aset tidak pernah dihapus: `retired_on` mengeluarkannya dari roster mulai tanggal itu.
  */
-export const equipment = mysqlTable(
+export const equipment = pgTable(
   'cas_equipment',
   {
     id: id(),
@@ -50,8 +49,8 @@ export const equipment = mysqlTable(
     hostAssetId: varchar('host_asset_id', { length: 64 }),
     effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
     retiredOn: date('retired_on', { mode: 'string' }),
-    sortOrder: int('sort_order').notNull(),
-    version: int('version').notNull(),
+    sortOrder: integer('sort_order').notNull(),
+    version: integer('version').notNull(),
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
   },
@@ -62,7 +61,7 @@ export const equipment = mysqlTable(
 );
 
 /** Threshold per tanggal berlaku. Fase awal hanya minimum tekanan PV (`pv_min_bar`). */
-export const thresholds = mysqlTable(
+export const thresholds = pgTable(
   'cas_thresholds',
   {
     id: id(),
@@ -80,7 +79,7 @@ export const thresholds = mysqlTable(
 );
 
 /** Satu sesi per area per tanggal WIB. Draft disimpan sebagai JSON sampai submit. */
-export const sessions = mysqlTable(
+export const sessions = pgTable(
   'cas_sessions',
   {
     id: id(),
@@ -90,8 +89,8 @@ export const sessions = mysqlTable(
     ownerId: varchar('owner_id', { length: 36 }).notNull(),
     ownerName: varchar('owner_name', { length: 100 }).notNull(),
     draft: text('draft'),
-    currentRevision: int('current_revision'),
-    version: int('version').notNull(),
+    currentRevision: integer('current_revision'),
+    version: integer('version').notNull(),
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
     submittedAt: at('submitted_at'),
@@ -106,12 +105,12 @@ export const sessions = mysqlTable(
 );
 
 /** Revisi immutable per submit atau koreksi; berisi konteks area (Raw Mill / Cooling Tower). */
-export const revisions = mysqlTable(
+export const revisions = pgTable(
   'cas_session_revisions',
   {
     id: id(),
     sessionId: varchar('session_id', { length: 36 }).notNull(),
-    revision: int('revision').notNull(),
+    revision: integer('revision').notNull(),
     measuredAt: at('measured_at').notNull(),
     submittedAt: at('submitted_at').notNull(),
     submittedById: varchar('submitted_by_id', { length: 36 }).notNull(),
@@ -125,19 +124,19 @@ export const revisions = mysqlTable(
 );
 
 /** Bacaan per aset per revisi. Null berarti tidak diukur; tidak pernah diganti 0. */
-export const readings = mysqlTable(
+export const readings = pgTable(
   'cas_readings',
   {
     id: id(),
     sessionId: varchar('session_id', { length: 36 }).notNull(),
-    revision: int('revision').notNull(),
+    revision: integer('revision').notNull(),
     equipmentId: varchar('equipment_id', { length: 36 }).notNull(),
     kind: varchar('kind', { length: 12 }).notNull(),
     status: varchar('status', { length: 12 }),
     pressureBar: measure('pressure_bar'),
     elementOutletC: measure('element_outlet_c'),
     outputC: measure('output_c'),
-    runningHours: decimal('running_hours', { precision: 12, scale: 3 }),
+    runningHours: numeric('running_hours', { precision: 12, scale: 3 }),
     pdpC: measure('pdp_c'),
     inletC: measure('inlet_c'),
     outletC: measure('outlet_c'),
@@ -156,7 +155,7 @@ export const readings = mysqlTable(
  * Event breakdown persisten. `active_key` = equipment id selama terbuka dan NULL setelah Solved;
  * unique index-nya membuat dua event aktif untuk satu aset mustahil (CAS-BD-001).
  */
-export const breakdowns = mysqlTable(
+export const breakdowns = pgTable(
   'cas_breakdowns',
   {
     id: id(),
@@ -180,7 +179,7 @@ export const breakdowns = mysqlTable(
     importBatchId: varchar('import_batch_id', { length: 36 }),
     /** Impor legacy: waktu selesai diambil dari bacaan non-breakdown berikutnya, bukan dari Solved. */
     endEstimated: boolean('end_estimated').notNull().default(false),
-    version: int('version').notNull(),
+    version: integer('version').notNull(),
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
   },
@@ -193,7 +192,7 @@ export const breakdowns = mysqlTable(
 );
 
 /** Catatan progres breakdown, append-only. */
-export const breakdownUpdates = mysqlTable(
+export const breakdownUpdates = pgTable(
   'cas_breakdown_updates',
   {
     id: id(),
@@ -211,7 +210,7 @@ export const breakdownUpdates = mysqlTable(
  * Relasi kompresor → air dryer yang dikonfigurasi admin (PRD §4.1); tidak ada pasangan wajib.
  * `active_key` = `compressor:dryer` selama berlaku dan NULL setelah diakhiri: satu relasi aktif per pasangan.
  */
-export const relationships = mysqlTable(
+export const relationships = pgTable(
   'cas_relationships',
   {
     id: id(),
@@ -235,7 +234,7 @@ export const relationships = mysqlTable(
  * Watchlist manual (PRD §11). `open_key` = sha256(equipment|parameter|temuan ternormalisasi) selama
  * terbuka dan NULL setelah ditutup: duplikat terbuka ditolak oleh unique index (CAS-WL-001).
  */
-export const watchlist = mysqlTable(
+export const watchlist = pgTable(
   'cas_watchlist',
   {
     id: id(),
@@ -256,7 +255,7 @@ export const watchlist = mysqlTable(
     openKey: char('open_key', { length: 64 }),
     createdById: varchar('created_by_id', { length: 36 }).notNull(),
     createdByName: varchar('created_by_name', { length: 100 }).notNull(),
-    version: int('version').notNull(),
+    version: integer('version').notNull(),
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
   },
@@ -268,7 +267,7 @@ export const watchlist = mysqlTable(
 );
 
 /** Catatan pemantauan Watchlist, append-only. */
-export const watchlistUpdates = mysqlTable(
+export const watchlistUpdates = pgTable(
   'cas_watchlist_updates',
   {
     id: id(),
@@ -283,15 +282,15 @@ export const watchlistUpdates = mysqlTable(
 );
 
 /** Bukti reset/penggantian/overhaul hour meter (CAS-CX-003); `meter_after` menjadi baseline baru. */
-export const meterEvents = mysqlTable(
+export const meterEvents = pgTable(
   'cas_meter_events',
   {
     id: id(),
     equipmentId: varchar('equipment_id', { length: 36 }).notNull(),
     type: varchar('type', { length: 12 }).notNull(), // reset | replacement | overhaul
     occurredAt: at('occurred_at').notNull(),
-    meterBefore: decimal('meter_before', { precision: 12, scale: 3 }),
-    meterAfter: decimal('meter_after', { precision: 12, scale: 3 }).notNull(),
+    meterBefore: numeric('meter_before', { precision: 12, scale: 3 }),
+    meterAfter: numeric('meter_after', { precision: 12, scale: 3 }).notNull(),
     notes: text('notes').notNull(),
     createdById: varchar('created_by_id', { length: 36 }).notNull(),
     createdByName: varchar('created_by_name', { length: 100 }).notNull(),
@@ -304,23 +303,23 @@ export const meterEvents = mysqlTable(
  * Batch impor data Google Sheets lama (PRD CAS-MI-001/002). `content` menyimpan isi file untuk lineage.
  * `active_hash` = sha256 selama staged/committed dan NULL setelah rollback/dibuang: file yang sama ditolak.
  */
-export const importBatches = mysqlTable(
+export const importBatches = pgTable(
   'cas_import_batches',
   {
     id: id(),
     filename: varchar('filename', { length: 200 }).notNull(),
     sha256: char('sha256', { length: 64 }).notNull(),
     activeHash: char('active_hash', { length: 64 }),
-    content: mediumtext('content').notNull(),
+    content: text('content').notNull(),
     status: varchar('status', { length: 12 }).notNull(), // staged | committed | rolled_back | discarded
-    summary: mediumtext('summary').notNull(), // JSON preview saat staging, hasil saat commit
+    summary: text('summary').notNull(), // JSON preview saat staging, hasil saat commit
     reason: text('reason'),
     createdById: varchar('created_by_id', { length: 36 }).notNull(),
     createdByName: varchar('created_by_name', { length: 100 }).notNull(),
     createdAt: at('created_at').notNull(),
     committedAt: at('committed_at'),
     closedAt: at('closed_at'),
-    version: int('version').notNull(),
+    version: integer('version').notNull(),
     updatedAt: at('updated_at').notNull(),
   },
   (t) => [
@@ -330,12 +329,12 @@ export const importBatches = mysqlTable(
 );
 
 /** Baris staging per batch: isi asli (JSON), disposisi dan alasan; `session_id` diisi saat commit. */
-export const importRows = mysqlTable(
+export const importRows = pgTable(
   'cas_import_rows',
   {
     id: id(),
     batchId: varchar('batch_id', { length: 36 }).notNull(),
-    rowNo: int('row_no').notNull(),
+    rowNo: integer('row_no').notNull(),
     raw: text('raw').notNull(),
     disposition: varchar('disposition', { length: 12 }).notNull(), // ready | warning | quarantined | merged
     issues: text('issues').notNull(),
@@ -347,7 +346,7 @@ export const importRows = mysqlTable(
 );
 
 /** Idempotency-Key per actor; respons disimpan untuk replay payload yang sama. */
-export const idempotency = mysqlTable(
+export const idempotency = pgTable(
   'cas_idempotency',
   {
     id: id(),
@@ -356,7 +355,7 @@ export const idempotency = mysqlTable(
     hash: char('payload_hash', { length: 64 }).notNull(),
     action: varchar('action', { length: 64 }).notNull(),
     targetId: varchar('target_id', { length: 36 }).notNull(),
-    status: int('status').notNull(),
+    status: integer('status').notNull(),
     response: text('response').notNull(),
     createdAt: at('created_at').notNull(),
   },
@@ -364,7 +363,7 @@ export const idempotency = mysqlTable(
 );
 
 /** Audit append-only. Actor disimpan sebagai snapshot; tanpa foreign key lintas database. */
-export const audit = mysqlTable(
+export const audit = pgTable(
   'cas_audit',
   {
     id: id(),

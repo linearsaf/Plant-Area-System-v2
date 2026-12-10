@@ -69,7 +69,9 @@ const at = (date: string, hour = 10) =>
 const params = (p: Record<string, string>) => new URLSearchParams(p);
 const pool = () => getCompressedAirPool();
 async function count(sql: string, values: unknown[] = []) {
-  const [[row]] = (await pool().query(sql, values)) as unknown as [[{ n: number }]];
+  const {
+    rows: [row],
+  } = await pool().query<{ n: string }>(sql, values);
   return Number(row.n);
 }
 
@@ -152,7 +154,7 @@ before(async () => {
     'cas_idempotency',
     'cas_audit',
   ])
-    await pool().query(`DELETE FROM \`${table}\``);
+    await pool().query(`DELETE FROM "${table}"`);
   // Threshold seed PRD (created_by 'system') tetap; versi dari tes sebelumnya dibuang.
   await pool().query("DELETE FROM cas_thresholds WHERE created_by_id <> 'system'");
 });
@@ -416,9 +418,9 @@ test('thresholds are versioned and classify findings without creating records (U
     watchRows,
     'findings are never stored (UAT-57)',
   );
-  const [rows] = (await pool().query(
+  const { rows } = await pool().query<{ details: string }>(
     "SELECT details FROM cas_audit WHERE action = 'threshold.created' ORDER BY created_at",
-  )) as unknown as [{ details: string }[]];
+  );
   assert.equal(JSON.parse(rows[0].details).before, null);
   assert.equal(JSON.parse(rows[1].details).before.value, '100');
 });
@@ -591,8 +593,8 @@ test('equipment dates preserve recorded history and allow only one vessel at cut
       rejects(409, 'VESSEL_OVERLAP'),
     );
   } finally {
-    for (const id of replacements) await pool().execute('DELETE FROM cas_equipment WHERE id = ?', [id]);
-    await pool().execute('UPDATE cas_equipment SET retired_on = ?, version = ? WHERE id = ?', [
+    for (const id of replacements) await pool().query('DELETE FROM cas_equipment WHERE id = $1', [id]);
+    await pool().query('UPDATE cas_equipment SET retired_on = $1, version = $2 WHERE id = $3', [
       vessel.retiredOn,
       vessel.version,
       vessel.id,

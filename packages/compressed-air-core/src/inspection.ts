@@ -831,8 +831,7 @@ export async function submitInspection(
   });
 }
 const affected = (result: unknown) => {
-  const header = Array.isArray(result) ? result[0] : result;
-  return Number((header as { affectedRows?: number })?.affectedRows ?? 0);
+  return (result as { rowCount?: number }).rowCount ?? 0;
 };
 function lineColumns(area: CasAreaDefinition, values: CasValues) {
   if (!area.line) return { rawMill: null, coolingTower: null, flow: null };

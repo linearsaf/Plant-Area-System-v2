@@ -8,8 +8,9 @@
     "./schema": "./src/schema.ts"
   },
   "dependencies": {
+    "@plant/server": "workspace:*",
     "@plant/contracts": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "mysql2": "3.24.6"
+    "pg": "8.23.1"
   }
 }

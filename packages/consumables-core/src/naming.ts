@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { AppError, normalizeAliases, decimalString, decimalUnits } from '@plant/contracts';
 import { getConsumablesDb } from './database';
-import { materials, movements, audit, imports } from './schema';
+import { materials, movements, audit, imports } from './postgres-schema';
 import { parseCsvTable } from './csv';
 const headers = [
   'mmid',

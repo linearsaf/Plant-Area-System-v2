@@ -20,9 +20,6 @@ dc() {
   done
 
   local files=(-f "$root/compose.yaml" -f "$root/infra/deploy/compose.vps.yaml")
-  if [ -f "$root/.deploy/compose.mysql-pin.yaml" ]; then
-    files+=(-f "$root/.deploy/compose.mysql-pin.yaml")
-  fi
   # Hanya membaca satu kunci non-rahasia; .env tidak pernah di-source.
   if grep -Eq "^DRAWINGS_STORAGE_DRIVER=[\"']?s3[\"']?[[:space:]]*$" "$root/.env"; then
     files+=(-f "$root/infra/deploy/compose.drawings-s3.yaml")

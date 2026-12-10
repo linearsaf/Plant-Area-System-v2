@@ -2,9 +2,7 @@ import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { migrate } from 'drizzle-orm/mysql2/migrator';
 import { appCatalog } from '@plant/contracts';
-import { getAuthDb, closeAuthDb, authSchema } from '@plant/auth-core';
-import { seedEquipment, closeBagDb } from '@plant/bag-core';
-import { closeConsumablesDb } from '@plant/consumables-core';
+import { applications } from '@plant/auth-core/schema';
 import { migrateConsumablesCatalog, provisionConsumables } from './consumables-migration';
 import { migrateDrawingsCatalog, provisionDrawings } from './drawings-migration';
 import { migrateCompressedAirCatalog, provisionCompressedAir } from './compressed-air-migration';
@@ -53,15 +51,20 @@ try {
       await connection.end();
     }
   }
-  for (const app of appCatalog)
-    await getAuthDb()
-      .insert(authSchema.applications)
-      .values({ id: app.id, name: app.name, status: app.status, path: 'path' in app ? app.path : null })
-      .onDuplicateKeyUpdate({ set: { name: app.name } });
-  await seedEquipment();
+  const catalog = await mysql.createConnection({
+    uri: process.env.AUTH_MIGRATION_DATABASE_URL!,
+    timezone: 'Z',
+  });
+  try {
+    const db = drizzle(catalog);
+    for (const app of appCatalog)
+      await db
+        .insert(applications)
+        .values({ id: app.id, name: app.name, status: app.status, path: 'path' in app ? app.path : null })
+        .onDuplicateKeyUpdate({ set: { name: app.name } });
+  } finally {
+    await catalog.end();
+  }
   console.log(JSON.stringify({ event: 'catalog.seeded', actualInstallationsCreated: 0 }));
 } finally {
-  await closeAuthDb();
-  await closeBagDb();
-  await closeConsumablesDb();
 }

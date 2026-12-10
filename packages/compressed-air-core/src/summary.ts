@@ -228,7 +228,7 @@ export async function compressedAirAudit(
 
 /** Kesiapan database untuk health check. */
 export async function compressedAirDatabaseReady() {
-  await db().execute(sql`SELECT 1 FROM __drizzle_migrations LIMIT 1`);
+  await db().execute(sql`SELECT 1 FROM cas_import_rows LIMIT 0`);
   const [row] = await db()
     .select({ count: sql<number>`COUNT(*)` })
     .from(equipment);

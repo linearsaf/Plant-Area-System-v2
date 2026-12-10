@@ -56,7 +56,7 @@ export function meanWithCoverage(values: readonly (number | null | undefined)[])
 
 // ---------- Hour meter (PRD §10.2, CAS-CX-003) ----------
 
-export type MeterReading = { at: string | Date; value: number };
+export type MeterReading = { at: string | Date | number; value: number };
 /** Bukti reset/penggantian/overhaul: meter sesudah menjadi baseline baru; meter sebelum opsional. */
 export type MeterEvent = { at: string | Date; before?: number | null; after: number };
 export type MeterInterval = {
@@ -73,19 +73,20 @@ export type MeterInterval = {
   /** Increment negatif tanpa bukti meter event: ditandai, tidak di-clamp, tidak ikut rata-rata. */
   flagged: boolean;
 };
-const ms = (at: string | Date) => new Date(at).getTime();
+const ms = (at: string | Date | number) => (typeof at === 'number' ? at : new Date(at).getTime());
 const HOUR = 3_600_000;
 /** Nomor hari WIB (UTC+7, tanpa DST); selisihnya = selisih tanggal WIB tanpa membentuk string tanggal. */
 const wibDay = (at: number) => Math.floor((at + 7 * HOUR) / (24 * HOUR));
 
-function interval(fromAt: number, toAt: number, from: number, to: number): MeterInterval | null {
+export type MeterSegment = Omit<MeterInterval, 'from' | 'to'> & { from: number; to: number };
+function interval(fromAt: number, toAt: number, from: number, to: number): MeterSegment | null {
   const hours = (toAt - fromAt) / HOUR;
   if (!(hours > 0)) return null;
   const increment = to - from,
     flagged = increment < 0;
   return {
-    from: new Date(fromAt).toISOString(),
-    to: new Date(toAt).toISOString(),
+    from: fromAt,
+    to: toAt,
     increment,
     hours,
     utilization: flagged ? null : (increment / hours) * 100,
@@ -111,12 +112,12 @@ export function meterPlausibility(
   return null;
 }
 /** Bacaan dan meter event sama-sama bisa menjadi batas interval yang terukur. */
-export function meterIntervals(readings: readonly MeterReading[], events: readonly MeterEvent[] = []) {
+export function meterSegments(readings: readonly MeterReading[], events: readonly MeterEvent[] = []) {
   const points = [
     ...events.map((event) => ({ at: ms(event.at), before: event.before, after: event.after })),
     ...readings.map((reading) => ({ at: ms(reading.at), before: reading.value, after: reading.value })),
   ].sort((a, b) => a.at - b.at);
-  const result: MeterInterval[] = [];
+  const result: MeterSegment[] = [];
   for (let i = 1; i < points.length; i++) {
     const previous = points[i - 1];
     const current = points[i];
@@ -126,8 +127,20 @@ export function meterIntervals(readings: readonly MeterReading[], events: readon
   }
   return result;
 }
+export function meterIntervals(
+  readings: readonly MeterReading[],
+  events: readonly MeterEvent[] = [],
+): MeterInterval[] {
+  return meterSegments(readings, events).map((segment) => ({
+    ...segment,
+    from: new Date(segment.from).toISOString(),
+    to: new Date(segment.to).toISOString(),
+  }));
+}
 /** Utilisasi periode tertimbang jam berlalu dari interval yang tidak ditandai (CAS-TR-006). */
-export function weightedUtilization(intervals: readonly MeterInterval[]): number | null {
+export function weightedUtilization(
+  intervals: readonly Pick<MeterInterval, 'flagged' | 'hours' | 'increment'>[],
+): number | null {
   const ok = intervals.filter((i) => !i.flagged);
   const hours = ok.reduce((n, i) => n + i.hours, 0);
   return hours > 0 ? (ok.reduce((n, i) => n + i.increment, 0) / hours) * 100 : null;

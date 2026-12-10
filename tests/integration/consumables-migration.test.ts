@@ -11,8 +11,8 @@ import { preflightSingleRoom } from '../../scripts/consumables-room-migration';
 import { R22_ROOM_ID } from '../../packages/consumables-core/src/room';
 
 test('R22 additive upgrade preserves v1 ledger, idempotency, quantities and pack snapshots', async () => {
-  const uri = process.env.CONSUMABLES_MIGRATION_DATABASE_URL;
-  if (process.env.TEST_DATABASE !== '1' || !uri?.includes('127.0.0.1:13306/plant_consumables'))
+  const uri = process.env.MYSQL_LEGACY_TEST_URL;
+  if (process.env.TEST_DATABASE !== '1' || !uri?.includes('127.0.0.1:13307/mysql'))
     throw Error('Disposable database required.');
   const name = 'r22_upgrade_' + randomUUID().replaceAll('-', ''),
     folder = await mkdtemp(join(tmpdir(), 'r22-upgrade-'));
@@ -107,8 +107,8 @@ test('R22 additive upgrade preserves v1 ledger, idempotency, quantities and pack
 });
 
 test('R22 single-room migration supports empty install, master-only upgrade and safe rerun', async () => {
-  const uri = process.env.CONSUMABLES_MIGRATION_DATABASE_URL;
-  if (process.env.TEST_DATABASE !== '1' || !uri?.includes('127.0.0.1:13306/plant_consumables'))
+  const uri = process.env.MYSQL_LEGACY_TEST_URL;
+  if (process.env.TEST_DATABASE !== '1' || !uri?.includes('127.0.0.1:13307/mysql'))
     throw Error('Disposable database required.');
   const base = 'packages/consumables-core/migrations';
   for (const existing of [false, true]) {

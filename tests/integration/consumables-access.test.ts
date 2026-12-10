@@ -10,7 +10,7 @@ import { AppError, type Identity } from '@plant/contracts';
 import { migrateConsumablesCatalog } from '../../scripts/consumables-migration';
 if (
   process.env.TEST_DATABASE !== '1' ||
-  !process.env.AUTH_MIGRATION_DATABASE_URL?.includes('127.0.0.1:13306/plant_auth')
+  !process.env.MYSQL_LEGACY_TEST_URL?.includes('127.0.0.1:13307/mysql')
 )
   throw Error('Isolated database required.');
 const actor: Identity = {
@@ -46,7 +46,7 @@ test('role-only grants preserve Bag Filter, reject location fields and revoke in
   );
 });
 test('additive migration activates planned app, grants only active bootstrap once and preserves disable/revoke', async () => {
-  const connection = await mysql.createConnection(process.env.AUTH_MIGRATION_DATABASE_URL!),
+  const connection = await mysql.createConnection(process.env.MYSQL_LEGACY_TEST_URL!),
     name = 'consumables_fixture_' + randomUUID().replaceAll('-', '');
   if (!/^consumables_fixture_[a-f0-9]{32}$/.test(name)) throw Error('Invalid fixture name.');
   try {
@@ -91,7 +91,6 @@ test('additive migration activates planned app, grants only active bootstrap onc
     assert.equal(apps[0].status, 'disabled');
     assert.equal(apps[0].path, '/consumables');
   } finally {
-    await connection.query('USE plant_auth');
     await connection.query(`DROP DATABASE IF EXISTS \`${name}\``);
     await connection.end();
   }

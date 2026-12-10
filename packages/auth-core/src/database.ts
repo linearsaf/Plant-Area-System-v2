@@ -1,18 +1,19 @@
-import mysql from 'mysql2/promise';
-import { drizzle } from 'drizzle-orm/mysql2';
-import * as schema from './schema';
+import type pg from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { createPostgresPool } from '@plant/server/postgres';
+import * as schema from './postgres-schema';
 // Next development recompiles modules; sockets must survive those module instances.
 const development = process.env.NODE_ENV === 'development';
 const cache = globalThis as typeof globalThis & {
-  __plantAuthPool?: mysql.Pool;
-  __plantAuthAdapterPool?: mysql.Pool;
+  __plantAuthPool?: pg.Pool;
+  __plantAuthAdapterPool?: pg.Pool;
 };
 let pool = development ? cache.__plantAuthPool : undefined;
 let db: ReturnType<typeof createDatabase> | undefined;
 let adapterPool = development ? cache.__plantAuthAdapterPool : undefined;
 let adapterDb: ReturnType<typeof createDatabase> | undefined;
-function createDatabase(p: mysql.Pool) {
-  return drizzle(p, { schema, mode: 'default' });
+function createDatabase(p: pg.Pool) {
+  return drizzle({ client: p, schema });
 }
 export function getAuthPool() {
   getAuthDb();
@@ -20,13 +21,7 @@ export function getAuthPool() {
 }
 export function getAuthDb() {
   if (!db) {
-    if (!process.env.AUTH_DATABASE_URL) throw new Error('AUTH_DATABASE_URL belum dikonfigurasi.');
-    pool ??= mysql.createPool({
-      uri: process.env.AUTH_DATABASE_URL,
-      timezone: 'Z',
-      connectionLimit: 10,
-      ...(development ? { maxIdle: 2, idleTimeout: 60_000 } : {}),
-    });
+    pool ??= createPostgresPool('AUTH_DATABASE_URL', 'auth.pool.error');
     if (development) cache.__plantAuthPool = pool;
     db = createDatabase(pool);
   }
@@ -36,13 +31,7 @@ export function getAuthDb() {
 // its session transaction. A separate pool prevents nested pool exhaustion.
 export function getAuthAdapterDb() {
   if (!adapterDb) {
-    if (!process.env.AUTH_DATABASE_URL) throw new Error('AUTH_DATABASE_URL belum dikonfigurasi.');
-    adapterPool ??= mysql.createPool({
-      uri: process.env.AUTH_DATABASE_URL,
-      timezone: 'Z',
-      connectionLimit: 10,
-      ...(development ? { maxIdle: 2, idleTimeout: 60_000 } : {}),
-    });
+    adapterPool ??= createPostgresPool('AUTH_DATABASE_URL', 'auth.pool.error');
     if (development) cache.__plantAuthAdapterPool = adapterPool;
     adapterDb = createDatabase(adapterPool);
   }

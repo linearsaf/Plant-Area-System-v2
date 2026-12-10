@@ -24,9 +24,9 @@ import {
 } from '@plant/contracts';
 import { getConsumablesDb } from './database';
 import { dateConditions, listDocuments } from './documents';
-import { materials, locations, inventory, movements, idempotency, audit } from './schema';
+import { materials, locations, inventory, movements, idempotency, audit } from './postgres-schema';
 export { getConsumablesDb, getConsumablesPool, closeConsumablesDb } from './database';
-export * as consumablesSchema from './schema';
+export * as consumablesSchema from './postgres-schema';
 export * from './yolo';
 export {
   createDocument,
@@ -47,6 +47,7 @@ import {
   positive,
   recordId,
   code,
+  retryableStockError,
   search,
   page,
   matCols,
@@ -55,9 +56,9 @@ import {
   moveCols,
   normalize,
   db,
-  utcSql,
+  stockLedgerDifferences,
 } from './support';
-export { requireStock } from './support';
+export { requireStock, stockLedgerDifferences } from './support';
 const materialInput = z
   .object({
     mmid: z.string().trim().min(1).max(80),
@@ -144,7 +145,7 @@ export async function saveMaterial(actor: Identity, body: unknown, id?: string) 
       return { id };
     });
   } catch (e) {
-    if (code(e) === 'ER_DUP_ENTRY') throw new AppError(409, 'SAP/MMID sudah terdaftar.');
+    if (code(e) === '23505') throw new AppError(409, 'SAP/MMID sudah terdaftar.');
     throw e;
   }
 }
@@ -178,7 +179,7 @@ export async function saveInventory(actor: Identity, body: unknown, id?: string)
       return { id };
     });
   } catch (e) {
-    if (code(e) === 'ER_DUP_ENTRY') throw new AppError(409, 'Material sudah terdaftar dalam stok R22.');
+    if (code(e) === '23505') throw new AppError(409, 'Material sudah terdaftar dalam stok R22.');
     throw e;
   }
 }
@@ -355,12 +356,11 @@ export async function postMovement(actor: Identity, kind: MoveKind, body: unknow
         return { movement, replayed: false };
       });
     } catch (e) {
-      if (code(e) === 'ER_DUP_ENTRY') {
+      if (code(e) === '23505') {
         const result = await replay();
         if (result) return result;
       }
-      if (attempt < 2 && ['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(code(e) || '')) continue;
-      throw e;
+      if (!retryableStockError(e)) throw e;
     }
   }
   throw new AppError(503, 'Transaksi sibuk. Coba lagi dengan key yang sama.');
@@ -378,9 +378,9 @@ export async function listMaterials(actor: Identity, p: URLSearchParams) {
     ]),
   ];
   if (p.get('category')) conditions.push(sql`m.category=${p.get('category')}`);
-  if (p.get('active') !== 'all') conditions.push(sql`m.active=1`);
+  if (p.get('active') !== 'all') conditions.push(sql`m.active`);
   const result = await page<Material>(
-    sql`SELECT ${matCols},m.mmid AS cursorSort FROM materials m`,
+    sql`SELECT ${matCols},m.mmid AS "cursorSort" FROM materials m`,
     conditions,
     sql`m.mmid`,
     sql`m.id`,
@@ -407,14 +407,14 @@ export async function listInventory(actor: Identity, p: URLSearchParams) {
 
   if (p.get('materialId')) conditions.push(sql`i.material_id=${p.get('materialId')}`);
   if (p.get('category')) conditions.push(sql`m.category=${p.get('category')}`);
-  if (p.get('active') !== 'all') conditions.push(sql`i.active=1 AND m.active=1 AND l.active=1`);
-  if (p.get('availability') === 'available') conditions.push(sql`i.initialized=1 AND i.quantity>0`);
-  else if (p.get('availability') === 'empty') conditions.push(sql`i.initialized=1 AND i.quantity=0`);
-  else if (p.get('availability') === 'uncounted') conditions.push(sql`i.initialized=0`);
+  if (p.get('active') !== 'all') conditions.push(sql`i.active AND m.active AND l.active`);
+  if (p.get('availability') === 'available') conditions.push(sql`i.initialized AND i.quantity>0`);
+  else if (p.get('availability') === 'empty') conditions.push(sql`i.initialized AND i.quantity=0`);
+  else if (p.get('availability') === 'uncounted') conditions.push(sql`NOT i.initialized`);
   else if (p.get('availability') === 'critical')
-    conditions.push(sql`m.critical=1 AND i.initialized=1 AND i.quantity=0`);
+    conditions.push(sql`m.critical AND i.initialized AND i.quantity=0`);
   const result = await page<InventoryItem>(
-    sql`SELECT ${invCols},m.mmid AS cursorSort,i.id AS cursorId FROM ${joinInv}`,
+    sql`SELECT ${invCols},m.mmid AS "cursorSort",i.id AS "cursorId" FROM ${joinInv}`,
     conditions,
     sql`m.mmid`,
     sql`i.id`,
@@ -484,7 +484,7 @@ export async function listMovements(actor: Identity, p: URLSearchParams) {
   }
   conditions.push(...dateConditions(p, sql`v.created_at`));
   return page<Movement>(
-    sql`SELECT ${moveCols},v.created_at AS cursorSort FROM stock_movements v`,
+    sql`SELECT ${moveCols},v.created_at AS "cursorSort" FROM stock_movements v`,
     conditions,
     sql`v.created_at`,
     sql`v.id`,
@@ -510,13 +510,38 @@ export async function auditList(actor: Identity, p: URLSearchParams) {
     details: string;
     createdAt: string;
   }>(
-    sql`SELECT id,action,actor_name AS actorName,target_id AS targetId,details,created_at AS createdAt,created_at AS cursorSort FROM consumables_audit`,
+    sql`SELECT id,action,actor_name AS "actorName",target_id AS "targetId",details,
+      created_at AS "createdAt",created_at AS "cursorSort" FROM consumables_audit`,
     [sql`1=1`],
     sql`created_at`,
     sql`id`,
     p,
     true,
   );
+}
+async function stockCounts(actor: Identity) {
+  const [counts] = await rows<{
+    operational: string;
+    available: string;
+    empty: string;
+    criticalEmpty: string;
+    uncounted: string;
+  }>(
+    db(),
+    sql`SELECT COUNT(*) AS operational,
+      COUNT(*) FILTER (WHERE i.initialized AND i.quantity>0) AS available,
+      COUNT(*) FILTER (WHERE i.initialized AND i.quantity=0) AS "empty",
+      COUNT(*) FILTER (WHERE i.initialized AND i.quantity=0 AND m.critical) AS "criticalEmpty",
+      COUNT(*) FILTER (WHERE NOT i.initialized) AS uncounted
+      FROM ${joinInv} WHERE ${scope(actor, sql`i.location_id`)} AND i.active AND m.active AND l.active`,
+  );
+  return {
+    operational: Number(counts.operational),
+    available: Number(counts.available),
+    empty: Number(counts.empty),
+    criticalEmpty: Number(counts.criticalEmpty),
+    uncounted: Number(counts.uncounted),
+  };
 }
 export async function stockDashboard(
   actor: Identity,
@@ -525,21 +550,26 @@ export async function stockDashboard(
   const currentYear = new Date(Date.now() + 7 * 3600000).getUTCFullYear();
   if (!Number.isInteger(year) || year < 2000 || year > currentYear)
     throw new AppError(400, 'Tahun tidak valid.');
-  const [counts] = await rows<Record<string, number | string>>(
-    db(),
-    sql`SELECT COUNT(*) AS operational,COALESCE(SUM(i.initialized=1 AND i.quantity>0),0) AS available,COALESCE(SUM(i.initialized=1 AND i.quantity=0),0) AS \`empty\`,COALESCE(SUM(i.initialized=1 AND i.quantity=0 AND m.critical=1),0) AS criticalEmpty,COALESCE(SUM(i.initialized=0),0) AS uncounted FROM ${joinInv} WHERE ${scope(actor, sql`i.location_id`)} AND i.active=1 AND m.active=1 AND l.active=1`,
-  );
-  const start = utcSql(new Date(`${year}-01-01T00:00:00+07:00`)),
-    end = utcSql(new Date(`${year + 1}-01-01T00:00:00+07:00`));
+  const counts = await stockCounts(actor);
+  const start = new Date(`${year}-01-01T00:00:00+07:00`),
+    end = new Date(`${year + 1}-01-01T00:00:00+07:00`);
+  const quarter = sql`EXTRACT(QUARTER FROM v.created_at AT TIME ZONE 'Asia/Jakarta')::int`;
   const summary = await rows<{
     quarter: number;
     type: 'consume' | 'return' | 'picklist' | 'opening' | 'adjustment';
-    count: number;
+    count: string;
   }>(
     db(),
-    sql`SELECT QUARTER(DATE_ADD(v.created_at,INTERVAL 7 HOUR)) AS quarter,v.type,COUNT(*) AS count FROM stock_documents v WHERE ${scope(actor, sql`v.location_id`)} AND v.created_at>=${start} AND v.created_at<${end} GROUP BY quarter,v.type UNION ALL SELECT QUARTER(DATE_ADD(v.created_at,INTERVAL 7 HOUR)) AS quarter,v.type,COUNT(*) AS count FROM stock_movements v WHERE ${scope(actor, sql`v.location_id`)} AND v.document_id IS NULL AND v.type IN ('opening','adjustment') AND v.created_at>=${start} AND v.created_at<${end} GROUP BY quarter,v.type`,
+    sql`SELECT ${quarter} AS quarter,v.type,COUNT(*) AS count FROM stock_documents v
+      WHERE ${scope(actor, sql`v.location_id`)} AND v.created_at>=${start} AND v.created_at<${end}
+      GROUP BY quarter,v.type
+      UNION ALL
+      SELECT ${quarter} AS quarter,v.type,COUNT(*) AS count FROM stock_movements v
+      WHERE ${scope(actor, sql`v.location_id`)} AND v.document_id IS NULL
+        AND v.type IN ('opening','adjustment') AND v.created_at>=${start} AND v.created_at<${end}
+      GROUP BY quarter,v.type`,
   );
-  const [legacy] = await rows<{ count: number }>(
+  const [legacy] = await rows<{ count: string }>(
     db(),
     sql`SELECT COUNT(*) AS count FROM stock_movements v WHERE ${scope(actor, sql`v.location_id`)} AND v.document_id IS NULL AND v.type IN ('issue','receipt') AND v.created_at>=${start} AND v.created_at<${end}`,
   );
@@ -553,11 +583,7 @@ export async function stockDashboard(
   }));
   for (const v of summary) series[v.quarter - 1][v.type] = Number(v.count);
   return {
-    operational: Number(counts.operational),
-    available: Number(counts.available),
-    empty: Number(counts.empty),
-    criticalEmpty: Number(counts.criticalEmpty),
-    uncounted: Number(counts.uncounted),
+    ...counts,
     year,
     currentYear,
     series,
@@ -566,16 +592,7 @@ export async function stockDashboard(
   };
 }
 export async function stockPortalSummary(actor: Identity, now = Date.now()): Promise<PortalSummary> {
-  requireStock(actor, 'read');
-  const [counts] = await rows<Record<string, number | string>>(
-    db(),
-    sql`SELECT COUNT(*) AS operational,COALESCE(SUM(i.initialized=1 AND i.quantity>0),0) AS available,COALESCE(SUM(i.initialized=1 AND i.quantity=0),0) AS \`empty\`,COALESCE(SUM(i.initialized=1 AND i.quantity=0 AND m.critical=1),0) AS criticalEmpty,COALESCE(SUM(i.initialized=0),0) AS uncounted FROM ${joinInv} WHERE ${scope(actor, sql`i.location_id`)} AND i.active=1 AND m.active=1 AND l.active=1`,
-  );
-  const operational = Number(counts.operational),
-    available = Number(counts.available),
-    empty = Number(counts.empty),
-    criticalEmpty = Number(counts.criticalEmpty),
-    uncounted = Number(counts.uncounted);
+  const { operational, available, empty, criticalEmpty, uncounted } = await stockCounts(actor);
   const action = canConsume(actor, 'issue')
     ? { label: 'Consume Order', href: '/consumables/consume', icon: 'issue' as const }
     : canConsume(actor, 'receive')
@@ -585,12 +602,14 @@ export async function stockPortalSummary(actor: Identity, now = Date.now()): Pro
 
   const weeks = wibWeekStarts(now, 12);
   const weekCounts: Record<string, number> = Object.fromEntries(weeks.map((w) => [w.start, 0]));
-  const docRows = await rows<{ createdAt: Date | string }>(
+  const docRows = await rows<{ createdAt: string }>(
     db(),
-    sql`SELECT v.created_at AS createdAt FROM stock_documents v WHERE ${scope(actor, sql`v.location_id`)} AND v.created_at >= ${new Date(weeks[0].startMs)} AND v.created_at < ${new Date(weeks[11].endMs)} AND v.created_at <= ${new Date(now + 60000)}`,
+    sql`SELECT v.created_at AS "createdAt" FROM stock_documents v
+      WHERE ${scope(actor, sql`v.location_id`)} AND v.created_at >= ${new Date(weeks[0].startMs)}
+        AND v.created_at < ${new Date(weeks[11].endMs)} AND v.created_at <= ${new Date(now + 60000)}`,
   );
   for (const d of docRows) {
-    const t = Date.parse(d.createdAt instanceof Date ? d.createdAt.toISOString() : String(d.createdAt));
+    const t = Date.parse(d.createdAt);
     const targetWeek = weeks.find((w) => t >= w.startMs && t < w.endMs);
     if (targetWeek) weekCounts[targetWeek.start]++;
   }
@@ -681,10 +700,5 @@ export async function discovery(actor: Identity, q: string) {
 }
 export async function reconcile(actor: Identity) {
   requireStock(actor, 'audit');
-  return {
-    items: await rows<{ id: string; quantity: string; ledger: string }>(
-      db(),
-      sql`SELECT i.id,i.quantity,COALESCE(SUM(v.quantity),0) AS ledger FROM inventory i LEFT JOIN stock_movements v ON v.inventory_id=i.id GROUP BY i.id,i.quantity HAVING i.quantity<>COALESCE(SUM(v.quantity),0)`,
-    ),
-  };
+  return { items: await stockLedgerDifferences() };
 }

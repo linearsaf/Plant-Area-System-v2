@@ -1,12 +1,13 @@
-import mysql from 'mysql2/promise';
-import { drizzle } from 'drizzle-orm/mysql2';
-import * as schema from './schema';
+import type pg from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { createPostgresPool } from '@plant/server/postgres';
+import * as schema from './postgres-schema';
 const development = process.env.NODE_ENV === 'development';
-const cache = globalThis as typeof globalThis & { __plantDrawingsPool?: mysql.Pool };
-let pool = development ? cache.__plantDrawingsPool : undefined;
+const cache = globalThis as typeof globalThis & { __plantDrawingsPgPool?: pg.Pool };
+let pool = development ? cache.__plantDrawingsPgPool : undefined;
 let db: ReturnType<typeof create> | undefined;
-function create(p: mysql.Pool) {
-  return drizzle(p, { schema, mode: 'default' });
+function create(p: pg.Pool) {
+  return drizzle({ client: p, schema });
 }
 export function getDrawingsPool() {
   getDrawingsDb();
@@ -14,21 +15,15 @@ export function getDrawingsPool() {
 }
 export function getDrawingsDb() {
   if (!db) {
-    if (!process.env.DRAWINGS_DATABASE_URL) throw Error('DRAWINGS_DATABASE_URL diperlukan.');
-    pool ??= mysql.createPool({
-      uri: process.env.DRAWINGS_DATABASE_URL,
-      timezone: 'Z',
-      connectionLimit: 10,
-      ...(development ? { maxIdle: 2, idleTimeout: 60_000 } : {}),
-    });
-    if (development) cache.__plantDrawingsPool = pool;
+    pool ??= createPostgresPool('DRAWINGS_DATABASE_URL', 'drawings.pool.error');
+    if (development) cache.__plantDrawingsPgPool = pool;
     db = create(pool);
   }
   return db;
 }
 export async function closeDrawingsDb() {
   await pool?.end();
-  if (cache.__plantDrawingsPool === pool) delete cache.__plantDrawingsPool;
+  if (cache.__plantDrawingsPgPool === pool) delete cache.__plantDrawingsPgPool;
   pool = undefined;
   db = undefined;
 }

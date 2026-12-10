@@ -45,13 +45,13 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
         run: node --import tsx scripts/select-e2e.ts
-      - name: Prepare isolated MySQL
+      - name: Prepare isolated PostgreSQL and legacy MySQL fixtures
         run: |
           node --import tsx scripts/prepare-test.ts
-          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --wait mysql s3
-          node --env-file=.test-runtime/host.env --import tsx scripts/migrate.ts
+          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --wait postgres mysql-legacy s3
+          node --env-file=.test-runtime/host.env --import tsx scripts/postgres-baseline.ts --seed
           node --env-file=.test-runtime/host.env --import tsx scripts/bootstrap.ts
-      - name: MySQL integration tests
+      - name: Database integration tests
         run: node --env-file=.test-runtime/host.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts
       - name: Build independent containers and start HTTPS gateway
         if: steps.e2e.outputs.mode != 'none'
@@ -128,7 +128,7 @@ jobs:
         run: |
           if [ -f .test-runtime/stack.env ]; then
             docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml ps -a
-            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml logs --no-color --tail=160 mysql auth portal bag-filter consumables drawings compressed-air drawings-renderer nginx
+            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml logs --no-color --tail=160 postgres mysql-legacy auth portal bag-filter consumables drawings compressed-air drawings-renderer nginx
           fi
       - name: Stop test stack
         if: always()

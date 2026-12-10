@@ -9,7 +9,7 @@ import {
   type Identity,
   type NotificationItem,
 } from '@plant/contracts';
-import { notifications } from './schema';
+import { notifications } from './postgres-schema';
 import { db, decodeCursor, encodeCursor, parse, type Tx } from './support';
 
 export type NotificationInput = {
@@ -35,7 +35,7 @@ export async function notify(tx: Tx, actor: Pick<Identity, 'id'>, n: Notificatio
       sourceKey: n.sourceKey.slice(0, 191),
       createdAt: at,
     })
-    .onDuplicateKeyUpdate({ set: { sourceKey: sql`${notifications.sourceKey}` } });
+    .onConflictDoNothing({ target: notifications.sourceKey });
 }
 
 const toItem = (r: typeof notifications.$inferSelect): NotificationItem => ({
@@ -86,7 +86,7 @@ export async function listNotifications(actor: Identity, params: URLSearchParams
 export async function markNotificationsRead(actor: Identity, input: unknown) {
   if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const data = parse(notificationReadSchema, input);
-  const [result] = await db()
+  const result = await db()
     .update(notifications)
     .set({ readAt: new Date() })
     .where(
@@ -96,5 +96,5 @@ export async function markNotificationsRead(actor: Identity, input: unknown) {
         data.all ? undefined : inArray(notifications.id, data.ids!),
       ),
     );
-  return { updated: result.affectedRows };
+  return { updated: result.rowCount ?? 0 };
 }

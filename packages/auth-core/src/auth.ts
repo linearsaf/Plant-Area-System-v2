@@ -1,7 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { getAuthAdapterDb } from './database';
-import * as schema from './schema';
+import * as schema from './postgres-schema';
 let auth: ReturnType<typeof buildAuth> | undefined;
 export function publicOrigin() {
   const origin = process.env.PUBLIC_ORIGIN;
@@ -14,7 +14,7 @@ export function publicOrigin() {
   if (!origin.startsWith('https://') && !local) throw new Error('HTTPS diwajibkan.');
   return origin;
 }
-function buildAuth() {
+export function buildAuth(adapter: () => ReturnType<typeof drizzleAdapter>) {
   if (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length < 32)
     throw new Error('AUTH_SECRET minimal 32 karakter.');
   return betterAuth({
@@ -22,7 +22,7 @@ function buildAuth() {
     secret: process.env.AUTH_SECRET,
     baseURL: publicOrigin(),
     basePath: '/auth/api',
-    database: drizzleAdapter(getAuthAdapterDb(), { provider: 'mysql', schema, transaction: true }),
+    database: adapter(),
     trustedOrigins: [publicOrigin()],
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12, maxPasswordLength: 128 },
     session: { expiresIn: 8 * 60 * 60, disableSessionRefresh: true, cookieCache: { enabled: false } },
@@ -48,5 +48,7 @@ function buildAuth() {
   });
 }
 export function getAuth() {
-  return (auth ??= buildAuth());
+  return (auth ??= buildAuth(() =>
+    drizzleAdapter(getAuthAdapterDb(), { provider: 'pg', schema, transaction: true }),
+  ));
 }

@@ -1,101 +1,98 @@
-# Graph Report - plant-area-system  (2026-12-09)
+# Graph Report - plant-area-system  (2026-12-10)
 
 ## Corpus Check
-- 505 files · ~443,277 words
+- 552 files · ~496,998 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 49 file(s) not represented in the graph (top: (none) 14, .css 14, .service 6)
+- Unclassified: 50 file(s) not represented in the graph (top: (none) 15, .css 14, .service 6)
 
 ## Summary
-- 4330 nodes · 13108 edges · 219 communities (164 shown, 55 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 249 edges (avg confidence: 0.91)
+- 4822 nodes · 14283 edges · 219 communities (162 shown, 57 thin omitted)
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 294 edges (avg confidence: 0.92)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- CAS and Portal grant sources incrementally refreshed through `571be39b`. The CSS typography supplement now includes the touch-input font token.
-- The base corpus and community summaries below still use their previous snapshot.
-- Built from commit: `b5dd5bec`
+- Built from commit: `6a4395cb`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- summary.tsx
+- requests-ui.tsx
 - compressed-air.ts
 - compressed-air-core/src/legacy-import.ts
-- Button
+- react
 - consumables-core/src/index.ts
-- notify.py
-- consumables-ui.spec.ts
+- json
+- compressed-air.spec.ts
 - drawings-core/src/drawings.ts
 - Desain: kompresi gambar Drawing Database ke WebP
-- consumables/app/api/[...path]/route.ts
-- approval.ts
-- tokens.css
-- integration/consumables.test.ts
+- dashboard-view.tsx
+- drawings-workflow.ts
+- ReadingValue
+- postgres-transfer.ts
 - ref_node_assert
 - AppError
-- yolo.test.ts
+- yolo-workbench.ts
 - admin-helpers.ts
 - 0000_absent_thunderball.sql
 - drawings-core/src/index.ts
 - requests.ts
-- dashboard.tsx
+- Icon
 - pdf-viewer-core.tsx
 - routes.rs
-- positionKey
+- history.ts
 - picklist.tsx
 - integration/drawings-workflow.test.ts
-- drawings-import-legacy.ts
+- Operasional PostgreSQL
 - Repository Automation Scripts
 - drawings.spec.ts
-- platform.test.ts
-- compressed-air-analytics.ts
-- environment
+- auth-core/src/index.ts
+- dashboard.ts
+- bootstrap
 - UI Refresh Brief v2
 - Continuous Integration Validation
 - monitor.tsx
-- inspection-form.tsx
-- admin-console.tsx
-- package.json
 - equipment-view.tsx
+- platform.test.ts
+- package.json
+- cas-ui.tsx
 - Bag Application Dependencies
 - Consumables Application Dependencies
-- insights.ts
+- contracts/src/index.ts
 - Overlay
-- db
-- platform.test.ts
+- seed-compressed-air-dev.ts
+- getAuthDb
 - Portal Application Dependencies
 - drawings-core/package.json
 - Auth Application Dependencies
 - Langkah Eksekusi di VPS (`/opt/tq-cmms`)
-- auth
+- migrate
 - Consumable Room v1.1 R22
-- verify/route.ts
+- ref_node_crypto
 - index.tsx
 - consumables-core/src/yolo.ts
-- Compose Runtime Services
-- dashboard.ts
+- services
+- test-postgres-transfer.ts
 - Consumables Core Dependencies
 - pdf.rs
 - select-e2e.ts
 - Container Build Arguments
 - Auth Core Dependencies
 - Shared TypeScript Configuration
-- drawing-form.tsx
+- consumables.spec.ts
 - Nginx Service Routing
 - Plant Area System v2
 - cache.rs
-- Dashboard
-- compressedAirDatabaseReady
-- drawings-ops
+- contracts/src/drawings.ts
+- backup
 - Drawing Database v1 — PRD dan prompt implementasi
 - Bag Core Dependencies
 - Shared UI Dependencies
 - 0001_drawing_core.sql
 - environment
-- MySQL Credential Configuration
-- renderer.ts
-- contracts/src/index.ts
-- PRD Plant Area System v2
+- environment
+- .technical
+- restore
+- UI refresh v2 Plant Area System
 - Container Health Checks
 - environment
 - r22-manual-import.ts
@@ -113,7 +110,7 @@
 - 0000_amazing_impossible_man.sql
 - pdf-tile-viewer.tsx
 - Panduan agen untuk Plant Area System v2
-- storage.ts
+- compressed-air-legacy-import.test.ts
 - dev.ts
 - Domain Contract Dependencies
 - pdf-viewer-core.tsx
@@ -131,20 +128,20 @@
 - drizzle-kit
 - 0003_approval_workflow.sql
 - 0005_drawing_hacs.sql
-- library.tsx
+- test-operations.ts
 - auth-core/migrations/0001_equipment_layout_checkpoint.sql
 - bag-core/migrations/0001_equipment_layout_checkpoint.sql
 - 0003_batch_cancellations.sql
-- createDocument
+- consumables-core/src/schema.ts
 - Workspace Build Permissions
 - Source Formatting Configuration
 - health-report.sh
 - Consumables Liveness Endpoint
 - drawings/app/health/live/route.ts
 - Portal Readiness Endpoint
-- ref_node_assert
+- bag-core/src/index.ts
 - health-record.sh
-- ref_node_path
+- ref_node_url
 - Application Brand Symbol
 - Application Brand Symbol
 - Application Brand Symbol
@@ -158,7 +155,7 @@
 - Drawing Database — Server-Side Adaptive Tiling PDF Viewer (Rust Sidecar MVP PRD)
 - database-snapshot.ts
 - auth.rs
-- drawings/app/layout.tsx
+- tokens.css
 - drawings-renderer
 - main.rs
 - config.rs
@@ -166,69 +163,69 @@
 - Compressed Air Supply — Product Requirements Document (PRD)
 - inspection.ts
 - drawing-view.tsx
-- master.ts
+- compressed-air/app/api/[...path]/route.ts
 - Backup, offsite, restore
-- drawings-core/src/support.ts
-- ref_node_fs
-- drawings/app/health/ready/route.ts
+- drawings-core/src/schema.ts
+- generate-brand.mjs
+- smoke-dev.ts
 - UserDetailSheet
 - health-report.test.sh
 - GEMINI.md
 - drawings-renderer
-- files.ts
+- drawings-import-legacy.ts
 - compressed-air/package.json
-- wibDate
-- compressed-air/app/api/[...path]/route.ts
+- bag-core/src/schema.ts
+- compressed-air-imports.test.ts
 - Identity
-- review-panel.tsx
+- drawing-form.tsx
 - compressed-air-core/package.json
 - decimalUnits
 - compressed-air/tsconfig.json
-- pdf-tile-viewer.tsx
-- pdf.ts
+- copy-pdfjs-assets.mjs
+- drawings-ops
 - 0000_cas_core.sql
 - Insiden
 - auth
-- compressed-air
+- postgres/backup.sh
 - imports.ts
 - compressed-air/app/health/live/route.ts
 - 0002_cas_visibility.sql
-- requests-ui.tsx
-- imports-view.tsx
+- bag-filter
+- Q: Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?
 - pdf-viewer.tsx
-- audit-panel.tsx
-- line-chart.tsx
-- test-gateway-recovery.ts
-- compressed-air/app/client-api.ts
+- Q: Di mana Compose PostgreSQL menjalankan seed, backup dan restore?
+- 4. Temuan
+- Q: Bagaimana kandidat memeriksa paket dan bukti readback offsite PostgreSQL?
+- inspection-form.tsx
 - scripts
-- create-user-sheet.tsx
+- 7.3 `apps/drawings/app/pdf-tile-viewer.tsx`
 - Migrasi database dan impor data
-- Kompresi Gambar Drawing Database ke WebP — Implementation Plan
+- postgres/init.sh
 - Q: `packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?
 
 ## God Nodes (most connected - your core abstractions)
-1. `AppError` - 335 edges
-2. `Identity` - 88 edges
-3. `drizzle-orm` - 76 edges
-4. `react` - 76 edges
-5. `canDraw()` - 74 edges
-6. `wibDate()` - 68 edges
-7. `pageIdentity()` - 62 edges
-8. `db()` - 58 edges
-9. `db()` - 55 edges
-10. `Icon()` - 53 edges
+1. `AppError` - 311 edges
+2. `Identity` - 90 edges
+3. `react` - 79 edges
+4. `canDraw()` - 74 edges
+5. `pageIdentity()` - 62 edges
+6. `Icon()` - 62 edges
+7. `db()` - 60 edges
+8. `wibDate()` - 60 edges
+9. `db()` - 59 edges
+10. `Button()` - 55 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `3.4 Kompartemen paling kritis (menggantikan "Satu batch, banyak posisi")` --references--> `displayCompartment()`  [INFERRED]
-  docs/design/BAG-FILTER-DASHBOARD-POLISH.md → packages/contracts/src/index.ts
-- `3.3 Kepatuhan WO (menggantikan "Cakupan pemasangan")` --references--> `hasWorkOrder()`  [INFERRED]
-  docs/design/BAG-FILTER-DASHBOARD-POLISH.md → packages/contracts/src/index.ts
-- `Cakupan graph proyek` --references--> `AppError`  [INFERRED]
-  AGENTS.md → packages/contracts/src/index.ts
-- `2. Batasan` --references--> `PortalSummary`  [INFERRED]
-  docs/design/PORTAL-GOLD-STANDARD-PROMPT.md → packages/contracts/src/index.ts
-- `8.1 Bagian baru dan yang berubah` --references--> `DrawingsGrant`  [INFERRED]
-  docs/DRAWING-DATABASE-PRD.md → packages/contracts/src/drawings.ts
+- `6.5 State per kartu` --references--> `ErrorNotice()`  [INFERRED]
+  docs/design/CAS-DASHBOARD-MANAGER-AUDIT.md → apps/compressed-air/app/cas-ui.tsx
+- `Daily Inspection: daftar area` --references--> `formatDay()`  [INFERRED]
+  docs/design/CAS-PAGES-UX-AUDIT.md → apps/compressed-air/app/cas-ui.tsx
+- `Master aset dan threshold` --references--> `formatDay()`  [INFERRED]
+  docs/design/CAS-PAGES-UX-AUDIT.md → apps/compressed-air/app/cas-ui.tsx
+- `F-04 · Tinggi · LOW dari bacaan lama tampil sama dengan LOW terkini` --references--> `PressureSummary()`  [INFERRED]
+  docs/design/CAS-DASHBOARD-MANAGER-AUDIT.md → apps/compressed-air/app/cas-ui.tsx
+- `1. Browser: kompresi sebelum upload` --references--> `ImageUpload()`  [INFERRED]
+  docs/superpowers/specs/2026-11-21-drawings-image-compression-design.md → apps/drawings/app/image-upload.tsx
 
 ## Import Cycles
 - 2-file cycle: `services/drawings-renderer/src/auth.rs -> services/drawings-renderer/src/routes.rs -> services/drawings-renderer/src/auth.rs`
@@ -250,91 +247,91 @@
 ## Hyperedges (group relationships)
 - **Cross-application UI modernization** — docs_design_ui_audit_portal_consumables_operational_hub, docs_design_ui_audit_portal_consumables_reversible_overlays, docs_design_ui_audit_portal_consumables_accessible_design_tokens, docs_design_ui_audit_portal_consumables_shell_skeleton, docs_design_ui_audit_portal_consumables_stock_query_feedback, docs_design_ui_audit_portal_consumables_reversible_cart [EXTRACTED 1.00]
 
-## Communities (219 total, 55 thin omitted)
+## Communities (219 total, 57 thin omitted)
 
-### Community 0 - "summary.tsx"
-Cohesion: 0.15
-Nodes (14): formatWib(), getJson(), RequestBadge(), RequestList(), RequestView(), ToneBadge(), DrawingQuickAction, DrawingsSummary() (+6 more)
+### Community 0 - "requests-ui.tsx"
+Cohesion: 0.08
+Nodes (28): actionLabels, AuditList(), Item, Page, formatWib(), getJson(), LibraryParams, dynamic (+20 more)
 
 ### Community 1 - "compressed-air.ts"
-Cohesion: 0.08
-Nodes (30): CasAreaDefinition, casAreaIds, casEntrySchema, casGrant(), CasIssue, CasNavItem, casPermissions, casRole() (+22 more)
+Cohesion: 0.07
+Nodes (41): pressureSummary(), round3(), CasHeadroom, casAreaIds, casEntrySchema, casGrant(), CasIssue, casNavigation() (+33 more)
 
 ### Community 2 - "compressed-air-core/src/legacy-import.ts"
-Cohesion: 0.07
-Nodes (37): RFC-4180, blank(), COLUMNS, COMPRESSOR, CONDENSATE, dmy(), DRYER, groupBy() (+29 more)
+Cohesion: 0.08
+Nodes (25): blank(), COLUMNS, COMPRESSOR, CONDENSATE, dmy(), DRYER, groupBy(), headerKey() (+17 more)
 
-### Community 3 - "Button"
-Cohesion: 0.07
-Nodes (41): dynamic, Page(), titles, PrintButton(), descriptions, dynamic, Page(), titles (+33 more)
+### Community 3 - "react"
+Cohesion: 0.08
+Nodes (33): CloseDialog(), AuditItem, ConsumablesWorkspace(), get(), labels, ListItem, ListPage, ListSource (+25 more)
 
 ### Community 4 - "consumables-core/src/index.ts"
-Cohesion: 0.07
-Nodes (36): date, dateConditions(), docCols, header, hec, pickLine, qtyLine, requester (+28 more)
-
-### Community 5 - "notify.py"
-Cohesion: 0.09
-Nodes (29): env_value(), main(), now(), rclone(), save(), size(), base(), container() (+21 more)
-
-### Community 6 - "consumables-ui.spec.ts"
 Cohesion: 0.06
-Nodes (28): assertCanManageYoloTarget(), auditEntry(), changePassword(), createUser(), passwordField(), setAppGrant(), setCompressedAirGrant(), setGrant() (+20 more)
+Nodes (81): GET(), closeConsumablesDb(), createDocument(), replay(), date, dateConditions(), docCols, DocumentConflict (+73 more)
+
+### Community 5 - "json"
+Cohesion: 0.06
+Nodes (37): env_value(), main(), now(), rclone(), save(), size(), base(), container() (+29 more)
+
+### Community 6 - "compressed-air.spec.ts"
+Cohesion: 0.18
+Nodes (6): candidates, operator, people, Person, suffix, today
 
 ### Community 7 - "drawings-core/src/drawings.ts"
-Cohesion: 0.05
-Nodes (64): Page(), 9. Pitfall Teknis & Invarian Wajib Diingat, 3. Aturan Keras, canDraw(), canOpenDrawingsSection(), DrawingsAction, drawingsActions, DrawingsGrant (+56 more)
+Cohesion: 0.03
+Nodes (90): cleanOtherHacs(), DrawingAccessFacts, DrawingCreateInput, drawingCreateSchema, drawingFileName(), DrawingListItem, drawingMetadataFields, DrawingPage (+82 more)
 
 ### Community 8 - "Desain: kompresi gambar Drawing Database ke WebP"
-Cohesion: 0.09
-Nodes (23): Review Focus, Task 1: Batas 10 gambar dan 25 MB, Task 2: Aturan murni gambar dan key thumbnail, Task 3: Pemrosesan gambar dengan sharp, Task 7: Anggaran container, build image, dokumentasi, 1. Browser: kompresi sebelum upload, 3. Skema, 4. Penyajian dan cache (+15 more)
+Cohesion: 0.12
+Nodes (16): 1. Browser: kompresi sebelum upload, 3. Skema, 4. Penyajian dan cache, 5. Batas jumlah gambar, 6. Infra, 7. Dokumentasi, Anti-goal (gagal walau secara teknis jalan), Desain (+8 more)
 
-### Community 9 - "consumables/app/api/[...path]/route.ts"
-Cohesion: 0.18
-Nodes (28): Context, dynamic, GET(), json(), PATCH, POST, rawJson(), documentDetail() (+20 more)
+### Community 9 - "dashboard-view.tsx"
+Cohesion: 0.10
+Nodes (32): decimal(), shortDay(), signed(), Action, actionQueue(), Area, compressorStates, countBy() (+24 more)
 
-### Community 10 - "approval.ts"
-Cohesion: 0.06
-Nodes (44): RevisionStatus, ApprovalActionView, approvalDecisionSchema, ApprovalLevel, approvalPlanSchema, ApprovalStep, approverRoles, attachments (+36 more)
+### Community 10 - "drawings-workflow.ts"
+Cohesion: 0.11
+Nodes (20): ApprovalActionView, approvalDecisionSchema, ApprovalLevel, approvalPlanSchema, ApprovalStep, approverRoles, attachments, cancelRevisionSchema (+12 more)
 
-### Community 11 - "tokens.css"
-Cohesion: 0.19
-Nodes (19): SIL Open Font License 1.1, Inter v4.1 Self-Hosted Font Asset, Bag age color scale, Brand color aliases, Design system cascade layers, Chart hatch patterns, Theme aware chart series, Component radius tokens (+11 more)
+### Community 11 - "ReadingValue"
+Cohesion: 0.07
+Nodes (35): MarginBar(), ReadingValue(), StatusBar(), 1. Ringkasan, 2. Siapa memakai halaman apa, 3. Bukti terukur, 4. Yang sudah baik dan harus dipertahankan, 5. Temuan lintas halaman (+27 more)
 
-### Community 12 - "integration/consumables.test.ts"
-Cohesion: 0.17
-Nodes (18): closeConsumablesDb(), consumablesSchema, materialDetail(), postMovement(), replay(), saveInventory(), saveMaterial(), failValidation() (+10 more)
+### Community 12 - "postgres-transfer.ts"
+Cohesion: 0.16
+Nodes (26): seedEquipment(), clients, seedEmptyInstallation(), initializeCasCatalog(), seedCasMaster(), CutoverError, Database, databases (+18 more)
 
 ### Community 13 - "ref_node_assert"
-Cohesion: 0.12
-Nodes (20): closeBagDb(), bagSchema, canonicalReplacement(), createReplacement(), seedEquipment(), equipmentPositions(), Position, equipmentMigrationId (+12 more)
+Cohesion: 0.09
+Nodes (23): closeBagDb(), bagSchema, canonicalReplacement(), createReplacement(), equipmentPositions(), Position, equipmentMigrationId, migrateBag() (+15 more)
 
 ### Community 14 - "AppError"
-Cohesion: 0.09
-Nodes (59): Context, directory(), dynamic, imageVariant(), json(), mutate(), PATCH, peopleOrNull() (+51 more)
+Cohesion: 0.06
+Nodes (94): Context, directory(), dynamic, GET(), imageVariant(), json(), mutate(), PATCH (+86 more)
 
-### Community 15 - "yolo.test.ts"
+### Community 15 - "yolo-workbench.ts"
 Cohesion: 0.07
-Nodes (37): Admin(), dynamic, authWorkbenchTables, canManageApplicationStatus(), canManageYoloTarget(), isYoloAdmin(), isYoloEmail(), parseYesNoFlag() (+29 more)
+Nodes (35): authWorkbenchTables, canManageYoloTarget(), isYoloEmail(), parseYesNoFlag(), parseYoloAdmins(), browseWorkbenchTable(), coerceColumnValue(), deleteWorkbenchRows() (+27 more)
 
 ### Community 16 - "admin-helpers.ts"
-Cohesion: 0.09
-Nodes (29): AccessDraft, AccessDraftDiff, AdminKpis, AUDIT_ACTION_LABELS, BAG_ROLE_DESCRIPTIONS, BAG_ROLE_LABELS, BAG_ROLE_OPTIONS, CAS_ROLE_OPTIONS (+21 more)
+Cohesion: 0.05
+Nodes (63): AdminConsole(), STATUS_CHIPS, AccessDraft, AccessDraftDiff, adminGet(), AdminKpis, AdminTab, adminYoloGet() (+55 more)
 
 ### Community 17 - "0000_absent_thunderball.sql"
 Cohesion: 0.18
 Nodes (19): `catalog_imports`, `consumables_audit`, consumables_audit_time_idx, `inventory`, inventory_location_idx, `locations`, material_category_idx, `materials` (+11 more)
 
 ### Community 18 - "drawings-core/src/index.ts"
-Cohesion: 0.10
-Nodes (42): IMAGE_MAX_BYTES, IMAGE_MAX_INPUT_PIXELS, IMAGE_MAX_SIDE, IMAGE_PASSTHROUGH_MAX_BYTES, PDF_COMPRESS_MIN_SAVING_BYTES, PDF_COMPRESS_MIN_SAVING_RATIO, PDF_IMAGE_MAX_MAX_SIDE, PDF_IMAGE_MAX_PIXELS (+34 more)
+Cohesion: 0.03
+Nodes (119): RFC-5987, 9. Pitfall Teknis & Invarian Wajib Diingat, 1. Bacaan Wajib Sebelum Menulis Kode, 3. Aturan Keras, Review Focus, Task 1: Batas 10 gambar dan 25 MB, Task 2: Aturan murni gambar dan key thumbnail, Task 3: Pemrosesan gambar dengan sharp (+111 more)
 
 ### Community 19 - "requests.ts"
-Cohesion: 0.12
-Nodes (33): canSeeRequest(), drafterDecisionSchema, hac, id, NotificationItem, notificationReadSchema, requestCancelSchema, requestCreateSchema (+25 more)
+Cohesion: 0.06
+Nodes (51): dynamic, GET(), canSeeRequest(), drafterDecisionSchema, DrawingsDashboard, hac, id, NotificationItem (+43 more)
 
-### Community 20 - "dashboard.tsx"
-Cohesion: 0.10
-Nodes (34): Commit 2: `feat(portal): rebuild hub on the Bag Filter dashboard system`, Kontrak ringkasan aplikasi (inti skalabilitas), AppId, BagPriority, equipmentSideSummary(), formatDateWib(), formatRelativeWib(), hasWorkOrder() (+26 more)
+### Community 20 - "Icon"
+Cohesion: 0.07
+Nodes (47): actionLabels, AuditList(), Event, OverviewMap(), Commit 2: `feat(portal): rebuild hub on the Bag Filter dashboard system`, 3. Portal: hub yang tenang tapi berisi, dan siap untuk aplikasi baru, Kondisi sekarang, Kontrak ringkasan aplikasi (inti skalabilitas) (+39 more)
 
 ### Community 21 - "pdf-viewer-core.tsx"
 Cohesion: 0.13
@@ -344,45 +341,45 @@ Nodes (21): dependencies, next@16.4.6, pdfjs-dist@6.4.299, @plant/contracts@work
 Cohesion: 0.11
 Nodes (22): ApiError, BadRequest, Internal, NotFound, PayloadTooLarge, Unauthorized, Unavailable, Unprocessable (+14 more)
 
-### Community 23 - "positionKey"
-Cohesion: 0.21
-Nodes (20): BulkSelection(), BulkSelectionForm(), Props, areaPositions(), BagArea, Compartment, compartmentChoices(), compartmentOptions() (+12 more)
+### Community 23 - "history.ts"
+Cohesion: 0.15
+Nodes (24): areaLabel(), breakdownsSheet(), day(), exportWorkbook(), Filter, filteredReadings(), header(), HistoryPage (+16 more)
 
 ### Community 24 - "picklist.tsx"
-Cohesion: 0.05
-Nodes (43): availabilityChips, countLabels, ListPage, ManageTab, MasterSheetState, StockSubTab, ToastState, evaluateOption() (+35 more)
+Cohesion: 0.06
+Nodes (35): availabilityChips, CatalogEnrollSearch(), countLabels, get(), ListPage, ManageTab, MasterSheetState, StockSubTab (+27 more)
 
 ### Community 25 - "integration/drawings-workflow.test.ts"
-Cohesion: 0.12
-Nodes (15): dynamic, Page(), editableRevisionStatuses, drawingDetail(), inactiveAssignee(), DirectoryPerson, listMasters(), toItem() (+7 more)
+Cohesion: 0.14
+Nodes (9): listMasters(), toItem(), directory(), key(), ownerOf(), people, release(), u (+1 more)
 
-### Community 26 - "drawings-import-legacy.ts"
-Cohesion: 0.09
-Nodes (13): legacyCreateSchema, fieldsSchema, legacyImportKey(), LegacyImportOutcome, LegacyImportRow, legacyImportRow(), args, dryRun (+5 more)
+### Community 26 - "Operasional PostgreSQL"
+Cohesion: 0.22
+Nodes (9): Backup PostgreSQL, Checkpoint offsite OneDrive, Instalasi dan migrasi skema, Konfigurasi Drawing filesystem untuk rehearsal, Operasional PostgreSQL, Readiness, Restore drill pada project terpisah, Uji staging dengan kandidat yang sama (+1 more)
 
 ### Community 27 - "Repository Automation Scripts"
-Cohesion: 0.06
-Nodes (34): scripts, bootstrap, brand:generate, build, check:export, compressed-air:provision, consumables:import, consumables:import-naming (+26 more)
+Cohesion: 0.05
+Nodes (38): scripts, bootstrap, brand:generate, build, check:export, compressed-air:provision, compressed-air:seed-dev, consumables:import (+30 more)
 
 ### Community 28 - "drawings.spec.ts"
-Cohesion: 0.14
-Nodes (7): json(), operator, people, Person, png, suffix, version()
+Cohesion: 0.13
+Nodes (8): 5. Data dan aturan bisnis, json(), operator, people, Person, png, suffix, version()
 
-### Community 29 - "platform.test.ts"
-Cohesion: 0.08
-Nodes (26): dynamic, POST(), dynamic, GET(), dynamic, GET, handler(), PATCH (+18 more)
+### Community 29 - "auth-core/src/index.ts"
+Cohesion: 0.06
+Nodes (48): dynamic, POST(), dynamic, GET(), dynamic, GET(), dynamic, GET() (+40 more)
 
-### Community 30 - "compressed-air-analytics.ts"
+### Community 30 - "dashboard.ts"
 Cohesion: 0.04
-Nodes (91): areaLabel(), breakdownsSheet(), day(), exportWorkbook(), Filter, filteredReadings(), header(), HistoryPage (+83 more)
+Nodes (96): AreaDetail, areaSummary(), currentFindings(), currentInputs(), dashboardDate(), dryerState(), EquipmentDetail, Event (+88 more)
 
-### Community 31 - "environment"
-Cohesion: 0.22
-Nodes (15): environment, AUTH_DATABASE_URL, AUTH_MIGRATION_DATABASE_URL, BAG_DATABASE_URL, BAG_MIGRATION_DATABASE_URL, BOOTSTRAP_EMAIL, BOOTSTRAP_NAME, BOOTSTRAP_PASSWORD (+7 more)
+### Community 31 - "bootstrap"
+Cohesion: 0.18
+Nodes (11): command, depends_on, environment, image, networks, profiles, AUTH_DATABASE_URL, BOOTSTRAP_EMAIL (+3 more)
 
 ### Community 32 - "UI Refresh Brief v2"
-Cohesion: 0.10
-Nodes (19): Accessible design tokens, Portal and Consumables UI audit, Momentum-aware drawer gestures, Portal operational hub, Reversible cart feedback, ShellSkeleton navigation fallback, 0. Konteks dan prioritas acuan, 1. Keputusan font: self-host Inter (+11 more)
+Cohesion: 0.09
+Nodes (22): Accessible design tokens, Portal and Consumables UI audit, Momentum-aware drawer gestures, Portal operational hub, Reversible cart feedback, ShellSkeleton navigation fallback, 0. Konteks dan prioritas acuan, 1. Keputusan font: self-host Inter (+14 more)
 
 ### Community 33 - "Continuous Integration Validation"
 Cohesion: 0.07
@@ -390,23 +387,23 @@ Nodes (28): BASE_SHA, BEFORE_SHA, EVENT_NAME, GIT_REF, SPECS, jobs, validate, na
 
 ### Community 34 - "monitor.tsx"
 Cohesion: 0.07
-Nodes (52): activeAgeSummary(), BatchCancellationDialog(), BatchRecord, CancellationNotice(), CoordinateHistory(), TimelineItem, HistoryActions, HistoryItem (+44 more)
+Nodes (68): BatchCancellationDialog(), BatchRecord, CancellationNotice(), BulkSelection(), BulkSelectionForm(), Props, CoordinateHistory(), TimelineItem (+60 more)
 
-### Community 35 - "inspection-form.tsx"
-Cohesion: 0.13
-Nodes (33): fromWibInput(), newKey(), sendJson(), MeterEventForm(), Relationships(), ActiveBreakdown, Context, fieldId() (+25 more)
+### Community 35 - "equipment-view.tsx"
+Cohesion: 0.07
+Nodes (51): AuditFilters, Entry, labels, none, summary(), BreakdownFilters, Detail, Item (+43 more)
 
-### Community 36 - "admin-console.tsx"
-Cohesion: 0.15
-Nodes (16): AdminConsole(), STATUS_CHIPS, AdminTab, computeAdminKpis(), filterUsers(), ManagedApplication, ManagedUser, RELEASED_APP_IDS (+8 more)
+### Community 36 - "platform.test.ts"
+Cohesion: 0.18
+Nodes (18): assertCanManageYoloTarget(), auditEntry(), createUser(), requireAdmin(), resetPassword(), setAppGrant(), setApplicationStatus(), setCompressedAirGrant() (+10 more)
 
 ### Community 37 - "package.json"
-Cohesion: 0.12
-Nodes (17): devDependencies, @aws-sdk/client-s3@3.1160.0, @cantoo/pdf-lib@2.11.1, @playwright/test@1.64.1, prettier@3.9.10, sharp@0.35.5, tsx@4.23.15, @types/node@22.19.19 (+9 more)
+Cohesion: 0.09
+Nodes (28): devDependencies, @aws-sdk/client-s3@3.1160.0, @cantoo/pdf-lib@2.11.1, @playwright/test@1.64.1, prettier@3.9.10, sharp@0.35.5, tsx@4.23.15, @types/node@22.19.19 (+20 more)
 
-### Community 38 - "equipment-view.tsx"
-Cohesion: 0.15
-Nodes (41): AreaView(), mainValues(), Unit, dayFormat, ErrorNotice(), ExportButton(), fmt(), formatDay() (+33 more)
+### Community 38 - "cas-ui.tsx"
+Cohesion: 0.10
+Nodes (65): AreaView(), AuditList(), BreakdownList(), BreakdownSheet(), elapsed(), condensateText(), dayFormat, ErrorNotice() (+57 more)
 
 ### Community 39 - "Bag Application Dependencies"
 Cohesion: 0.10
@@ -416,29 +413,29 @@ Nodes (24): dependencies, next@16.4.6, @plant/bag-core@workspace:*, @plant/contr
 Cohesion: 0.10
 Nodes (24): dependencies, next@16.4.6, @plant/consumables-core@workspace:*, @plant/contracts@workspace:*, @plant/server@workspace:*, @plant/ui@workspace:*, react@19.3.1, react-dom@19.3.1 (+16 more)
 
-### Community 41 - "insights.ts"
-Cohesion: 0.10
-Nodes (34): 1. Temuan dari screenshot dan source, 2. Tata letak baru, 3.0 Grafik pemasangan, 3.10 Kartu Equipment bawah, 3.11 Format angka, 3.1 KPI rail, 3.2 Banner "Belum tercatat", 3.3 Kepatuhan WO (menggantikan "Cakupan pemasangan") (+26 more)
+### Community 41 - "contracts/src/index.ts"
+Cohesion: 0.05
+Nodes (72): activeAgeSummary(), RFC-4180, 1. Temuan dari screenshot dan source, 2. Tata letak baru, 3.0 Grafik pemasangan, 3.10 Kartu Equipment bawah, 3.11 Format angka, 3.1 KPI rail (+64 more)
 
 ### Community 42 - "Overlay"
+Cohesion: 0.15
+Nodes (25): project(), record(), rubberband(), Sample, shouldDismiss(), spring(), velocity(), IconName (+17 more)
+
+### Community 43 - "seed-compressed-air-dev.ts"
+Cohesion: 0.14
+Nodes (21): normalizeFinding(), insertCasFixtureRows(), actor, atWib(), between(), Breakdown, dates, DAYS (+13 more)
+
+### Community 44 - "getAuthDb"
 Cohesion: 0.23
-Nodes (17): project(), record(), rubberband(), Sample, shouldDismiss(), spring(), velocity(), IconName (+9 more)
-
-### Community 43 - "db"
-Cohesion: 0.18
-Nodes (28): GET(), drawingsPermission(), drawingsRole(), requestScopes(), wibYear(), listTasks(), stampSlots(), countLibrary() (+20 more)
-
-### Community 44 - "platform.test.ts"
-Cohesion: 0.09
-Nodes (48): Context, dynamic, GET(), json(), mutate(), PATCH, POST, requireYoloHeader() (+40 more)
+Nodes (27): Context, dynamic, GET(), json(), mutate(), PATCH, POST, requireYoloHeader() (+19 more)
 
 ### Community 45 - "Portal Application Dependencies"
 Cohesion: 0.11
 Nodes (22): dependencies, next@16.4.6, @plant/contracts@workspace:*, @plant/server@workspace:*, @plant/ui@workspace:*, react@19.3.1, react-dom@19.3.1, next (+14 more)
 
 ### Community 46 - "drawings-core/package.json"
-Cohesion: 0.12
-Nodes (21): dependencies, @aws-sdk/client-s3@3.1160.0, @cantoo/pdf-lib@2.11.1, drizzle-orm@0.45.4, mysql2@3.24.6, @plant/contracts@workspace:*, sharp@0.35.5, zod@4.6.7 (+13 more)
+Cohesion: 0.11
+Nodes (23): dependencies, @aws-sdk/client-s3@3.1160.0, @cantoo/pdf-lib@2.11.1, drizzle-orm@0.45.4, pg@8.23.1, @plant/contracts@workspace:*, @plant/server@workspace:*, sharp@0.35.5 (+15 more)
 
 ### Community 47 - "Auth Application Dependencies"
 Cohesion: 0.10
@@ -448,40 +445,40 @@ Nodes (24): dependencies, next@16.4.6, @plant/auth-core@workspace:*, @plant/cont
 Cohesion: 0.15
 Nodes (13): 1. Salin CSV Privat dari Workstation ke VPS & Verifikasi Checksum, 2. Masuk Sesi Ops, Backup Pra-Perubahan & Maintenance Window, 3. Dry-Run (Read-Only Check), 4. Apply Impor & Verifikasi Idempoten + Rekonsiliasi, 5. Buka Maintenance & Smoke Check, Format Header CSV (8 Kolom), Langkah Eksekusi di VPS (`/opt/tq-cmms`), Panduan Migrasi Data Catatan Manual R22 ke VPS Produksi (`tq-cmms.com`) (+5 more)
 
-### Community 49 - "auth"
+### Community 49 - "migrate"
 Cohesion: 0.10
-Nodes (23): condition, depends_on, depends_on, command, depends_on, image, networks, profiles (+15 more)
+Nodes (22): condition, depends_on, depends_on, depends_on, depends_on, image, init, networks (+14 more)
 
 ### Community 50 - "Consumable Room v1.1 R22"
-Cohesion: 0.10
-Nodes (24): Idempotent Bag Filter batches, R22 document API, R22 Work Area Stock and Loans API, Audit baseline Plant Area System, Legacy Vinext Cloudflare D1 export, Whole batch cancellation, Consumable Room v1.1 R22, Fixed point atomic stock documents (+16 more)
+Cohesion: 0.08
+Nodes (27): Kontrak API v2, Idempotent Bag Filter batches, R22 document API, R22 Work Area Stock and Loans API, Session identity and exact origin, Audit baseline Plant Area System, Legacy Vinext Cloudflare D1 export, Whole batch cancellation (+19 more)
 
-### Community 51 - "verify/route.ts"
-Cohesion: 0.15
-Nodes (15): dynamic, GET(), dynamic, GET(), dynamic, GET(), 8.1 Bagian baru dan yang berubah, appDirectory() (+7 more)
+### Community 51 - "ref_node_crypto"
+Cohesion: 0.11
+Nodes (22): 8.1 Bagian baru dan yang berubah, account, applications, audit, dataMigrations, grants, loginAttempts, session (+14 more)
 
 ### Community 52 - "index.tsx"
-Cohesion: 0.05
-Nodes (58): OverviewMap(), Loading(), Loading(), Loading(), dynamic, Profile(), ProfileForm(), casNavigation() (+50 more)
+Cohesion: 0.09
+Nodes (25): Loading(), Loading(), Loading(), brandRevision, compactArtwork, fullArtwork, BrandLogo(), Confirmation (+17 more)
 
 ### Community 53 - "consumables-core/src/yolo.ts"
-Cohesion: 0.22
-Nodes (30): mutate(), getConsumablesPool(), db(), entry(), consumablesWorkbenchTables, consumablesYoloBrowseTable(), consumablesYoloDeleteTableRows(), consumablesYoloListTables() (+22 more)
-
-### Community 54 - "Compose Runtime Services"
-Cohesion: 0.08
-Nodes (24): image, init, networks, restart, image, init, networks, restart (+16 more)
-
-### Community 55 - "dashboard.ts"
 Cohesion: 0.15
-Nodes (41): GET(), activeEvents(), areaDetail(), areaSummary(), currentFindings(), dashboardDate(), dryerState(), equipmentDetail() (+33 more)
+Nodes (40): Context, dynamic, json(), mutate(), PATCH, POST, rawJson(), movementDetail() (+32 more)
+
+### Community 54 - "services"
+Cohesion: 0.07
+Nodes (27): name, networks, gateway, private, depends_on, image, init, networks (+19 more)
+
+### Community 55 - "test-postgres-transfer.ts"
+Cohesion: 0.12
+Nodes (12): container(), context, contextInfo, docker(), fixturePositions, migratedBatch, migratorPassword, names (+4 more)
 
 ### Community 56 - "Consumables Core Dependencies"
-Cohesion: 0.14
-Nodes (17): dependencies, drizzle-orm@0.45.4, mysql2@3.24.6, @plant/contracts@workspace:*, zod@4.6.7, exports, ./import, ./r22-manual-import (+9 more)
+Cohesion: 0.13
+Nodes (19): dependencies, drizzle-orm@0.45.4, pg@8.23.1, @plant/contracts@workspace:*, @plant/server@workspace:*, zod@4.6.7, exports, ./import (+11 more)
 
 ### Community 57 - "pdf.rs"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (18): document(), IDLE_CLOSE, Job, PageSizes, Ping, Render, MAX_OPEN_DOCUMENTS, PdfWorker (+10 more)
 
 ### Community 58 - "select-e2e.ts"
@@ -489,52 +486,48 @@ Cohesion: 0.18
 Nodes (14): Area, areaPaths, noBrowserImpact, selectE2e(), Selection, specAreas, changedSince(), decide() (+6 more)
 
 ### Community 59 - "Container Build Arguments"
-Cohesion: 0.31
-Nodes (13): APP, build, build, args, context, dockerfile, target, build (+5 more)
+Cohesion: 0.18
+Nodes (19): APP, build, build, args, context, dockerfile, target, build (+11 more)
 
 ### Community 60 - "Auth Core Dependencies"
-Cohesion: 0.16
-Nodes (15): dependencies, better-auth@1.7.12, drizzle-orm@0.45.4, mysql2@3.24.6, @plant/contracts@workspace:*, exports, ./schema, better-auth (+7 more)
+Cohesion: 0.14
+Nodes (17): dependencies, better-auth@1.7.12, drizzle-orm@0.45.4, pg@8.23.1, @plant/contracts@workspace:*, @plant/server@workspace:*, exports, ./schema (+9 more)
 
 ### Community 61 - "Shared TypeScript Configuration"
 Cohesion: 0.12
 Nodes (15): compilerOptions, allowImportingTsExtensions, esModuleInterop, jsx, lib, module, moduleResolution, noEmit (+7 more)
 
-### Community 62 - "drawing-form.tsx"
+### Community 62 - "consumables.spec.ts"
 Cohesion: 0.20
-Nodes (13): ApiError, parse(), wib, DrawingForm(), submit(), Mode, options(), Person (+5 more)
+Nodes (10): Admin(), dynamic, canManageApplicationStatus(), isYoloAdmin(), admin, materials, post(), roleUsers (+2 more)
 
 ### Community 63 - "Nginx Service Routing"
 Cohesion: 0.12
 Nodes (17): condition, condition, condition, bag-filter, compressed-air, consumables, drawings, portal (+9 more)
 
 ### Community 64 - "Plant Area System v2"
-Cohesion: 0.15
-Nodes (27): Panduan pembatalan record Bag Filter, Setup development MacBook, Native Mac development setup, Migrasi database lokal ke VPS, Portable schema and data fingerprint, Single writer database cutover, Pengembangan lokal sampai pembaruan VPS, CI verified full SHA release (+19 more)
+Cohesion: 0.13
+Nodes (32): Panduan pembatalan record Bag Filter, Setup development MacBook, Native Mac development setup, Migrasi database lokal ke VPS, Portable schema and data fingerprint, Single writer database cutover, Pengembangan lokal sampai pembaruan VPS, CI verified full SHA release (+24 more)
 
 ### Community 65 - "cache.rs"
 Cohesion: 0.12
 Nodes (10): a_hit_refreshes_recency(), atomic_write_and_single_flight(), Cache, collect(), evict(), eviction_removes_least_recently_used_first(), file(), Flight (+2 more)
 
-### Community 66 - "Dashboard"
-Cohesion: 0.24
-Nodes (11): dynamic, Page(), 3. Portal: hub yang tenang tapi berisi, dan siap untuk aplikasi baru, Kondisi sekarang, Kriteria selesai (Portal), Prinsip desain, Tata letak target, canConsume() (+3 more)
+### Community 66 - "contracts/src/drawings.ts"
+Cohesion: 0.19
+Nodes (12): DrawingsAction, drawingsActions, DrawingsGrant, drawingsNavigation(), DrawingsNavItem, drawingsPermissions, DrawingsPermissionValue, DrawingsRole (+4 more)
 
-### Community 67 - "compressedAirDatabaseReady"
-Cohesion: 0.50
-Nodes (4): dynamic, GET(), compressedAirDatabaseReady(), n()
-
-### Community 68 - "drawings-ops"
-Cohesion: 0.09
-Nodes (23): depends_on, entrypoint, environment, image, networks, restart, volumes, mysql (+15 more)
+### Community 68 - "backup"
+Cohesion: 0.19
+Nodes (13): command, entrypoint, environment, image, networks, restart, volumes, PGCONNECT_TIMEOUT (+5 more)
 
 ### Community 69 - "Drawing Database v1 — PRD dan prompt implementasi"
 Cohesion: 0.05
-Nodes (41): cancelled(), 10. Operasional, 11. Kriteria penerimaan, 12. Perbedaan terhadap referensi DrafTerra, 13. Saran lanjutan (belum masuk lingkup), 14. Hal yang masih perlu keputusan, 15.1 Peran dan tujuan, 15.3 Aturan kerja (+33 more)
+Nodes (40): cancelled(), 10. Operasional, 11. Kriteria penerimaan, 12. Perbedaan terhadap referensi DrafTerra, 13. Saran lanjutan (belum masuk lingkup), 14. Hal yang masih perlu keputusan, 15.1 Peran dan tujuan, 15.3 Aturan kerja (+32 more)
 
 ### Community 70 - "Bag Core Dependencies"
-Cohesion: 0.18
-Nodes (13): dependencies, drizzle-orm@0.45.4, mysql2@3.24.6, @plant/contracts@workspace:*, exports, ./schema, drizzle-orm, mysql2 (+5 more)
+Cohesion: 0.16
+Nodes (15): dependencies, drizzle-orm@0.45.4, pg@8.23.1, @plant/contracts@workspace:*, @plant/server@workspace:*, exports, ./schema, drizzle-orm (+7 more)
 
 ### Community 71 - "Shared UI Dependencies"
 Cohesion: 0.18
@@ -545,44 +538,44 @@ Cohesion: 0.23
 Nodes (13): `areas`, `disciplines`, `drawing_idempotency`, `drawing_revisions`, drawing_revisions_drawing_idx, drawing_revisions_status_idx, `drawings`, drawings_area_idx (+5 more)
 
 ### Community 73 - "environment"
-Cohesion: 0.26
-Nodes (13): environment, environment, DRAWINGS_MAX_PDF_MB, DRAWINGS_PDF_COMPRESSION, DRAWINGS_RENDERER_URL, DRAWINGS_S3_ACCESS_KEY_ID, DRAWINGS_S3_BUCKET, DRAWINGS_S3_ENDPOINT (+5 more)
+Cohesion: 0.24
+Nodes (14): environment, environment, DRAWINGS_DATABASE_URL, DRAWINGS_MAX_PDF_MB, DRAWINGS_PDF_COMPRESSION, DRAWINGS_RENDERER_URL, DRAWINGS_S3_ACCESS_KEY_ID, DRAWINGS_S3_BUCKET (+6 more)
 
-### Community 74 - "MySQL Credential Configuration"
-Cohesion: 0.14
-Nodes (14): AUTH_DB_PASSWORD, BAG_DB_PASSWORD, COMPRESSED_AIR_DB_PASSWORD, CONSUMABLES_DB_PASSWORD, DRAWINGS_DB_PASSWORD, MYSQL_ROOT_HOST, MYSQL_ROOT_PASSWORD, command (+6 more)
+### Community 74 - "environment"
+Cohesion: 0.12
+Nodes (16): AUTH_DB_PASSWORD, BAG_DB_PASSWORD, COMPRESSED_AIR_DB_PASSWORD, CONSUMABLES_DB_PASSWORD, DRAWINGS_DB_PASSWORD, PLANT_POSTGRES_BACKUP_PASSWORD, PLANT_POSTGRES_MIGRATION_PASSWORD, POSTGRES_PASSWORD (+8 more)
 
-### Community 75 - "renderer.ts"
+### Community 75 - ".technical"
 Cohesion: 0.10
-Nodes (27): 6.1 `packages/drawings-core/src/renderer.ts` & `index.ts`, 6.2 Gatekeeper Route Handler (`apps/drawings/app/api/[...path]/route.ts`), 6. Spesifikasi Backend Gatekeeper (`packages/drawings-core/` & `apps/drawings/`), FileRow, call(), discard(), ensureDocumentInRenderer(), rendererBaseUrl() (+19 more)
+Nodes (29): Persiapan manual di VPS sebelum rehearsal, fileNameFromHeader(), FileRow, call(), discard(), ensureDocumentInRenderer(), parseRendererTarget(), rendererBaseUrl() (+21 more)
 
-### Community 76 - "contracts/src/index.ts"
-Cohesion: 0.09
-Nodes (26): ageStops, bagAgeIntervalDays, BagAgeLoad, BagGrant, bagWarningDays, cancellationSchema, equipment, percentFormatters (+18 more)
+### Community 76 - "restore"
+Cohesion: 0.18
+Nodes (11): postgres, depends_on, condition, command, depends_on, entrypoint, image, networks (+3 more)
 
-### Community 77 - "PRD Plant Area System v2"
-Cohesion: 0.14
-Nodes (17): BrandLogo artwork pipeline, Identitas TQ-CMMS, Kontrak API v2, Session identity and exact origin, Application context sidebar navigation, Perbaikan sidebar dan dashboard Consumables, Proportional count chart and compact Portal, Bag age map and selection (+9 more)
+### Community 77 - "UI refresh v2 Plant Area System"
+Cohesion: 0.31
+Nodes (9): BrandLogo artwork pipeline, Identitas TQ-CMMS, Application context sidebar navigation, Perbaikan sidebar dan dashboard Consumables, Proportional count chart and compact Portal, Separate transaction chart semantics, UI refresh v2 Plant Area System, Reversible overlays and momentum gestures (+1 more)
 
 ### Community 78 - "Container Health Checks"
 Cohesion: 0.49
 Nodes (14): healthcheck, healthcheck, healthcheck, healthcheck, healthcheck, healthcheck, interval, retries (+6 more)
 
 ### Community 79 - "environment"
-Cohesion: 0.38
-Nodes (15): environment, environment, environment, environment, ALLOW_PORTAL_ADMIN_APP_STATUS, AUTH_INTERNAL_URL, AUTH_SECRET, NGINX_ENVSUBST_FILTER (+7 more)
+Cohesion: 0.28
+Nodes (18): environment, environment, environment, environment, ALLOW_PORTAL_ADMIN_APP_STATUS, AUTH_INTERNAL_URL, AUTH_SECRET, BAG_DATABASE_URL (+10 more)
 
 ### Community 80 - "r22-manual-import.ts"
 Cohesion: 0.09
-Nodes (33): dynamic, GET(), CsvRow, parseCsvTable(), cache, create(), getConsumablesDb(), importCatalog() (+25 more)
+Nodes (34): dynamic, GET(), CsvRow, parseCsvTable(), cache, create(), getConsumablesDb(), getConsumablesPool() (+26 more)
 
 ### Community 81 - "Prompt: Portal setara gold standard Bag Filter"
-Cohesion: 0.20
+Cohesion: 0.18
 Nodes (10): 1. Tujuan, 2. Batasan, 3. Hasil audit: Portal dibanding gold standard, 4. Rancangan target (≥1536 px), 5. Langkah implementasi, 6. Kriteria penerimaan, 7. Laporan, 8. Keputusan yang diambil dalam brief ini (dapat dibatalkan pengguna) (+2 more)
 
 ### Community 82 - "Server Package Dependencies"
-Cohesion: 0.22
-Nodes (10): dependencies, next@16.4.6, @plant/contracts@workspace:*, exports, next, @plant/contracts, name, private (+2 more)
+Cohesion: 0.15
+Nodes (15): dependencies, drizzle-orm@0.45.4, next@16.4.6, pg@8.23.1, @plant/contracts@workspace:*, exports, ./postgres, ./postgres-schema (+7 more)
 
 ### Community 83 - "Auth TypeScript Configuration"
 Cohesion: 0.20
@@ -593,7 +586,7 @@ Cohesion: 0.20
 Nodes (9): compilerOptions, allowJs, incremental, jsx, plugins, exclude, extends, include (+1 more)
 
 ### Community 85 - "yolo-workbench.tsx"
-Cohesion: 0.16
+Cohesion: 0.12
 Nodes (7): DATABASES, formatCell(), rowKeyId(), rowKeyOf(), toInputDraft(), YoloWorkbench(), saveRowEdit()
 
 ### Community 86 - "Consumables TypeScript Configuration"
@@ -601,8 +594,8 @@ Cohesion: 0.20
 Nodes (9): compilerOptions, allowJs, incremental, jsx, plugins, exclude, extends, include (+1 more)
 
 ### Community 87 - "compressImage"
-Cohesion: 0.27
-Nodes (11): compressedName(), compressImage(), encode(), fitWithin(), keepOriginal(), ImageUpload(), add(), Item (+3 more)
+Cohesion: 0.23
+Nodes (12): compressedName(), compressImage(), encode(), fitWithin(), keepOriginal(), ImageUpload(), add(), Item (+4 more)
 
 ### Community 88 - "drawings/tsconfig.json"
 Cohesion: 0.20
@@ -613,11 +606,11 @@ Cohesion: 0.20
 Nodes (9): compilerOptions, allowJs, incremental, jsx, plugins, exclude, extends, include (+1 more)
 
 ### Community 90 - "package.json"
-Cohesion: 0.10
-Nodes (26): dependencies, better-auth@1.7.12, drizzle-orm@0.45.4, mysql2@3.24.6, @plant/auth-core@workspace:*, @plant/bag-core@workspace:*, @plant/compressed-air-core@workspace:*, @plant/consumables-core@workspace:* (+18 more)
+Cohesion: 0.09
+Nodes (22): dependencies, better-auth@1.7.12, drizzle-orm@0.45.4, mysql2@3.24.6, pg@8.23.1, @plant/auth-core@workspace:*, @plant/bag-core@workspace:*, @plant/compressed-air-core@workspace:* (+14 more)
 
 ### Community 91 - "change-password/page.tsx"
-Cohesion: 0.24
+Cohesion: 0.27
 Nodes (7): ChangePassword(), dynamic, LoginForm(), PasswordForm(), dynamic, Login(), safeReturnTo()
 
 ### Community 92 - "0000_amazing_impossible_man.sql"
@@ -625,28 +618,28 @@ Cohesion: 0.27
 Nodes (11): account_user_idx, `accounts`, `app_grants`, `applications`, `auth_audit`, auth_audit_time_idx, `login_attempts`, session_user_idx (+3 more)
 
 ### Community 93 - "pdf-tile-viewer.tsx"
-Cohesion: 0.17
-Nodes (18): clamp01(), computePinchScrollAnchor(), MAX_TILES_PER_PAGE, quarterTurn(), rotatedPageSize(), RotationDeg, selectTileLevel(), TILE_SIZE (+10 more)
+Cohesion: 0.13
+Nodes (27): Anchor, clampScale(), Failure, failures, FALLBACK_STATUSES, genericFailure, PdfTileViewer(), PdfTileViewerProps (+19 more)
 
 ### Community 94 - "Panduan agen untuk Plant Area System v2"
 Cohesion: 0.22
 Nodes (9): Agen di VPS produksi, Artefak Graphify bersama, Cakupan graph proyek, Dokumentasi library dan platform, Konteks proyek, Memakai Graphify pada sesi baru, Panduan agen untuk Plant Area System v2, Steps (+1 more)
 
-### Community 95 - "storage.ts"
-Cohesion: 0.08
-Nodes (15): storageConfig(), assertKey(), ByteRange, createStorage(), FsStorage, getStorage(), S3Storage, Storage (+7 more)
+### Community 95 - "compressed-air-legacy-import.test.ts"
+Cohesion: 0.22
+Nodes (5): context(), csv, link(), plan(), units
 
 ### Community 96 - "dev.ts"
-Cohesion: 0.10
-Nodes (22): args, apps, compose(), cores, databases, databaseUrls(), docker(), execute() (+14 more)
+Cohesion: 0.24
+Nodes (17): apps, compose(), cores, databases, databaseUrls(), docker(), execute(), exists() (+9 more)
 
 ### Community 97 - "Domain Contract Dependencies"
 Cohesion: 0.25
 Nodes (8): dependencies, zod@4.6.7, exports, zod, name, private, type, version
 
 ### Community 98 - "pdf-viewer-core.tsx"
-Cohesion: 0.18
-Nodes (13): CachedPageView, clampScale(), describe(), Failure, PdfViewerCore(), PdfViewerProps, presets, detectPdfViewerProfile() (+5 more)
+Cohesion: 0.20
+Nodes (12): LockableOrientation, orientation(), PdfToolbar(), PdfToolbarProps, useViewerFullscreen(), CachedPageView, clampScale(), describe() (+4 more)
 
 ### Community 99 - "services"
 Cohesion: 0.25
@@ -661,7 +654,7 @@ Cohesion: 0.44
 Nodes (8): `bag_audit`, bag_audit_equipment_time_idx, batch_equipment_time_idx, `coordinates`, `equipment`, installation_position_time_idx, `installations`, `replacement_batches`
 
 ### Community 102 - "SKILL.md"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (12): 1. Akun dan workspace, 2. Izin, 3. Sesi terjadwal, 4. Catat di HANDOVER-RESULT, Menjalankan agent CLI di VPS, 1. Timer health read-only, 2. Telegram, file drawing ke OneDrive, retensi 90 hari, 3. Catat di HANDOVER-RESULT (+4 more)
 
 ### Community 103 - "Runbook rilis Drawing Database v1"
@@ -696,13 +689,13 @@ Nodes (18): 5.1 Struktur Direktori Target, 5.2 Dependensi Crate (`Cargo.toml`), 
 Cohesion: 0.60
 Nodes (4): `approval_actions`, approval_actions_drawing_idx, `revision_approval_steps`, revision_approval_steps_assignee_idx
 
-### Community 113 - "library.tsx"
-Cohesion: 0.13
-Nodes (15): empty, filterKeys, Filters, first(), Library(), LibraryParams, PagePreview(), ReturnPoint (+7 more)
+### Community 113 - "test-operations.ts"
+Cohesion: 0.22
+Nodes (7): compose, docker(), readiness(), restore, run, servicePaths, source
 
-### Community 119 - "createDocument"
-Cohesion: 0.33
-Nodes (6): createDocument(), replay(), DocumentConflict, nextSequenceNumber(), readResult(), canonicalDocumentPayload()
+### Community 119 - "consumables-core/src/schema.ts"
+Cohesion: 0.20
+Nodes (9): audit, documents, documentSequences, idempotency, imports, inventory, locations, materials (+1 more)
 
 ### Community 120 - "Workspace Build Permissions"
 Cohesion: 0.40
@@ -712,17 +705,17 @@ Nodes (4): allowBuilds, esbuild, sharp, packages
 Cohesion: 0.40
 Nodes (4): endOfLine, printWidth, singleQuote, trailingComma
 
-### Community 135 - "ref_node_assert"
-Cohesion: 0.10
-Nodes (52): Context, dynamic, GET(), json(), mutate(), PATCH, POST, dynamic (+44 more)
+### Community 135 - "bag-core/src/index.ts"
+Cohesion: 0.08
+Nodes (62): Context, dynamic, GET(), json(), mutate(), PATCH, POST, dynamic (+54 more)
 
-### Community 141 - "ref_node_path"
-Cohesion: 0.09
-Nodes (18): config, config, config, config, config, config, app, marker (+10 more)
+### Community 141 - "ref_node_url"
+Cohesion: 0.15
+Nodes (6): config, config, config, config, config, config
 
 ### Community 163 - "Drawing Database — Server-Side Adaptive Tiling PDF Viewer (Rust Sidecar MVP PRD)"
 Cohesion: 0.12
-Nodes (15): 10. Kriteria Penerimaan & Checklist Verifikasi, 1. Ringkasan Eksekutif & Masalah, 2. Tujuan, Non-Goal, dan Anti-Goal, 3. Keputusan Desain yang Sudah Dikunci, 4. Arsitektur Sistem & Alur Data, 7.2 `apps/drawings/app/pdf-toolbar.tsx` & Perubahan Toolbar Mobile, 7.4 Routing & Pemilih Viewer (`pdf-viewer.tsx` & Pemanggil), 7. Spesifikasi Frontend Mobile Adaptive Tile Viewer & Toolbar (`apps/drawings/app/`) (+7 more)
+Nodes (15): 10. Kriteria Penerimaan & Checklist Verifikasi, 1. Ringkasan Eksekutif & Masalah, 2. Tujuan, Non-Goal, dan Anti-Goal, 3. Keputusan Desain yang Sudah Dikunci, 4. Arsitektur Sistem & Alur Data, 6.1 `packages/drawings-core/src/renderer.ts` & `index.ts`, 6.2 Gatekeeper Route Handler (`apps/drawings/app/api/[...path]/route.ts`), 6. Spesifikasi Backend Gatekeeper (`packages/drawings-core/` & `apps/drawings/`) (+7 more)
 
 ### Community 164 - "database-snapshot.ts"
 Cohesion: 0.21
@@ -732,16 +725,16 @@ Nodes (11): args, capture(), compare(), databases, ephemeral, identifier(), migr
 Cohesion: 0.26
 Nodes (6): require_token(), sha256_validation(), token_comparison(), TOKEN_HEADER, token_matches(), valid_sha256()
 
-### Community 166 - "drawings/app/layout.tsx"
-Cohesion: 0.09
-Nodes (19): inter, Layout(), metadata, inter, Layout(), metadata, inter, metadata (+11 more)
+### Community 166 - "tokens.css"
+Cohesion: 0.06
+Nodes (38): inter, Layout(), metadata, inter, Layout(), metadata, inter, metadata (+30 more)
 
 ### Community 167 - "drawings-renderer"
 Cohesion: 0.15
 Nodes (13): environment, image, init, networks, restart, volumes, CACHE_DIR, MAX_PDF_BYTES (+5 more)
 
 ### Community 168 - "main.rs"
-Cohesion: 0.21
+Cohesion: 0.19
 Nodes (5): healthcheck(), main(), serve(), shutdown(), router()
 
 ### Community 169 - "config.rs"
@@ -749,92 +742,92 @@ Cohesion: 0.24
 Nodes (6): Config, config(), defaults_follow_the_prd(), MIB, rejects_missing_or_short_token_and_bad_numbers(), TOKEN
 
 ### Community 171 - "server/src/index.ts"
-Cohesion: 0.07
-Nodes (48): actionLabels, AuditList(), Event, Audit(), dynamic, BagFilter(), dynamic, dynamic (+40 more)
+Cohesion: 0.06
+Nodes (63): Audit(), dynamic, BagFilter(), dynamic, dynamic, Page(), day(), dynamic (+55 more)
 
 ### Community 172 - "Compressed Air Supply — Product Requirements Document (PRD)"
 Cohesion: 0.05
 Nodes (42): 10.1 Metrics and scopes, 10.2 Calculation rules, 10. Performance and historical analytics, 11.1 Report definitions, 11. Watchlist, history and reporting, 12.1 Migration reconciliation, 12. Data migration, audit and integrity, 13.1 Functional screen inventory (not visual wireframes) (+34 more)
 
 ### Community 173 - "inspection.ts"
-Cohesion: 0.14
-Nodes (33): affected(), correctionSchema, discardDraft(), draftOwned(), draftSchema, Event, eventsAt(), inspectionContext() (+25 more)
+Cohesion: 0.13
+Nodes (38): activeAt(), affected(), areasOverview(), asOfDate(), correctInspection(), correctionSchema, discardDraft(), draftOwned() (+30 more)
 
 ### Community 174 - "drawing-view.tsx"
-Cohesion: 0.23
-Nodes (12): actionLabels, ClampText(), DrawingTitle(), DrawingView(), Person, shown(), dynamic, Page() (+4 more)
+Cohesion: 0.12
+Nodes (26): ClampText(), DrawingTitle(), DrawingView(), run(), Person, shown(), empty, filterKeys (+18 more)
 
-### Community 175 - "master.ts"
-Cohesion: 0.08
-Nodes (79): mutate(), addBreakdownUpdate(), breakdownDetail(), Event, findEvent(), listBreakdowns(), Update, updateSchema (+71 more)
+### Community 175 - "compressed-air/app/api/[...path]/route.ts"
+Cohesion: 0.06
+Nodes (103): Context, dynamic, GET(), json(), mutate(), notFound(), PATCH, POST (+95 more)
 
 ### Community 176 - "Backup, offsite, restore"
 Cohesion: 0.33
 Nodes (6): Backup, offsite, restore, Backup sesuai permintaan, Offsite, Pemulihan sebenarnya, Restore drill (target terpisah), Yang dibuat sidecar `backup`
 
-### Community 177 - "drawings-core/src/support.ts"
-Cohesion: 0.09
-Nodes (34): revisionStatuses, auditList(), drawingTimeline(), revisionSummaries(), toTimeline(), labels, tables, listNotifications() (+26 more)
+### Community 177 - "drawings-core/src/schema.ts"
+Cohesion: 0.14
+Nodes (12): approvalActions, approvalSteps, audit, disciplines, drawingHacs, drawings, files, idempotency (+4 more)
 
-### Community 178 - "ref_node_fs"
-Cohesion: 0.09
-Nodes (13): sharp, verifier, [full, compact], outputs, revision, root, sources, extra (+5 more)
+### Community 178 - "generate-brand.mjs"
+Cohesion: 0.25
+Nodes (5): [full, compact], outputs, revision, root, sources
 
-### Community 179 - "drawings/app/health/ready/route.ts"
-Cohesion: 0.67
-Nodes (3): dynamic, GET(), drawingsDatabaseReady()
+### Community 179 - "smoke-dev.ts"
+Cohesion: 0.29
+Nodes (8): clients, docker(), exists(), parseEnv(), root, run, target, verifyIsolatedRuntime()
 
 ### Community 180 - "UserDetailSheet"
-Cohesion: 0.18
-Nodes (15): adminGet(), adminPost(), adminYoloGet(), adminYoloPatch(), adminYoloPost(), parseAdminJson(), UserDetailSheet(), confirmDiscardIfDirty() (+7 more)
+Cohesion: 0.22
+Nodes (13): adminPost(), appDisplayName(), ApplicationsPanel(), toggleApp(), UserDetailSheet(), confirmDiscardIfDirty(), handleClose(), handleInspectAudit() (+5 more)
 
 ### Community 181 - "health-report.test.sh"
 Cohesion: 0.50
 Nodes (3): health-report.test.sh script, TQ_ROOT, TQ_STATE_DIR
 
-### Community 184 - "files.ts"
-Cohesion: 0.08
-Nodes (36): RFC-5987, 1. Bacaan Wajib Sebelum Menulis Kode, Task 4: Simpan hasil konversi dan thumbnail, Task 5: Penyajian thumbnail dan cache gambar, 2. Server: periksa, konversi bila perlu, buat thumbnail, Kondisi saat ini, cache, closeDrawingsDb() (+28 more)
+### Community 184 - "drawings-import-legacy.ts"
+Cohesion: 0.06
+Nodes (22): storageConfig(), cache, closeDrawingsDb(), create(), getDrawingsDb(), getDrawingsPool(), stagedFileForOwner(), drawingsSchema (+14 more)
 
 ### Community 185 - "compressed-air/package.json"
 Cohesion: 0.11
 Nodes (21): dependencies, next@16.4.6, @plant/compressed-air-core@workspace:*, @plant/contracts@workspace:*, @plant/server@workspace:*, @plant/ui@workspace:*, react@19.3.1, react-dom@19.3.1 (+13 more)
 
-### Community 186 - "wibDate"
-Cohesion: 0.20
-Nodes (14): Draft, EquipmentSheet(), MasterList(), metaFields, toDraft(), Unit, dynamic, Page() (+6 more)
+### Community 186 - "bag-core/src/schema.ts"
+Cohesion: 0.25
+Nodes (7): bagAudit, batchCancellations, batches, coordinates, dataMigrations, equipmentTable, installations
 
-### Community 187 - "compressed-air/app/api/[...path]/route.ts"
+### Community 187 - "compressed-air-imports.test.ts"
 Cohesion: 0.04
-Nodes (39): Context, dynamic, json(), notFound(), PATCH, POST, replayable(), cache (+31 more)
+Nodes (35): closeCompressedAirDb(), getCompressedAirPool(), CasAreaId, casAreas, CasEntry, CasRole, admin, days (+27 more)
 
 ### Community 188 - "Identity"
-Cohesion: 0.06
-Nodes (31): closeAuthDb(), authSchema, equipmentCodes, Identity, drizzle-orm, mysql2, @playwright/test, migrateCompressedAirCatalog() (+23 more)
+Cohesion: 0.05
+Nodes (33): closeAuthDb(), authSchema, changePassword(), passwordField(), equipmentCodes, Identity, @playwright/test, paths (+25 more)
 
-### Community 189 - "review-panel.tsx"
-Cohesion: 0.16
-Nodes (15): newKey(), sendJson(), run(), RequestForm(), run(), Person, ReviewPanel(), submit() (+7 more)
+### Community 189 - "drawing-form.tsx"
+Cohesion: 0.12
+Nodes (25): ApiError, newKey(), parse(), sendJson(), wib, DrawingForm(), submit(), Mode (+17 more)
 
 ### Community 190 - "compressed-air-core/package.json"
-Cohesion: 0.15
-Nodes (14): dependencies, drizzle-orm@0.45.4, mysql2@3.24.6, @plant/contracts@workspace:*, write-excel-file@4.1.8, zod@4.6.7, exports, ./schema (+6 more)
+Cohesion: 0.13
+Nodes (19): dependencies, drizzle-orm@0.45.4, pg@8.23.1, @plant/contracts@workspace:*, @plant/server@workspace:*, write-excel-file@4.1.8, zod@4.6.7, exports (+11 more)
 
 ### Community 191 - "decimalUnits"
-Cohesion: 0.15
-Nodes (37): AddToOrder(), CatalogEnrollSearch(), conversionSummary(), editableDecimal(), EnrollmentSheet(), get(), InventoryEditor(), ManageWorkspace() (+29 more)
+Cohesion: 0.09
+Nodes (62): AddToOrder(), conversionSummary(), editableDecimal(), EnrollmentSheet(), InventoryEditor(), ManageWorkspace(), MasterEditorSheet(), parseCountInput() (+54 more)
 
 ### Community 192 - "compressed-air/tsconfig.json"
 Cohesion: 0.20
 Nodes (9): compilerOptions, allowJs, incremental, jsx, plugins, exclude, extends, include (+1 more)
 
-### Community 193 - "pdf-tile-viewer.tsx"
-Cohesion: 0.18
-Nodes (14): Anchor, clampScale(), Failure, failures, FALLBACK_STATUSES, genericFailure, PdfTileViewer(), PdfTileViewerProps (+6 more)
+### Community 193 - "copy-pdfjs-assets.mjs"
+Cohesion: 0.25
+Nodes (6): app, marker, require, source, target, { version }
 
-### Community 194 - "pdf.ts"
-Cohesion: 0.13
-Nodes (24): maxPdfBytes(), fileNameFromHeader(), requireContentType(), uploadLimit(), assertStampable(), clampText(), formatStampTime(), invalid() (+16 more)
+### Community 194 - "drawings-ops"
+Cohesion: 0.33
+Nodes (6): depends_on, image, networks, profiles, volumes, drawings-ops
 
 ### Community 195 - "0000_cas_core.sql"
 Cohesion: 0.15
@@ -848,85 +841,81 @@ Nodes (5): Gejala umum, Insiden, Migrasi gagal, Perubahan tak dikenal di server,
 Cohesion: 0.40
 Nodes (5): image, init, networks, restart, auth
 
-### Community 198 - "compressed-air"
-Cohesion: 0.40
-Nodes (5): image, init, networks, restart, compressed-air
+### Community 198 - "postgres/backup.sh"
+Cohesion: 0.47
+Nodes (4): backup_once(), LC_ALL, restore_once(), backup.sh script
 
 ### Community 199 - "imports.ts"
-Cohesion: 0.10
-Nodes (31): Batch, batchView(), closeSchema, commitImport(), findBatch(), importDetail(), insertChunks(), listImports() (+23 more)
+Cohesion: 0.05
+Nodes (44): dynamic, GET(), Batch, closeSchema, Preview, Q, stageSchema, versionSchema (+36 more)
 
 ### Community 204 - "0002_cas_visibility.sql"
 Cohesion: 0.29
 Nodes (10): `cas_meter_events`, cas_meter_events_equipment_idx, `cas_relationships`, cas_relationships_compressor_idx, cas_relationships_dryer_idx, `cas_watchlist`, cas_watchlist_area_idx, cas_watchlist_equipment_idx (+2 more)
 
-### Community 205 - "requests-ui.tsx"
-Cohesion: 0.13
-Nodes (8): Page, Person, scopeLabels, RequestDetail, RequestListItem, RequestScope, requestStatuses, requestStatusLabels
+### Community 205 - "bag-filter"
+Cohesion: 0.40
+Nodes (5): image, init, networks, restart, bag-filter
 
-### Community 206 - "imports-view.tsx"
-Cohesion: 0.10
-Nodes (24): BreakdownFilters, BreakdownList(), BreakdownSheet(), Detail, elapsed(), Item, Page, Update (+16 more)
+### Community 206 - "Q: Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
+Cohesion: 0.40
+Nodes (4): Answer, Outcome, Q: Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?, Source Nodes
 
 ### Community 207 - "pdf-viewer.tsx"
-Cohesion: 0.29
-Nodes (8): FileDrop(), formatSize(), PdfUpload(), PdfViewer(), PdfViewerProps, Tile, Core, ViewerLoading()
+Cohesion: 0.22
+Nodes (11): PdfViewer(), PdfViewerProps, detectPdfViewerProfile(), PdfViewerEnvironment, PdfViewerProfile, PdfViewerTier, resolvePdfViewerProfile(), shouldPruneCachedPage() (+3 more)
 
-### Community 208 - "audit-panel.tsx"
-Cohesion: 0.23
-Nodes (10): appDisplayName(), auditActionLabel(), AuditEvent, AuditScope, formatAuditDetails(), formatAuditTarget(), roleLabelForApp(), AuditPanel() (+2 more)
+### Community 208 - "Q: Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
+Cohesion: 0.40
+Nodes (4): Answer, Outcome, Q: Di mana Compose PostgreSQL menjalankan seed, backup dan restore?, Source Nodes
 
-### Community 209 - "line-chart.tsx"
-Cohesion: 0.24
-Nodes (8): valueScale(), day(), isNum(), LineChart(), LineReference, LineSeries, longDay, shortDay
+### Community 209 - "4. Temuan"
+Cohesion: 0.05
+Nodes (39): 1. Ringkasan, 2. Pertanyaan yang harus terjawab di layar pertama, 3. Yang sudah baik dan harus dipertahankan, 4. Temuan, 5. Grafik yang perlu ditampilkan, 6.1 Design Read, 6.2 Susunan desktop (1280 px ke atas), 6.3 Susunan ponsel (di bawah 640 px) (+31 more)
 
-### Community 210 - "test-gateway-recovery.ts"
-Cohesion: 0.24
-Nodes (8): actor, compose, docker(), inspect(), names, run, sentinels, services
+### Community 210 - "Q: Bagaimana kandidat memeriksa paket dan bukti readback offsite PostgreSQL?"
+Cohesion: 0.40
+Nodes (4): Answer, Outcome, Q: Bagaimana kandidat memeriksa paket dan bukti readback offsite PostgreSQL?, Source Nodes
 
-### Community 211 - "compressed-air/app/client-api.ts"
-Cohesion: 0.15
-Nodes (14): Entry, labels, ApiError, download(), getJson(), parse(), toWibInput(), wib (+6 more)
+### Community 211 - "inspection-form.tsx"
+Cohesion: 0.08
+Nodes (24): pressureText(), toWibInput(), action(), AreaRow(), AreaSummary, Overview, sentAt(), statusText() (+16 more)
 
 ### Community 212 - "scripts"
 Cohesion: 0.40
 Nodes (5): scripts, build, dev, start, typecheck
 
-### Community 215 - "create-user-sheet.tsx"
-Cohesion: 0.32
-Nodes (5): buildCredentialCopyText(), generateTemporaryPassword(), randomIndex(), CreatedAccount, CreateUserSheet()
+### Community 215 - "7.3 `apps/drawings/app/pdf-tile-viewer.tsx`"
+Cohesion: 0.50
+Nodes (4): 7.2 `apps/drawings/app/pdf-toolbar.tsx` & Perubahan Toolbar Mobile, 7.3 `apps/drawings/app/pdf-tile-viewer.tsx`, 7.4 Routing & Pemilih Viewer (`pdf-viewer.tsx` & Pemanggil), 7. Spesifikasi Frontend Mobile Adaptive Tile Viewer & Toolbar (`apps/drawings/app/`)
 
 ### Community 216 - "Migrasi database dan impor data"
 Cohesion: 0.33
 Nodes (6): Bukti untuk laporan, Drawing Database: rekonsiliasi, storage, impor legacy, Impor master Consumables (instalasi tanpa restore saja), Impor saldo awal catatan manual R22, Migrasi database dan impor data, Migrasi schema/data
-
-### Community 217 - "Kompresi Gambar Drawing Database ke WebP — Implementation Plan"
-Cohesion: 0.40
-Nodes (3): Global Constraints, Kompresi Gambar Drawing Database ke WebP — Implementation Plan, Pemeriksaan manual sebelum go-live
 
 ### Community 218 - "Q: `packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
 Cohesion: 0.40
 Nodes (4): Answer, Outcome, Q: `packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?, Source Nodes
 
 ## Knowledge Gaps
-- **60 isolated node(s):** `RFC-4180`, `TQ_ROOT`, `TQ_STATE_DIR`, `drawings-renderer`, `RFC-5987` (+55 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1494 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **55 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **61 isolated node(s):** `LC_ALL`, `RFC-5987`, `TQ_ROOT`, `TQ_STATE_DIR`, `drawings-renderer` (+56 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1717 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **57 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `AppError` connect `AppError` to `compressed-air-core/src/legacy-import.ts`, `Button`, `consumables-core/src/index.ts`, `consumables-ui.spec.ts`, `ref_node_assert`, `drawings-core/src/drawings.ts`, `consumables/app/api/[...path]/route.ts`, `approval.ts`, `Desain: kompresi gambar Drawing Database ke WebP`, `integration/consumables.test.ts`, `ref_node_assert`, `yolo.test.ts`, `drawings-core/src/index.ts`, `requests.ts`, `picklist.tsx`, `integration/drawings-workflow.test.ts`, `drawings-import-legacy.ts`, `platform.test.ts`, `compressed-air-analytics.ts`, `insights.ts`, `db`, `platform.test.ts`, `server/src/index.ts`, `drawing-view.tsx`, `master.ts`, `inspection.ts`, `drawings-core/src/support.ts`, `ref_node_fs`, `verify/route.ts`, `consumables-core/src/yolo.ts`, `dashboard.ts`, `files.ts`, `compressed-air/app/api/[...path]/route.ts`, `Identity`, `pdf.ts`, `compressedAirDatabaseReady`, `imports.ts`, `renderer.ts`, `contracts/src/index.ts`, `r22-manual-import.ts`, `Q: `packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?`, `Panduan agen untuk Plant Area System v2`, `storage.ts`, `createDocument`?**
-  _High betweenness centrality (0.122) - this node is a cross-community bridge._
+- **Why does `AppError` connect `AppError` to `compressed-air-core/src/legacy-import.ts`, `consumables-core/src/index.ts`, `bag-core/src/index.ts`, `drawings-core/src/drawings.ts`, `drawings-workflow.ts`, `ref_node_assert`, `yolo-workbench.ts`, `drawings-core/src/index.ts`, `requests.ts`, `history.ts`, `picklist.tsx`, `integration/drawings-workflow.test.ts`, `auth-core/src/index.ts`, `dashboard.ts`, `platform.test.ts`, `contracts/src/index.ts`, `server/src/index.ts`, `getAuthDb`, `inspection.ts`, `drawing-view.tsx`, `compressed-air/app/api/[...path]/route.ts`, `consumables-core/src/yolo.ts`, `drawings-import-legacy.ts`, `compressed-air-imports.test.ts`, `Identity`, `imports.ts`, `.technical`, `r22-manual-import.ts`, `Q: `packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?`, `Panduan agen untuk Plant Area System v2`?**
+  _High betweenness centrality (0.107) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `AppError` (e.g. with `Cakupan graph proyek` and `15.2 Bacaan wajib sebelum menulis kode`) actually correct?**
   _`AppError` has 6 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `RFC-4180`, `TQ_ROOT`, `TQ_STATE_DIR` to the rest of the system?**
-  _60 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **What connects `LC_ALL`, `RFC-5987`, `TQ_ROOT` to the rest of the system?**
+  _61 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `requests-ui.tsx` be split into smaller, more focused modules?**
+  _Cohesion score 0.07585568917668825 - nodes in this community are weakly interconnected._
+- **Why does `Kontrak API v2` connect `Consumable Room v1.1 R22` to `Plant Area System v2`, `Compressed Air Supply — Product Requirements Document (PRD)`?**
+  _High betweenness centrality (0.025) - this node is a cross-community bridge._
 - **Should `compressed-air.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.07777777777777778 - nodes in this community are weakly interconnected._
-- **Why does `Identity` connect `Identity` to `compressed-air.ts`, `Button`, `consumables-core/src/index.ts`, `consumables-ui.spec.ts`, `ref_node_assert`, `drawings-core/src/drawings.ts`, `consumables/app/api/[...path]/route.ts`, `approval.ts`, `integration/consumables.test.ts`, `ref_node_assert`, `yolo.test.ts`, `drawings-core/src/index.ts`, `requests.ts`, `dashboard.tsx`, `picklist.tsx`, `integration/drawings-workflow.test.ts`, `drawings-import-legacy.ts`, `drawings.spec.ts`, `platform.test.ts`, `compressed-air-analytics.ts`, `monitor.tsx`, `insights.ts`, `Overlay`, `db`, `platform.test.ts`, `inspection.ts`, `server/src/index.ts`, `master.ts`, `drawings-core/src/support.ts`, `index.tsx`, `consumables-core/src/yolo.ts`, `dashboard.ts`, `files.ts`, `compressed-air/app/api/[...path]/route.ts`, `decimalUnits`, `pdf.ts`, `imports.ts`, `contracts/src/index.ts`, `test-gateway-recovery.ts`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
-- **Should `compressed-air-core/src/legacy-import.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.06829268292682927 - nodes in this community are weakly interconnected._
-- **Why does `UI refresh v2 Plant Area System` connect `PRD Plant Area System v2` to `Plant Area System v2`, `decimalUnits`?**
+  _Cohesion score 0.0666049953746531 - nodes in this community are weakly interconnected._
+- **Why does `Identity` connect `Identity` to `compressed-air.ts`, `react`, `consumables-core/src/index.ts`, `compressed-air.spec.ts`, `bag-core/src/index.ts`, `drawings-core/src/drawings.ts`, `ref_node_assert`, `AppError`, `yolo-workbench.ts`, `drawings-core/src/index.ts`, `requests.ts`, `Icon`, `history.ts`, `picklist.tsx`, `integration/drawings-workflow.test.ts`, `drawings.spec.ts`, `auth-core/src/index.ts`, `dashboard.ts`, `monitor.tsx`, `equipment-view.tsx`, `platform.test.ts`, `contracts/src/index.ts`, `Overlay`, `server/src/index.ts`, `getAuthDb`, `inspection.ts`, `compressed-air/app/api/[...path]/route.ts`, `consumables-core/src/yolo.ts`, `test-postgres-transfer.ts`, `drawings-import-legacy.ts`, `compressed-air-imports.test.ts`, `consumables.spec.ts`, `decimalUnits`, `contracts/src/drawings.ts`, `imports.ts`?**
   _High betweenness centrality (0.025) - this node is a cross-community bridge._

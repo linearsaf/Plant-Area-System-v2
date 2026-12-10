@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import mysql from 'mysql2/promise';
+import pg from 'pg';
 import { eq, sql } from 'drizzle-orm';
 import {
   createReplacement,
@@ -208,13 +208,13 @@ after(async () => {
   await closeAuthDb();
   await closeBagDb();
 });
-test('MySQL transaction, history, retries, pagination and authentication', async (t) => {
+test('Database transaction, history, retries, pagination and authentication', async (t) => {
   await t.test('seed has 18,784 coordinates and no dependence on inventory', async () => {
-    const [rows] = await getBagDb().execute(
+    const { rows } = await getBagDb().execute<{ total: number | string }>(
       sql`SELECT equipment_code,COUNT(*) AS total FROM coordinates GROUP BY equipment_code ORDER BY equipment_code`,
     );
     assert.deepEqual(
-      (rows as unknown as { total: number }[]).map((r) => Number(r.total)),
+      rows.map((r) => Number(r.total)),
       [4080, 4080, 3264, 3264, 2048, 2048],
     );
   });
@@ -272,24 +272,23 @@ test('MySQL transaction, history, retries, pagination and authentication', async
     },
   );
   await t.test('audit failure rolls back batch and installation rows', async () => {
-    const root = await mysql.createConnection(process.env.BAG_MIGRATION_DATABASE_URL!);
+    const root = new pg.Client({ connectionString: process.env.BAG_MIGRATION_DATABASE_URL! });
+    await root.connect();
     const marker = key();
     try {
-      await root.query(
-        "CREATE TRIGGER test_audit_failure BEFORE INSERT ON bag_audit FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'injected test failure'",
-      );
+      await root.query('ALTER TABLE bag_audit ADD CONSTRAINT test_audit_failure CHECK (false) NOT VALID');
       await assert.rejects(createReplacement(actor, body(), marker));
-      const [rows] = await root.query<mysql.RowDataPacket[]>(
-        'SELECT COUNT(*) AS total FROM replacement_batches WHERE idempotency_key=?',
+      const { rows } = await root.query(
+        'SELECT COUNT(*) AS total FROM replacement_batches WHERE idempotency_key=$1',
         [marker],
       );
-      assert.equal(rows[0].total, 0);
-      const [orphans] = await root.query<mysql.RowDataPacket[]>(
+      assert.equal(rows[0].total, '0');
+      const { rows: orphans } = await root.query(
         'SELECT COUNT(*) AS total FROM installations i LEFT JOIN replacement_batches b ON b.id=i.batch_id WHERE b.id IS NULL',
       );
-      assert.equal(orphans[0].total, 0);
+      assert.equal(orphans[0].total, '0');
     } finally {
-      await root.query('DROP TRIGGER IF EXISTS test_audit_failure');
+      await root.query('ALTER TABLE bag_audit DROP CONSTRAINT IF EXISTS test_audit_failure');
       await root.end();
     }
   });

@@ -1,5 +1,7 @@
 # Backup, offsite, restore
 
+Untuk rilis PostgreSQL, ikuti panduan paket backup, restore pada project privat, dan adaptasi timer offsite. Langkah MySQL di halaman ini berlaku pada checkout rilis MySQL. [Operasional PostgreSQL](../../../../docs/deployment/POSTGRESQL-OPERATIONS.md)
+
 Sumber: `docs/deployment/VPS-TQ-CMMS.md` §14, `docs/OPERATIONS.md` "Backup harian", "Restore", dan "Drawing Database: Backup/Restore". Target pilot: RPO harian, RTO 4 jam.
 
 ## Yang dibuat sidecar `backup`

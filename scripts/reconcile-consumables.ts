@@ -1,11 +1,8 @@
-import { getConsumablesDb, closeConsumablesDb } from '@plant/consumables-core';
-import { sql } from 'drizzle-orm';
+import { closeConsumablesDb, stockLedgerDifferences } from '@plant/consumables-core';
 try {
-  const [rows] = await getConsumablesDb().execute(
-    sql`SELECT i.id,i.quantity,COALESCE(SUM(v.quantity),0) AS ledger FROM inventory i LEFT JOIN stock_movements v ON v.inventory_id=i.id GROUP BY i.id,i.quantity HAVING i.quantity<>COALESCE(SUM(v.quantity),0)`,
-  );
+  const rows = await stockLedgerDifferences();
   console.log(JSON.stringify({ event: 'stock.reconciliation', differences: rows }));
-  if (Array.isArray(rows) && rows.length) process.exitCode = 1;
+  if (rows.length) process.exitCode = 1;
 } catch {
   console.error(
     JSON.stringify({

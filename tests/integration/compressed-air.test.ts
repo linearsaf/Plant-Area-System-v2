@@ -90,7 +90,7 @@ before(async () => {
     'cas_idempotency',
     'cas_audit',
   ])
-    await pool.query(`DELETE FROM \`${table}\``);
+    await pool.query(`DELETE FROM "${table}"`);
 });
 after(async () => {
   await closeCompressedAirDb();
@@ -110,9 +110,11 @@ test('seeded roster matches the PRD inventory (UAT-07, UAT-09)', async () => {
   assert.equal(d36.minimumBar, '8.5');
   assert.equal(d36.area.line, null);
   assert.match(d36.reference.label, /Referensi tanpa tanggal/);
-  const [[{ total, unique }]] = (await getCompressedAirPool().query(
-    'SELECT COUNT(*) AS total, COUNT(DISTINCT sec) AS `unique` FROM cas_equipment WHERE retired_on IS NULL',
-  )) as unknown as [[{ total: number; unique: number }]];
+  const {
+    rows: [{ total, unique }],
+  } = await getCompressedAirPool().query<{ total: string; unique: string }>(
+    'SELECT COUNT(*) AS total, COUNT(DISTINCT sec) AS "unique" FROM cas_equipment WHERE retired_on IS NULL',
+  );
   assert.equal(Number(total), 78);
   assert.equal(Number(unique), 78);
 });
@@ -233,9 +235,11 @@ test('submit is atomic and a retry never duplicates sessions or events (UAT-12, 
   await assert.rejects(submitInspection(u.inspector, area, today, body, key()), rejects(409));
   const list = await listBreakdowns(u.viewer, new URLSearchParams({ status: 'active', area }));
   assert.equal(list.items.length, 1);
-  const [[{ n }]] = (await getCompressedAirPool().query(
+  const {
+    rows: [{ n }],
+  } = await getCompressedAirPool().query<{ n: string }>(
     "SELECT COUNT(*) AS n FROM cas_sessions s JOIN cas_session_revisions r ON r.session_id=s.id WHERE s.area_id='rmk1-process'",
-  )) as unknown as [[{ n: number }]];
+  );
   assert.equal(Number(n), 1);
 });
 

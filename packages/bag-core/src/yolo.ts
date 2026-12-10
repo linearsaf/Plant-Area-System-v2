@@ -1,4 +1,3 @@
-import { drizzle } from 'drizzle-orm/mysql2';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import {
@@ -13,14 +12,13 @@ import {
   type BagBrand,
   type Identity,
   type YoloImpactPreview,
-  workbenchExecutor,
-  workbenchTransaction,
   type YoloTableSpec,
   type YoloUtilityMeta,
   type YoloUtilityResult,
 } from '@plant/contracts';
-import { getBagDb, getBagPool } from './database';
-import { bagAudit, batchCancellations, batches, installations } from './schema';
+import { postgresWorkbenchExecutor } from '@plant/server/postgres';
+import { getBagDb } from './database';
+import { bagAudit, batchCancellations, batches, installations } from './postgres-schema';
 
 export function requireBagYolo(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
@@ -80,7 +78,12 @@ export async function yoloDeleteBatches(actor: Identity, rawIds: unknown, cancel
   requireBagYolo(actor);
   const ids = normalizeBatchIds(rawIds);
   return getBagDb().transaction(async (tx) => {
-    let batchRows = await tx.select().from(batches).where(inArray(batches.id, ids)).for('update');
+    let batchRows = await tx
+      .select()
+      .from(batches)
+      .where(inArray(batches.id, ids))
+      .orderBy(batches.id)
+      .for('update');
     if (cancelledOnly) {
       const cancelled = await tx
         .select({ id: batchCancellations.batchId })
@@ -291,7 +294,7 @@ export const bagWorkbenchTables: readonly YoloTableSpec[] = [
     defaultSort: { column: 'id', dir: 'DESC' },
     searchColumns: ['batch_id', 'equipment_code', 'side'],
     columns: [
-      { name: 'id', type: 'number', nullable: false, primaryKey: true, readOnly: true },
+      { name: 'id', type: 'string', nullable: false, primaryKey: true, readOnly: true },
       { name: 'batch_id', type: 'string', nullable: false, readOnly: true },
       { name: 'equipment_code', type: 'string', nullable: false, readOnly: true },
       { name: 'side', type: 'string', nullable: false, readOnly: true },
@@ -387,7 +390,7 @@ export const bagYoloUtilities: readonly YoloUtilityMeta[] = [
 
 export async function bagYoloListTables(actor: Identity) {
   requireBagYolo(actor);
-  return listWorkbenchTables(bagWorkbenchTables, workbenchExecutor(getBagPool()));
+  return listWorkbenchTables(bagWorkbenchTables, postgresWorkbenchExecutor(getBagDb()));
 }
 
 export async function bagYoloBrowseTable(
@@ -396,7 +399,15 @@ export async function bagYoloBrowseTable(
   options: { q?: string; page?: number; pageSize?: number },
 ) {
   requireBagYolo(actor);
-  return browseWorkbenchTable(bagWorkbenchTables, workbenchExecutor(getBagPool()), table, options);
+  return browseWorkbenchTable(bagWorkbenchTables, postgresWorkbenchExecutor(getBagDb()), table, options);
+}
+
+function workbenchKey(table: string, key: unknown) {
+  if (table !== 'installations' || !key || typeof key !== 'object' || !('id' in key)) return key;
+  if (typeof key.id !== 'number') return key;
+  if (!Number.isSafeInteger(key.id) || key.id < 0)
+    throw new AppError(400, 'Gunakan ID pemasangan dalam format teks.');
+  return { ...key, id: String(key.id) };
 }
 
 export async function bagYoloUpdateTableRow(
@@ -405,9 +416,11 @@ export async function bagYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireBagYolo(actor);
-  return workbenchTransaction(getBagPool(), async (exec, connection) => {
-    const tx = drizzle(connection);
-    const result = await updateWorkbenchRow(bagWorkbenchTables, exec, table, input);
+  return getBagDb().transaction(async (tx) => {
+    const result = await updateWorkbenchRow(bagWorkbenchTables, postgresWorkbenchExecutor(tx), table, {
+      key: workbenchKey(table, input.key),
+      patch: input.patch,
+    });
     await tx.insert(bagAudit).values({
       id: randomUUID(),
       batchId: null,
@@ -424,9 +437,11 @@ export async function bagYoloUpdateTableRow(
 
 export async function bagYoloDeleteTableRows(actor: Identity, table: string, input: { keys: unknown }) {
   requireBagYolo(actor);
-  return workbenchTransaction(getBagPool(), async (exec, connection) => {
-    const tx = drizzle(connection);
-    const result = await deleteWorkbenchRows(bagWorkbenchTables, exec, table, input);
+  return getBagDb().transaction(async (tx) => {
+    const keys = Array.isArray(input.keys) ? input.keys.map((key) => workbenchKey(table, key)) : input.keys;
+    const result = await deleteWorkbenchRows(bagWorkbenchTables, postgresWorkbenchExecutor(tx), table, {
+      keys,
+    });
     await tx.insert(bagAudit).values({
       id: randomUUID(),
       batchId: null,

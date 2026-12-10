@@ -10,6 +10,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeCompressedAirDb, getCompressedAirPool } from '@plant/compressed-air-core';
 import { casAreas, normalizeFinding, wibDate } from '@plant/contracts';
 
+import { insertCasFixtureRows } from './cas-fixture-insert';
+
 const url = process.env.COMPRESSED_AIR_DATABASE_URL ?? '';
 if (!url.includes('127.0.0.1:14306/plant_compressed_air'))
   throw Error('Seed dummy hanya untuk plant-v2-dev (127.0.0.1:14306/plant_compressed_air).');
@@ -64,22 +66,20 @@ const dates = Array.from({ length: DAYS }, (_, i) => wibDate(Date.now() - (DAYS 
 const atWib = (day: number, hour: number, minute = 0) =>
   new Date(`${dates[day]}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+07:00`);
 
-async function insert(table: string, columns: string[], rows: unknown[][]) {
-  for (let i = 0; i < rows.length; i += 2000)
-    await pool.query(`INSERT INTO \`${table}\` (${columns.join(', ')}) VALUES ?`, [rows.slice(i, i + 2000)]);
-}
+const insert = (table: string, columns: string[], rows: unknown[][]) =>
+  insertCasFixtureRows(pool, table, columns, rows);
 
 async function seed() {
-  const [[existing]] = (await pool.query('SELECT COUNT(*) AS n FROM cas_sessions')) as unknown as [
-    [{ n: number }],
-  ];
+  const {
+    rows: [existing],
+  } = await pool.query<{ n: string }>('SELECT COUNT(*) AS n FROM cas_sessions');
   if (Number(existing.n) && !reset)
     throw Error(`cas_sessions sudah berisi ${existing.n} sesi. Jalankan dengan --reset untuk menimpa.`);
-  if (reset) for (const table of transactional) await pool.query(`DELETE FROM \`${table}\``);
+  if (reset) for (const table of transactional) await pool.query(`DELETE FROM "${table}"`);
 
-  const [rows] = (await pool.query(
-    'SELECT id, area_id AS areaId, kind, display_sec AS sec FROM cas_equipment WHERE retired_on IS NULL ORDER BY area_id, sort_order',
-  )) as unknown as [Unit[]];
+  const { rows } = await pool.query<Unit>(
+    'SELECT id, area_id AS "areaId", kind, display_sec AS sec FROM cas_equipment WHERE retired_on IS NULL ORDER BY area_id, sort_order',
+  );
   const byArea = (areaId: string, kind: Unit['kind']) =>
     rows.filter((u) => u.areaId === areaId && u.kind === kind);
   const now = new Date();
@@ -91,9 +91,9 @@ async function seed() {
     ['outlet_c_max', '45', '°C'],
     ['pdp_c_max', '8', '°C'],
   ];
-  const [present] = (await pool.query(
-    "SELECT scope_id AS scopeId, parameter FROM cas_thresholds WHERE scope_type = 'area'",
-  )) as unknown as [{ scopeId: string; parameter: string }[]];
+  const { rows: present } = await pool.query<{ scopeId: string; parameter: string }>(
+    'SELECT scope_id AS "scopeId", parameter FROM cas_thresholds WHERE scope_type = \'area\'',
+  );
   const thresholdRows = casAreas.flatMap((area) =>
     limits
       .filter(([p]) => !present.some((t) => t.scopeId === area.id && t.parameter === p))

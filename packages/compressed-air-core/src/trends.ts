@@ -13,7 +13,7 @@ import {
   casTrendScopes,
   daysBetween,
   meanWithCoverage,
-  meterIntervals,
+  meterSegments,
   weightedUtilization,
   wibDate,
   wibDayRange,
@@ -23,17 +23,10 @@ import {
   type CasThresholdParameter,
   type CasTrendScope,
   type Identity,
-  type MeterInterval,
+  type MeterSegment,
 } from '@plant/contracts';
 import { asOfDate } from './inspection';
-import {
-  appliesOn,
-  latestReadings,
-  unitsDuring,
-  verifiedReadings,
-  type Unit,
-  type VerifiedReading,
-} from './observations';
+import { appliesOn, latestReadings, unitsDuring, verifiedTrendPoints, type Unit } from './observations';
 import { equipment, meterEvents, thresholds } from './schema';
 import { dateParam, db, isUuid, requireArea, requireCas } from './support';
 
@@ -55,15 +48,15 @@ export function dateRange(params: URLSearchParams, days = 30) {
 type Daily = {
   values: (number | null)[];
   estimated: boolean[];
-  intervals: MeterInterval[];
+  intervals: MeterSegment[];
 };
 const meterEvent = (m: typeof meterEvents.$inferSelect) => ({
   at: m.occurredAt,
   before: m.meterBefore === null ? null : Number(m.meterBefore),
   after: Number(m.meterAfter),
 });
-const groupBy = (rows: VerifiedReading[]) => {
-  const map = new Map<string, VerifiedReading[]>();
+const groupByUnit = <T extends { equipmentId: string }>(rows: T[]) => {
+  const map = new Map<string, T[]>();
   for (const r of rows) map.get(r.equipmentId)?.push(r) ?? map.set(r.equipmentId, [r]);
   return map;
 };
@@ -81,13 +74,12 @@ async function dailyValues(metric: CasMetric, units: Unit[], from: string, to: s
     intervals: [],
   });
   const result = new Map<string, Daily>(units.map((u) => [u.id, blank()]));
-  const byUnit = groupBy(await verifiedReadings(ids, from, to));
-  const field = casMetrics[metric].field;
+  const byUnit = groupByUnit(await verifiedTrendPoints(metric, ids, from, to));
   if (metric !== 'running_hours') {
     for (const [unitId, rows] of byUnit)
       for (const r of rows) {
         const i = index.get(r.businessDate);
-        if (i !== undefined && r[field] !== null) result.get(unitId)!.values[i] = Number(r[field]);
+        if (i !== undefined) result.get(unitId)!.values[i] = Number(r.value);
       }
     return result;
   }
@@ -101,27 +93,29 @@ async function dailyValues(metric: CasMetric, units: Unit[], from: string, to: s
       : Promise.resolve([]),
   ]);
   for (const u of units) {
-    const points = [...(prior.get(u.id) ?? []), ...(byUnit.get(u.id) ?? [])]
-      .filter((r) => r.runningHours !== null)
-      .map((r) => ({ at: r.measuredAt, value: Number(r.runningHours) }));
-    const intervals = meterIntervals(
+    const points = [
+      ...(prior.get(u.id) ?? []).map((r) => ({ at: r.measuredAt, value: Number(r.runningHours) })),
+      ...(byUnit.get(u.id) ?? []).map((r) => ({ at: r.measuredAtMs, value: Number(r.value) })),
+    ];
+    const row = result.get(u.id)!;
+    const increments = new Float64Array(dates.length);
+    const hours = new Float64Array(dates.length);
+    for (const segment of meterSegments(
       points,
       events.filter((e) => e.equipmentId === u.id).map(meterEvent),
-    ).filter((iv) => index.has(wibDate(iv.to)));
-    const row = result.get(u.id)!;
-    // Kelompokkan sekali per tanggal akhir: filter per tanggal × interval terlalu berat untuk 366 hari (uji beban PR3).
-    const ending = new Map<string, MeterInterval[]>();
-    for (const iv of intervals) {
-      const day = wibDate(iv.to);
-      if (!iv.flagged) ending.get(day)?.push(iv) ?? ending.set(day, [iv]);
+    )) {
+      const i = index.get(wibDate(segment.to));
+      if (i === undefined) continue;
+      row.intervals.push(segment);
+      if (!segment.flagged) {
+        increments[i] += segment.increment;
+        hours[i] += segment.hours;
+        row.estimated[i] ||= segment.estimated;
+      }
     }
-    dates.forEach((d, i) => {
-      const ok = ending.get(d) ?? [];
-      const hours = ok.reduce((n, iv) => n + iv.hours, 0);
-      row.values[i] = hours > 0 ? ok.reduce((n, iv) => n + iv.increment, 0) / (hours / 24) : null;
-      row.estimated[i] = ok.some((iv) => iv.estimated);
+    dates.forEach((_, i) => {
+      row.values[i] = hours[i] > 0 ? increments[i] / (hours[i] / 24) : null;
     });
-    row.intervals = intervals;
   }
   return result;
 }
@@ -307,8 +301,8 @@ export async function trendSeries(actor: Identity, params: URLSearchParams) {
         .map((iv) => ({
           equipmentId: u.id,
           sec: u.displaySec,
-          from: iv.from,
-          to: iv.to,
+          from: new Date(iv.from).toISOString(),
+          to: new Date(iv.to).toISOString(),
           increment: iv.increment,
         })),
     ),

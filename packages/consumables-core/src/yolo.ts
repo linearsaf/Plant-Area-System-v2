@@ -1,4 +1,3 @@
-import { drizzle } from 'drizzle-orm/mysql2';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -17,13 +16,11 @@ import {
   validateCountQuantity,
   type Identity,
   type YoloImpactPreview,
-  workbenchExecutor,
-  workbenchTransaction,
   type YoloTableSpec,
   type YoloUtilityMeta,
   type YoloUtilityResult,
 } from '@plant/contracts';
-import { getConsumablesPool } from './database';
+import { postgresWorkbenchExecutor } from '@plant/server/postgres';
 import { R22_ROOM_ID } from './room';
 import {
   audit,
@@ -35,8 +32,8 @@ import {
   locations,
   materials,
   movements,
-} from './schema';
-import { code, db, entry, parse, positive, recordId } from './support';
+} from './postgres-schema';
+import { code, db, entry, parse, positive, recordId, stockLedgerDifferences } from './support';
 
 export function requireConsumablesYolo(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
@@ -527,7 +524,7 @@ export async function yoloForceUpdateMaterial(actor: Identity, id: string, body:
       return { ok: true, id, version: patch.version };
     });
   } catch (e) {
-    if (code(e) === 'ER_DUP_ENTRY') throw new AppError(409, 'MMID sudah dipakai material lain.');
+    if (code(e) === '23505') throw new AppError(409, 'MMID sudah dipakai material lain.');
     throw e;
   }
 }
@@ -1017,7 +1014,7 @@ export const consumablesYoloUtilities: readonly YoloUtilityMeta[] = [
 
 export async function consumablesYoloListTables(actor: Identity) {
   requireConsumablesYolo(actor);
-  return listWorkbenchTables(consumablesWorkbenchTables, workbenchExecutor(getConsumablesPool()));
+  return listWorkbenchTables(consumablesWorkbenchTables, postgresWorkbenchExecutor(db()));
 }
 
 export async function consumablesYoloBrowseTable(
@@ -1026,12 +1023,7 @@ export async function consumablesYoloBrowseTable(
   options: { q?: string; page?: number; pageSize?: number },
 ) {
   requireConsumablesYolo(actor);
-  return browseWorkbenchTable(
-    consumablesWorkbenchTables,
-    workbenchExecutor(getConsumablesPool()),
-    table,
-    options,
-  );
+  return browseWorkbenchTable(consumablesWorkbenchTables, postgresWorkbenchExecutor(db()), table, options);
 }
 
 export async function consumablesYoloUpdateTableRow(
@@ -1040,9 +1032,13 @@ export async function consumablesYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireConsumablesYolo(actor);
-  return workbenchTransaction(getConsumablesPool(), async (exec, connection) => {
-    const tx = drizzle(connection);
-    const result = await updateWorkbenchRow(consumablesWorkbenchTables, exec, table, input);
+  return db().transaction(async (tx) => {
+    const result = await updateWorkbenchRow(
+      consumablesWorkbenchTables,
+      postgresWorkbenchExecutor(tx),
+      table,
+      input,
+    );
     await tx
       .insert(audit)
       .values(entry(actor, 'yolo.table.updated', table, { table, key: input.key, patch: input.patch }));
@@ -1056,9 +1052,13 @@ export async function consumablesYoloDeleteTableRows(
   input: { keys: unknown },
 ) {
   requireConsumablesYolo(actor);
-  return workbenchTransaction(getConsumablesPool(), async (exec, connection) => {
-    const tx = drizzle(connection);
-    const result = await deleteWorkbenchRows(consumablesWorkbenchTables, exec, table, input);
+  return db().transaction(async (tx) => {
+    const result = await deleteWorkbenchRows(
+      consumablesWorkbenchTables,
+      postgresWorkbenchExecutor(tx),
+      table,
+      input,
+    );
     await tx.insert(audit).values(
       entry(actor, 'yolo.table.deleted', table, {
         table,
@@ -1075,11 +1075,8 @@ export async function consumablesYoloRunUtility(
   utilityId: string,
 ): Promise<YoloUtilityResult> {
   requireConsumablesYolo(actor);
-  const exec = workbenchExecutor(getConsumablesPool());
   if (utilityId === 'reconcile-check') {
-    const mismatches = await exec.query<{ id: string; quantity: string; ledger: string }>(
-      'SELECT i.id, i.quantity, COALESCE(SUM(v.quantity), 0) AS ledger FROM inventory i LEFT JOIN stock_movements v ON v.inventory_id = i.id GROUP BY i.id, i.quantity HAVING i.quantity <> COALESCE(SUM(v.quantity), 0)',
-    );
+    const mismatches = await stockLedgerDifferences();
     return {
       ok: true,
       summary: mismatches.length
@@ -1094,7 +1091,7 @@ export async function consumablesYoloRunUtility(
       const allDocs = await tx.select({ type: documents.type, number: documents.number }).from(documents);
       const maxByKey = new Map<string, number>();
       for (const d of allDocs) {
-        const match = /^[A-Z]+-(\d{4})-(\d+)$/.exec(d.number);
+        const match = /^(?:R22-)?[A-Z]+-(\d{4})-(\d+)$/.exec(d.number);
         if (!match) continue;
         const key = `${d.type}:${Number(match[1])}`;
         const seqVal = Number(match[2]);

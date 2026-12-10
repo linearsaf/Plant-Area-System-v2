@@ -30,7 +30,7 @@ import {
   movements,
   idempotency,
   audit,
-} from './schema';
+} from './postgres-schema';
 import {
   db,
   rows,
@@ -41,9 +41,9 @@ import {
   scope,
   entry,
   code,
+  retryableStockError,
   page,
   search,
-  utcSql,
   matCols,
   moveCols,
   normalize,
@@ -102,7 +102,11 @@ export class DocumentConflict extends AppError {
     super(409, 'Ada baris yang perlu ditinjau. Saldo belum diubah.', 'STOCK_LINE_CONFLICT');
   }
 }
-const docCols = sql`d.id,d.number,d.type,d.hec,d.wo,d.note,d.channel,d.requester_name AS requesterName,d.requester_nik AS requesterNik,d.source_ref AS sourceRef,d.reservation_no AS reservationNo,d.equipment_no AS equipmentNo,d.functional_location AS functionalLocation,d.cost_center AS costCenter,DATE_FORMAT(d.required_date,'%Y-%m-%d') AS requiredDate,d.line_count AS lineCount,d.actor_id AS actorId,d.actor_name AS actorName,d.created_at AS createdAt`;
+const docCols = sql`d.id,d.number,d.type,d.hec,d.wo,d.note,d.channel,d.requester_name AS "requesterName",
+  d.requester_nik AS "requesterNik",d.source_ref AS "sourceRef",d.reservation_no AS "reservationNo",
+  d.equipment_no AS "equipmentNo",d.functional_location AS "functionalLocation",d.cost_center AS "costCenter",
+  to_char(d.required_date,'YYYY-MM-DD') AS "requiredDate",d.line_count AS "lineCount",
+  d.actor_id AS "actorId",d.actor_name AS "actorName",d.created_at AS "createdAt"`;
 type Tx = Parameters<Parameters<ReturnType<typeof db>['transaction']>[0]>[0];
 async function readResult(tx: Tx | ReturnType<typeof db>, id: string): Promise<DocumentResult> {
   const [document] = await rows<StockDocument>(
@@ -116,23 +120,17 @@ async function readResult(tx: Tx | ReturnType<typeof db>, id: string): Promise<D
   return { document, lines };
 }
 async function nextSequenceNumber(tx: Tx, type: string, prefix: string, year: number): Promise<string> {
-  await tx
-    .insert(documentSequences)
-    .values({ type, year, lastValue: 0 })
-    .onDuplicateKeyUpdate({ set: { lastValue: sql`${documentSequences.lastValue}` } });
   const [sequence] = await tx
-    .select()
-    .from(documentSequences)
-    .where(and(eq(documentSequences.type, type), eq(documentSequences.year, year)))
-    .for('update');
-  if (sequence.lastValue >= 999999)
-    throw new AppError(409, 'Kapasitas nomor dokumen tahun ini telah tercapai.');
-  const next = sequence.lastValue + 1;
-  await tx
-    .update(documentSequences)
-    .set({ lastValue: next })
-    .where(and(eq(documentSequences.type, type), eq(documentSequences.year, year)));
-  return `R22-${prefix}-${year}-${String(next).padStart(6, '0')}`;
+    .insert(documentSequences)
+    .values({ type, year, lastValue: 1 })
+    .onConflictDoUpdate({
+      target: [documentSequences.type, documentSequences.year],
+      set: { lastValue: sql`${documentSequences.lastValue} + 1` },
+      setWhere: sql`${documentSequences.lastValue} < 999999`,
+    })
+    .returning({ lastValue: documentSequences.lastValue });
+  if (!sequence) throw new AppError(409, 'Kapasitas nomor dokumen tahun ini telah tercapai.');
+  return `R22-${prefix}-${year}-${String(sequence.lastValue).padStart(6, '0')}`;
 }
 export async function createDocument(
   actor: Identity,
@@ -517,12 +515,11 @@ export async function createDocument(
         return { ...(await readResult(tx, doc.id)), replayed: false, previousDocuments: prior };
       });
     } catch (e) {
-      if (code(e) === 'ER_DUP_ENTRY') {
+      if (code(e) === '23505') {
         const value = await replay(db());
         if (value) return value;
       }
-      if (attempt < 2 && ['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(code(e) || '')) continue;
-      throw e;
+      if (!retryableStockError(e)) throw e;
     }
   throw new AppError(503, 'Transaksi sibuk. Coba kembali dengan key yang sama.');
 }
@@ -541,11 +538,7 @@ export function dateConditions(p: URLSearchParams, column: ReturnType<typeof sql
     const checked = date.safeParse(v);
     if (!checked.success) throw new AppError(400, 'Tanggal tidak valid.');
     const d = new Date(v + 'T00:00:00+07:00');
-    return [
-      k === 'from'
-        ? sql`${column}>=${utcSql(d)}`
-        : sql`${column}<${utcSql(new Date(d.getTime() + 86400000))}`,
-    ];
+    return [k === 'from' ? sql`${column}>=${d}` : sql`${column}<${new Date(d.getTime() + 86400000)}`];
   });
 }
 export async function listDocuments(actor: Identity, p: URLSearchParams) {
@@ -569,7 +562,7 @@ export async function listDocuments(actor: Identity, p: URLSearchParams) {
   }
   if (p.get('reservationNo')) conditions.push(sql`d.reservation_no=${p.get('reservationNo')}`);
   return page<StockDocument>(
-    sql`SELECT ${docCols},d.created_at AS cursorSort FROM stock_documents d`,
+    sql`SELECT ${docCols},d.created_at AS "cursorSort" FROM stock_documents d`,
     conditions,
     sql`d.created_at`,
     sql`d.id`,
@@ -587,15 +580,22 @@ export async function searchMaterials(actor: Identity, p: URLSearchParams, catal
   if (!l?.active) throw AppError.technical(409, 'Konfigurasi R22 belum tersedia.');
 
   const conditions = [
-    sql`m.active=1`,
+    sql`m.active`,
     ...search(q, [sql`m.mmid`, sql`m.common_name`, sql`m.aliases`, sql`m.description`, sql`m.category`]),
   ];
-  if (!catalog) conditions.push(sql`i.active=1`);
+  if (!catalog) conditions.push(sql`i.active`);
   return {
     items: (
       await rows<MaterialSearchResult>(
         db(),
-        sql`SELECT ${matCols},i.id AS inventoryId,COALESCE(i.rack,'') AS rack,COALESCE(i.quantity,0) AS quantity,COALESCE(i.initialized,0) AS initialized,COALESCE(i.active,0) AS inventoryActive FROM materials m LEFT JOIN inventory i ON i.material_id=m.id AND i.location_id=${location} WHERE ${sql.join(conditions, sql` AND `)} ORDER BY CASE WHEN m.mmid=${q} THEN 0 WHEN m.mmid LIKE ${escaped + '%'} THEN 1 WHEN m.common_name LIKE ${'%' + escaped + '%'} OR m.aliases LIKE ${'%' + escaped + '%'} THEN 2 ELSE 3 END,m.mmid,m.id LIMIT 8`,
+        sql`SELECT ${matCols},i.id AS "inventoryId",COALESCE(i.rack,'') AS rack,
+          COALESCE(i.quantity,0::numeric(18,6)) AS quantity,COALESCE(i.initialized,false) AS initialized,
+          COALESCE(i.active,false) AS "inventoryActive"
+          FROM materials m LEFT JOIN inventory i ON i.material_id=m.id AND i.location_id=${location}
+          WHERE ${sql.join(conditions, sql` AND `)}
+          ORDER BY CASE WHEN m.mmid=${q} THEN 0 WHEN m.mmid LIKE ${escaped + '%'} THEN 1
+            WHEN m.common_name LIKE ${'%' + escaped + '%'} OR m.aliases LIKE ${'%' + escaped + '%'} THEN 2 ELSE 3 END,
+            m.mmid,m.id LIMIT 8`,
       )
     ).map(normalize),
   };

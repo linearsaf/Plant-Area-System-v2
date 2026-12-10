@@ -30,7 +30,7 @@ probe git_sha git -c safe.directory="$ROOT" -C "$ROOT" rev-parse HEAD
 probe git_status git -c safe.directory="$ROOT" -C "$ROOT" status --porcelain
 env_key RELEASE_TAG >"$work/release_tag"
 env_key DRAWINGS_STORAGE_DRIVER >"$work/storage_driver"
-probe compose_ps dc ps -a --format json
+probe compose_ps dc ps -a --orphans=false --format json
 # Metadata semua container berlabel project ini (termasuk yang tidak ada di file Compose):
 # restart/OOM dan port yang dipublikasikan. Listener host/project lain di luar cakupan.
 probe project_ids "${DOCKER[@]}" ps -aq --no-trunc --filter "label=com.docker.compose.project=$PROJECT"
@@ -41,8 +41,7 @@ fi
 probe df df -P / /var/lib/docker "$ROOT"
 probe dfi df -Pi / /var/lib/docker "$ROOT"
 probe meminfo grep -E '^(MemAvailable|MemTotal|SwapFree):' /proc/meminfo
-probe backup_db sh -c "ls -1t '$ROOT'/backups/plant-*.sql.gz 2>/dev/null | head -1 | xargs -r stat -c '%Y %s %n'"
-probe backup_files sh -c "ls -1t '$ROOT'/backups/drawings-files-*.tar.gz 2>/dev/null | head -1 | xargs -r stat -c '%Y %s %n'"
+probe backup_db sh -c "ls -1t '$ROOT'/backups/plant-pg-*.tar 2>/dev/null | head -1 | xargs -r stat -c '%Y %s %n'"
 # Status offsite (offsite-run.py di .deploy) dan job skill ini; hanya field status/waktu yang dipakai.
 probe offsite_last cat "$ROOT/.deploy/offsite-last-attempt.json"
 probe offsite_active sh -c "cat \"\$(cat '$ROOT/.deploy/active-offsite-path')/state.json\""
@@ -57,7 +56,7 @@ done
 [ -e "$STATE_DIR/maintenance" ] && echo true >"$work/maintenance" || echo false >"$work/maintenance"
 
 python3 - "$work" "$PROJECT" <<'PY'
-import json, os, re, socket, sys, time
+import json, os, re, socket, sys, tarfile, time
 from datetime import datetime, timezone
 
 work, project = sys.argv[1], sys.argv[2]
@@ -111,7 +110,7 @@ else:
     rows = json.loads(raw) if raw.startswith("[") else [json.loads(l) for l in raw.splitlines() if l.strip()]
     restarts = {c.get("Name", "").lstrip("/"): (c.get("RestartCount"), (c.get("State") or {}).get("OOMKilled"))
                 for c in containers or []}
-    jobs = {"migrate", "bootstrap", "drawings-ops"}
+    jobs = {"migrate", "bootstrap", "drawings-ops", "restore"}
     for r in rows:
         name, svc = r.get("Name", ""), r.get("Service", "")
         state, health = r.get("State", ""), r.get("Health", "")
@@ -130,7 +129,7 @@ else:
             issues.append(f"{svc} pernah OOMKilled")
         if rc and rc > 3:
             warnings.append(f"{svc} restart {rc}x")
-    expected = {"mysql", "auth", "portal", "bag-filter", "consumables", "drawings", "drawings-renderer", "compressed-air", "nginx", "backup"}
+    expected = {"postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "nginx", "backup"}
     missing = expected - {s["service"] for s in services}
     if missing:
         issues.append("container tidak ada: " + ", ".join(sorted(missing)))
@@ -172,37 +171,79 @@ def backup(name, label, required):
         (issues if required else warnings).append(f"backup {label} terbaru berumur {age_h} jam (> 26)")
     return {"file": os.path.basename(path), "age_hours": age_h, "size_bytes": int(size)}
 report["backup"] = {"database": backup("backup_db", "database", True)}
-driver = report["release"]["storage_driver"]
-# The backup sidecar can be configured to skip tar archives while the app uses fs.
-backup_container = next((c for c in containers or []
-                         if ((c.get("Config") or {}).get("Labels") or {}).get("com.docker.compose.service") == "backup"), {})
-backup_env = (backup_container.get("Config") or {}).get("Env") or []
-replicated_fs = driver == "fs" and "DRAWINGS_STORAGE_DRIVER=s3" in backup_env
-if driver == "fs" and not replicated_fs:
-    report["backup"]["drawings_files"] = backup("backup_files", "drawings-files", False)
+if report["release"]["storage_driver"] != "s3":
+    database_backup = report["backup"]["database"]
+    report["backup"]["drawings_files"] = None
+    if database_backup:
+        _, _, path = read("backup_db").split(" ", 2)
+        try:
+            with tarfile.open(path, "r:") as archive:
+                files = archive.getmember("drawings-files.tar.gz")
+                if not files.isfile() or files.size == 0:
+                    raise ValueError()
+            report["backup"]["drawings_files"] = {**database_backup, "size_bytes": files.size}
+        except (OSError, tarfile.TarError, KeyError, ValueError):
+            issues.append("paket backup PostgreSQL tidak memuat arsip drawings-files yang valid")
 
 def status_file(name):
     try:
-        data = json.loads(read(name)) if read(name) else None
-        return data if isinstance(data, dict) else None
+        content = read(name)
+        value = json.loads(content) if content else None
+        return value if isinstance(value, dict) else None
     except ValueError:
         return None
-def age_hours(value, precision=1):
+def age_hours(value, *, rounded=True):
     try:
-        stamp = datetime.fromisoformat(value)
-        if stamp.tzinfo is None or stamp.timestamp() > now:
-            return None
-        age = (now - stamp.timestamp()) / 3600
-        return age if precision is None else round(age, precision)
+        hours = (now - datetime.fromisoformat(value).timestamp()) / 3600
+        return round(hours, 1) if rounded else hours
     except (TypeError, ValueError):
         return None
 
+def verified_postgres_backup(state):
+    objects = state.get("objects")
+    evidence = state.get("transferEvidence")
+    if not isinstance(objects, list) or not isinstance(evidence, list):
+        return None
+    for obj in objects:
+        if not isinstance(obj, dict):
+            continue
+        plaintext = obj.get("plaintextPath")
+        if not isinstance(plaintext, str):
+            continue
+        bundle = os.path.basename(plaintext)
+        if not re.fullmatch(r"plant-pg-[0-9]{8}T[0-9]{6}Z\.tar", bundle):
+            continue
+        cipher = obj.get("ciphertextPath")
+        remote = obj.get("remotePath")
+        name = bundle + ".age"
+        if not isinstance(cipher, str) or os.path.basename(cipher) != name:
+            continue
+        if not isinstance(remote, str) or os.path.basename(remote) != name:
+            continue
+        for proof in evidence:
+            if not isinstance(proof, dict) or proof.get("result") != "MATCH":
+                continue
+            if proof.get("remoteName") != name or proof.get("remotePath") != remote:
+                continue
+            sha256 = proof.get("sha256BeforeUpload")
+            size = str(proof.get("remoteSize"))
+            if (isinstance(sha256, str) and re.fullmatch(r"[a-fA-F0-9]{64}", sha256)
+                    and sha256 == proof.get("sha256ActualDownload")
+                    and re.fullmatch(r"[1-9][0-9]*", size) and size == str(proof.get("downloadBytes"))):
+                return bundle
+    return None
+
 # Offsite OneDrive: dump DB terenkripsi (offsite-run.py), file drawing R2 (drawings-offsite.py), retensi.
 active, last = status_file("offsite_active"), status_file("offsite_last")
-offsite_age = age_hours((active or {}).get("completedAt"))
-report["offsite"] = {"database_age_hours": offsite_age, "last_attempt": (last or {}).get("status")}
-if offsite_age is None or offsite_age > 26:
-    issues.append(f"offsite DB OneDrive terakhir terverifikasi {offsite_age if offsite_age is not None else '?'} jam lalu (> 26)")
+offsite_file = verified_postgres_backup(active or {})
+offsite_age = age_hours(active.get("completedAt"), rounded=False) if offsite_file else None
+report["offsite"] = {"database_file": offsite_file,
+                     "database_age_hours": round(offsite_age, 1) if offsite_age is not None else None,
+                     "last_attempt": (last or {}).get("status")}
+if not offsite_file or offsite_age is None:
+    issues.append("bukti readback offsite PostgreSQL di OneDrive belum lengkap")
+elif offsite_age > 26:
+    issues.append(f"offsite DB OneDrive terakhir terverifikasi {offsite_age:.2f} jam lalu (> 26)")
 if (last or {}).get("status") == "FAILED":
     issues.append("percobaan offsite DB terakhir gagal: " + str(last.get("safeFailure", ""))[:120])
 if replicated_fs:
