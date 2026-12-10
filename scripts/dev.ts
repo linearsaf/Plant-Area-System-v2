@@ -393,7 +393,26 @@ try {
         'migrate',
       ]),
     );
-    await execute(compose(['--profile', 'setup', 'run', '--rm', '--no-deps', 'bootstrap']));
+    // Bootstrap only creates the first account; a database restored from a backup already has users.
+    const users = await docker(
+      compose([
+        'exec',
+        '-T',
+        'postgres',
+        'psql',
+        '-X',
+        '-U',
+        'postgres',
+        '-d',
+        'plant_auth',
+        '-At',
+        '-c',
+        'SELECT EXISTS (SELECT FROM users)',
+      ]),
+    );
+    if (users.stdout.trim() === 't')
+      console.log(JSON.stringify({ event: 'development.bootstrap.skipped', reason: 'users-present' }));
+    else await execute(compose(['--profile', 'setup', 'run', '--rm', '--no-deps', 'bootstrap']));
     // Rust tile renderer for the mobile viewer; built from services/drawings-renderer (no hot reload).
     await execute(
       compose(['up', '-d', '--no-deps', '--build', '--wait', '--wait-timeout', '600', 'drawings-renderer']),
