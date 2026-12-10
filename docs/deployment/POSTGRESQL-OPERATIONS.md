@@ -1,6 +1,6 @@
 # Operasional PostgreSQL
 
-Kandidat PostgreSQL menjalankan Auth, Portal, Bag Filter, Consumable Room R22, Drawing Control, dan renderer melalui Docker Compose. PostgreSQL 18.7 menyimpan empat database pada volume `postgres-data`. Setiap aplikasi memakai role sendiri. Job `migrate` memakai `plant_migrate`, dan job `backup` memakai `plant_backup` dengan akses baca. PostgreSQL berada pada jaringan privat. Di VPS, gateway hanya memakai binding loopback dari `infra/deploy/compose.vps.yaml`.
+Kandidat PostgreSQL menjalankan Auth, Portal, Bag Filter, Consumable Room R22, Drawing Control, dan renderer melalui Docker Compose. PostgreSQL 18.7 menyimpan empat database pada volume `postgres-data`. Layanan `postgres`, `backup`, dan `restore` memakai satu image yang dikunci ke digest registry di `compose.yaml`. Setiap aplikasi memakai role sendiri. Job `migrate` memakai `plant_migrate`, dan job `backup` memakai `plant_backup` dengan akses baca. PostgreSQL berada pada jaringan privat. Di VPS, gateway hanya memakai binding loopback dari `infra/deploy/compose.vps.yaml`.
 
 ## Instalasi dan migrasi skema
 
@@ -84,3 +84,17 @@ Lanjutkan pengujian di salinan staging privat pg-offsite-staging-20261210. Gunak
 3. Uji health-check.sh dan dc.sh dari SHA kandidat hanya pada fixture PostgreSQL. Jalur MySQL diuji dengan konfigurasi dan salinan skrip MySQL yang sesuai rilis sumber. Periksa resolved image dari Compose kandidat. Catat hasil kesiapan mode PostgreSQL untuk monitor privat dan pastikan receipt MySQL saja tidak memenuhi bukti readback PostgreSQL.
 4. Laporkan SHA kandidat, hasil verify fs dan s3, checksum arsip yang dipakai, ringkasan sepuluh tes, dan blocker. Batasi pekerjaan pada staging dan keluaran pada metadata nonrahasia. Jalur OneDrive produksi, service aktif, dan konfigurasi live berada di luar cakupan pengujian ini.
 ```
+
+Pada 10 Desember 2026 pukul 18.20–18.24 WIB, operator VPS mengonfirmasi 10/10 tes lulus pada SHA `c8c812b465aa65505c2509b1735585a20286c0cc`. Kedua fixture Compose lulus validator resmi. Simulasi rclone lokal memberi 4/4 readback `MATCH`, dekripsi cocok dengan sumber, dan satu batch tujuan setelah run ulang. Tes juga membuktikan kompatibilitas MySQL dan alarm PostgreSQL saat buktinya hanya arsip MySQL.
+
+## Konfigurasi Drawing filesystem untuk rehearsal
+
+Gunakan `DRAWINGS_STORAGE_DRIVER=fs` untuk aplikasi dan job backup di project rehearsal. Job `backup` memasukkan empat dump dan `drawings-files.tar.gz` ke satu paket. Health check kandidat memeriksa arsip Drawing di paket itu. Konfigurasi MySQL live memakai override yang meniadakan arsip Drawing lokal dan mengandalkan dua mirror. Untuk konfigurasi PostgreSQL dengan paket filesystem, gunakan model Compose kandidat dan periksa nilai driver yang diterima job `backup`. Bukti mirror dapat dicatat bersama rekonsiliasi file.
+
+Preflight mencatat sekitar 373 MiB file Drawing. Jika setiap paket menyertakan 373 MiB file, komponen Drawing saja memerlukan sekitar 5,1 GiB untuk 14 paket lokal atau 32,8 GiB untuk 90 paket offsite. Angka ini adalah proyeksi dari ukuran sampel. Saat rehearsal, ukur ukuran paket sesudah kompresi dan enkripsi, ruang sementara saat backup, serta durasi kirim dan baca ulang. Gunakan ukuran dan kuota aktual sebelum menyetujui jadwal backup PostgreSQL untuk produksi.
+
+## Checkpoint offsite OneDrive
+
+Mulai uji transport dengan paket sintetis hasil job Compose. Gunakan folder tujuan OneDrive rehearsal yang telah disetujui pemilik, direktori state serta lock privat, dan recipient age yang ditunjuk untuk uji pemulihan. Konfirmasi model Compose dari checkout kandidat. Ketiga layanan PostgreSQL harus menunjukkan digest yang sama. Catat referensi image lengkap di metadata runner.
+
+Verifikasi empat objek hasil pengiriman dan readback. Minta pemilik mendekripsi paket hasil readback di perangkat yang memegang kunci, bandingkan SHA-256 plaintext dengan sumber, lalu restore pada project PostgreSQL terpisah dan jalankan rekonsiliasi Drawing. Catat durasi tiap tahap. Rehearsal data representatif, hasil CI penuh pada SHA rilis, dan persetujuan pemilik menjadi checkpoint cutover berikutnya.

@@ -1,5 +1,5 @@
 name: plant-area-v2
-x-postgres-image: &postgres-image postgres:18.7-alpine
+x-postgres-image: &postgres-image postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
 x-database-urls:
   migration: &migration-url postgresql://plant_migrate:${PLANT_POSTGRES_MIGRATION_PASSWORD:?Set PLANT_POSTGRES_MIGRATION_PASSWORD}@postgres:5432/plant_auth
   auth: &auth-url postgresql://plant_auth:${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD}@postgres:5432/plant_auth
