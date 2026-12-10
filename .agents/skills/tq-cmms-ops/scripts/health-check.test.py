@@ -34,6 +34,15 @@ esac
 '''
 FAKE_SS = ("#!/bin/sh\nprintf 'LISTEN 0 511 127.0.0.1:3001 0.0.0.0:*\\nLISTEN 0 151 127.0.0.1:3306 0.0.0.0:*\\n"
            "LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*\\n'\n")  # format `ss -lntH`
+FAKE_CURL = r"""#!/bin/sh
+for arg do
+    case "$arg" in
+        */gateway-health) printf 204; exit 0 ;;
+        */auth/login) printf 200; exit 0 ;;
+    esac
+done
+exit 1
+"""
 SERVICES = ["postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "nginx", "backup"]
 
 
@@ -61,7 +70,7 @@ def base():
     return {c["Config"]["Labels"]["com.docker.compose.service"]: c for c in cs}
 
 
-def run(case, cs=None, fail=None, raw_inspect=None, storage="s3", bundle=None, offsite=None):
+def run(case, cs=None, fail=None, raw_inspect=None, storage="s3", bundle=None, offsite=None, drawing_state=None):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         root, fx, bin_dir, state = tmp / "root", tmp / "fx", tmp / "bin", tmp / "state"
@@ -86,7 +95,7 @@ def run(case, cs=None, fail=None, raw_inspect=None, storage="s3", bundle=None, o
             batch.mkdir()
             (root / ".deploy/active-offsite-path").write_text(str(batch) + "\n")
             (batch / "state.json").write_text(json.dumps(offsite))
-        for name, body in (("docker", FAKE_DOCKER), ("ss", FAKE_SS)):
+        for name, body in (("docker", FAKE_DOCKER), ("ss", FAKE_SS), ("curl", FAKE_CURL)):
             (bin_dir / name).write_text(body)
             (bin_dir / name).chmod(0o755)
         cs = list((base() if cs is None else cs).values())
@@ -143,6 +152,7 @@ def main():
             "status"} <= r.keys()
     assert r["offsite"]["drawings_files"]["status"] == "OK", r["offsite"]
     assert not [i for i in r["issues"] if "drawing" in i], r["issues"]
+    assert r["backend_http"] == {"/gateway-health": "204", "/auth/login": "200"}
     assert "auth restart 5x" in r["warnings"], r["warnings"]
     assert not [i for i in r["issues"] if "container tidak ada" in i], r["issues"]
 
@@ -212,25 +222,26 @@ def main():
     current = {"status": "OK", "lastSuccessAt": now.isoformat(), "objects": 3, "bytes": 10}
     state = {"status": "OK", "sourceObjects": 3, "sourceBytes": 10,
              "destinations": {"r2": current, "onedrive": current}}
-    r = run("fs-replicated", cs, driver="fs", drawing_state=state)
+    r = run("fs-replicated", cs, storage="fs", drawing_state=state)
     assert "drawings_files" not in r["backup"]
     assert not [i for i in r["issues"] if "Drawing" in i], r["issues"]
     assert r["offsite"]["drawings_files"]["destinations"]["onedrive"]["objects"] == 3
     assert "tidak ada backup drawings-files" not in r["warnings"]
 
-    r = run("fs-legacy-archive", driver="fs", drawing_state=state)
-    assert "tidak ada backup drawings-files" in r["warnings"]
+    r = run("fs-legacy-archive", storage="fs", drawing_state=state)
+    assert r["backup"]["database"] is None and r["backup"]["drawings_files"] is None
+    assert "tidak ada backup database" in r["issues"]
 
-    r = run("fs-replication-missing", cs, driver="fs", drawing_state={})
+    r = run("fs-replication-missing", cs, storage="fs", drawing_state={})
     assert any("status replikasi Drawing" in i for i in r["issues"]), r["issues"]
 
     state["destinations"]["onedrive"] = dict(current, lastSuccessAt=(now - timedelta(hours=26, minutes=1)).isoformat())
-    r = run("fs-replication-stale", cs, driver="fs", drawing_state=state)
+    r = run("fs-replication-stale", cs, storage="fs", drawing_state=state)
     assert any("OneDrive" in i and "> 26" in i for i in r["issues"]), r["issues"]
 
     state["status"] = "PARTIAL"
     state["destinations"]["onedrive"] = dict(current, status="PENDING")
-    r = run("fs-replication-partial", cs, driver="fs", drawing_state=state)
+    r = run("fs-replication-partial", cs, storage="fs", drawing_state=state)
     assert any("replikasi Drawing" in i and "PARTIAL" in i for i in r["issues"]), r["issues"]
     assert any("OneDrive belum terverifikasi" in i for i in r["issues"]), r["issues"]
     print("health-check.test OK")

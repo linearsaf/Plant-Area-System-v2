@@ -171,7 +171,13 @@ def backup(name, label, required):
         (issues if required else warnings).append(f"backup {label} terbaru berumur {age_h} jam (> 26)")
     return {"file": os.path.basename(path), "age_hours": age_h, "size_bytes": int(size)}
 report["backup"] = {"database": backup("backup_db", "database", True)}
-if report["release"]["storage_driver"] != "s3":
+driver = report["release"]["storage_driver"]
+# An fs deployment can use verified replicas in place of a local Drawing archive.
+backup_container = next((c for c in containers or []
+                         if ((c.get("Config") or {}).get("Labels") or {}).get("com.docker.compose.service") == "backup"), {})
+backup_env = (backup_container.get("Config") or {}).get("Env") or []
+replicated_fs = driver == "fs" and "DRAWINGS_STORAGE_DRIVER=s3" in backup_env
+if driver == "fs" and not replicated_fs:
     database_backup = report["backup"]["database"]
     report["backup"]["drawings_files"] = None
     if database_backup:
@@ -263,7 +269,7 @@ if replicated_fs:
         target = destinations.get(key)
         if not isinstance(target, dict):
             target = {}
-        age = age_hours(target.get("lastSuccessAt"), precision=None)
+        age = age_hours(target.get("lastSuccessAt"), rounded=False)
         drawing["destinations"][key] = {
             "status": target.get("status"), "age_hours": age,
             "objects": target.get("objects"), "bytes": target.get("bytes"),
