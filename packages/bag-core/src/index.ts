@@ -174,7 +174,8 @@ export async function snapshot(code: string, now = Date.now()) {
     SELECT r.id::text AS id, r.batch_id AS "batchId", r.side, r.compartment, r.col AS "column", r.row_no AS "row", r.installed_at AS "installedAt", b.brand
     FROM (SELECT i.*, ROW_NUMBER() OVER (PARTITION BY side,compartment,col,row_no ORDER BY installed_at DESC,id DESC) AS rn
       FROM installations i WHERE equipment_code=${code}
-      AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)) r INNER JOIN replacement_batches b ON b.id=r.batch_id WHERE r.rn=1`);
+      AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)) r INNER JOIN replacement_batches b ON b.id=r.batch_id WHERE r.rn=1
+    ORDER BY r.side,r.compartment,r.col,r.row_no`);
   const positions = result.map((p) => ({ ...p, installedAt: dateString(p.installedAt) }));
   // Count every recorded bag replacement, not just each position's current installation.
   // Keep the year boundaries and future tolerance identical to the dashboard (WIB).

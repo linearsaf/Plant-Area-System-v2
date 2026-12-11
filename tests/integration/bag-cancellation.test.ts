@@ -92,6 +92,18 @@ test('wrong 3-bag equipment batch is retained but removed from state, KPIs, acti
   const wrong = await create(positions);
   await create(positions, '2025-05-01T00:00:00Z', '422-BF1');
   const untouched = await snapshot('422-BF1');
+  assert.deepEqual(
+    untouched.positions.map(positionKey),
+    [...untouched.positions]
+      .sort(
+        (a, b) =>
+          a.side.localeCompare(b.side) ||
+          a.compartment - b.compartment ||
+          a.column - b.column ||
+          a.row - b.row,
+      )
+      .map(positionKey),
+  );
   const before = await snapshot('421-BF1');
   const [original] = await getBagDb()
     .select()
