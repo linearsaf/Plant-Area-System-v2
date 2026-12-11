@@ -42,6 +42,27 @@ Untuk `s3`, arahkan rekonsiliasi ke salinan objek drill menggunakan kredensial b
 
 Job restore memeriksa anggota paket, checksum, dan bahwa target kosong sebelum memuat dump. Satu transaksi berlaku per database. Jika pemulihan gagal setelah sebagian database selesai, ulangi dengan target drill baru. Sebelum membuka layanan, bandingkan fingerprint tabel, jurnal migrasi, kelanjutan nomor dan identity, saldo R22 terhadap ledger, serta checksum file dan thumbnail. Ukur durasi dari inisialisasi sampai readiness dan login. Penggunaan backup untuk pemulihan produksi memerlukan persetujuan pemilik dan rekonsiliasi akun, sesi, serta transaksi sejak titik backup.
 
+## Backup database saja pada deployment `fs` dengan replika Drawing terpisah
+
+Jika file Drawing di deployment `fs` sudah direplikasi terpisah, misalnya ke Cloudflare R2 dan OneDrive, paket backup tidak perlu memuat `drawings-files.tar.gz`. Isi `BACKUP_DRAWINGS_STORAGE_DRIVER=s3` di `.env`. Nilai ini hanya dibaca job `backup` dan `restore`. Aplikasi `drawings` dan `drawings-ops` tetap memakai `DRAWINGS_STORAGE_DRIVER=fs`. Bila variabel kosong atau tidak ada, kedua job mengikuti `DRAWINGS_STORAGE_DRIVER`.
+
+- Paket berisi lima dump dengan manifest `storage=s3`. `postgres-backup.py verify` menerima paket ini tanpa arsip Drawing. Health check membaca environment container `backup` dan tidak lagi menuntut arsip Drawing di paket. Bukti replika dicatat bersama rekonsiliasi file.
+- Pilih salinan replika yang dibuat sesudah paket database. File untuk baris yang ditulis setelah replika terakhir tidak ada di salinan itu, dan rekonsiliasi akan melaporkannya sebagai `missing`.
+- Restore memakai nilai yang sama. Job `restore` menolak paket yang manifest-nya berbeda dari driver yang ia terima.
+
+Alur restore pada project terpisah, memakai `restore_dc` dari bagian sebelumnya:
+
+1. Mulai `postgres` saja, lalu jalankan job `restore` untuk paket `storage=s3`. Kelima database dipulihkan, dan volume `drawings-files` tidak disentuh.
+2. Salin replika Drawing dari R2 atau OneDrive ke volume `drawings-files` project itu yang masih kosong. Pertahankan struktur `files/<tahun>/<id>.<ext>` serta thumbnail, dan beri pemilik `1000:1000`. Gunakan alat salin dan kredensial baca-saja yang dipakai mirror.
+3. Jalankan `drawings-ops drawings:reconcile --hash`. `missing`, `sizeMismatch`, dan `hashMismatch` harus kosong sebelum layanan dibuka.
+
+```bash
+"${restore_dc[@]}" up -d --wait postgres
+"${restore_dc[@]}" --profile restore run --rm --no-deps restore "$ARCHIVE"
+# salin replika Drawing ke volume drawings-files project restore
+"${restore_dc[@]}" --profile ops run --rm --no-deps drawings-ops drawings:reconcile --hash
+```
+
 ## Persiapan manual di VPS sebelum rehearsal
 
 Pemeriksaan baca-saja pada 10 Desember 2026 mengonfirmasi bahwa `tq-cmms-offsite.timer` memanggil `.deploy/offsite-run.py` melalui `flock`. Runner aktif mencari `plant-*.sql.gz`, menjalankan `gzip -t`, dan memakai konfigurasi serta perintah backup MySQL. `.deploy/monitor.py` dan salinan `.deploy/health-monitoring/health-check.sh` juga memeriksa artefak dan layanan MySQL. Retensi remote memakai nama folder batch sehingga ekstensi paket database bisa berubah tanpa perubahan format folder.

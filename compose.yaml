@@ -285,7 +285,8 @@ services:
       PGCONNECT_TIMEOUT: 10
       PGUSER: plant_backup
       PGPASSWORD: ${PLANT_POSTGRES_BACKUP_PASSWORD}
-      DRAWINGS_STORAGE_DRIVER: ${DRAWINGS_STORAGE_DRIVER:-fs}
+      # Packaging mode only; s3 leaves the Drawing files to a separate replica even when the app uses fs.
+      DRAWINGS_STORAGE_DRIVER: ${BACKUP_DRAWINGS_STORAGE_DRIVER:-${DRAWINGS_STORAGE_DRIVER:-fs}}
     volumes:
       - ./infra/postgres/backup.sh:/scripts/backup.sh:ro
       - ./backups:/backups
