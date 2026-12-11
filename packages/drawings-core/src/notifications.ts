@@ -1,7 +1,7 @@
 // Notifikasi in-app per penerima (PRD §4.8). Ditulis dalam transaksi kejadian; `source_key` unik
 // membuat retry tidak menggandakan. Status dibaca disimpan di server.
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   AppError,
   canDraw,
@@ -10,7 +10,7 @@ import {
   type NotificationItem,
 } from '@plant/contracts';
 import { notifications } from './postgres-schema';
-import { db, decodeCursor, encodeCursor, parse, type Tx } from './support';
+import { before, db, decodeCursor, encodeCursor, parse, type Tx } from './support';
 
 export type NotificationInput = {
   recipientId: string;
@@ -60,12 +60,7 @@ export async function listNotifications(actor: Identity, params: URLSearchParams
       and(
         eq(notifications.recipientId, actor.id),
         filter === 'unread' ? isNull(notifications.readAt) : undefined,
-        cursor
-          ? or(
-              lt(notifications.createdAt, cursor.at),
-              and(eq(notifications.createdAt, cursor.at), lt(notifications.id, cursor.id)),
-            )
-          : undefined,
+        cursor ? before(notifications.createdAt, notifications.id, cursor) : undefined,
       ),
     )
     .orderBy(desc(notifications.createdAt), desc(notifications.id))

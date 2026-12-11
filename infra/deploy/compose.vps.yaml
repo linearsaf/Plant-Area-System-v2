@@ -14,7 +14,18 @@ services:
     mem_limit: 1280m
     cpus: 1.0
     logging: *bounded-logging
-    command: [postgres, -c, timezone=UTC, -c, shared_buffers=256MB, -c, max_connections=80]
+    command:
+      [
+        postgres,
+        -c,
+        timezone=UTC,
+        -c,
+        shared_buffers=256MB,
+        -c,
+        max_connections=80,
+        -c,
+        shared_preload_libraries=pg_stat_statements,
+      ]
   migrate:
     mem_limit: 768m
     cpus: 1.0

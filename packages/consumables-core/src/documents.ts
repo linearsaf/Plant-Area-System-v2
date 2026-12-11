@@ -1,6 +1,6 @@
 import { R22_ROOM_ID } from './room';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   AppError,
@@ -44,6 +44,7 @@ import {
   retryableStockError,
   page,
   search,
+  materialSearch,
   matCols,
   moveCols,
   normalize,
@@ -199,24 +200,35 @@ export async function createDocument(
           .for('update');
         if (!location) throw AppError.technical(404, 'Konfigurasi R22 belum tersedia. Jalankan migrasi.');
         const uniqueMaterialIds = Array.from(new Set(input.lines.map((l) => l.materialId))).sort();
-        const lockedMaterials = new Map<string, typeof materials.$inferSelect>();
-        for (const id of uniqueMaterialIds) {
-          const [m] = await tx.select().from(materials).where(eq(materials.id, id)).for('update');
-          if (!m) throw new AppError(404, 'MMID tidak ada pada master. Admin perlu menambahkan material.');
-          lockedMaterials.set(id, m);
-        }
+        // One round trip per table; ORDER BY keeps a stable lock order (rows are locked after the sort).
+        const lockedMaterials = new Map(
+          (
+            await tx
+              .select()
+              .from(materials)
+              .where(inArray(materials.id, uniqueMaterialIds))
+              .orderBy(asc(materials.id))
+              .for('update')
+          ).map((m) => [m.id, m]),
+        );
+        if (lockedMaterials.size !== uniqueMaterialIds.length)
+          throw new AppError(404, 'MMID tidak ada pada master. Admin perlu menambahkan material.');
         // Location lock also serializes creation of missing inventory rows.
-        const existing = await tx
-          .select()
-          .from(inventory)
-          .where(
-            and(eq(inventory.locationId, input.locationId), inArray(inventory.materialId, uniqueMaterialIds)),
-          );
-        const stocks = new Map<string, typeof inventory.$inferSelect>();
-        for (const item of existing.sort((a, b) => a.materialId.localeCompare(b.materialId))) {
-          const [i] = await tx.select().from(inventory).where(eq(inventory.id, item.id)).for('update');
-          stocks.set(i.materialId, i);
-        }
+        const stocks = new Map(
+          (
+            await tx
+              .select()
+              .from(inventory)
+              .where(
+                and(
+                  eq(inventory.locationId, input.locationId),
+                  inArray(inventory.materialId, uniqueMaterialIds),
+                ),
+              )
+              .orderBy(asc(inventory.materialId))
+              .for('update')
+          ).map((i) => [i.materialId, i]),
+        );
         const again = await replay(tx, true);
         if (again) return again;
 
@@ -579,10 +591,7 @@ export async function searchMaterials(actor: Identity, p: URLSearchParams, catal
   const [l] = await db().select().from(locations).where(eq(locations.id, location));
   if (!l?.active) throw AppError.technical(409, 'Konfigurasi R22 belum tersedia.');
 
-  const conditions = [
-    sql`m.active`,
-    ...search(q, [sql`m.mmid`, sql`m.common_name`, sql`m.aliases`, sql`m.description`, sql`m.category`]),
-  ];
+  const conditions = [sql`m.active`, ...materialSearch(q)];
   if (!catalog) conditions.push(sql`i.active`);
   return {
     items: (

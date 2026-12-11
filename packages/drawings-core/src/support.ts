@@ -1,6 +1,6 @@
 // Helper bersama service Drawing Database: audit, parsing input, idempotensi, kunci baris, cursor.
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql, type AnyColumn } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   AppError,
@@ -169,6 +169,9 @@ export async function idempotent<T, P = undefined>(
 export function encodeCursor(at: Date | null, id: string) {
   return Buffer.from(`${at ? at.toISOString() : ''}|${id}`).toString('base64url');
 }
+/** Keyset `(time, id) < cursor` as a row comparison, so it becomes an index bound; `time` must be NOT NULL. */
+export const before = (time: AnyColumn, id: AnyColumn, cursor: { at: Date; id: string }) =>
+  sql`(${time}, ${id}) < (${cursor.at}, ${cursor.id})`;
 export function decodeCursor(value: string | null) {
   if (!value) return null;
   const [at, id] = Buffer.from(value, 'base64url').toString('utf8').split('|');

@@ -110,8 +110,9 @@ export async function browseWorkbenchTable(
     const orParts = spec.searchColumns.map((col) => {
       const meta = spec.columns.find((c) => c.name === col);
       if (!meta) throw new AppError(500, `Kolom pencarian tidak terdaftar: ${col}`);
-      params.push(like);
-      return `CAST(${quoteId(col)} AS TEXT) LIKE ?`;
+      // lower() on both sides: ID and code columns compare byte-wise (COLLATE "C"), not case-insensitively.
+      params.push(like.toLowerCase());
+      return `lower(CAST(${quoteId(col)} AS TEXT)) LIKE ?`;
     });
     whereParts.push(`(${orParts.join(' OR ')})`);
   }

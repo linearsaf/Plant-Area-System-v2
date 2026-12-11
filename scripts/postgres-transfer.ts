@@ -65,9 +65,13 @@ async function checkSource(source: mysql.Connection, database: string, tables: T
 
   for (const table of tables) {
     const actualColumns = columns.filter((column) => column.table_name === table.name);
-    if (actualColumns.length !== table.columns.length)
+    // PostgreSQL-only generated columns (e.g. materials.search_text) are computed, never copied.
+    const expected = table.columns.filter(
+      (column) => !column.generated || actualColumns.some((actual) => actual.name === column.name),
+    );
+    if (actualColumns.length !== expected.length)
       throw new CutoverError('Jumlah kolom sumber berbeda pada ' + database + '.' + table.name + '.');
-    for (const column of table.columns) {
+    for (const column of expected) {
       const sourceColumn = actualColumns.find((actualColumn) => actualColumn.name === column.name);
       const type = postgresType(column);
       const preciseType = column.getSQLType().split(' COLLATE ', 1)[0].replace(/\s+/g, '');

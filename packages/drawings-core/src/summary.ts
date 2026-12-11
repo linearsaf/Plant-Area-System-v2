@@ -16,7 +16,7 @@ import {
 import { drawings, notifications, requests, revisions } from './postgres-schema';
 import { db, likeEscape } from './support';
 import { listTasks } from './approval';
-import { otherHacLike, type DirectoryPerson } from './drawings';
+import { drawingLike, type DirectoryPerson } from './drawings';
 
 const WIB = 7 * 3_600_000;
 const yearStart = (year: number) => new Date(Date.UTC(year, 0, 1) - WIB);
@@ -71,13 +71,22 @@ async function releases(from: Date, to: Date) {
     );
 }
 async function recentReleases(limit: number) {
-  return db()
-    .select({ d: drawings, revisionNo: revisions.revisionNo, cycle: revisions.cycle })
-    .from(drawings)
-    .innerJoin(revisions, eq(revisions.id, drawings.releasedRevisionId))
-    .where(isNull(drawings.voidedAt))
-    .orderBy(sql`${drawings.releasedAt} DESC NULLS LAST`, desc(drawings.id))
-    .limit(limit);
+  return (
+    db()
+      .select({ d: drawings, revisionNo: revisions.revisionNo, cycle: revisions.cycle })
+      .from(drawings)
+      .innerJoin(revisions, eq(revisions.id, drawings.releasedRevisionId))
+      // Same predicate and order as drawings_released_list_idx (released_at is set with the released revision).
+      .where(
+        and(
+          isNull(drawings.voidedAt),
+          isNotNull(drawings.releasedRevisionId),
+          isNotNull(drawings.releasedAt),
+        ),
+      )
+      .orderBy(desc(drawings.releasedAt), desc(drawings.id))
+      .limit(limit)
+  );
 }
 
 export async function drawingsDashboard(
@@ -271,12 +280,7 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
     .where(
       and(
         isNull(drawings.voidedAt),
-        or(
-          like(drawings.number, pattern),
-          like(drawings.title, pattern),
-          like(drawings.hac, pattern.toUpperCase()),
-          otherHacLike(pattern.toUpperCase()),
-        ),
+        drawingLike(pattern),
         scope === 'all'
           ? undefined
           : scope === 'own'

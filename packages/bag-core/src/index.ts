@@ -258,7 +258,7 @@ export async function batchHistory(code: string, query = '', after: string | nul
     ? sql`AND (b.id=${query.trim()} OR b.wo LIKE ${q} OR b.reason LIKE ${q}
     OR to_char(b.installed_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') LIKE ${q}
     OR EXISTS (SELECT 1 FROM installations p WHERE p.batch_id=b.id
-      AND (${compartmentLabel} || ' ' || (ARRAY[${columnLabels}]::text[])[p.col] || p.row_no::text) COLLATE "public"."plant_ci" LIKE ${q}))`
+      AND lower(${compartmentLabel} || ' ' || (ARRAY[${columnLabels}]::text[])[p.col] || p.row_no::text) COLLATE "C" LIKE lower(${q})))`
     : sql``;
   const boundary = c
     ? sql`AND (b.created_at < ${new Date(c.at)} OR (b.created_at=${new Date(c.at)} AND b.id < ${c.id}))`

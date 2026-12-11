@@ -297,7 +297,7 @@ test('a drawing used on several equipment is found through each HAC/SAC', async 
     u.drafter,
     {
       number: `MH-${tag}`,
-      title: 'Inspection cover',
+      title: `Inspection cover Kühl${tag}`,
       hac: primary,
       // The primary HAC and duplicates never end up in the list of other HACs.
       otherHacs: [second, primary, second.toLowerCase(), third],
@@ -319,6 +319,11 @@ test('a drawing used on several equipment is found through each HAC/SAC', async 
     assert.deepEqual(hit.otherHacs, [second, third]);
   }
   assert.equal((await find(`Z${tag}`)).length, 0);
+  // Search folds accents and case like the old plant_ci collation (trigram index on a folded column).
+  assert.equal((await find(`KUHL${tag}`)).length, 1);
+  assert.ok(
+    (await drawingsDiscovery(u.drafter, `kuhl${tag.toLowerCase()}`)).drawings.some((d) => d.id === id),
+  );
   assert.ok((await drawingsDiscovery(u.drafter, third)).drawings.some((d) => d.id === id));
   assert.deepEqual((await hacSuggestions(u.drafter, `S${tag}`)).items, [second]);
   assert.deepEqual((await hacSuggestions(u.drafter, `P${tag}`)).items, [primary]);

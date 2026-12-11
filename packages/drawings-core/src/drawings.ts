@@ -43,6 +43,7 @@ import {
   lockDrawing,
   parse,
   uniqueConstraint,
+  before,
   wibDayStart,
   writeAudit,
   type Tx,
@@ -90,9 +91,10 @@ export async function otherHacsOf(ids: readonly string[], executor: Pick<Tx, 'se
   return result;
 }
 
-/** Cocok bila salah satu HAC lain drawing memenuhi pola LIKE. */
-export const otherHacLike = (pattern: string) =>
-  sql`EXISTS (SELECT 1 FROM drawing_hacs dh WHERE dh.drawing_id = drawings.id AND dh.hac LIKE ${pattern})`;
+/** Number, title or any HAC matches the LIKE pattern, case- and accent-insensitively (trigram indexes). */
+export const drawingLike = (pattern: string) =>
+  sql`(${drawings.searchText} LIKE plant_fold(${pattern}) OR EXISTS (SELECT 1 FROM drawing_hacs dh
+    WHERE dh.drawing_id = ${drawings.id} AND dh.hac_search LIKE plant_fold(${pattern})))`;
 
 /** Menautkan file staged milik actor ke revisi sebagai file kerja. */
 async function attachWorkingFile(tx: Tx, actor: Identity, fileId: string, revisionId: string, at: Date) {
@@ -476,7 +478,13 @@ function visibleTabs(actor: Identity): LibraryTab[] {
 function libraryWhere(actor: Identity, tab: LibraryTab, params: URLSearchParams) {
   const sortTime = tab === 'released' ? drawings.releasedAt : drawings.updatedAt;
   const where: (SQL | undefined)[] = [];
-  if (tab === 'released') where.push(isNotNull(drawings.releasedRevisionId), isNull(drawings.voidedAt));
+  // released_at is always set with released_revision_id; stating it lets the keyset cursor use the index.
+  if (tab === 'released')
+    where.push(
+      isNotNull(drawings.releasedRevisionId),
+      isNull(drawings.voidedAt),
+      isNotNull(drawings.releasedAt),
+    );
   if (tab === 'wip') {
     where.push(
       isNull(drawings.voidedAt),
@@ -487,10 +495,7 @@ function libraryWhere(actor: Identity, tab: LibraryTab, params: URLSearchParams)
   if (tab === 'void') where.push(isNotNull(drawings.voidedAt));
   const q = params.get('q')?.trim().slice(0, 100);
   if (q) {
-    const like = `%${likeEscape(q)}%`;
-    where.push(
-      sql`(${drawings.number} LIKE ${like} OR ${drawings.title} LIKE ${like} OR ${drawings.hac} LIKE ${like} OR ${otherHacLike(like)})`,
-    );
+    where.push(drawingLike(`%${likeEscape(q)}%`));
   }
   const status = params.get('status');
   if (status) {
@@ -541,8 +546,7 @@ export async function listDrawings(actor: Identity, params: URLSearchParams): Pr
     throw new AppError(403, 'Hanya Admin yang dapat melihat drawing dibatalkan.');
   const { where, sortTime, display } = libraryWhere(actor, tab, params);
   const cursor = decodeCursor(params.get('cursor'));
-  if (cursor)
-    where.push(or(lt(sortTime, cursor.at), and(eq(sortTime, cursor.at), lt(drawings.id, cursor.id))));
+  if (cursor) where.push(before(sortTime, drawings.id, cursor));
   const [rows, counts] = await Promise.all([
     db()
       .select({
@@ -556,7 +560,7 @@ export async function listDrawings(actor: Identity, params: URLSearchParams): Pr
       .leftJoin(disciplines, eq(disciplines.id, drawings.disciplineId))
       .innerJoin(revisions, eq(revisions.id, display))
       .where(and(...where))
-      .orderBy(sql`${sortTime} DESC NULLS LAST`, desc(drawings.id))
+      .orderBy(desc(sortTime), desc(drawings.id))
       .limit(PAGE + 1),
     // Hitungan per tab hanya pada halaman pertama, dengan filter yang sama dengan daftar.
     cursor
@@ -730,14 +734,7 @@ export async function drawingTimeline(actor: Identity, id: string, cursorValue: 
   const rows = await db()
     .select()
     .from(audit)
-    .where(
-      and(
-        eq(audit.drawingId, d.id),
-        cursor
-          ? or(lt(audit.createdAt, cursor.at), and(eq(audit.createdAt, cursor.at), lt(audit.id, cursor.id)))
-          : undefined,
-      ),
-    )
+    .where(and(eq(audit.drawingId, d.id), cursor ? before(audit.createdAt, audit.id, cursor) : undefined))
     .orderBy(desc(audit.createdAt), desc(audit.id))
     .limit(PAGE + 1);
   const page = rows.slice(0, PAGE);
@@ -755,11 +752,7 @@ export async function auditList(actor: Identity, cursorValue: string | null) {
   const rows = await db()
     .select()
     .from(audit)
-    .where(
-      cursor
-        ? or(lt(audit.createdAt, cursor.at), and(eq(audit.createdAt, cursor.at), lt(audit.id, cursor.id)))
-        : undefined,
-    )
+    .where(cursor ? before(audit.createdAt, audit.id, cursor) : undefined)
     .orderBy(desc(audit.createdAt), desc(audit.id))
     .limit(PAGE + 1);
   const page = rows.slice(0, PAGE);
@@ -786,7 +779,10 @@ export async function hacSuggestions(actor: Identity, q: string) {
     .where(
       and(
         isNull(drawings.voidedAt),
-        prefix ? sql`${drawings.hac} LIKE ${likeEscape(prefix) + '%'}` : undefined,
+        // Folded under "C", the prefix LIKE becomes a range scan on drawings_hac_search_idx.
+        prefix
+          ? sql`plant_fold(${drawings.hac}) COLLATE "C" LIKE plant_fold(${likeEscape(prefix) + '%'})`
+          : undefined,
         seeAll ? undefined : or(isNotNull(drawings.releasedRevisionId), eq(drawings.ownerId, actor.id)),
       ),
     )
@@ -799,7 +795,7 @@ export async function hacSuggestions(actor: Identity, q: string) {
     .where(
       and(
         isNull(drawings.voidedAt),
-        prefix ? sql`${drawingHacs.hac} LIKE ${likeEscape(prefix) + '%'}` : undefined,
+        prefix ? sql`${drawingHacs.hacSearch} LIKE plant_fold(${likeEscape(prefix) + '%'})` : undefined,
         seeAll ? undefined : or(isNotNull(drawings.releasedRevisionId), eq(drawings.ownerId, actor.id)),
       ),
     )

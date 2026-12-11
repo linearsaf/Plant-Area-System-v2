@@ -1,7 +1,7 @@
 // Drawing Request (PRD §4.6): intake → review Draft Leader → assignment → Drafter menerima →
 // draft drawing → selesai saat revisi pertama Completed atau drawing di-void.
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import {
   AppError,
   canDraw,
@@ -26,7 +26,7 @@ import {
 } from '@plant/contracts';
 import { drawings, files, requests, revisions, sequences } from './postgres-schema';
 import { notify } from './notifications';
-import { db, decodeCursor, encodeCursor, idempotent, parse, writeAudit, type Tx } from './support';
+import { before, db, decodeCursor, encodeCursor, idempotent, parse, writeAudit, type Tx } from './support';
 import type { DirectoryPerson } from './drawings';
 
 type RequestRow = typeof requests.$inferSelect;
@@ -399,12 +399,7 @@ export async function listRequests(actor: Identity, params: URLSearchParams) {
         q
           ? sql`(${requests.number} LIKE ${'%' + q + '%'} OR ${requests.hac} LIKE ${'%' + q.toUpperCase() + '%'})`
           : undefined,
-        cursor
-          ? or(
-              lt(requests.updatedAt, cursor.at),
-              and(eq(requests.updatedAt, cursor.at), lt(requests.id, cursor.id)),
-            )
-          : undefined,
+        cursor ? before(requests.updatedAt, requests.id, cursor) : undefined,
       ),
     )
     .orderBy(desc(requests.updatedAt), desc(requests.id))
