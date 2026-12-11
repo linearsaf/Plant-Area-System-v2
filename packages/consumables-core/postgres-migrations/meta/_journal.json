@@ -15,6 +15,13 @@
       "when": 1797004630294,
       "tag": "0001_material_search",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797005111556,
+      "tag": "0002_perf_audit",
+      "breakpoints": true
     }
   ]
 }

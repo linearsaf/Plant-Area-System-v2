@@ -10,7 +10,8 @@ export function createPostgresPool(variable: string, errorEvent: string) {
     throw new Error(`${variable} harus berupa URL PostgreSQL.`);
   const pool = new pg.Pool({
     connectionString,
-    options: '-c timezone=UTC',
+    // Guard rails: a stuck transaction must not hold row locks or block VACUUM (migrations use their own client).
+    options: '-c timezone=UTC -c statement_timeout=30s -c idle_in_transaction_session_timeout=60s',
     max: 10,
     connectionTimeoutMillis: 15_000,
     ...(process.env.NODE_ENV === 'development' ? { idleTimeoutMillis: 60_000 } : {}),

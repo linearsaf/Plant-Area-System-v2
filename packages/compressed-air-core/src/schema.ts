@@ -35,7 +35,9 @@ export const equipment = pgTable(
   'cas_equipment',
   {
     id: id(),
-    areaId: varchar('area_id', { length: 32 }).notNull(),
+    areaId: varchar('area_id', { length: 32 })
+      .notNull()
+      .references(() => areas.id),
     sec: varchar('sec', { length: 24 }).notNull(),
     displaySec: varchar('display_sec', { length: 24 }).notNull(),
     kind: varchar('kind', { length: 12 }).notNull(), // compressor | dryer | vessel
@@ -109,7 +111,9 @@ export const revisions = pgTable(
   'cas_session_revisions',
   {
     id: id(),
-    sessionId: varchar('session_id', { length: 36 }).notNull(),
+    sessionId: varchar('session_id', { length: 36 })
+      .notNull()
+      .references(() => sessions.id),
     revision: integer('revision').notNull(),
     measuredAt: at('measured_at').notNull(),
     submittedAt: at('submitted_at').notNull(),
@@ -128,9 +132,13 @@ export const readings = pgTable(
   'cas_readings',
   {
     id: id(),
-    sessionId: varchar('session_id', { length: 36 }).notNull(),
+    sessionId: varchar('session_id', { length: 36 })
+      .notNull()
+      .references(() => sessions.id),
     revision: integer('revision').notNull(),
-    equipmentId: varchar('equipment_id', { length: 36 }).notNull(),
+    equipmentId: varchar('equipment_id', { length: 36 })
+      .notNull()
+      .references(() => equipment.id),
     kind: varchar('kind', { length: 12 }).notNull(),
     status: varchar('status', { length: 12 }),
     pressureBar: measure('pressure_bar'),
@@ -159,7 +167,9 @@ export const breakdowns = pgTable(
   'cas_breakdowns',
   {
     id: id(),
-    equipmentId: varchar('equipment_id', { length: 36 }).notNull(),
+    equipmentId: varchar('equipment_id', { length: 36 })
+      .notNull()
+      .references(() => equipment.id),
     areaId: varchar('area_id', { length: 32 }).notNull(),
     startedAt: at('started_at').notNull(),
     endedAt: at('ended_at'),
@@ -196,7 +206,9 @@ export const breakdownUpdates = pgTable(
   'cas_breakdown_updates',
   {
     id: id(),
-    breakdownId: varchar('breakdown_id', { length: 36 }).notNull(),
+    breakdownId: varchar('breakdown_id', { length: 36 })
+      .notNull()
+      .references(() => breakdowns.id),
     note: text('note').notNull(),
     pic: varchar('pic', { length: 100 }),
     actorId: varchar('actor_id', { length: 36 }).notNull(),
@@ -271,7 +283,9 @@ export const watchlistUpdates = pgTable(
   'cas_watchlist_updates',
   {
     id: id(),
-    watchlistId: varchar('watchlist_id', { length: 36 }).notNull(),
+    watchlistId: varchar('watchlist_id', { length: 36 })
+      .notNull()
+      .references(() => watchlist.id),
     note: text('note').notNull(),
     condition: text('current_condition'),
     actorId: varchar('actor_id', { length: 36 }).notNull(),
@@ -333,7 +347,9 @@ export const importRows = pgTable(
   'cas_import_rows',
   {
     id: id(),
-    batchId: varchar('batch_id', { length: 36 }).notNull(),
+    batchId: varchar('batch_id', { length: 36 })
+      .notNull()
+      .references(() => importBatches.id),
     rowNo: integer('row_no').notNull(),
     raw: text('raw').notNull(),
     disposition: varchar('disposition', { length: 12 }).notNull(), // ready | warning | quarantined | merged

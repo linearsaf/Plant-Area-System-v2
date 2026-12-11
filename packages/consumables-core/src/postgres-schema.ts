@@ -10,12 +10,12 @@ import {
   primaryKey,
   date,
 } from 'drizzle-orm/pg-core';
-import { text, textC, varchar } from '@plant/server/postgres-schema';
+import { key, text, textC, varchar } from '@plant/server/postgres-schema';
 import { sql } from 'drizzle-orm';
 export const materials = pgTable(
   'materials',
   {
-    id: varchar('id', { length: 36 }).primaryKey(),
+    id: key('id', { length: 36 }).primaryKey(),
     mmid: varchar('mmid', { length: 80 }).notNull().unique(),
     description: varchar('description', { length: 160 }).notNull(),
     commonName: varchar('common_name', { length: 160 }).notNull(),
@@ -45,7 +45,7 @@ export const materials = pgTable(
   ],
 );
 export const locations = pgTable('locations', {
-  id: varchar('id', { length: 36 }).primaryKey(),
+  id: key('id', { length: 36 }).primaryKey(),
   name: varchar('name', { length: 100 }).notNull().unique(),
   active: boolean('active').notNull().default(true),
   version: integer('version').notNull().default(1),
@@ -54,11 +54,11 @@ export const locations = pgTable('locations', {
 export const inventory = pgTable(
   'inventory',
   {
-    id: varchar('id', { length: 36 }).primaryKey(),
-    materialId: varchar('material_id', { length: 36 })
+    id: key('id', { length: 36 }).primaryKey(),
+    materialId: key('material_id', { length: 36 })
       .notNull()
       .references(() => materials.id),
-    locationId: varchar('location_id', { length: 36 })
+    locationId: key('location_id', { length: 36 })
       .notNull()
       .references(() => locations.id),
     rack: varchar('rack', { length: 100 }).notNull(),
@@ -76,10 +76,10 @@ export const inventory = pgTable(
 export const documents = pgTable(
   'stock_documents',
   {
-    id: varchar('id', { length: 36 }).primaryKey(),
+    id: key('id', { length: 36 }).primaryKey(),
     number: varchar('number', { length: 30 }).notNull().unique(),
     type: varchar('type', { length: 16 }).notNull(),
-    locationId: varchar('location_id', { length: 36 })
+    locationId: key('location_id', { length: 36 })
       .notNull()
       .references(() => locations.id),
     locationName: varchar('location_name', { length: 100 }).notNull(),
@@ -96,15 +96,15 @@ export const documents = pgTable(
     costCenter: varchar('cost_center', { length: 40 }).notNull().default(''),
     requiredDate: date('required_date', { mode: 'string' }),
     lineCount: integer('line_count').notNull(),
-    actorId: varchar('actor_id', { length: 64 }).notNull(),
+    actorId: key('actor_id', { length: 64 }).notNull(),
     actorName: varchar('actor_name', { length: 100 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
   },
   (t) => [
     index('document_location_time_idx').on(t.locationId, t.createdAt, t.id),
     index('document_type_time_idx').on(t.type, t.createdAt, t.id),
-    index('document_hec_idx').on(t.hec),
-    index('document_wo_idx').on(t.wo),
+    check('stock_documents_type_ck', sql`${t.type} IN ('consume','return','picklist')`),
+    check('stock_documents_channel_ck', sql`${t.channel} IN ('self','cashier')`),
     index('document_reservation_idx').on(t.reservationNo),
   ],
 );
@@ -120,19 +120,19 @@ export const documentSequences = pgTable(
 export const movements = pgTable(
   'stock_movements',
   {
-    id: varchar('id', { length: 36 }).primaryKey(),
-    documentId: varchar('document_id', { length: 36 }).references(() => documents.id),
+    id: key('id', { length: 36 }).primaryKey(),
+    documentId: key('document_id', { length: 36 }).references(() => documents.id),
     lineNo: integer('line_no'),
     commonName: varchar('common_name', { length: 160 }),
     sapUnit: varchar('sap_unit', { length: 30 }),
     sapQuantity: numeric('sap_quantity', { precision: 18, scale: 6 }),
-    inventoryId: varchar('inventory_id', { length: 36 })
+    inventoryId: key('inventory_id', { length: 36 })
       .notNull()
       .references(() => inventory.id),
-    materialId: varchar('material_id', { length: 36 })
+    materialId: key('material_id', { length: 36 })
       .notNull()
       .references(() => materials.id),
-    locationId: varchar('location_id', { length: 36 })
+    locationId: key('location_id', { length: 36 })
       .notNull()
       .references(() => locations.id),
     mmid: varchar('mmid', { length: 80 }).notNull(),
@@ -148,28 +148,36 @@ export const movements = pgTable(
     wo: varchar('wo', { length: 100 }).notNull(),
     job: varchar('job', { length: 500 }).notNull(),
     reason: varchar('reason', { length: 500 }).notNull(),
-    actorId: varchar('actor_id', { length: 64 }).notNull(),
+    actorId: key('actor_id', { length: 64 }).notNull(),
     actorName: varchar('actor_name', { length: 100 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
   },
   (t) => [
     index('movement_location_time_idx').on(t.locationId, t.createdAt, t.id),
     index('movement_material_idx').on(t.materialId, t.createdAt, t.id),
+    index('stock_movements_inventory_idx').on(t.inventoryId),
     uniqueIndex('movement_document_line_uq').on(t.documentId, t.lineNo),
+    check('stock_movements_type_ck', sql`${t.type} IN ('opening','receipt','issue','return','adjustment')`),
   ],
 );
 export const idempotency = pgTable(
   'stock_idempotency',
   {
-    id: varchar('id', { length: 36 }).primaryKey(),
-    actorId: varchar('actor_id', { length: 64 }).notNull(),
-    key: varchar('request_key', { length: 128 }).notNull(),
-    hash: varchar('payload_hash', { length: 64 }).notNull(),
-    movementId: varchar('movement_id', { length: 36 }).references(() => movements.id),
-    documentId: varchar('document_id', { length: 36 }).references(() => documents.id),
+    id: key('id', { length: 36 }).primaryKey(),
+    actorId: key('actor_id', { length: 64 }).notNull(),
+    key: key('request_key', { length: 128 }).notNull(),
+    hash: key('payload_hash', { length: 64 }).notNull(),
+    movementId: key('movement_id', { length: 36 }).references(() => movements.id),
+    documentId: key('document_id', { length: 36 }).references(() => documents.id),
   },
   (t) => [
     uniqueIndex('stock_idempotency_actor_key_uq').on(t.actorId, t.key),
+    index('stock_idempotency_movement_idx')
+      .on(t.movementId)
+      .where(sql`${t.movementId} IS NOT NULL`),
+    index('stock_idempotency_document_idx')
+      .on(t.documentId)
+      .where(sql`${t.documentId} IS NOT NULL`),
     check(
       'stock_idempotency_one_target',
       sql`(${t.movementId} IS NOT NULL) <> (${t.documentId} IS NOT NULL)`,
@@ -179,11 +187,11 @@ export const idempotency = pgTable(
 export const audit = pgTable(
   'consumables_audit',
   {
-    id: varchar('id', { length: 36 }).primaryKey(),
-    actorId: varchar('actor_id', { length: 64 }).notNull(),
+    id: key('id', { length: 36 }).primaryKey(),
+    actorId: key('actor_id', { length: 64 }).notNull(),
     actorName: varchar('actor_name', { length: 100 }).notNull(),
     action: varchar('action', { length: 64 }).notNull(),
-    targetId: varchar('target_id', { length: 100 }).notNull(),
+    targetId: key('target_id', { length: 100 }).notNull(),
     details: text('details').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
   },
@@ -191,7 +199,7 @@ export const audit = pgTable(
 );
 export const imports = pgTable('catalog_imports', {
   id: varchar('id', { length: 100 }).primaryKey(),
-  checksum: varchar('checksum', { length: 64 }).notNull(),
+  checksum: key('checksum', { length: 64 }).notNull(),
   rowCount: integer('row_count').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
 });

@@ -16,6 +16,8 @@ psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<'SQL'
 \getenv consumables_password CONSUMABLES_DB_PASSWORD
 \getenv drawings_password DRAWINGS_DB_PASSWORD
 \getenv cas_password COMPRESSED_AIR_DB_PASSWORD
+-- Query statistics for all databases, read from this maintenance database (needs the preload in compose).
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 CREATE ROLE plant_migrate LOGIN PASSWORD :'migration_password';
 CREATE ROLE plant_auth LOGIN PASSWORD :'auth_password';
 CREATE ROLE plant_bag LOGIN PASSWORD :'bag_password';

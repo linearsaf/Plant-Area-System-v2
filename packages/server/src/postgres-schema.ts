@@ -20,3 +20,12 @@ export const text = customType<{ data: string }>({
 export const textC = customType<{ data: string }>({
   dataType: () => 'text COLLATE "C"',
 });
+
+// IDs, keys, hashes and tokens: byte-wise comparison keeps joins, hashing and B-tree deduplication cheap.
+export const key = customType<{
+  data: string;
+  config: { length: number };
+  configRequired: true;
+}>({
+  dataType: ({ length }) => 'varchar(' + length + ') COLLATE "C"',
+});

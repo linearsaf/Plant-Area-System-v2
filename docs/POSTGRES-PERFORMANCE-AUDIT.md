@@ -25,6 +25,31 @@ Volume data kecil. Tabel terbesar adalah `installations` (25.293 baris, 9 MB, da
 | L6  | Loop `SELECT … FOR UPDATE` per baris saat membuat dokumen stok                                            | Low                 | Kode saja                                            | –                                           |
 | L7  | Tanpa `pg_stat_statements`; tak ada data query produksi                                                   | Low                 | Restart PostgreSQL                                   | –                                           |
 
+## Status implementasi
+
+Semua temuan H1–L7 sudah diimplementasikan di branch `perf/material-search-trgm`. Bagian-bagian di bawahnya tetap memuat analisis asli. Implementasinya berbeda dari skrip asli dalam hal berikut:
+
+- **Satu migrasi Drizzle per database**, tanpa `CONCURRENTLY` dan tanpa langkah `psql` terpisah:
+  - `plant_auth`, `plant_bag_filter`, `plant_drawings`, `plant_compressed_air`: `0001_perf_audit.sql`;
+  - `plant_consumables`: `0001_material_search.sql` dan `0002_perf_audit.sql`.
+
+  Tabel cukup kecil sehingga lock paling lama bertahan sekitar 0,4 detik (consumables). Di salinan dev, waktu migrasinya: auth 44 ms, bag 204 ms, consumables 443 ms, drawings 170 ms, CAS 21 ms. Migrasi memasang `lock_timeout = '10s'`. Karena perubahan collation H2 memegang `ACCESS EXCLUSIVE`, tetap jalankan saat deploy.
+
+- **H2** memakai skrip lepas/pasang FK yang sama, dalam bentuk blok `DO`. Di schema Drizzle, kolomnya memakai tipe `key` dari `packages/server/src/postgres-schema.ts`.
+- **M1:** `drawings_released_list_idx` berurutan `released_at DESC, id DESC` (bukan `NULLS LAST`), sedangkan query tab Released dan `recentReleases` mensyaratkan `released_at IS NOT NULL`. Dengan begitu plan berupa Index Only Scan tanpa Sort. Cursor row-value juga dipakai di `drawingTimeline`, `auditList`, notifikasi, dan daftar permintaan.
+- **M3/L3** memakai `ADD CONSTRAINT` biasa, bukan `NOT VALID` + `VALIDATE`. Di dalam satu transaksi, pemisahan itu tidak mengurangi lock. Data yatim atau nilai status di luar daftar akan menggagalkan migrasi dan membatalkan seluruh transaksinya.
+- **L4** dipasang di pool aplikasi (`statement_timeout=30s`, `idle_in_transaction_session_timeout=60s` di `packages/server/src/postgres.ts`), bukan dengan `ALTER ROLE`. Cara ini tidak butuh superuser. Migrasi tidak terkena karena memakai client sendiri, tetapi skrip impor yang memakai pool aplikasi ikut terkena.
+- **L7:** `shared_preload_libraries=pg_stat_statements` ditambahkan di `compose.yaml` dan `infra/deploy/compose.vps.yaml`, lalu `CREATE EXTENSION pg_stat_statements` di `infra/postgres/init.sh`. Cluster yang sudah berjalan perlu restart PostgreSQL dan satu kali `CREATE EXTENSION pg_stat_statements;` sebagai `postgres` di database `postgres`.
+
+Verifikasi pada salinan kelima database dev:
+
+- Migrasi berjalan bersih, dan menjalankannya lagi tidak mengubah apa pun.
+- Semua FK lama terpasang kembali.
+- Pencarian Drawing yang lama dan yang baru menghasilkan himpunan baris identik untuk 35 kata uji.
+- Paging Library mengembalikan urutan yang sama persis dengan urutan lama (1.452 baris, 30 halaman).
+- Pembuatan dokumen stok berjalan benar, termasuk replay dan dua dokumen paralel dengan urutan baris terbalik (tanpa deadlock).
+- Peta dan pencarian riwayat Bag Filter berjalan.
+
 Urutan rollout yang disarankan ada di bagian [Rollout](#rollout). Bagian [Yang tidak disarankan](#yang-tidak-disarankan) menjawab butir checklist yang tidak perlu dikerjakan sekarang.
 
 ## Batasan penting: semua skrip `CONCURRENTLY` berjalan di luar Drizzle
@@ -427,6 +452,6 @@ Setiap langkah bisa dibalik: `DROP INDEX CONCURRENTLY`, `DROP COLUMN search_text
 ## Batasan audit
 
 - Angka berasal dari dev (Docker Desktop) dengan data yang setara produksi (1.452 drawing legacy, 15.614 material, 25.293 pemasangan bag). Produksi belum diukur; aktifkan L7 untuk itu.
-- Suite integrasi dan E2E tidak dijalankan. README melarang menjalankannya di mesin ini selama project `plant-v2-test` masih ada. Perubahan kode di H1, H2, M1, dan M3 belum diimplementasikan; potongan kode di atas adalah arah, bukan patch yang sudah diuji.
+- Suite integrasi dan E2E tidak dijalankan. README melarang menjalankannya di mesin ini selama project `plant-v2-test` masih ada. Implementasinya (lihat [Status implementasi](#status-implementasi)) diuji dengan memanggil fungsi aplikasi pada salinan database dev, bukan dengan suite integrasi.
 - Daftar kolom H2 disusun dari nama dan pemakaian kolom. Perbandingan lintas kolom yang collation-nya berbeda hanya akan ketahuan saat runtime, jadi jalankan suite integrasi pada database yang sudah dikonversi sebelum rilis.
 - Compressed Air belum berisi data di dev (0 pembacaan), sehingga query tren dan riwayatnya tidak diukur.
