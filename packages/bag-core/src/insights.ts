@@ -32,7 +32,7 @@ export async function activity(codes: EquipmentCode[], query = '', limit = 12) {
   if (!catalog.length) return [];
   const q = `%${query.trim().replace(/[\\%_]/g, '\\$&')}%`;
   const filter = query.trim()
-    ? sql`AND (wo LIKE ${q} OR reason LIKE ${q} OR brand LIKE ${q} OR equipment_code LIKE ${q} OR id=${query.trim()})`
+    ? sql`AND (wo LIKE ${q} OR reason LIKE ${q} OR brand LIKE ${q} OR lower(equipment_code) LIKE lower(${q}) OR id=${query.trim()})`
     : sql``;
   const { rows } = await getBagDb().execute<{
     id: string;

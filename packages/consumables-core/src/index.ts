@@ -13,6 +13,7 @@ import {
   R22_LOCAL_MMID_PREFIX,
   validateCountQuantity,
   stockDocumentLabels,
+  movementTypes,
   wibWeekStarts,
   type Identity,
   type PortalSummary,
@@ -461,7 +462,7 @@ export async function listMovements(actor: Identity, p: URLSearchParams) {
   if (p.get('materialId')) conditions.push(sql`v.material_id=${p.get('materialId')}`);
   if (p.get('documentId')) conditions.push(sql`v.document_id=${p.get('documentId')}`);
   if (p.get('type')) {
-    if (!['opening', 'receipt', 'issue', 'return', 'adjustment'].includes(p.get('type')!))
+    if (!(movementTypes as readonly string[]).includes(p.get('type')!))
       throw new AppError(400, 'Jenis transaksi tidak valid.');
     conditions.push(sql`v.type=${p.get('type')}`);
   }

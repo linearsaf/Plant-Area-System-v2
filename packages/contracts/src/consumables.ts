@@ -72,13 +72,14 @@ export type InventoryItem = Material & {
   inventoryActive: boolean;
   inventoryVersion: number;
 };
+export const movementTypes = ['opening', 'receipt', 'issue', 'return', 'adjustment'] as const;
 export type Movement = {
   id: string;
   materialId: string;
   mmid: string;
   description: string;
   unit: string;
-  type: 'opening' | 'receipt' | 'issue' | 'return' | 'adjustment';
+  type: (typeof movementTypes)[number];
   documentId?: string | null;
   lineNo?: number | null;
   commonName?: string | null;
@@ -291,6 +292,7 @@ export const stockDocumentLabels = {
   picklist: 'Penerimaan Picklist',
 } as const;
 export type StockDocumentType = keyof typeof stockDocumentLabels;
+export const stockDocumentChannels = ['self', 'cashier'] as const;
 export type StockDocument = {
   id: string;
   number: string;
@@ -298,7 +300,7 @@ export type StockDocument = {
   hec: string;
   wo: string;
   note: string;
-  channel: 'self' | 'cashier';
+  channel: (typeof stockDocumentChannels)[number];
   requesterName: string;
   requesterNik: string;
   sourceRef: string;

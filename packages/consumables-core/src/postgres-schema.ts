@@ -10,7 +10,8 @@ import {
   primaryKey,
   date,
 } from 'drizzle-orm/pg-core';
-import { key, text, textC, varchar } from '@plant/server/postgres-schema';
+import { movementTypes, stockDocumentChannels, stockDocumentLabels } from '@plant/contracts';
+import { key, oneOf, text, textC, varchar } from '@plant/server/postgres-schema';
 import { sql } from 'drizzle-orm';
 export const materials = pgTable(
   'materials',
@@ -103,8 +104,8 @@ export const documents = pgTable(
   (t) => [
     index('document_location_time_idx').on(t.locationId, t.createdAt, t.id),
     index('document_type_time_idx').on(t.type, t.createdAt, t.id),
-    check('stock_documents_type_ck', sql`${t.type} IN ('consume','return','picklist')`),
-    check('stock_documents_channel_ck', sql`${t.channel} IN ('self','cashier')`),
+    check('stock_documents_type_ck', oneOf(t.type, Object.keys(stockDocumentLabels))),
+    check('stock_documents_channel_ck', oneOf(t.channel, stockDocumentChannels)),
     index('document_reservation_idx').on(t.reservationNo),
   ],
 );
@@ -157,7 +158,7 @@ export const movements = pgTable(
     index('movement_material_idx').on(t.materialId, t.createdAt, t.id),
     index('stock_movements_inventory_idx').on(t.inventoryId),
     uniqueIndex('movement_document_line_uq').on(t.documentId, t.lineNo),
-    check('stock_movements_type_ck', sql`${t.type} IN ('opening','receipt','issue','return','adjustment')`),
+    check('stock_movements_type_ck', oneOf(t.type, movementTypes)),
   ],
 );
 export const idempotency = pgTable(

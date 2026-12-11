@@ -12,10 +12,8 @@ import {
   check,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { key, text, textC, varchar } from '@plant/server/postgres-schema';
-
-const revisionStatusCheck = (column: AnyPgColumn) =>
-  sql`${column} IN ('draft','waiting_check','check_rejected','waiting_approval_1','approval_1_rejected','waiting_approval_2','approval_2_rejected','completed','obsolete','cancelled')`;
+import { revisionStatuses } from '@plant/contracts';
+import { key, oneOf, text, textC, varchar } from '@plant/server/postgres-schema';
 
 const master = (name: string) =>
   pgTable(
@@ -113,7 +111,7 @@ export const drawings = pgTable(
       .where(sql`${t.releasedRevisionId} IS NOT NULL`),
     index('drawings_search_trgm_idx').using('gin', t.searchText.op('gin_trgm_ops')),
     index('drawings_hac_search_idx').on(sql`(plant_fold(${t.hac}) COLLATE "C")`),
-    check('drawings_work_status_ck', revisionStatusCheck(t.workStatus)),
+    check('drawings_work_status_ck', oneOf(t.workStatus, revisionStatuses)),
   ],
 );
 
@@ -152,7 +150,7 @@ export const revisions = pgTable(
     uniqueIndex('drawing_revisions_no_uq').on(t.drawingId, t.revisionActive),
     index('drawing_revisions_drawing_idx').on(t.drawingId, t.createdAt),
     index('drawing_revisions_status_idx').on(t.status, t.updatedAt),
-    check('drawing_revisions_status_ck', revisionStatusCheck(t.status)),
+    check('drawing_revisions_status_ck', oneOf(t.status, revisionStatuses)),
   ],
 );
 

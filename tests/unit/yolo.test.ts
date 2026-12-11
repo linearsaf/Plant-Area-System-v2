@@ -181,13 +181,15 @@ test('browseWorkbenchTable escapes LIKE wildcards and masks sensitive columns', 
   assert.equal(tables.length, 3);
   assert.equal(tables[2].readOnly, true);
 
-  const page = await browseWorkbenchTable(specs, exec, 'users', { q: '50%_off\\', page: 1, pageSize: 25 });
+  const page = await browseWorkbenchTable(specs, exec, 'users', { q: '50%_OFF\\', page: 1, pageSize: 25 });
   assert.equal(page.total, 1);
   assert.equal(page.rows[0].secret_hash, '••••••••');
   assert.equal(page.rows[0].active, true);
   assert.equal(page.rows[0].created_at, '2026-12-01T00:00:00.000Z');
   const countCall = calls.find((c) => c.sql.includes('LIKE ?'));
   assert.ok(countCall);
+  // Case-insensitive on every column, including byte-wise ID and code columns.
+  assert.match(countCall.sql, /lower\(CAST\("[a-z_]+" AS TEXT\)\) LIKE \?/);
   assert.equal(countCall.params[0], '%50\\%\\_off\\\\%');
 });
 

@@ -91,13 +91,10 @@ export async function otherHacsOf(ids: readonly string[], executor: Pick<Tx, 'se
   return result;
 }
 
-/** Cocok bila salah satu HAC lain drawing memenuhi pola LIKE. */
-export const otherHacLike = (pattern: string) =>
-  sql`EXISTS (SELECT 1 FROM drawing_hacs dh WHERE dh.drawing_id = drawings.id AND dh.hac_search LIKE plant_fold(${pattern}))`;
-
 /** Number, title or any HAC matches the LIKE pattern, case- and accent-insensitively (trigram indexes). */
 export const drawingLike = (pattern: string) =>
-  sql`(${drawings.searchText} LIKE plant_fold(${pattern}) OR ${otherHacLike(pattern)})`;
+  sql`(${drawings.searchText} LIKE plant_fold(${pattern}) OR EXISTS (SELECT 1 FROM drawing_hacs dh
+    WHERE dh.drawing_id = ${drawings.id} AND dh.hac_search LIKE plant_fold(${pattern})))`;
 
 /** Menautkan file staged milik actor ke revisi sebagai file kerja. */
 async function attachWorkingFile(tx: Tx, actor: Identity, fileId: string, revisionId: string, at: Date) {
