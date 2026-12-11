@@ -10,7 +10,7 @@ import {
   primaryKey,
   date,
 } from 'drizzle-orm/pg-core';
-import { text, varchar } from '@plant/server/postgres-schema';
+import { text, textC, varchar } from '@plant/server/postgres-schema';
 import { sql } from 'drizzle-orm';
 export const materials = pgTable(
   'materials',
@@ -34,8 +34,15 @@ export const materials = pgTable(
     sourceDate: varchar('source_date', { length: 10 }),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true, precision: 3 }).notNull(),
+    // Case- and accent-folded copy of the searchable fields; served by a trigram index.
+    searchText: textC('search_text').generatedAlwaysAs(
+      sql`plant_fold(mmid || ' ' || common_name || ' ' || aliases || ' ' || description || ' ' || category)`,
+    ),
   },
-  (t) => [index('material_category_idx').on(t.category, t.id)],
+  (t) => [
+    index('material_category_idx').on(t.category, t.id),
+    index('materials_search_trgm_idx').using('gin', t.searchText.op('gin_trgm_ops')),
+  ],
 );
 export const locations = pgTable('locations', {
   id: varchar('id', { length: 36 }).primaryKey(),

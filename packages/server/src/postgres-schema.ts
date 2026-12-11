@@ -15,3 +15,8 @@ export const varchar = customType<{
 export const text = customType<{ data: string }>({
   dataType: () => 'text ' + collation,
 });
+
+// Deterministic, byte-wise comparison for folded search text (see plant_fold in the consumables migrations).
+export const textC = customType<{ data: string }>({
+  dataType: () => 'text COLLATE "C"',
+});

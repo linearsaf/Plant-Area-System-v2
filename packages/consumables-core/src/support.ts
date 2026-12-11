@@ -70,16 +70,26 @@ export { databaseErrorCode as code };
 export const retryableStockError = (error: unknown) =>
   ['40001', '40P01', '55P03'].includes(databaseErrorCode(error) ?? '');
 
-export function search(value: string, columns: SQL[]) {
+function likeTerms(value: string) {
   if (value.length > 200) throw new AppError(400, 'Pencarian maksimal 200 karakter.');
-  const terms = value.trim().split(/\s+/).filter(Boolean);
-  return terms.map((term) => {
-    const like = '%' + term.replace(/[\\%_]/g, '\\$&') + '%';
-    return sql`(${sql.join(
-      columns.map((c) => sql`${c} LIKE ${like}`),
-      sql` OR `,
-    )})`;
-  });
+  return value
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((term) => '%' + term.replace(/[\\%_]/g, '\\$&') + '%');
+}
+export function search(value: string, columns: SQL[]) {
+  return likeTerms(value).map(
+    (like) =>
+      sql`(${sql.join(
+        columns.map((c) => sql`${c} LIKE ${like}`),
+        sql` OR `,
+      )})`,
+  );
+}
+/** Material search on `m.search_text`; plant_fold leaves the LIKE escapes intact. */
+export function materialSearch(value: string) {
+  return likeTerms(value).map((like) => sql`m.search_text LIKE plant_fold(${like})`);
 }
 function pageCursor(value: string | null) {
   if (!value) return null;

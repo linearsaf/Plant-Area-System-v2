@@ -49,6 +49,7 @@ import {
   code,
   retryableStockError,
   search,
+  materialSearch,
   page,
   matCols,
   invCols,
@@ -367,16 +368,7 @@ export async function postMovement(actor: Identity, kind: MoveKind, body: unknow
 }
 export async function listMaterials(actor: Identity, p: URLSearchParams) {
   requireStock(actor, 'read');
-  const conditions = [
-    sql`1=1`,
-    ...search(p.get('q') || '', [
-      sql`m.mmid`,
-      sql`m.description`,
-      sql`m.common_name`,
-      sql`m.aliases`,
-      sql`m.category`,
-    ]),
-  ];
+  const conditions = [sql`1=1`, ...materialSearch(p.get('q') || '')];
   if (p.get('category')) conditions.push(sql`m.category=${p.get('category')}`);
   if (p.get('active') !== 'all') conditions.push(sql`m.active`);
   const result = await page<Material>(
@@ -394,16 +386,7 @@ export async function listInventory(actor: Identity, p: URLSearchParams) {
     !['available', 'empty', 'uncounted', 'critical'].includes(p.get('availability')!)
   )
     throw new AppError(400, 'Filter ketersediaan tidak valid.');
-  const conditions = [
-    scope(actor, sql`i.location_id`),
-    ...search(p.get('q') || '', [
-      sql`m.mmid`,
-      sql`m.description`,
-      sql`m.common_name`,
-      sql`m.aliases`,
-      sql`m.category`,
-    ]),
-  ];
+  const conditions = [scope(actor, sql`i.location_id`), ...materialSearch(p.get('q') || '')];
 
   if (p.get('materialId')) conditions.push(sql`i.material_id=${p.get('materialId')}`);
   if (p.get('category')) conditions.push(sql`m.category=${p.get('category')}`);

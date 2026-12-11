@@ -44,6 +44,7 @@ import {
   retryableStockError,
   page,
   search,
+  materialSearch,
   matCols,
   moveCols,
   normalize,
@@ -579,10 +580,7 @@ export async function searchMaterials(actor: Identity, p: URLSearchParams, catal
   const [l] = await db().select().from(locations).where(eq(locations.id, location));
   if (!l?.active) throw AppError.technical(409, 'Konfigurasi R22 belum tersedia.');
 
-  const conditions = [
-    sql`m.active`,
-    ...search(q, [sql`m.mmid`, sql`m.common_name`, sql`m.aliases`, sql`m.description`, sql`m.category`]),
-  ];
+  const conditions = [sql`m.active`, ...materialSearch(q)];
   if (!catalog) conditions.push(sql`i.active`);
   return {
     items: (
