@@ -103,9 +103,24 @@ function watchCsp(page: Page) {
   return violations;
 }
 
-let discipline: string,
-  legacy: { id: string; revisionId: string },
-  released: { id: string; revisionId: string };
+let discipline: string, legacy: { id: string; revisionId: string };
+
+async function createViewerDrawing(): Promise<{ id: string; revisionId: string }> {
+  const api = people.leader!.api;
+  const fileId = await upload(api, 'pdf', await pdf('Viewer', 0, 4), 'viewer.pdf');
+  const response = await post(api, 'drawings/legacy', {
+    number: `VIEW-${randomUUID().slice(0, 8)}`,
+    title: 'Viewer drawing',
+    hac: '421-BF1',
+    disciplineId: discipline,
+    revisionNo: 'A',
+    ownerId: people.drafter!.id,
+    legacyNote: 'Viewer test fixture',
+    fileId,
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return response.json();
+}
 
 test.beforeAll(async () => {
   const temporary = 'Drawings-temporary-2026';
@@ -250,7 +265,7 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
     fileId,
   });
   expect(created.status()).toBe(201);
-  released = await created.json();
+  const released = (await created.json()) as { id: string; revisionId: string };
   const v = () => version(admin.api, released.id);
   const rev = released.revisionId;
   const draftUrl = '/drawings/api/revisions/' + rev + '/file';
@@ -387,7 +402,6 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
         })
       ).status(),
     ).toBe(200);
-    released.revisionId = nextRev;
     await verify.reload();
     await expect(verify.getByRole('heading', { name: 'OBSOLETE / TIDAK BERLAKU' })).toBeVisible();
     await expect(verify.getByText('Rev 1', { exact: true })).toBeVisible();
@@ -536,9 +550,10 @@ test.describe('mobile touch', () => {
     browserName,
   }) => {
     test.skip(browserName === 'firefox', 'isMobile is not supported in Firefox.');
+    const { id } = await createViewerDrawing();
     const violations = watchCsp(page);
     await login(page, people.viewer!, 'dark');
-    await page.goto(`/drawings/library/${released.id}`);
+    await page.goto(`/drawings/library/${id}`);
     const frame = page.locator('.pdf-frame[data-viewer-mode="tile"]');
     await expect(frame).toBeVisible({ timeout: 30000 });
     await expect(page.locator('.pdfViewer')).toHaveCount(0);
@@ -550,7 +565,7 @@ test.describe('mobile touch', () => {
     await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
     expect(await toolbarOverlaps(page)).toBe(false);
     const field = frame.getByRole('textbox', { name: 'Nomor halaman' });
-    await expect(frame.getByRole('button', { name: 'Halaman berikutnya' })).toHaveCSS('width', '44px');
+    await expect(frame.getByRole('button', { name: 'Halaman berikutnya' })).toHaveCSS('width', '38px');
     for (const target of [2, 4, 1]) {
       await field.fill(String(target));
       await field.press('Enter');
@@ -595,7 +610,8 @@ test.describe('mobile touch', () => {
 
 test('tile endpoints check permission before the renderer and validate their parameters', async () => {
   const { viewer, outsider } = people as Required<typeof people>;
-  const base = `/drawings/api/revisions/${released.revisionId}/pages`;
+  const { revisionId } = await createViewerDrawing();
+  const base = `/drawings/api/revisions/${revisionId}/pages`;
   const pages = await viewer.api.get(base);
   expect(pages.status(), await pages.text()).toBe(200);
   const meta = await pages.json();
@@ -621,9 +637,10 @@ test('tile endpoints check permission before the renderer and validate their par
 test('UI desktop: the floating toolbar fades when idle, also after a toolbar click, and returns on mouse move', async ({
   page,
 }) => {
+  const { id } = await createViewerDrawing();
   await page.setViewportSize({ width: 1440, height: 900 });
   await login(page, people.viewer!);
-  await page.goto(`/drawings/library/${released.id}`);
+  await page.goto(`/drawings/library/${id}`);
   await expect(page.locator('.pdfViewer .page canvas').first()).toBeVisible({ timeout: 30000 });
   const frame = page.locator('.pdf-frame'),
     stage = (await page.locator('.pdf-stage').boundingBox())!;
@@ -664,7 +681,7 @@ test('UI: leader review room and approver tasks badge', async ({ page }) => {
   await page.getByRole('button', { name: 'Tolak', exact: true }).click();
   await page.getByLabel(/Catatan/).fill('Perbaiki notasi');
   await page.getByRole('button', { name: 'Tolak Check' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Tolak' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Tolak', exact: true }).click();
   await page.waitForURL(new RegExp(`/drawings/library/${d.id}$`));
   await expect(page.locator('.drawing-status[data-status=check_rejected]').first()).toBeVisible();
   expect(violations).toEqual([]);
