@@ -20,11 +20,12 @@ export const dynamic = 'force-dynamic';
 const pages: Record<string, { title: string; description: string }> = {
   library: {
     title: 'Drawing Library',
-    description: 'Cari Final Drawing dan drawing yang sedang diproses berdasarkan nomor, nama atau HAC/SAC.',
+    description:
+      'Cari Released Drawing dan drawing yang sedang diproses berdasarkan nomor, judul atau HAC/SAC.',
   },
   tasks: {
     title: 'Tugas saya',
-    description: 'Draft, pemeriksaan, dan approval yang menunggu tindakan Anda.',
+    description: 'Draft, Draft Review, Technical Check, dan Approval yang menunggu tindakan Anda.',
   },
   requests: {
     title: 'Drawing Request',
@@ -32,12 +33,12 @@ const pages: Record<string, { title: string; description: string }> = {
   },
   new: {
     title: 'Buat drawing',
-    description: 'Buat drawing baru sebagai draft, lalu kirim ke Check dari halaman detail.',
+    description: 'Buat drawing baru sebagai draft, lalu kirim ke Draft Review dari halaman detail.',
   },
   legacy: {
-    title: 'Unggah Legacy Ready',
+    title: 'Unggah Legacy',
     description:
-      'Unggah drawing lama langsung sebagai Final Drawing berlabel Legacy Ready, tanpa approval digital.',
+      'Unggah drawing lama langsung sebagai Released Drawing berlabel Legacy Drawing, tanpa alur persetujuan digital.',
   },
   manage: { title: 'Pengelolaan', description: 'Kelola master Discipline Drawing Control.' },
   audit: {
@@ -65,12 +66,12 @@ export default async function Page({
     <Shell identity={identity} active="drawings" activePath={`/drawings/${section}`}>
       <Heading eyebrow="Drawing Control" title={page.title} description={page.description}>
         {section === 'requests' && allowed && canDraw(identity, 'request.create') && (
-          <a className="button primary" href="/drawings/requests/new">
+          <a className="button primary request-create" href="/drawings/requests/new">
             Request baru
           </a>
         )}
         {section === 'library' && allowed && canOpenDrawingsSection(identity, 'new') && (
-          <a className="button primary" href="/drawings/new">
+          <a className="button primary library-create-drawing" href="/drawings/new">
             Buat drawing
           </a>
         )}
@@ -87,14 +88,12 @@ export default async function Page({
           initial={await searchParams}
         />
       ) : (section === 'new' || section === 'legacy') && masters ? (
-        <section className="panel">
-          <DrawingForm
-            mode={section === 'new' ? 'create' : 'legacy'}
-            masters={masters}
-            maxMb={maxMb}
-            actor={actor}
-          />
-        </section>
+        <DrawingForm
+          mode={section === 'new' ? 'create' : 'legacy'}
+          masters={masters}
+          maxMb={maxMb}
+          actor={actor}
+        />
       ) : section === 'manage' && masters ? (
         <MastersManager initial={masters} />
       ) : section === 'audit' ? (

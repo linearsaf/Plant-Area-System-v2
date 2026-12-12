@@ -1,6 +1,7 @@
 // Drawing Database — status, data, schema input dan aturan visibilitas (PRD §3–§5).
 // Fungsi murni; server memeriksa ulang setiap aturan terhadap data terkunci.
 import { z } from 'zod';
+import { stampPlacementSchema, type StampPlacement } from './drawings-stamp';
 import type { Identity } from './index';
 import { canDraw, drawingsPermission, drawingsRole } from './drawings';
 
@@ -22,14 +23,14 @@ export const revisionStatuses = [
 export type RevisionStatus = (typeof revisionStatuses)[number];
 export const revisionStatusLabels: Record<RevisionStatus, string> = {
   draft: 'Draft',
-  waiting_check: 'Menunggu Check',
-  check_rejected: 'Check ditolak',
-  waiting_approval_1: 'Menunggu Approval L1',
-  approval_1_rejected: 'Approval L1 ditolak',
-  waiting_approval_2: 'Menunggu Final Approval',
-  approval_2_rejected: 'Final Approval ditolak',
-  completed: 'Selesai',
-  obsolete: 'Tidak berlaku',
+  waiting_check: 'Menunggu Draft Review',
+  check_rejected: 'Draft Review ditolak',
+  waiting_approval_1: 'Menunggu Technical Check',
+  approval_1_rejected: 'Technical Check ditolak',
+  waiting_approval_2: 'Menunggu Approval',
+  approval_2_rejected: 'Approval ditolak',
+  completed: 'Released',
+  obsolete: 'Obsolete',
   cancelled: 'Dibatalkan',
 };
 export const editableRevisionStatuses: readonly RevisionStatus[] = [
@@ -91,30 +92,31 @@ const version = z.number().int().min(1);
 
 export const drawingCreateSchema = z
   .object({
-    number: text('Drawing Number', 1, 100),
-    title: text('Drawing Name', 1, 255),
+    number: text('Drawing No.', 1, 100),
+    title: text('Drawing Title', 1, 255),
     hac,
     otherHacs: otherHacs.default([]),
     disciplineId: id.nullable().optional(),
-    description: text('Description', 0, 2000).default(''),
+    description: text('Deskripsi', 0, 2000).default(''),
     revisionNo: revisionNoSchema.default('0'),
-    changeNote: text('Change Note', 0, 1000).default(''),
+    changeNote: text('Catatan Revisi', 0, 1000).default(''),
     fileId: id.nullable().optional(),
+    stampPlacement: stampPlacementSchema.nullable().optional(),
   })
   .strict();
 export type DrawingCreateInput = z.input<typeof drawingCreateSchema>;
 
 export const legacyCreateSchema = z
   .object({
-    number: text('Drawing Number', 1, 100),
-    title: text('Drawing Name', 1, 255),
+    number: text('Drawing No.', 1, 100),
+    title: text('Drawing Title', 1, 255),
     hac,
     otherHacs: otherHacs.default([]),
     disciplineId: id,
-    description: text('Description', 0, 2000).default(''),
+    description: text('Deskripsi', 0, 2000).default(''),
     revisionNo: revisionNoSchema,
     ownerId: id,
-    legacyNote: text('Legacy Ready Note', 1, 1000),
+    legacyNote: text('Catatan Legacy', 1, 1000),
     fileId: id,
   })
   .strict();
@@ -124,21 +126,22 @@ export type LegacyCreateInput = z.input<typeof legacyCreateSchema>;
 export const drawingUpdateSchema = z
   .object({
     expectedVersion: version,
-    number: text('Drawing Number', 1, 100).optional(),
-    title: text('Drawing Name', 1, 255).optional(),
+    number: text('Drawing No.', 1, 100).optional(),
+    title: text('Drawing Title', 1, 255).optional(),
     hac: hac.optional(),
     otherHacs: otherHacs.optional(),
     disciplineId: id.nullable().optional(),
-    description: text('Description', 0, 2000).optional(),
+    description: text('Deskripsi', 0, 2000).optional(),
     revisionNo: revisionNoSchema.optional(),
-    changeNote: text('Change Note', 0, 1000).optional(),
+    changeNote: text('Catatan Revisi', 0, 1000).optional(),
     fileId: id.optional(),
+    stampPlacement: stampPlacementSchema.nullable().optional(),
     reason: text('Alasan koreksi', 1, 500).optional(),
   })
   .strict();
 export type DrawingUpdateInput = z.input<typeof drawingUpdateSchema>;
 export const drawingMetadataFields = ['number', 'title', 'hac', 'disciplineId', 'description'] as const;
-export const revisionDataFields = ['revisionNo', 'changeNote', 'fileId'] as const;
+export const revisionDataFields = ['revisionNo', 'changeNote', 'fileId', 'stampPlacement'] as const;
 
 export const voidSchema = z.object({ expectedVersion: version, reason: text('Alasan', 1, 500) }).strict();
 export const transferOwnerSchema = z
@@ -164,6 +167,8 @@ export type DrawingsMasters = { disciplines: MasterItem[] };
 export type PersonRef = { id: string; name: string };
 export type RevisionSummary = {
   id: string;
+  stampPlacement: StampPlacement | null;
+  verifyToken: string | null;
   revisionNo: string;
   status: RevisionStatus;
   cycle: number;

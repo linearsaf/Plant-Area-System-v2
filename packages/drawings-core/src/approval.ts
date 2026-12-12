@@ -1,7 +1,7 @@
 // Alur approval (PRD §4.1–§4.4, §6.4, K6–K8, Fase 4): Submit, Check + approval plan, Approval L1,
 // Final Approval, reject dengan lampiran, siklus, maker-checker, ganti approver, stamp/file issued,
 // obsolete, revisi baru, pembatalan revisi dan Tugas saya.
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import {
   AppError,
@@ -17,7 +17,8 @@ import {
   drawingPermissions,
   drawingsPermission,
   drawingsRole,
-  drawingsRoleLabels,
+  clampStampPlacement,
+  type StampPlacement,
   editableRevisionStatuses,
   makerIds,
   newRevisionSchema,
@@ -40,16 +41,19 @@ import {
   conflictNumber,
   drawingDetailBase,
   facts,
+  stampPlacementColumns,
+  storedStampPlacement,
   type DirectoryPerson,
   type DrawingRow,
   type RevisionRow,
 } from './drawings';
 import { db, idempotent, lockDrawing, parse, writeAudit, type Tx } from './support';
-import { parsePdfDocument, serialPdfJob, stampPdf, type StampSlot } from './pdf';
+import { getPage1VisualSize, parsePdfDocument, serialPdfJob, stampPdf } from './pdf';
+import { readStampSource, resolveStampPlacement } from './stamp';
 import { pdfCompressionEnabled } from './config';
 import { optimizePdfWithQpdf } from './pdf-compress';
 import { storageKey, withStorage } from './storage';
-import { warmRendererPreview } from './renderer';
+import { requestQrMatrix, warmRendererPreview } from './renderer';
 import { notify } from './notifications';
 import { closeRequestForDrawing, requestTasks } from './requests';
 import { createHash } from 'node:crypto';
@@ -86,7 +90,7 @@ function requireNotMaker(actor: Identity, d: DrawingRow, rev: RevisionRow) {
   if (makerIds(d, rev).has(actor.id))
     throw new AppError(
       403,
-      'Pembuat, owner atau pengirim revisi ini tidak dapat memutus Check atau Approval.',
+      'Pembuat, owner atau pengirim revisi ini tidak dapat memutus Draft Review, Technical Check, atau Approval.',
       'MAKER_CHECKER',
     );
 }
@@ -104,11 +108,11 @@ async function requireCandidate(
   const person = (await directory()).find(
     (p) => p.id === personId && (approverRoles[level] as readonly string[]).includes(p.role),
   );
-  const label = level === 1 ? 'Approver L1' : 'Final Approval';
+  const label = level === 1 ? 'Engineer (Checker)' : 'Approver';
   if (!person)
     throw new AppError(
       400,
-      `${label} harus pengguna aktif ber-role ${level === 1 ? 'Approver L1 atau Admin' : 'Head atau Admin'}.`,
+      `${label} harus pengguna aktif ber-role ${level === 1 ? 'Engineer (Checker) atau Admin' : 'Approver atau Admin'}.`,
       'VALIDATION',
     );
   if (maker.has(person.id))
@@ -239,14 +243,18 @@ export async function submitRevision(
       throw new AppError(403, 'Hanya owner atau Admin yang dapat submit revisi ini.');
     const to = nextStatus(rev.status as RevisionStatus, 'submit');
     const missing = [
-      !d.number && 'Drawing Number',
-      !d.title && 'Drawing Name',
+      !d.number && 'Drawing No.',
+      !d.title && 'Drawing Title',
       !d.disciplineId && 'Discipline',
     ].filter(Boolean);
     if (missing.length)
-      throw new AppError(400, `Lengkapi ${missing.join(', ')} sebelum Submit.`, 'VALIDATION');
+      throw new AppError(
+        400,
+        `Lengkapi ${missing.join(', ')} sebelum dikirim ke Draft Review.`,
+        'VALIDATION',
+      );
     if (!rev.workingFileId)
-      throw new AppError(400, 'File PDF wajib diunggah sebelum Submit.', 'FILE_REQUIRED');
+      throw new AppError(400, 'File PDF wajib diunggah sebelum dikirim ke Draft Review.', 'FILE_REQUIRED');
     const now = new Date(),
       cycle = rev.cycle + 1;
     await tx
@@ -284,60 +292,98 @@ export async function checkRevision(
   key: string | null,
   directory: Directory,
 ) {
-  if (!canDraw(actor, 'revision.check')) throw new AppError(403, 'Anda tidak dapat melakukan Check.');
+  if (!canDraw(actor, 'revision.check')) throw new AppError(403, 'Anda tidak dapat melakukan Draft Review.');
   const data = parse(checkDecisionSchema, input);
-  return idempotent(actor, key, `revision.check:${revisionId}`, data, async (tx) => {
-    const { d, rev } = await lockRevision(tx, actor, revisionId, data.expectedVersion);
-    requireNotMaker(actor, d, rev);
-    const approve = data.decision === 'approve';
-    const to = nextStatus(rev.status as RevisionStatus, approve ? 'check.approve' : 'check.reject');
-    const maker = makerIds(d, rev);
-    const now = new Date(),
-      actionId = randomUUID();
-    let plan: { l1?: string; l2?: string | null } = {};
-    if (approve) {
-      const l1 = await requireCandidate(directory, 1, data.approverL1Id!, maker);
-      const l2 = data.approverL2Id ? await requireCandidate(directory, 2, data.approverL2Id, maker) : null;
-      // A fresh plan per cycle: previous assignments are replaced.
-      await tx.delete(approvalSteps).where(eq(approvalSteps.revisionId, rev.id));
-      await upsertStep(tx, actor, rev.id, 1, l1, now);
-      if (l2) await upsertStep(tx, actor, rev.id, 2, l2, now);
-      plan = { l1: l1.name, l2: l2?.name ?? null };
-    }
-    await tx.insert(approvalActions).values({
-      id: actionId,
-      revisionId: rev.id,
-      drawingId: d.id,
-      cycle: rev.cycle,
-      level: 0,
-      decision: approve ? 'approved' : 'rejected',
-      note: data.note,
-      actorId: actor.id,
-      actorName: actor.name,
-      actorRole: drawingsRole(actor) ?? '',
-      reviewedFileId: rev.workingFileId,
-      createdAt: now,
-    });
-    await attachImages(tx, actor, data.attachmentIds, actionId, now);
-    await tx.update(revisions).set({ status: to, updatedAt: now }).where(eq(revisions.id, rev.id));
-    const version = await bump(tx, d, { workStatus: to }, now);
-    await writeAudit(
-      tx,
-      actor,
-      approve ? 'revision.check_approved' : 'revision.check_rejected',
-      'revision',
-      rev.id,
-      { cycle: rev.cycle, note: data.note, attachments: data.attachmentIds.length, ...plan },
-      d.id,
-      now,
-    );
-    const label = drawingLabel(d, rev);
-    if (approve) {
-      for (const s of await steps(tx, rev.id))
-        await notifyAssignee(tx, actor, d, rev, s.level as 1 | 2, s.assigneeId, label, now);
-    } else await notifyRejected(tx, actor, d, rev, 0, data.note, label, now);
-    return done(d, { id: rev.id, status: to, version });
-  });
+  return idempotent(
+    actor,
+    key,
+    `revision.check:${revisionId}`,
+    data,
+    async (tx, placement) => {
+      const { d, rev } = await lockRevision(tx, actor, revisionId, data.expectedVersion);
+      requireNotMaker(actor, d, rev);
+      const approve = data.decision === 'approve';
+      const to = nextStatus(rev.status as RevisionStatus, approve ? 'check.approve' : 'check.reject');
+      const maker = makerIds(d, rev);
+      const now = new Date(),
+        actionId = randomUUID();
+      let plan: { l1?: string; l2?: string | null } = {};
+      if (approve) {
+        const l1 = await requireCandidate(directory, 1, data.approverL1Id!, maker);
+        const l2 = data.approverL2Id ? await requireCandidate(directory, 2, data.approverL2Id, maker) : null;
+        // A fresh plan per cycle: previous assignments are replaced.
+        await tx.delete(approvalSteps).where(eq(approvalSteps.revisionId, rev.id));
+        await upsertStep(tx, actor, rev.id, 1, l1, now);
+        if (l2) await upsertStep(tx, actor, rev.id, 2, l2, now);
+        plan = { l1: l1.name, l2: l2?.name ?? null };
+      }
+      await tx.insert(approvalActions).values({
+        id: actionId,
+        revisionId: rev.id,
+        drawingId: d.id,
+        cycle: rev.cycle,
+        level: 0,
+        decision: approve ? 'approved' : 'rejected',
+        note: data.note,
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: drawingsRole(actor) ?? '',
+        reviewedFileId: rev.workingFileId,
+        createdAt: now,
+      });
+      await attachImages(tx, actor, data.attachmentIds, actionId, now);
+      await tx
+        .update(revisions)
+        .set({
+          status: to,
+          updatedAt: now,
+          ...(placement ? stampPlacementColumns(placement) : {}),
+        })
+        .where(eq(revisions.id, rev.id));
+      const version = await bump(tx, d, { workStatus: to }, now);
+      await writeAudit(
+        tx,
+        actor,
+        approve ? 'revision.check_approved' : 'revision.check_rejected',
+        'revision',
+        rev.id,
+        {
+          cycle: rev.cycle,
+          note: data.note,
+          attachments: data.attachmentIds.length,
+          ...plan,
+          ...(placement ? { stampPlacement: placement } : {}),
+        },
+        d.id,
+        now,
+      );
+      const label = drawingLabel(d, rev);
+      if (approve) {
+        for (const s of await steps(tx, rev.id))
+          await notifyAssignee(tx, actor, d, rev, s.level as 1 | 2, s.assigneeId, label, now);
+      } else await notifyRejected(tx, actor, d, rev, 0, data.note, label, now);
+      return done(d, { id: rev.id, status: to, version });
+    },
+    {
+      prepare: async () => {
+        if (data.decision !== 'approve') return null;
+        const [rev] = await db().select().from(revisions).where(eq(revisions.id, revisionId));
+        if (!rev || rev.status !== 'waiting_check' || !rev.workingFileId) return null;
+        const [d] = await db().select().from(drawings).where(eq(drawings.id, rev.drawingId));
+        if (!d || d.version !== data.expectedVersion || d.voidedAt || !canSeeDrawing(actor, facts(d)))
+          return null;
+        requireNotMaker(actor, d, rev);
+        const [file] = await db().select().from(files).where(eq(files.id, rev.workingFileId));
+        if (!file) throw new AppError(409, 'File kerja tidak ditemukan.', 'FILE_REQUIRED');
+        const visual = await serialPdfJob(async () => getPage1VisualSize(await readStampSource(file)));
+        const placement = data.stampPlacement === undefined ? storedStampPlacement(rev) : data.stampPlacement;
+        if (placement) return clampStampPlacement(placement, visual.widthPt, visual.heightPt);
+        const { x, y, scale } = await resolveStampPlacement(file, visual, 'md');
+        return { x, y, scale };
+      },
+      rollback: async () => {},
+    },
+  );
 }
 
 // ───────────────────────── Approval L1 / Final Approval ─────────────────────────
@@ -351,6 +397,8 @@ type Issued = {
   at: Date;
   cycle: number;
   workingFileId: string;
+  verifyToken: string;
+  placement: StampPlacement;
 } | null;
 
 /** Pemeriksaan izin keputusan approval yang sama di luar dan di dalam transaksi. */
@@ -372,32 +420,34 @@ function requireApprover(
   return step;
 }
 
-/** Slot stamp dari keputusan siklus berjalan (Check, L1, Final) ditambah keputusan yang sedang dibuat. */
-async function stampSlots(rev: RevisionRow, level: 1 | 2, actor: Identity, at: Date): Promise<StampSlot[]> {
+async function requirePriorApprovals(rev: RevisionRow, level: 1 | 2) {
   const actions = await db()
-    .select()
+    .select({ level: approvalActions.level })
     .from(approvalActions)
-    .where(and(eq(approvalActions.revisionId, rev.id), eq(approvalActions.cycle, rev.cycle)));
-  const slots: StampSlot[] = [];
-  for (const l of [0, 1] as const) {
-    if (l >= level) break;
-    const a = actions.find((x) => x.level === l && x.decision === 'approved');
-    if (!a) throw new AppError(409, 'Keputusan tahap sebelumnya tidak lengkap.', 'INVALID_TRANSITION');
-    slots.push({
-      title: approvalLevels[l],
-      name: a.actorName,
-      role: drawingsRoleLabels[a.actorRole as keyof typeof drawingsRoleLabels] ?? a.actorRole,
-      decidedAt: a.createdAt,
-    });
+    .where(
+      and(
+        eq(approvalActions.revisionId, rev.id),
+        eq(approvalActions.cycle, rev.cycle),
+        eq(approvalActions.decision, 'approved'),
+      ),
+    );
+  if (![0, 1].slice(0, level).every((prior) => actions.some((action) => action.level === prior)))
+    throw new AppError(409, 'Keputusan tahap sebelumnya tidak lengkap.', 'INVALID_TRANSITION');
+}
+
+type QrProvider = (url: string) => Promise<boolean[][]> | boolean[][];
+
+async function issueQr(url: string, testProvider?: QrProvider) {
+  if (process.env.DRAWINGS_RENDERER_URL?.trim() || process.env.NODE_ENV === 'production')
+    return requestQrMatrix(url);
+  // The deterministic placeholder is restricted to test processes without a sidecar.
+  if (process.env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT) {
+    return (
+      testProvider?.(url) ??
+      Array.from({ length: 29 }, (_, y) => Array.from({ length: 29 }, (_, x) => (x * 3 + y * 5) % 7 < 3))
+    );
   }
-  const role = drawingsRole(actor);
-  slots.push({
-    title: approvalLevels[level],
-    name: actor.name,
-    role: role ? drawingsRoleLabels[role] : '',
-    decidedAt: at,
-  });
-  return slots;
+  return requestQrMatrix(url);
 }
 
 /** Membuat file issued berstempel di storage sebelum transaksi (PRD §6.4). File asli tidak diubah. */
@@ -406,6 +456,7 @@ async function prepareIssued(
   level: 1 | 2,
   revisionId: string,
   approve: boolean,
+  testProvider?: QrProvider,
 ): Promise<Issued> {
   if (!approve) return null;
   const [rev] = await db().select().from(revisions).where(eq(revisions.id, revisionId));
@@ -420,13 +471,23 @@ async function prepareIssued(
   const [working] = await db().select().from(files).where(eq(files.id, rev.workingFileId));
   if (!working) throw new AppError(409, 'File kerja tidak ditemukan.', 'FILE_REQUIRED');
   const at = new Date();
-  const slots = await stampSlots(rev, level, actor, at);
-  const source = await withStorage(async (s) => {
-    const object = await s.get(working.storageKey);
-    return Buffer.from(await new Response(object.body).arrayBuffer());
-  });
+  await requirePriorApprovals(rev, level);
+  const verifyToken = randomBytes(24).toString('base64url');
+  const publicOrigin = process.env.PUBLIC_ORIGIN?.trim().replace(/\/+$/, '');
+  if (!publicOrigin)
+    throw AppError.technical(503, 'Origin verifikasi belum dikonfigurasi.', 'RENDERER_UNAVAILABLE');
+  const verifyUrl = publicOrigin + '/drawings/verify/' + verifyToken;
+  const qrMatrix = await issueQr(verifyUrl, testProvider);
+  const source = await readStampSource(working);
   if (createHash('sha256').update(source).digest('hex') !== working.sha256)
     throw AppError.technical(503, 'File kerja di storage tidak sesuai catatan.', 'STORAGE_UNAVAILABLE');
+  const visual = await serialPdfJob(() => getPage1VisualSize(source));
+  const stored = storedStampPlacement(rev);
+  const { x, y, scale } = stored
+    ? clampStampPlacement(stored, visual.widthPt, visual.heightPt)
+    : // In-flight approvals from before the QR migration use the same default as their preview.
+      await resolveStampPlacement(working, visual, 'md', false);
+  const placement = { x, y, scale };
   const fileId = randomUUID(),
     key = storageKey(fileId, 'pdf', at);
   const directory = await mkdtemp(join(tmpdir(), 'plant-issued-'));
@@ -434,7 +495,15 @@ async function prepareIssued(
     const path = join(directory, 'issued.pdf');
     const optPath = join(directory, 'issued.qpdf.pdf');
     const finalFile = await serialPdfJob(async () => {
-      const issued = Buffer.from(await stampPdf(source, slots));
+      const issued = Buffer.from(
+        await stampPdf(source, {
+          approvedBy: actor.name,
+          approvedAt: at,
+          revisionNo: rev.revisionNo,
+          qrMatrix,
+          placement,
+        }),
+      );
       await writeFile(path, issued);
       if (pdfCompressionEnabled() && (await optimizePdfWithQpdf(path, optPath))) {
         const optBytes = await readFile(optPath).catch(() => null);
@@ -462,6 +531,8 @@ async function prepareIssued(
       at,
       cycle: rev.cycle,
       workingFileId: working.id,
+      verifyToken,
+      placement,
     };
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -474,6 +545,7 @@ export async function decideApproval(
   revisionId: string,
   input: unknown,
   key: string | null,
+  { testQrProvider }: { testQrProvider?: QrProvider } = {},
 ) {
   if (!canDraw(actor, level === 1 ? 'revision.approve_l1' : 'revision.approve_l2'))
     throw new AppError(403, 'Anda tidak dapat memutus tahap approval ini.', 'NOT_ASSIGNEE');
@@ -544,6 +616,8 @@ export async function decideApproval(
             status: 'completed',
             completedAt: now,
             issuedFileId: issued?.fileId ?? null,
+            verifyToken: issued?.verifyToken ?? null,
+            ...stampPlacementColumns(issued?.placement ?? null),
             updatedAt: now,
           })
           .where(eq(revisions.id, rev.id));
@@ -574,7 +648,12 @@ export async function decideApproval(
           note: data.note,
           attachments: data.attachmentIds.length,
           ...(completed
-            ? { completed: true, issuedFileId: issued?.fileId ?? null, obsoleted: d.releasedRevisionId }
+            ? {
+                completed: true,
+                issuedFileId: issued?.fileId ?? null,
+                obsoleted: d.releasedRevisionId,
+                qrVerification: !!issued?.verifyToken,
+              }
             : {}),
         },
         d.id,
@@ -589,8 +668,8 @@ export async function decideApproval(
           {
             recipientId: d.ownerId,
             kind: 'drawing.completed',
-            title: `${label} selesai`,
-            body: 'Final Drawing terbit dan dapat dibuka semua role.',
+            title: `${label} dirilis`,
+            body: 'Released Drawing terbit dan dapat dibuka semua role.',
             href: `/drawings/library/${d.id}`,
             sourceKey: `revision:${rev.id}:completed`,
           },
@@ -602,7 +681,7 @@ export async function decideApproval(
       return done(d, { id: rev.id, status: to, version });
     },
     {
-      prepare: () => prepareIssued(actor, level, revisionId, approve),
+      prepare: () => prepareIssued(actor, level, revisionId, approve, testQrProvider),
       rollback: async (issued) => {
         if (issued) await withStorage((s) => s.delete(issued.key));
       },
@@ -619,7 +698,7 @@ export async function updateApprovalPlan(
   directory: Directory,
 ) {
   if (!canDraw(actor, 'revision.reassign_approver'))
-    throw new AppError(403, 'Anda tidak dapat mengganti approver.');
+    throw new AppError(403, 'Anda tidak dapat mengubah rencana persetujuan.');
   const data = parse(approvalPlanSchema, input);
   return db().transaction(async (tx) => {
     const { d, rev } = await lockRevision(tx, actor, revisionId, data.expectedVersion);
@@ -627,7 +706,7 @@ export async function updateApprovalPlan(
     if (status !== 'waiting_approval_1' && status !== 'waiting_approval_2')
       throw new AppError(
         409,
-        'Approver hanya dapat diganti selama revisi menunggu approval.',
+        'Penugasan hanya dapat diubah selama revisi menunggu Technical Check atau Approval.',
         'INVALID_TRANSITION',
       );
     const maker = makerIds(d, rev);
@@ -636,7 +715,11 @@ export async function updateApprovalPlan(
     const plan = await steps(tx, rev.id, true);
     if (data.approverL1Id !== undefined) {
       if (status !== 'waiting_approval_1')
-        throw new AppError(409, 'Approver L1 tidak dapat diganti setelah L1 diputus.', 'INVALID_TRANSITION');
+        throw new AppError(
+          409,
+          'Engineer (Checker) tidak dapat diganti setelah Technical Check diputus.',
+          'INVALID_TRANSITION',
+        );
       const person = await requireCandidate(directory, 1, data.approverL1Id, maker);
       changes.l1 = { from: plan.find((s) => s.level === 1)?.assigneeName ?? null, to: person.name };
       await upsertStep(tx, actor, rev.id, 1, person, now);
@@ -647,7 +730,7 @@ export async function updateApprovalPlan(
         if (status === 'waiting_approval_2')
           throw new AppError(
             409,
-            'Final Approval tidak dapat dikosongkan saat revisi menunggu Final Approval.',
+            'Approver tidak dapat dikosongkan saat revisi menunggu Approval.',
             'INVALID_TRANSITION',
           );
         changes.l2 = { from: plan.find((s) => s.level === 2)?.assigneeName ?? null, to: null };
@@ -684,7 +767,7 @@ export async function createRevision(actor: Identity, drawingId: string, input: 
       if (!d.releasedRevisionId || d.currentRevisionId !== d.releasedRevisionId)
         throw new AppError(
           409,
-          'Revisi baru hanya dibuat dari Final Drawing tanpa revisi aktif.',
+          'Revisi baru hanya dibuat dari Released Drawing tanpa revisi aktif.',
           'INVALID_TRANSITION',
         );
       const [released] = await tx.select().from(revisions).where(eq(revisions.id, d.releasedRevisionId));
@@ -736,7 +819,7 @@ export async function cancelRevision(
     if (!d.releasedRevisionId || d.releasedRevisionId === rev.id)
       throw new AppError(
         409,
-        'Hanya revisi lanjutan dari Final Drawing yang dapat dibatalkan. Gunakan void untuk drawing.',
+        'Hanya revisi lanjutan dari Released Drawing yang dapat dibatalkan. Gunakan void untuk drawing.',
         'INVALID_TRANSITION',
       );
     nextStatus(rev.status as RevisionStatus, 'cancel');
@@ -834,6 +917,7 @@ export async function drawingDetail(
     }));
   const actions: ApprovalActionView[] = actionRows.map((a) => ({
     id: a.id,
+    revisionId: a.revisionId,
     cycle: a.cycle,
     level: a.level as 0 | 1 | 2,
     decision: a.decision as 'approved' | 'rejected',

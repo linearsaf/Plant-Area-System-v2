@@ -7,8 +7,6 @@ import { join } from 'node:path';
 import { PDFDocument, degrees } from '@cantoo/pdf-lib';
 import {
   FsStorage,
-  STAMP_HEIGHT,
-  STAMP_MARGIN,
   contentDisposition,
   detectImage,
   fileNameFromHeader,
@@ -21,8 +19,8 @@ import {
   serveFile,
   serveImage,
   stampPdf,
-  stampPlacement,
-  stampWidth,
+  stampPlacementToPdf,
+  getPage1VisualSize,
   storageConfig,
   storageKey,
   thumbKey,
@@ -30,7 +28,15 @@ import {
   validatePdf,
   type Storage,
 } from '@plant/drawings-core';
-import { AppError, type DrawingsRole, type Identity } from '@plant/contracts';
+import {
+  AppError,
+  clampStampPlacement,
+  computeStampDimensions,
+  defaultStampPlacement,
+  stampScales,
+  type DrawingsRole,
+  type Identity,
+} from '@plant/contracts';
 
 let dir: string;
 before(async () => {
@@ -136,48 +142,78 @@ test('PDF validation accepts multi-page and rotated PDFs and rejects invalid fil
   await reject('locked.pdf', await pdf({ password: 'secret-password' }), /terenkripsi/);
 });
 
-test('stamp keeps the source intact and places slots bottom-left upright for every rotation', async () => {
-  const source = await pdf({ rotate: 90 });
-  const before = sha(source);
-  const issued = await stampPdf(source, [
-    {
-      title: 'Check',
-      name: 'Łukasz Šimić 李',
-      role: 'Draft Leader',
-      decidedAt: new Date('2026-11-14T17:30:00Z'),
-    },
-    { title: 'Approval L1', name: 'Budi', role: 'Approver L1', decidedAt: new Date() },
-  ]);
-  assert.equal(sha(source), before);
-  assert.notEqual(sha(issued), before);
-  assert.equal((await PDFDocument.load(issued)).getPageCount(), 1);
-  // Visual coordinates after the viewer applies /Rotate (clockwise).
-  const W = 595,
-    H = 842;
-  const visual = (r: number, x: number, y: number) =>
-    r === 90 ? [y, W - x] : r === 180 ? [W - x, H - y] : r === 270 ? [H - y, x] : [x, y];
-  const direction = (r: number, dx: number, dy: number) =>
-    r === 90 ? [dy, -dx] : r === 180 ? [-dx, -dy] : r === 270 ? [-dy, dx] : [dx, dy];
-  for (const r of [0, 90, 180, 270]) {
-    const width = stampWidth(r % 180 ? H : W);
-    for (const level of [0, 1, 2]) {
-      const at = stampPlacement({ x: 0, y: 0, width: W, height: H }, r, level, width);
-      const t = (at.rotate * Math.PI) / 180;
-      const [vx, vy] = visual(r, at.x, at.y).map(Math.round);
-      assert.equal(vy, STAMP_MARGIN, `bottom margin r=${r}`);
-      assert.equal(vx, STAMP_MARGIN + level * (width + 10), `left offset r=${r} level=${level}`);
-      assert.deepEqual(
-        direction(r, Math.cos(t), Math.sin(t)).map((v) => Math.round(v) + 0),
-        [1, 0],
-        `text upright r=${r}`,
-      );
-      assert.deepEqual(
-        direction(r, -Math.sin(t), Math.cos(t)).map((v) => Math.round(v) + 0),
-        [0, 1],
-        `stamp up r=${r}`,
-      );
-      assert.ok(vy + STAMP_HEIGHT < (r % 180 ? W : H) / 2);
+const qrTestStamp = {
+  approvedBy: 'Łukasz Šimić 李',
+  approvedAt: new Date('2026-11-14T17:30:00Z'),
+  revisionNo: '1',
+  qrMatrix: Array.from({ length: 29 }, (_, y) => Array.from({ length: 29 }, (_, x) => (x + y) % 2 === 0)),
+};
+
+test('QR badge fits A4–A0 at each scale and clamps to the visual margins', () => {
+  assert.deepEqual(computeStampDimensions(1191, 842), { widthPt: 176, heightPt: 64, marginPt: 16.84 });
+  for (const [w, h] of [
+    [842, 595],
+    [1191, 842],
+    [1684, 1191],
+    [2384, 1684],
+    [3370, 2384],
+    [15, 5],
+  ]) {
+    for (const scale of stampScales) {
+      const { widthPt, heightPt, marginPt } = computeStampDimensions(w, h, scale);
+      assert.ok(widthPt <= 0.45 * w + 1e-9 && heightPt <= 0.45 * h);
+      assert.equal(widthPt, heightPt * 2.75);
+      const clamped = clampStampPlacement({ x: 1, y: 0, scale }, w, h);
+      assert.ok(Math.abs(clamped.x * w + widthPt + marginPt - w) < 1e-9);
+      assert.ok(Math.abs(clamped.y * h - marginPt) < 1e-9);
+      assert.equal(defaultStampPlacement(w, h, scale).x, marginPt / w);
     }
+  }
+});
+
+test('stamp uses the visible part of a crop box that extends beyond the media box', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595, 842]);
+  page.setCropBox(10, 12, 800, 1000);
+  const source = await doc.save();
+  assert.deepEqual(await getPage1VisualSize(source), { widthPt: 585, heightPt: 830, rotation: 0 });
+});
+
+test('vector badge preserves the source and crop offsets and stays upright for every rotation', async () => {
+  const box = { x: 19, y: 41, width: 595, height: 842 };
+  const visual = (r: number, x: number, y: number) =>
+    r === 90
+      ? [y, box.width - x]
+      : r === 180
+        ? [box.width - x, box.height - y]
+        : r === 270
+          ? [box.height - y, x]
+          : [x, y];
+  for (const rotation of [0, 90, 180, 270]) {
+    const doc = await PDFDocument.create();
+    const first = doc.addPage([660, 900]);
+    first.setCropBox(box.x, box.y, box.width, box.height);
+    first.setRotation(degrees(rotation));
+    doc.addPage([600, 200]);
+    const source = await doc.save();
+    const before = sha(source);
+    const { widthPt, heightPt } = await getPage1VisualSize(source);
+    assert.equal(widthPt, rotation % 180 ? box.height : box.width);
+    const placement = { x: 0.24, y: 0.52, scale: 'lg' } as const;
+    const at = stampPlacementToPdf(box, rotation, placement);
+    const [vx, vy] = visual(rotation, at.x - box.x, at.y - box.y);
+    assert.ok(Math.abs(vx - placement.x * widthPt) < 1e-9);
+    assert.ok(Math.abs(vy + at.height - (1 - placement.y) * heightPt) < 1e-9);
+    const angle = (at.rotate * Math.PI) / 180;
+    const [dx, dy] = visual(rotation, at.x - box.x + Math.cos(angle), at.y - box.y + Math.sin(angle));
+    assert.ok(Math.abs(dx - vx - 1) < 1e-9 && Math.abs(dy - vy) < 1e-9);
+    const issued = await stampPdf(source, { ...qrTestStamp, placement });
+    assert.equal(sha(source), before);
+    assert.notEqual(sha(issued), before);
+    const loaded = await PDFDocument.load(issued);
+    assert.equal(loaded.getPageCount(), 2);
+    assert.deepEqual(loaded.getPage(0).getCropBox(), box);
+    assert.equal(loaded.getPage(0).getRotation().angle, rotation);
   }
   assert.equal(normalizeRotation(-90), 270);
   assert.equal(normalizeRotation(450), 90);
@@ -231,10 +267,7 @@ test('storage and size configuration validate environment', () => {
 });
 
 test('stamp output can be read back from disk', async () => {
-  const path = await file(
-    'read.pdf',
-    await stampPdf(await pdf(), [{ title: 'Check', name: 'A', role: 'B', decidedAt: new Date() }]),
-  );
+  const path = await file('read.pdf', await stampPdf(await pdf(), qrTestStamp));
   assert.equal((await readFile(path)).subarray(0, 5).toString(), '%PDF-');
 });
 

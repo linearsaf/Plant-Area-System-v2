@@ -20,6 +20,10 @@ import {
   libraryTabs,
   normalizeHac,
   revisionStatuses,
+  revisionDataFields,
+  stampScales,
+  type StampPlacement,
+  type StampScale,
   transferOwnerSchema,
   voidSchema,
   type DrawingDetail,
@@ -55,6 +59,19 @@ export type DirectoryPerson = { id: string; name: string; position: string; role
 export type DrawingRow = typeof drawings.$inferSelect;
 export type RevisionRow = typeof revisions.$inferSelect;
 
+type PlacementColumns = { stampX: number | null; stampY: number | null; stampScale: string | null };
+
+export function storedStampPlacement(row: PlacementColumns): StampPlacement | null {
+  const { stampX: x, stampY: y, stampScale: scale } = row;
+  return x !== null && y !== null && stampScales.some((s) => s === scale)
+    ? { x, y, scale: scale as StampScale }
+    : null;
+}
+
+export function stampPlacementColumns(placement: StampPlacement | null): PlacementColumns {
+  return { stampX: placement?.x ?? null, stampY: placement?.y ?? null, stampScale: placement?.scale ?? null };
+}
+
 export const facts = (d: DrawingRow) => ({
   ownerId: d.ownerId,
   voided: !!d.voidedAt,
@@ -65,7 +82,7 @@ export const facts = (d: DrawingRow) => ({
 export const conflictNumber = (e: unknown) => {
   const constraint = uniqueConstraint(e);
   if (constraint === 'drawings_number_active_uq')
-    return new AppError(409, 'Drawing Number sudah dipakai drawing lain yang aktif.', 'DUPLICATE_NUMBER');
+    return new AppError(409, 'Drawing No. sudah dipakai drawing lain yang aktif.', 'DUPLICATE_NUMBER');
   if (constraint === 'drawing_revisions_no_uq')
     return new AppError(409, 'Nomor revisi sudah dipakai pada drawing ini.', 'DUPLICATE_REVISION');
   return e;
@@ -153,6 +170,7 @@ export async function createDrawing(actor: Identity, input: unknown, key: string
         revisionNo: data.revisionNo,
         status: 'draft',
         changeNote: data.changeNote,
+        ...stampPlacementColumns(data.fileId ? (data.stampPlacement ?? null) : null),
         createdById: actor.id,
         createdByName: actor.name,
         createdAt: now,
@@ -182,7 +200,7 @@ export async function createLegacyDrawing(
   options: { drawnByName?: string } = {},
 ) {
   if (!canDraw(actor, 'drawing.legacy_upload'))
-    throw new AppError(403, 'Anda tidak dapat mengunggah Legacy Ready.');
+    throw new AppError(403, 'Anda tidak dapat mengunggah Legacy Drawing.');
   const data = parse(legacyCreateSchema, input);
   let ownerName = actor.name;
   if (options.drawnByName !== undefined) {
@@ -269,9 +287,7 @@ export async function updateDrawing(actor: Identity, id: string, input: unknown)
   const metadata = drawingMetadataFields.filter((k) => changes[k] !== undefined);
   // HAC lain adalah metadata juga, tetapi disimpan di tabel relasi, bukan di baris drawing.
   const touchesMetadata = metadata.length > 0 || changes.otherHacs !== undefined;
-  const revisionFields = (['revisionNo', 'changeNote', 'fileId'] as const).filter(
-    (k) => changes[k] !== undefined,
-  );
+  const revisionFields = revisionDataFields.filter((k) => changes[k] !== undefined);
   if (!touchesMetadata && !revisionFields.length)
     throw new AppError(400, 'Tidak ada perubahan.', 'VALIDATION');
   let cleanup: { id: string; storageKey: string } | null = null;
@@ -290,7 +306,7 @@ export async function updateDrawing(actor: Identity, id: string, input: unknown)
       const correction = released && touchesMetadata;
       if (correction) {
         if (!permissions.correct)
-          throw new AppError(403, 'Metadata Final Drawing hanya dapat dikoreksi Admin.');
+          throw new AppError(403, 'Metadata Released Drawing hanya dapat dikoreksi Admin.');
         if (!reason) throw new AppError(400, 'Alasan koreksi wajib diisi.', 'VALIDATION');
       } else if (touchesMetadata && !permissions.edit)
         throw new AppError(403, 'Anda tidak dapat mengedit drawing ini.');
@@ -344,6 +360,17 @@ export async function updateDrawing(actor: Identity, id: string, input: unknown)
             await tx.update(files).set({ status: 'orphaned', orphanedAt: now }).where(eq(files.id, old.id));
             cleanup = { id: old.id, storageKey: old.storageKey };
           }
+        }
+      }
+      if (rev && (changes.stampPlacement !== undefined || revisionSet.workingFileId)) {
+        const previous = storedStampPlacement(rev);
+        const next = changes.stampPlacement ?? null;
+        if (next && !rev.workingFileId && !revisionSet.workingFileId)
+          throw new AppError(400, 'Unggah PDF sebelum mengatur posisi stamp.', 'FILE_REQUIRED');
+        if (previous?.x !== next?.x || previous?.y !== next?.y || previous?.scale !== next?.scale) {
+          before.stampPlacement = previous;
+          after.stampPlacement = next;
+          Object.assign(revisionSet, stampPlacementColumns(next));
         }
       }
       if (!Object.keys(after).length) return { id: d.id, version: d.version, changed: false };
@@ -640,6 +667,8 @@ async function revisionSummaries(rows: RevisionRow[]): Promise<Map<string, Revis
           revisionNo: r.revisionNo,
           status: r.status as RevisionStatus,
           cycle: r.cycle,
+          stampPlacement: storedStampPlacement(r),
+          verifyToken: r.verifyToken,
           changeNote: r.changeNote,
           hasFile: !!file,
           fileName: file?.originalName ?? null,
@@ -821,7 +850,7 @@ export async function revisionFile(actor: Identity, revisionId: string, intent: 
   if (intent !== 'view' && rev.status !== 'completed')
     throw new AppError(
       409,
-      'Unduh dan cetak hanya untuk Final Drawing yang sudah selesai.',
+      'Unduh dan cetak hanya untuk Released Drawing yang sudah terbit.',
       'INVALID_TRANSITION',
     );
   if (intent !== 'view' && d.voidedAt)

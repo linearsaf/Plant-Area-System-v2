@@ -83,7 +83,7 @@ export function ImageUpload({
               <img src={`/drawings/api/uploads/${i.fileId}/file?variant=thumb`} alt={i.name} />
               <Button
                 type="button"
-                className="small ghost"
+                className="small secondary attachment-remove"
                 onClick={() => setItems((v) => v.filter((x) => x.fileId !== i.fileId))}
               >
                 Hapus

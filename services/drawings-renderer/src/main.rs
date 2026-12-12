@@ -5,7 +5,9 @@ mod cache;
 mod config;
 mod pdf;
 mod pyramid;
+mod qr;
 mod routes;
+mod slot;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};

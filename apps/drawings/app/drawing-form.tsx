@@ -2,8 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Input, Select, Textarea, useDebouncedValue } from '@plant/ui';
 import { cleanOtherHacs, normalizeHac, splitHacs } from '@plant/contracts';
-import type { DrawingDetail, DrawingsMasters, MasterItem } from '@plant/contracts';
+import type { DrawingDetail, DrawingsMasters, MasterItem, StampPlacement } from '@plant/contracts';
 import { ApiError, getJson, newKey, sendJson } from './client-api';
+import { PdfViewer } from './pdf-viewer';
 import { PdfUpload, type Staged } from './pdf-upload';
 
 type Mode = 'create' | 'legacy' | 'edit';
@@ -55,6 +56,13 @@ export function DrawingForm({
     [error, setError] = useState(''),
     [people, setPeople] = useState<Person[]>([]),
     [suggestions, setSuggestions] = useState<string[]>([]);
+  const [stampPlacement, setStampPlacement] = useState(revision?.stampPlacement ?? null);
+  const [stagedPlacement, setStagedPlacement] = useState<StampPlacement | null>(null);
+  const [replacingFile, setReplacingFile] = useState(false);
+  const setUploadPlacement = (position: StampPlacement) => {
+    key.current = newKey();
+    setStagedPlacement(position);
+  };
   // One key per logical submission: a retry after a network error reuses it, an edit renews it.
   const key = useRef(newKey());
   const set = (field: keyof typeof values) => (e: { target: { value: string } }) => {
@@ -102,6 +110,7 @@ export function DrawingForm({
             revisionNo: values.revisionNo,
             changeNote: values.changeNote,
             fileId: file?.fileId ?? null,
+            ...(file && stagedPlacement ? { stampPlacement: stagedPlacement } : {}),
           },
           key.current,
         );
@@ -140,7 +149,12 @@ export function DrawingForm({
         if (showRevision && revision) {
           if (values.revisionNo !== revision.revisionNo) changes.revisionNo = values.revisionNo;
           if (values.changeNote !== revision.changeNote) changes.changeNote = values.changeNote;
-          if (file) changes.fileId = file.fileId;
+          if (file) {
+            changes.fileId = file.fileId;
+            if (stagedPlacement) changes.stampPlacement = stagedPlacement;
+          } else if (stampPlacement !== revision.stampPlacement) {
+            changes.stampPlacement = stampPlacement;
+          }
         }
         if (
           correction &&
@@ -159,30 +173,19 @@ export function DrawingForm({
     }
   }
 
-  return (
-    <form className="form-stack drawing-form" onSubmit={submit} noValidate={false}>
-      {error && (
-        <p className="notice error" role="alert">
-          {error}
-        </p>
-      )}
-      {showMetadata && (
-        <fieldset className="form-grid">
-          <legend>Data drawing</legend>
-          <label>
-            Drawing Number
-            <Input
-              required
-              maxLength={100}
-              value={values.number}
-              onChange={set('number')}
-              autoComplete="off"
-            />
-          </label>
-          <label>
-            Drawing Name
-            <Input required maxLength={255} value={values.title} onChange={set('title')} />
-          </label>
+  const metadataFields = showMetadata && (
+    <fieldset className="editor-section">
+      <legend>Identitas Drawing</legend>
+      <div className="editor-section-fields">
+        <label>
+          Drawing No.
+          <Input required maxLength={100} value={values.number} onChange={set('number')} autoComplete="off" />
+        </label>
+        <label>
+          Drawing Title
+          <Input required maxLength={255} value={values.title} onChange={set('title')} />
+        </label>
+        <div className="editor-pair">
           <label>
             HAC/SAC
             <Input
@@ -201,18 +204,7 @@ export function DrawingForm({
             </datalist>
           </label>
           <label>
-            HAC/SAC lain (opsional)
-            <Input
-              value={values.otherHacs}
-              onChange={set('otherHacs')}
-              placeholder="Pisahkan dengan koma, mis. 291-DP2, 291-DP3"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <small className="muted">Untuk drawing yang dipakai di lebih dari satu equipment.</small>
-          </label>
-          <label>
-            Discipline{mode === 'legacy' ? '' : ' (wajib saat Submit)'}
+            Discipline{mode === 'legacy' ? '' : ' (wajib saat kirim)'}
             <Select required={mode === 'legacy'} value={values.disciplineId} onChange={set('disciplineId')}>
               <option value="">Pilih Discipline</option>
               {disciplineOptions.map((d) => (
@@ -222,96 +214,217 @@ export function DrawingForm({
               ))}
             </Select>
           </label>
-          <label className="full">
-            Description
-            <Textarea maxLength={2000} rows={3} value={values.description} onChange={set('description')} />
-          </label>
-        </fieldset>
-      )}
-      {showRevision && (
-        <fieldset className="form-grid">
-          <legend>{mode === 'legacy' ? 'Revisi dan Final Drawing' : 'Current Revision'}</legend>
-          <label>
-            Revision Number
-            <Input
-              required
-              maxLength={20}
-              pattern="[A-Za-z0-9.\-]{1,20}"
-              title="Huruf, angka, titik atau tanda hubung"
-              value={values.revisionNo}
-              onChange={set('revisionNo')}
+        </div>
+        <label>
+          HAC/SAC lain (opsional)
+          <Input
+            value={values.otherHacs}
+            onChange={set('otherHacs')}
+            placeholder="Pisahkan dengan koma, mis. 291-DP2, 291-DP3"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <small className="muted">Untuk drawing yang dipakai di lebih dari satu equipment.</small>
+        </label>
+        <label>
+          Deskripsi
+          <Textarea maxLength={2000} rows={3} value={values.description} onChange={set('description')} />
+        </label>
+      </div>
+    </fieldset>
+  );
+
+  const actionRow = (
+    <div className="form-actions editor-actions">
+      <Button className="primary" busy={busy}>
+        {mode === 'create' ? 'Simpan draft' : mode === 'legacy' ? 'Unggah Legacy' : 'Simpan perubahan'}
+      </Button>
+      <a
+        className="button secondary"
+        href={drawing ? `/drawings/library/${drawing.id}` : '/drawings/library'}
+      >
+        Batal
+      </a>
+    </div>
+  );
+
+  if (!showRevision) {
+    return (
+      <section className="panel request-form-panel">
+        <form className="form-stack drawing-form drawing-editor-fields" onSubmit={submit} noValidate={false}>
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
+          {metadataFields}
+          {correction && (
+            <div className="editor-group has-divider">
+              <label>
+                Alasan koreksi metadata (wajib bila metadata diubah)
+                <Textarea maxLength={500} rows={2} value={values.reason} onChange={set('reason')} />
+              </label>
+            </div>
+          )}
+          {actionRow}
+        </form>
+      </section>
+    );
+  }
+
+  const showExistingViewer = mode === 'edit' && !!revision?.hasFile && !file && !replacingFile;
+
+  return (
+    <form className="drawing-form drawing-editor" onSubmit={submit} noValidate={false}>
+      <section className="panel viewer-panel drawing-editor-sheet" aria-label="File PDF drawing">
+        {showExistingViewer && revision ? (
+          <>
+            <div className="upload-meta" aria-label="Detail file">
+              <div className="upload-meta-info">
+                <strong>{revision.fileName ?? 'File PDF'}</strong>
+                <span>File saat ini</span>
+              </div>
+              <Button type="button" className="small secondary" onClick={() => setReplacingFile(true)}>
+                Ganti file
+              </Button>
+            </div>
+            <PdfViewer
+              url={'/drawings/api/revisions/' + revision.id + '/file?intent=view'}
+              tileBaseUrl={'/drawings/api/revisions/' + revision.id}
+              title={revision.fileName ?? 'File PDF'}
+              watermark="DRAFT"
+              height="calc(100vh - 280px)"
+              stampOverlay={{
+                target: 'revisions/' + revision.id,
+                revisionNo: values.revisionNo,
+                placement: stampPlacement,
+                onPlacementChange: setStampPlacement,
+              }}
             />
-          </label>
-          {mode === 'legacy' ? (
-            <label>
-              Drawn by
-              <Select required value={values.ownerId} onChange={set('ownerId')}>
-                <option value={actor.id}>{actor.name} (saya)</option>
-                {people
-                  .filter((p) => p.id !== actor.id)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name + (p.position ? ` — ${p.position}` : '')}
-                    </option>
-                  ))}
-              </Select>
-            </label>
-          ) : (
-            <label className="full">
-              Change Note
-              <Textarea maxLength={1000} rows={2} value={values.changeNote} onChange={set('changeNote')} />
-            </label>
-          )}
-          {mode === 'legacy' && (
-            <label className="full">
-              Legacy Ready Note
-              <Textarea
-                required
-                maxLength={1000}
-                rows={2}
-                value={values.legacyNote}
-                onChange={set('legacyNote')}
-              />
-            </label>
-          )}
-          <div className="full">
-            {mode === 'edit' && revision?.hasFile && (
-              <p className="fine">
-                File saat ini: <strong>{revision.fileName}</strong>. Unggah file baru untuk menggantinya.
-              </p>
+          </>
+        ) : (
+          <>
+            {replacingFile && revision?.hasFile && !file && (
+              <div className="upload-meta" aria-label="Ganti file">
+                <div className="upload-meta-info">
+                  <span>Mengganti file:</span>
+                  <strong>{revision.fileName}</strong>
+                </div>
+                <Button type="button" className="small secondary" onClick={() => setReplacingFile(false)}>
+                  Batal ganti
+                </Button>
+              </div>
             )}
             <PdfUpload
               maxMb={maxMb}
               label={mode === 'edit' && revision?.hasFile ? 'Ganti file PDF' : 'File PDF'}
+              viewerHeight="calc(100vh - 280px)"
+              stampOverlay={
+                mode !== 'legacy'
+                  ? {
+                      revisionNo: values.revisionNo,
+                      placement: stagedPlacement,
+                      onPlacementChange: setUploadPlacement,
+                    }
+                  : undefined
+              }
               onStaged={(f) => {
                 key.current = newKey();
+                setStagedPlacement(null);
                 setFile(f);
+                if (!f && revision?.hasFile) setReplacingFile(false);
               }}
             />
+          </>
+        )}
+      </section>
+      <section className="panel drawing-editor-fields form-stack">
+        {error && (
+          <p className="notice error" role="alert">
+            {error}
+          </p>
+        )}
+        {metadataFields}
+        <div className={showMetadata ? 'editor-group has-divider' : 'editor-group'}>
+          <fieldset className="editor-section">
+            <legend>{mode === 'legacy' ? 'Revisi & Released Drawing' : 'Revisi Aktif'}</legend>
+            <div className="editor-section-fields">
+              {mode === 'legacy' ? (
+                <>
+                  <div className="editor-pair editor-pair-rev">
+                    <label>
+                      Rev
+                      <Input
+                        required
+                        maxLength={20}
+                        pattern="[A-Za-z0-9.\-]{1,20}"
+                        title="Huruf, angka, titik atau tanda hubung"
+                        value={values.revisionNo}
+                        onChange={set('revisionNo')}
+                      />
+                    </label>
+                    <label>
+                      Drawn by
+                      <Select required value={values.ownerId} onChange={set('ownerId')}>
+                        <option value={actor.id}>{actor.name} (saya)</option>
+                        {people
+                          .filter((p) => p.id !== actor.id)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name + (p.position ? ` — ${p.position}` : '')}
+                            </option>
+                          ))}
+                      </Select>
+                    </label>
+                  </div>
+                  <label>
+                    Catatan Legacy
+                    <Textarea
+                      required
+                      maxLength={1000}
+                      rows={2}
+                      value={values.legacyNote}
+                      onChange={set('legacyNote')}
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="editor-rev-no">
+                    Rev
+                    <Input
+                      required
+                      maxLength={20}
+                      pattern="[A-Za-z0-9.\-]{1,20}"
+                      title="Huruf, angka, titik atau tanda hubung"
+                      value={values.revisionNo}
+                      onChange={set('revisionNo')}
+                    />
+                  </label>
+                  <label>
+                    Catatan Revisi
+                    <Textarea
+                      maxLength={1000}
+                      rows={2}
+                      value={values.changeNote}
+                      onChange={set('changeNote')}
+                    />
+                  </label>
+                </>
+              )}
+            </div>
+          </fieldset>
+        </div>
+        {correction && (
+          <div className="editor-group has-divider">
+            <label>
+              Alasan koreksi metadata (wajib bila metadata diubah)
+              <Textarea maxLength={500} rows={2} value={values.reason} onChange={set('reason')} />
+            </label>
           </div>
-        </fieldset>
-      )}
-      {correction && (
-        <label>
-          Alasan koreksi metadata (wajib bila metadata diubah)
-          <Textarea maxLength={500} rows={2} value={values.reason} onChange={set('reason')} />
-        </label>
-      )}
-      <div className="form-actions">
-        <Button className="primary" busy={busy}>
-          {mode === 'create'
-            ? 'Simpan draft'
-            : mode === 'legacy'
-              ? 'Unggah Legacy Ready'
-              : 'Simpan perubahan'}
-        </Button>
-        <a
-          className="button secondary"
-          href={drawing ? `/drawings/library/${drawing.id}` : '/drawings/library'}
-        >
-          Batal
-        </a>
-      </div>
+        )}
+        {actionRow}
+      </section>
     </form>
   );
 }

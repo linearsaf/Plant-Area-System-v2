@@ -1,6 +1,7 @@
 // Drawing Database — alur approval (PRD §4.1–§4.4, K7, K8). Fungsi murni dengan unit test;
 // server memeriksa ulang setiap aturan terhadap baris yang dikunci.
 import { z } from 'zod';
+import { stampPlacementSchema } from './drawings-stamp';
 import { AppError } from './index';
 import { IMAGE_MAX_PER_ITEM, type RevisionStatus } from './drawings-model';
 
@@ -63,7 +64,7 @@ export function nextRevisionNo(current: string) {
 export function makerIds(d: { ownerId: string }, r: { createdById: string; submittedById: string | null }) {
   return new Set([d.ownerId, r.createdById, r.submittedById].filter((v): v is string => !!v));
 }
-export const approvalLevels = { 0: 'Check', 1: 'Approval L1', 2: 'Final Approval' } as const;
+export const approvalLevels = { 0: 'Draft Review', 1: 'Technical Check', 2: 'Approval' } as const;
 export type ApprovalLevel = keyof typeof approvalLevels;
 /** Kandidat role per level approval plan (PRD §4.2). */
 export const approverRoles = { 1: ['approver', 'admin'], 2: ['head', 'admin'] } as const;
@@ -81,15 +82,21 @@ export const checkDecisionSchema = z
     attachmentIds: attachments,
     approverL1Id: id.optional(),
     approverL2Id: id.nullable().optional(),
+    stampPlacement: stampPlacementSchema.nullable().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
     if (v.decision === 'reject' && !v.note)
-      ctx.addIssue({ code: 'custom', message: 'Catatan reject wajib diisi.' });
+      ctx.addIssue({ code: 'custom', message: 'Catatan penolakan wajib diisi.' });
+    if (v.decision === 'reject' && v.stampPlacement !== undefined)
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Posisi QR stamp hanya dapat diatur saat Draft Review disetujui.',
+      });
     if (v.decision === 'approve' && !v.approverL1Id)
-      ctx.addIssue({ code: 'custom', message: 'Approver L1 wajib dipilih.' });
+      ctx.addIssue({ code: 'custom', message: 'Engineer (Checker) wajib dipilih.' });
     if (v.decision === 'approve' && v.attachmentIds.length)
-      ctx.addIssue({ code: 'custom', message: 'Lampiran hanya untuk reject.' });
+      ctx.addIssue({ code: 'custom', message: 'Lampiran hanya untuk penolakan.' });
   });
 export const approvalDecisionSchema = z
   .object({
@@ -101,16 +108,16 @@ export const approvalDecisionSchema = z
   .strict()
   .superRefine((v, ctx) => {
     if (v.decision === 'reject' && !v.note)
-      ctx.addIssue({ code: 'custom', message: 'Catatan reject wajib diisi.' });
+      ctx.addIssue({ code: 'custom', message: 'Catatan penolakan wajib diisi.' });
     if (v.decision === 'approve' && v.attachmentIds.length)
-      ctx.addIssue({ code: 'custom', message: 'Lampiran hanya untuk reject.' });
+      ctx.addIssue({ code: 'custom', message: 'Lampiran hanya untuk penolakan.' });
   });
 export const approvalPlanSchema = z
   .object({ expectedVersion: version, approverL1Id: id.optional(), approverL2Id: id.nullable().optional() })
   .strict()
   .refine(
     (v) => v.approverL1Id !== undefined || v.approverL2Id !== undefined,
-    'Tidak ada perubahan approver.',
+    'Tidak ada perubahan rencana persetujuan.',
   );
 export const newRevisionSchema = z
   .object({
@@ -138,6 +145,7 @@ export type ApprovalStep = {
 };
 export type ApprovalActionView = {
   id: string;
+  revisionId: string;
   cycle: number;
   level: ApprovalLevel;
   decision: 'approved' | 'rejected';

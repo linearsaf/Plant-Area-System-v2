@@ -181,7 +181,7 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
                 {yolo.active && <th scope="col">Pilih</th>}
                 <th scope="col">Nomor</th>
                 <th scope="col">HAC/SAC</th>
-                <th scope="col">Description</th>
+                <th scope="col">Deskripsi</th>
                 <th scope="col">Status</th>
                 <th scope="col">Pemohon</th>
                 <th scope="col">Drafter</th>
@@ -352,7 +352,7 @@ export function RequestForm() {
         </datalist>
       </label>
       <label>
-        Description
+        Deskripsi
         <Textarea
           required
           maxLength={2000}
@@ -413,8 +413,20 @@ export function RequestView({ request }: { request: RequestDetail }) {
       .then((d) => setPeople(d.people))
       .catch((e) => setError(e.message));
   }, [request.can.review]);
-  async function run(path: string, body: Record<string, unknown>, label: string, danger = false) {
-    if (!(await confirm(`${label}?`, { confirmLabel: label, variant: danger ? 'danger' : 'primary' })))
+  const selectedDrafter = people.find((person) => person.id === drafter);
+  async function run(
+    path: string,
+    body: Record<string, unknown>,
+    label: string,
+    danger = false,
+    message?: string,
+  ) {
+    if (
+      !(await confirm(message ?? `${label} ${request.number}?`, {
+        confirmLabel: label,
+        variant: danger ? 'danger' : 'primary',
+      }))
+    )
       return;
     setBusy(path + label);
     setError('');
@@ -445,7 +457,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
           </dd>
           <dt>HAC/SAC</dt>
           <dd className="code-text">{request.hac}</dd>
-          <dt>Description</dt>
+          <dt>Deskripsi</dt>
           <dd>{request.description}</dd>
           <dt>Keperluan</dt>
           <dd>{request.purpose}</dd>
@@ -546,21 +558,27 @@ export function RequestView({ request }: { request: RequestDetail }) {
                   : 'Isi catatan untuk menolak request.'}
               </p>
             )}
-            <div className="detail-actions">
+            <div className="detail-actions request-actions">
               {request.can.review && (
                 <>
                   <Button
                     className="primary"
-                    disabled={!drafter}
+                    disabled={!selectedDrafter}
                     busy={busy === 'reviewTugaskan'}
                     onClick={() =>
-                      void run('review', { decision: 'assign', drafterId: drafter, note }, 'Tugaskan')
+                      void run(
+                        'review',
+                        { decision: 'assign', drafterId: drafter, note },
+                        'Tugaskan',
+                        false,
+                        'Tugaskan ' + request.number + ' ke ' + (selectedDrafter?.name ?? 'Drafter') + '?',
+                      )
                     }
                   >
                     Tugaskan
                   </Button>
                   <Button
-                    className="danger"
+                    className="secondary is-danger-action"
                     disabled={!note.trim()}
                     busy={busy === 'reviewTolak request'}
                     onClick={() => void run('review', { decision: 'reject', note }, 'Tolak request', true)}
@@ -579,7 +597,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
                     Terima dan buat draft
                   </Button>
                   <Button
-                    className="danger"
+                    className="secondary is-danger-action"
                     disabled={!note.trim()}
                     busy={busy === 'drafter-decisionTolak'}
                     onClick={() => void run('drafter-decision', { decision: 'reject', note }, 'Tolak', true)}
@@ -590,7 +608,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
               )}
               {request.can.cancel && (
                 <Button
-                  className="danger"
+                  className="secondary is-danger-action"
                   busy={busy === 'cancelBatalkan request'}
                   onClick={() => void run('cancel', { reason: note }, 'Batalkan request', true)}
                 >

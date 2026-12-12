@@ -36,11 +36,15 @@ export default async function Page({ params }: { params: Promise<{ revisionId: s
         watermark={
           final
             ? undefined
-            : context.status === 'obsolete'
-              ? 'Obsolete'
-              : context.status === 'cancelled'
-                ? 'Dibatalkan'
-                : 'Belum final'
+            : context.voided
+              ? 'VOID'
+              : context.status === 'obsolete'
+                ? 'OBSOLETE'
+                : context.status === 'cancelled'
+                  ? 'DIBATALKAN'
+                  : context.status.startsWith('waiting_')
+                    ? 'NOT FOR USE'
+                    : 'DRAFT'
         }
         downloadUrl={final ? url('download') : undefined}
         printUrl={final ? url('print') : undefined}

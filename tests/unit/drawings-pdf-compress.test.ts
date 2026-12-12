@@ -220,9 +220,12 @@ test('processPdf compresses large RGB and Grayscale raster PDFs while keeping th
     const outBytes = await readFile(out.file.path);
     const loaded = await PDFDocument.load(outBytes);
     assert.equal(loaded.getPageCount(), 1);
-    const stamped = await stampPdf(outBytes, [
-      { title: 'Check', name: 'A', role: 'Leader', decidedAt: new Date() },
-    ]);
+    const stamped = await stampPdf(outBytes, {
+      approvedBy: 'A',
+      approvedAt: new Date(0),
+      revisionNo: '0',
+      qrMatrix: Array.from({ length: 21 }, (_, y) => Array.from({ length: 21 }, (_, x) => (x + y) % 2 === 0)),
+    });
     assert.equal((await PDFDocument.load(stamped)).getPageCount(), 1);
   }
 });

@@ -39,12 +39,8 @@ export function ToneBadge({
  * jadi drawing yang dibatalkan harus diberi label sendiri agar tidak terbaca sebagai dokumen berlaku.
  */
 export function DrawingStatusBadge({ status, voided }: { status: RevisionStatus; voided: boolean }) {
-  return voided ? (
-    <ToneBadge label="Dibatalkan" tone="muted" status="voided" />
-  ) : (
-    <StatusBadge status={status} />
-  );
+  return voided ? <ToneBadge label="Void" tone="muted" status="voided" /> : <StatusBadge status={status} />;
 }
 export function LegacyBadge() {
-  return <span className="badge neutral">Legacy Ready</span>;
+  return <span className="badge neutral">Legacy Drawing</span>;
 }

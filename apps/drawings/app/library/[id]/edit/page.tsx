@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { AppError, canDraw, editableRevisionStatuses } from '@plant/contracts';
-import { Shell, Heading } from '@plant/ui';
+import { Shell, Heading, Icon } from '@plant/ui';
 import { drawingDetail, listMasters, maxPdfBytes } from '@plant/drawings-core';
 import { DrawingForm } from '../../../drawing-form';
 export const dynamic = 'force-dynamic';
@@ -34,12 +34,15 @@ export default async function Page({
   const allowed = !!drawing && (metadataEditable || revisionEditable || correction);
   return (
     <Shell identity={identity} active="drawings" activePath="/drawings/library">
+      <a className="back-link" href={`/drawings/library/${id}`}>
+        <Icon name="arrow" /> Kembali ke detail
+      </a>
       <Heading
         eyebrow="Drawing Library"
         title={correction && !revisionEditable ? 'Koreksi metadata' : 'Edit draft'}
         description={
           correction
-            ? 'Metadata Final Drawing hanya dapat dikoreksi Admin dengan alasan. Perubahan tercatat pada audit.'
+            ? 'Metadata Released Drawing hanya dapat dikoreksi Admin dengan alasan. Perubahan tercatat pada audit.'
             : 'Lengkapi data dan file drawing. Perubahan tercatat pada jejak aktivitas.'
         }
       />
@@ -48,18 +51,16 @@ export default async function Page({
           Drawing ini tidak dapat diedit oleh Anda pada status sekarang.
         </p>
       ) : (
-        <section className="panel">
-          <DrawingForm
-            mode="edit"
-            drawing={drawing}
-            masters={await listMasters()}
-            maxMb={maxPdfBytes() / 1024 / 1024}
-            actor={{ id: identity.id, name: identity.name }}
-            metadataEditable={metadataEditable}
-            revisionEditable={revisionEditable}
-            correction={correction && released}
-          />
-        </section>
+        <DrawingForm
+          mode="edit"
+          drawing={drawing}
+          masters={await listMasters()}
+          maxMb={maxPdfBytes() / 1024 / 1024}
+          actor={{ id: identity.id, name: identity.name }}
+          metadataEditable={metadataEditable}
+          revisionEditable={revisionEditable}
+          correction={correction && released}
+        />
       )}
     </Shell>
   );

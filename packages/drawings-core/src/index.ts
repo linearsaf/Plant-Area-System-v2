@@ -63,17 +63,14 @@ export {
 export {
   validatePdf,
   stampPdf,
-  stampPlacement,
-  stampWidth,
+  stampPlacementToPdf,
+  getPage1VisualSize,
   formatStampTime,
   winAnsiSafe,
   normalizeRotation,
   detectImage,
   serialPdfJob,
-  STAMP_HEIGHT,
-  STAMP_MARGIN,
-  STAMP_GAP,
-  type StampSlot,
+  type QrStampInput,
 } from './pdf';
 export {
   stageUpload,
@@ -97,9 +94,13 @@ export {
   rendererEtag,
   serveRendererResponse,
   warmRendererPreview,
+  requestQrMatrix,
+  suggestStampSlot,
   type RendererFile,
   type RendererTarget,
 } from './renderer';
+export { suggestStampPlacementForFile } from './stamp';
+export { getPublicVerification } from './verify';
 
 /** Menolak identitas tanpa grant Drawing Database (403). */
 export function requireDrawings(actor: Identity) {

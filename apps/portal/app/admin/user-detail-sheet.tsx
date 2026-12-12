@@ -701,7 +701,7 @@ export function UserDetailSheet({
                   </label>
                   <p className="fine">
                     {draft.drawingsRole
-                      ? `${drawingsRoleDescriptions[draft.drawingsRole]}. Pembuat drawing tidak dapat melakukan Check atau Approval atas drawing sendiri.`
+                      ? `${drawingsRoleDescriptions[draft.drawingsRole]}. Pembuat drawing tidak dapat melakukan Draft Review, Technical Check, atau Approval atas drawing sendiri.`
                       : 'Status admin sistem dan jabatan tidak otomatis memberi hak di Drawing Control.'}
                   </p>
                   {grantErrors.drawings && (

@@ -97,7 +97,10 @@ export function PdfToolbar({
             disabled={!ready}
             onChange={(e) => setPageInput(e.target.value.replace(/\D/g, ''))}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') onGoTo(Number(pageInput) || page);
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                onGoTo(Number(pageInput) || page);
+              }
             }}
             onBlur={() => setPageInput(String(page))}
           />

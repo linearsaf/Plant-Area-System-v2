@@ -1,7 +1,7 @@
 import { pageIdentity } from '@plant/server';
 import { canDraw } from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
-import { DrawingsSummary, type DrawingQuickAction } from './summary';
+import { DrawingsSummary, type DrawingQuickAction } from '../summary';
 export const dynamic = 'force-dynamic';
 export default async function Page() {
   const identity = await pageIdentity('/drawings');
@@ -24,8 +24,8 @@ export default async function Page() {
   }
   if (canDraw(identity, 'drawing.legacy_upload')) {
     actions.push({
-      label: 'Unggah Legacy Ready',
-      sub: 'Arsipkan drawing lama tanpa approval digital',
+      label: 'Unggah Legacy',
+      sub: 'Arsipkan drawing lama tanpa alur persetujuan digital',
       href: '/drawings/legacy',
       icon: 'upload',
     });
@@ -41,7 +41,7 @@ export default async function Page() {
   if (actions.length < 3) {
     actions.push({
       label: 'Drawing Library',
-      sub: 'Telusuri Final Drawing berlaku',
+      sub: 'Telusuri Released Drawing berlaku',
       href: '/drawings/library',
       icon: 'drawing',
     });
@@ -51,7 +51,7 @@ export default async function Page() {
       <Heading
         eyebrow="Engineering / Drawing Control"
         title="Drawing Control"
-        description="Final Drawing, revisi yang sedang diproses, dan tugas yang menunggu tindakan Anda."
+        description="Released Drawing, revisi yang sedang diproses, dan tugas yang menunggu tindakan Anda."
       />
       {canDraw(identity, 'read') ? (
         <DrawingsSummary actions={actions.slice(0, 3)} />

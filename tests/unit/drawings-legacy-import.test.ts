@@ -65,7 +65,7 @@ test('legacyImportRow reports the first problem per row without throwing', () =>
     assert.equal(outcome.ok, false);
     return outcome.ok ? '' : outcome.error;
   };
-  assert.match(error(manifest({ title: ' ' })), /Drawing Name/);
+  assert.match(error(manifest({ title: ' ' })), /Drawing Title/);
   assert.match(error(manifest({ hac: 'X'.repeat(41) })), /HAC/);
   assert.match(error(manifest({ hac_all: 'A|' + 'X'.repeat(41) })), /HAC/);
   assert.match(
@@ -73,7 +73,7 @@ test('legacyImportRow reports the first problem per row without throwing', () =>
     /maksimal 60/,
   );
   assert.match(error(manifest({ revision_no: 'rev 1' })), /revisi/i);
-  assert.match(error(manifest({ legacy_note: '' })), /Legacy Ready Note/);
+  assert.match(error(manifest({ legacy_note: '' })), /Catatan Legacy/);
   assert.match(error(manifest({ discipline: '' })), /Discipline/);
   assert.match(error(manifest({ drawn_by: 'x'.repeat(101) })), /Drawn by/);
   assert.match(error(manifest({ output_pdf: '../secret.pdf' })), /output_pdf/);

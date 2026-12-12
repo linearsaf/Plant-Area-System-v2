@@ -4,6 +4,7 @@
 // once the user zooms. Only a few bitmaps live at once, so large CAD sheets do not exhaust phone memory.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PdfToolbar, useViewerFullscreen } from './pdf-toolbar';
+import { StampOverlay } from './stamp-overlay';
 import type { PdfViewerProps } from './pdf-viewer-core';
 import {
   computePinchScrollAnchor,
@@ -65,6 +66,7 @@ export default function PdfTileViewer({
   downloadUrl,
   printUrl,
   height,
+  stampOverlay,
   tileBaseUrl,
   onFallback,
 }: PdfTileViewerProps) {
@@ -77,11 +79,13 @@ export default function PdfTileViewer({
     [failure, setFailure] = useState<Failure | null>(null),
     [attempt, setAttempt] = useState(0),
     [baseWidth, setBaseWidth] = useState(0),
+    [viewportHeight, setViewportHeight] = useState(0),
     [scale, setScale] = useState(1),
     [rotation, setRotation] = useState<RotationDeg>(0),
     [page, setPage] = useState(1),
     [near, setNear] = useState<ReadonlySet<number>>(new Set()),
     [tiles, setTiles] = useState<ReadonlyMap<number, { z: number; tiles: VisibleTile[] }>>(new Map());
+  const [stampPage, setStampPage] = useState<HTMLDivElement | null>(null);
   const fallback = useRef(onFallback);
   fallback.current = onFallback;
   const scaleRef = useRef(scale);
@@ -94,6 +98,8 @@ export default function PdfTileViewer({
     const controller = new AbortController();
     setMeta(null);
     setFailure(null);
+    setPage(1);
+    scroller.current?.scrollTo(0, 0);
     (async () => {
       const response = await fetch(`${tileBaseUrl}/pages`, {
         signal: controller.signal,
@@ -117,6 +123,7 @@ export default function PdfTileViewer({
     if (!element) return;
     const observer = new ResizeObserver(() => {
       const width = element.clientWidth - 2 * PAD;
+      setViewportHeight(element.clientHeight);
       if (width > 0) setBaseWidth((previous) => (Math.abs(previous - width) < 1 ? previous : width));
     });
     observer.observe(element);
@@ -195,9 +202,11 @@ export default function PdfTileViewer({
     frameRequest.current = requestAnimationFrame(() => {
       const element = scroller.current;
       if (!element || !layout) return;
-      const centre = element.scrollTop + element.clientHeight / 2;
-      const index = layout.boxes.findIndex((box) => centre < box.top + box.height + GAP);
-      const current = (index === -1 ? layout.boxes.length - 1 : index) + 1;
+      // The page at the top is also the destination used by goTo and rotation.
+      // Allow for fractional layout positions rounded by scrollTop.
+      const leadingEdge = element.scrollTop + PAD + 1;
+      const next = layout.boxes.findIndex((box) => box.top > leadingEdge);
+      const current = next === -1 ? layout.boxes.length : Math.max(1, next);
       setPage((previous) => (previous === current ? previous : current));
     });
   };
@@ -266,6 +275,10 @@ export default function PdfTileViewer({
     const start = (e: TouchEvent) => {
       // Any new touch inside the window means this was not a lone tap (double-tap, pan or pinch).
       clearTimeout(singleTap);
+      if ((e.target as Element | null)?.closest('.stamp-overlay-box[data-editable]')) {
+        press = lastTap = null;
+        return;
+      }
       if (e.touches.length === 1) press = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       if (e.touches.length !== 2 || !stack.current) return;
       press = lastTap = null;
@@ -346,6 +359,10 @@ export default function PdfTileViewer({
   useEffect(() => setChromeHidden(false), [fullscreen]);
   onSingleTap.current = () => fullscreen && setChromeHidden((hidden) => !hidden);
 
+  // The last landscape sheet can be shorter than the viewport. Give it enough
+  // space to reach the same top anchor as every other page during a jump.
+  const documentHeight =
+    layout && Math.max(layout.height, pages > 1 ? layout.boxes[pages - 1].top - PAD + viewportHeight : 0);
   const ready = !!layout;
   return (
     <div
@@ -372,6 +389,16 @@ export default function PdfTileViewer({
         fullscreen={fullscreen}
         onToggleFullscreen={toggleFullscreen}
       />
+      {stampOverlay && (
+        <StampOverlay
+          key={stampOverlay.target}
+          config={stampOverlay}
+          page={stampPage}
+          pageSize={meta?.pages[0]}
+          rotation={rotation}
+          onReveal={() => goTo(1)}
+        />
+      )}
       <div className="pdf-stage">
         <div
           ref={scroller}
@@ -381,7 +408,11 @@ export default function PdfTileViewer({
           onScroll={onScroll}
         >
           {layout && meta && (
-            <div ref={stack} className="tile-stack" style={{ width: layout.width, height: layout.height }}>
+            <div
+              ref={stack}
+              className="tile-stack"
+              style={{ width: layout.width, height: documentHeight ?? undefined }}
+            >
               {layout.boxes.map((box, index) => {
                 const info = meta.pages[index],
                   quarter = rotation === 90 || rotation === 270,
@@ -393,6 +424,8 @@ export default function PdfTileViewer({
                   <div
                     key={info.page}
                     data-index={index}
+                    data-page={info.page}
+                    ref={index === 0 && stampOverlay ? setStampPage : undefined}
                     className="tile-page"
                     style={{ top: box.top, left: PAD, width: box.width, height: box.height }}
                   >

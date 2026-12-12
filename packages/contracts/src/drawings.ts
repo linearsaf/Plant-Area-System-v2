@@ -10,18 +10,18 @@ export type DrawingsGrant = { appId: 'drawings'; role: DrawingsRole };
 export const drawingsRoleLabels: Record<DrawingsRole, string> = {
   viewer: 'Viewer',
   drafter: 'Drafter',
-  leader: 'Draft Leader',
-  approver: 'Approver L1',
-  head: 'Head',
+  leader: 'Drafting SPV',
+  approver: 'Engineer (Checker)',
+  head: 'Approver',
   admin: 'Admin',
 };
 
 export const drawingsRoleDescriptions: Record<DrawingsRole, string> = {
-  viewer: 'Membaca, print dan download Final Drawing; membuat Drawing Request',
-  drafter: 'Membuat drawing, mengedit dan submit draft miliknya, menjawab assignment',
-  leader: 'Check, menyusun approval plan, review request, unggah Legacy Ready',
-  approver: 'Approval level 1 untuk revisi yang ditugaskan; membuat Drawing Request',
-  head: 'Final Approval untuk revisi yang ditugaskan; membuat Drawing Request',
+  viewer: 'Membaca, print dan download Released Drawing; membuat Drawing Request',
+  drafter: 'Membuat drawing, mengedit dan kirim draft miliknya, menjawab penugasan',
+  leader: 'Draft Review, menentukan rencana persetujuan, meninjau request, unggah Legacy Drawing',
+  approver: 'Technical Check (Ckd. by) untuk revisi yang ditugaskan; membuat Drawing Request',
+  head: 'Approval (Appr.) untuk revisi yang ditugaskan; membuat Drawing Request',
   admin: 'Seluruh hak operasional, void, master, audit; tetap tunduk pada maker-checker',
 };
 
@@ -194,7 +194,7 @@ const navigation: { key: string; label: string; path: string; action: DrawingsAc
   { key: 'tasks', label: 'Tugas saya', path: '/tasks', action: 'tasks' },
   { key: 'requests', label: 'Drawing Request', path: '/requests', action: 'final.read' },
   { key: 'new', label: 'Buat drawing', path: '/new', action: 'drawing.create' },
-  { key: 'legacy', label: 'Unggah Legacy Ready', path: '/legacy', action: 'drawing.legacy_upload' },
+  { key: 'legacy', label: 'Unggah Legacy', path: '/legacy', action: 'drawing.legacy_upload' },
   { key: 'manage', label: 'Pengelolaan', path: '/manage', action: 'admin.manage' },
   { key: 'audit', label: 'Audit', path: '/audit', action: 'admin.manage' },
 ];

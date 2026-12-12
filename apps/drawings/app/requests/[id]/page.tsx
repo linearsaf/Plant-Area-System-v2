@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { AppError, canDraw } from '@plant/contracts';
-import { Shell, Heading } from '@plant/ui';
+import { Shell, Heading, Icon } from '@plant/ui';
 import { requestDetail } from '@plant/drawings-core';
 import { RequestView } from '../../requests-ui';
 export const dynamic = 'force-dynamic';
@@ -16,10 +16,15 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   });
   return (
     <Shell identity={identity} active="drawings" activePath="/drawings/requests">
+      <a className="back-link" href="/drawings/requests">
+        <Icon name="arrow" /> Daftar Request
+      </a>
       <Heading eyebrow="Drawing Request" title={request.number} description={`HAC/SAC ${request.hac}`}>
-        <a className="button secondary" href="/drawings/requests">
-          Kembali ke daftar
-        </a>
+        {request.status === 'closed' && request.drawing && request.closeReason === 'Drawing terbit' && (
+          <a className="button primary" href={`/drawings/library/${request.drawing.id}`}>
+            Buka Released Drawing
+          </a>
+        )}
       </Heading>
       <RequestView request={request} />
     </Shell>

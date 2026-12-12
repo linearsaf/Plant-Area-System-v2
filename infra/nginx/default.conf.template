@@ -3,6 +3,10 @@ map $login_target $login_destination {
     /auth/change-password /auth/change-password;
     ~^/auth/login\?returnTo= $login_target;
 }
+map $uri $drawings_referrer_policy {
+    default same-origin;
+    "~^/drawings/verify/[A-Za-z0-9_-]{22,64}$" no-referrer;
+}
 # Docker can assign a different IP after restart/recreate. Resolve service names
 # continuously so a reused IP cannot keep routing requests to the previous zone.
 # Dynamic upstream resolution requires Nginx OSS >= 1.27.3.
@@ -219,6 +223,16 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://drawings_upstream;
     }
+    location ~ "^/drawings/verify/[A-Za-z0-9_-]{22,64}$" {
+        access_log off;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_hide_header Referrer-Policy;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control no-store always;
+        proxy_pass http://drawings_upstream;
+    }
+
     location ~ ^/drawings(?:/|$) {
         auth_request /_verify_drawings;
         auth_request_set $login_target $upstream_http_x_auth_redirect;

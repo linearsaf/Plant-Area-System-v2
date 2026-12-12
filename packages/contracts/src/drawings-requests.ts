@@ -15,7 +15,7 @@ export const requestStatuses = [
 export type RequestStatus = (typeof requestStatuses)[number];
 export const requestStatusLabels: Record<RequestStatus, string> = {
   pending_review: 'Menunggu review',
-  review_rejected: 'Ditolak Draft Leader',
+  review_rejected: 'Ditolak Drafting SPV',
   waiting_drafter_acceptance: 'Menunggu Drafter',
   drafter_rejected: 'Ditolak Drafter',
   in_progress: 'Sedang dikerjakan',
@@ -68,8 +68,8 @@ export const requestCreateSchema = z
     description: z
       .string()
       .trim()
-      .min(1, 'Description wajib diisi.')
-      .max(2000, 'Description maksimal 2000 karakter.'),
+      .min(1, 'Deskripsi wajib diisi.')
+      .max(2000, 'Deskripsi maksimal 2000 karakter.'),
     purpose: z
       .string()
       .trim()

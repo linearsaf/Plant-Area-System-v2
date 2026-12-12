@@ -11,10 +11,10 @@ export default async function Page() {
       <Heading
         eyebrow="Drawing Request"
         title="Drawing Request baru"
-        description="Ajukan drawing baru. Draft Leader meninjau lalu menugaskan ke Drafter."
+        description="Ajukan drawing baru. Drafting SPV meninjau lalu menugaskan ke Drafter."
       />
       {canDraw(identity, 'request.create') ? (
-        <section className="panel">
+        <section className="panel request-form-panel">
           <RequestForm />
         </section>
       ) : (

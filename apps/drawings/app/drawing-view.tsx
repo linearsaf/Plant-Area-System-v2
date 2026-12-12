@@ -117,30 +117,91 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
   const watermark =
     selected && selected.status !== 'completed'
       ? selected.status === 'obsolete'
-        ? 'Obsolete'
+        ? 'OBSOLETE'
         : selected.status === 'cancelled'
-          ? 'Dibatalkan'
-          : 'Belum final'
+          ? 'DIBATALKAN'
+          : selected.status.startsWith('waiting_')
+            ? 'NOT FOR USE'
+            : 'DRAFT'
       : drawing.voided
-        ? 'Dibatalkan'
+        ? 'VOID'
         : undefined;
 
-  async function run(path: string, body: Record<string, unknown>, success: string) {
+  async function run(
+    path: string,
+    body: Record<string, unknown>,
+    success: string,
+    mutationKey = key,
+    onError = setError,
+  ) {
     setBusy(true);
     setError('');
     try {
-      await sendJson('POST', path, { expectedVersion: drawing.version, ...body }, key);
+      await sendJson('POST', path, { expectedVersion: drawing.version, ...body }, mutationKey);
       setToast(success);
       setSheet(null);
       setTimeout(() => location.reload(), 600);
     } catch (e) {
-      setError((e as Error).message);
+      onError((e as Error).message);
       setBusy(false);
     }
   }
 
+  const current = drawing.current;
+  const submitKey = useRef(newKey());
+  const [submitError, setSubmitError] = useState('');
   return (
     <>
+      {drawing.workflow.available.submit && current && selected?.id !== current.id && (
+        <div className="drawing-next-action">
+          <Button
+            className="secondary"
+            onClick={() => {
+              setSelected(current);
+              choosePane('drawing');
+            }}
+          >
+            Tampilkan revisi kerja Rev {current.revisionNo}
+          </Button>
+        </div>
+      )}
+      {drawing.workflow.available.submit && current && selected?.id === current.id && (
+        <div className="drawing-next-action">
+          <Button
+            className="primary"
+            busy={busy}
+            onClick={async () => {
+              if (
+                !(await confirm(
+                  'Kirim Rev ' +
+                    current.revisionNo +
+                    ' ke Draft Review? Revisi tidak dapat diedit selama ditinjau.',
+                  {
+                    confirmLabel: 'Kirim ke Draft Review',
+                    variant: 'primary',
+                  },
+                ))
+              )
+                return;
+              setSubmitError('');
+              await run(
+                'revisions/' + current.id + '/submit',
+                {},
+                'Revisi dikirim ke Draft Review.',
+                submitKey.current,
+                setSubmitError,
+              );
+            }}
+          >
+            Kirim Rev {current.revisionNo} ke Draft Review
+          </Button>
+          {submitError && (
+            <p className="notice error" role="alert">
+              {submitError}
+            </p>
+          )}
+        </div>
+      )}
       <div role="tablist" aria-label="Bagian drawing" className="segmented detail-tabs">
         {panes.map((t, i) => (
           <button
@@ -178,7 +239,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
           <span>
             Anda melihat Rev {selected.revisionNo} ({revisionStatusLabels[selected.status]}).{' '}
             {drawing.released
-              ? `Final Drawing berlaku: Rev ${primary.revisionNo}.`
+              ? `Released Drawing berlaku: Rev ${primary.revisionNo}.`
               : `Revisi kerja saat ini: Rev ${primary.revisionNo}.`}
           </span>
           <Button
@@ -205,6 +266,17 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
               tileBaseUrl={selected.hasFile ? `/drawings/api/revisions/${selected.id}` : null}
               title={`${drawing.number ?? 'Drawing'} Rev ${selected.revisionNo}`}
               watermark={watermark}
+              stampOverlay={
+                selected.hasFile && !selected.completedAt && selected.stampPlacement
+                  ? {
+                      target: 'revisions/' + selected.id,
+                      revisionNo: selected.revisionNo,
+                      placement: selected.stampPlacement,
+                      locked:
+                        selected.status === 'waiting_approval_1' || selected.status === 'waiting_approval_2',
+                    }
+                  : undefined
+              }
               downloadUrl={isFinal ? fileUrl(selected, 'download') : undefined}
               printUrl={isFinal ? fileUrl(selected, 'print') : undefined}
             />
@@ -215,7 +287,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
         <div className="detail-side" id="pane-info" role="tabpanel" aria-labelledby="pane-tab-info">
           <section className="panel">
             <div className="panel-head">
-              <h2>Data drawing</h2>
+              <h2>Identitas Drawing</h2>
               {hasActions && (
                 <>
                   <button
@@ -288,9 +360,9 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
               )}
             </div>
             <dl className="meta-list">
-              <dt>Drawing Number</dt>
+              <dt>Drawing No.</dt>
               <dd className="code-text">{drawing.number || 'Belum diisi'}</dd>
-              <dt>Drawing Name</dt>
+              <dt>Drawing Title</dt>
               <dd>{drawing.title || 'Belum diisi'}</dd>
               <dt>HAC/SAC</dt>
               <dd className="code-text">{drawing.hac}</dd>
@@ -306,13 +378,13 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
               <dd>{drawing.owner.name}</dd>
               {drawing.source === 'legacy' && (
                 <>
-                  <dt>Uploaded by</dt>
+                  <dt>Diunggah oleh</dt>
                   <dd>{drawing.uploadedBy.name}</dd>
                   <dt>Sumber</dt>
                   <dd>
                     <LegacyBadge />
                   </dd>
-                  <dt className="is-stacked">Legacy Ready Note</dt>
+                  <dt className="is-stacked">Catatan Legacy</dt>
                   <dd className="is-stacked">
                     {drawing.legacyNote ? <ClampText>{drawing.legacyNote}</ClampText> : '–'}
                   </dd>
@@ -320,7 +392,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
               )}
               {drawing.description && (
                 <>
-                  <dt className="is-stacked">Description</dt>
+                  <dt className="is-stacked">Deskripsi</dt>
                   <dd className="is-stacked">
                     <ClampText>{drawing.description}</ClampText>
                   </dd>
@@ -336,14 +408,16 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
             }}
           />
           <section className="panel">
-            <h2>{p.seeWip ? 'Riwayat revisi' : 'Current Revision'}</h2>
+            <h2>{p.seeWip ? 'Riwayat Revisi' : 'Revisi Aktif'}</h2>
             <ul className="revision-list">
               {drawing.revisions.map((r) => (
                 <li key={r.id}>
                   <div className="revision-row">
                     <strong>Rev {r.revisionNo}</strong>
                     <StatusBadge status={r.status} />
-                    {r.id === drawing.released?.id && <span className="badge success">Final Drawing</span>}
+                    {r.id === drawing.released?.id && r.status !== 'completed' && (
+                      <span className="badge success">Released</span>
+                    )}
                     {r.hasFile && (
                       <Button
                         className="small ghost"
@@ -610,11 +684,11 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
             </p>
           )}
           <label>
-            Drawing Number
+            Drawing No.
             <Input maxLength={100} value={editNumber} onChange={(e) => setEditNumber(e.target.value)} />
           </label>
           <label>
-            Drawing Name
+            Drawing Title
             <Input maxLength={255} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
           </label>
           <label>

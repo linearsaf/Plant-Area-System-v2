@@ -8,6 +8,8 @@ import {
   FsStorage,
   parseRendererTarget,
   rendererBaseUrl,
+  requestQrMatrix,
+  suggestStampSlot,
   rendererEtag,
   serveRendererResponse,
   storageKey,
@@ -224,4 +226,54 @@ test('preview warm-up runs one at a time, uploads on a miss, never throws and dr
   release();
   await Promise.all(queued);
   assert.equal(slow.length, 20);
+});
+
+test('QR requests use the internal token and reject invalid responses or outages', async () => {
+  const url = 'https://plant.test/drawings/verify/abcdefghijklmnopqrstuvwxyz012345';
+  const row = '10'.repeat(10) + '1';
+  const calls = stubFetch(() => Response.json({ size: 21, rows: Array(21).fill(row) }));
+  const matrix = await requestQrMatrix(url, 'Q', { env });
+  assert.equal(matrix.length, 21);
+  assert.deepEqual(matrix[0].slice(0, 4), [true, false, true, false]);
+  assert.equal(calls[0].url, 'http://renderer.test:8080/internal/qr');
+  assert.equal(calls[0].headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
+  assert.equal(calls[0].method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].body!.toString()), { data: url, ecc: 'Q' });
+  const unavailable = (e: unknown) =>
+    e instanceof AppError && e.status === 503 && e.code === 'RENDERER_UNAVAILABLE';
+  for (const result of [
+    () => Response.json({ size: 21, rows: Array(21).fill('x'.repeat(21)) }),
+    () => Response.json({ size: 21, rows: [row] }),
+    () => new Response('bad JSON'),
+    () => new Response(null, { status: 503 }),
+    () => Promise.reject(new DOMException('timed out', 'TimeoutError')),
+  ]) {
+    stubFetch(result);
+    await assert.rejects(requestQrMatrix(url, 'M', { env }), unavailable);
+  }
+});
+
+test('stamp slot retries one cache miss and returns null when unavailable', async () => {
+  const slot = { x: 0.04, y: 0.82, clear: true, pageWidthPt: 1191, pageHeightPt: 842 };
+  let uploaded = false;
+  const calls = stubFetch((call) => {
+    if (call.method === 'PUT') {
+      uploaded = true;
+      return new Response(null, { status: 201 });
+    }
+    return uploaded ? Response.json(slot) : new Response(null, { status: 404 });
+  });
+  assert.deepEqual(await suggestStampSlot(file, 176, 64, { storage, env }), slot);
+  assert.deepEqual(
+    calls.map((call) => call.method),
+    ['GET', 'PUT', 'GET'],
+  );
+  assert.ok(calls[0].url.endsWith('/pages/1/stamp-slot?w=176&h=64'));
+  assert.equal(calls[0].headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
+  assert.deepEqual(calls[1].body, pdf);
+  stubFetch(() => Response.json({ ...slot, x: -1 }));
+  assert.equal(await suggestStampSlot(file, 176, 64, { storage, env }), null);
+  stubFetch(() => new Response(null, { status: 503 }));
+  assert.equal(await suggestStampSlot(file, 176, 64, { storage, env }), null);
+  assert.equal(await suggestStampSlot(file, 176, 64, { env: {} }), null);
 });

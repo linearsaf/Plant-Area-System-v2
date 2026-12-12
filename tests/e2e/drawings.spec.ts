@@ -28,12 +28,14 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
-async function pdf(label: string, rotate = 0) {
+async function pdf(label: string, rotate = 0, pageCount = 1) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const page = doc.addPage([1191, 842]);
-  page.drawText(`${label} PUMP-HOUSE`, { x: 80, y: 700, size: 36, font });
-  if (rotate) page.setRotation(degrees(rotate));
+  for (let n = 1; n <= pageCount; n++) {
+    const page = doc.addPage([1191, 842]);
+    page.drawText(`${label} PUMP-HOUSE ${n}`, { x: 80, y: 700, size: 36, font });
+    if (rotate) page.setRotation(degrees(rotate));
+  }
   return Buffer.from(await doc.save());
 }
 async function signIn(email: string) {
@@ -101,9 +103,24 @@ function watchCsp(page: Page) {
   return violations;
 }
 
-let discipline: string,
-  legacy: { id: string; revisionId: string },
-  released: { id: string; revisionId: string };
+let discipline: string, legacy: { id: string; revisionId: string };
+
+async function createViewerDrawing(): Promise<{ id: string; revisionId: string }> {
+  const api = people.leader!.api;
+  const fileId = await upload(api, 'pdf', await pdf('Viewer', 0, 4), 'viewer.pdf');
+  const response = await post(api, 'drawings/legacy', {
+    number: `VIEW-${randomUUID().slice(0, 8)}`,
+    title: 'Viewer drawing',
+    hac: '421-BF1',
+    disciplineId: discipline,
+    revisionNo: 'A',
+    ownerId: people.drafter!.id,
+    legacyNote: 'Viewer test fixture',
+    fileId,
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return response.json();
+}
 
 test.beforeAll(async () => {
   const temporary = 'Drawings-temporary-2026';
@@ -235,7 +252,9 @@ test('upload rejects non-PDF, SVG and oversize; gateway sends the /drawings CSP'
   expect(page.headers()['strict-transport-security']).toBeTruthy();
 });
 
-test('full approval path with Final Approval, reject at Check, maker-checker and stamp', async () => {
+test('full approval path with Final Approval, reject at Check, maker-checker and stamp', async ({
+  browser,
+}) => {
   const { drafter, leader, approver, head, admin, viewer } = people as Required<typeof people>;
   const fileId = await upload(drafter.api, 'pdf', await pdf('Released', 90), 'released.pdf');
   const created = await post(drafter.api, 'drawings', {
@@ -246,7 +265,7 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
     fileId,
   });
   expect(created.status()).toBe(201);
-  released = await created.json();
+  const released = (await created.json()) as { id: string; revisionId: string };
   const v = () => version(admin.api, released.id);
   const rev = released.revisionId;
   const draftUrl = '/drawings/api/revisions/' + rev + '/file';
@@ -287,6 +306,8 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
         decision: 'approve',
         approverL1Id: approver.id,
         approverL2Id: head.id,
+        note: 'Catatan Check privat untuk uji QR',
+        stampPlacement: { x: 0.25, y: 0.4, scale: 'lg' },
       })
     ).status(),
   ).toBe(200);
@@ -326,6 +347,67 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
   const notes = await json(drafter.api, 'notifications');
   expect(notes.items.some((n: { kind: string }) => n.kind === 'drawing.completed')).toBeTruthy();
   expect((await viewer.api.get(`/drawings/api/attachments/${image}`)).status()).toBe(404);
+  expect(detail.released.stampPlacement).toEqual({ x: 0.25, y: 0.4, scale: 'lg' });
+  expect(detail.released.verifyToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
+  const verifyPath = '/drawings/verify/' + detail.released.verifyToken;
+  const anonymous = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+  try {
+    const verify = await anonymous.newPage();
+    const internalCalls: string[] = [];
+    verify.on('request', (request) => {
+      if (/\/(drawings\/api|auth\/manage)\//.test(request.url())) internalCalls.push(request.url());
+    });
+    const response = await verify.goto(verifyPath);
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()['cache-control']).toBe('no-store');
+    expect(response?.headers()['referrer-policy']).toBe('no-referrer');
+    await expect(verify.getByRole('heading', { name: 'RELEASED / BERLAKU' })).toBeVisible();
+    for (const role of ['leader', 'approver', 'head'])
+      await expect(verify.getByText('E2E ' + role + ' ' + suffix, { exact: false })).toBeVisible();
+    const html = await response?.text();
+    expect(html).not.toContain('Catatan Check privat untuk uji QR');
+    expect(html).not.toContain('/drawings/api/revisions/');
+    expect(internalCalls).toEqual([]);
+    expect((await anonymous.request.get(draftUrl, { maxRedirects: 0 })).status()).toBe(401);
+    expect((await anonymous.request.get('/drawings/verify/' + randomUUID())).status()).toBe(404);
+
+    const next = await post(drafter.api, 'drawings/' + released.id + '/revisions', {
+      expectedVersion: await v(),
+    });
+    expect(next.status()).toBe(201);
+    const nextRev = (await next.json()).id;
+    const nextFile = await upload(drafter.api, 'pdf', await pdf('Revision 1', 0, 4), 'rev-1.pdf');
+    const update = await drafter.api.patch('/drawings/api/drawings/' + released.id, {
+      headers: { origin },
+      data: { expectedVersion: await v(), fileId: nextFile },
+    });
+    expect(update.status()).toBe(200);
+    expect(
+      (await post(drafter.api, 'revisions/' + nextRev + '/submit', { expectedVersion: await v() })).status(),
+    ).toBe(200);
+    expect(
+      (
+        await post(leader.api, 'revisions/' + nextRev + '/check', {
+          expectedVersion: await v(),
+          decision: 'approve',
+          approverL1Id: approver.id,
+        })
+      ).status(),
+    ).toBe(200);
+    expect(
+      (
+        await post(approver.api, 'revisions/' + nextRev + '/approve-l1', {
+          expectedVersion: await v(),
+          decision: 'approve',
+        })
+      ).status(),
+    ).toBe(200);
+    await verify.reload();
+    await expect(verify.getByRole('heading', { name: 'OBSOLETE / TIDAK BERLAKU' })).toBeVisible();
+    await expect(verify.getByText('Rev 1', { exact: true })).toBeVisible();
+  } finally {
+    await anonymous.close();
+  }
 });
 
 test('admin maker-checker: Admin cannot check a drawing they created', async () => {
@@ -463,14 +545,15 @@ test.describe('mobile touch', () => {
     userAgent:
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
   });
-  test('UI mobile touch: server-side tile viewer with previews, zoom tiles and a one-row toolbar', async ({
+  test('UI mobile touch: tile viewer keeps page jumps and toolbar controls usable', async ({
     page,
     browserName,
   }) => {
     test.skip(browserName === 'firefox', 'isMobile is not supported in Firefox.');
+    const { id } = await createViewerDrawing();
     const violations = watchCsp(page);
     await login(page, people.viewer!, 'dark');
-    await page.goto(`/drawings/library/${released.id}`);
+    await page.goto(`/drawings/library/${id}`);
     const frame = page.locator('.pdf-frame[data-viewer-mode="tile"]');
     await expect(frame).toBeVisible({ timeout: 30000 });
     await expect(page.locator('.pdfViewer')).toHaveCount(0);
@@ -481,6 +564,21 @@ test.describe('mobile touch', () => {
       .toBeGreaterThan(0);
     await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
     expect(await toolbarOverlaps(page)).toBe(false);
+    const field = frame.getByRole('textbox', { name: 'Nomor halaman' });
+    await expect(frame.getByRole('button', { name: 'Halaman berikutnya' })).toHaveCSS('width', '38px');
+    for (const target of [2, 4, 1]) {
+      await field.fill(String(target));
+      await field.press('Enter');
+      await expect
+        .poll(() =>
+          frame.locator('.tile-page[data-page="' + target + '"]').evaluate((element) => {
+            const stage = element.closest('.tile-stage-scroll')!;
+            return Math.abs(element.getBoundingClientRect().top - stage.getBoundingClientRect().top);
+          }),
+        )
+        .toBeLessThan(12);
+      await expect(field).toHaveValue(String(target));
+    }
     // Double-tap zooms to 2.75x; the sharper level arrives as 512 px WebP tiles over the preview.
     const tile = page.waitForResponse((r) =>
       /\/pages\/1\/tile\?z=\d&x=\d+&y=\d+&v=[0-9a-f]{16}$/.test(r.url()),
@@ -512,11 +610,12 @@ test.describe('mobile touch', () => {
 
 test('tile endpoints check permission before the renderer and validate their parameters', async () => {
   const { viewer, outsider } = people as Required<typeof people>;
-  const base = `/drawings/api/revisions/${released.revisionId}/pages`;
+  const { revisionId } = await createViewerDrawing();
+  const base = `/drawings/api/revisions/${revisionId}/pages`;
   const pages = await viewer.api.get(base);
   expect(pages.status(), await pages.text()).toBe(200);
   const meta = await pages.json();
-  expect(meta.pageCount).toBe(1);
+  expect(meta.pageCount).toBe(4);
   expect(meta.pages[0].levels).toHaveLength(4);
   expect(pages.headers()['cache-control']).toBe('private, no-cache, no-transform');
   const etag = pages.headers()['etag']!;
@@ -538,9 +637,10 @@ test('tile endpoints check permission before the renderer and validate their par
 test('UI desktop: the floating toolbar fades when idle, also after a toolbar click, and returns on mouse move', async ({
   page,
 }) => {
+  const { id } = await createViewerDrawing();
   await page.setViewportSize({ width: 1440, height: 900 });
   await login(page, people.viewer!);
-  await page.goto(`/drawings/library/${released.id}`);
+  await page.goto(`/drawings/library/${id}`);
   await expect(page.locator('.pdfViewer .page canvas').first()).toBeVisible({ timeout: 30000 });
   const frame = page.locator('.pdf-frame'),
     stage = (await page.locator('.pdf-stage').boundingBox())!;
@@ -575,13 +675,13 @@ test('UI: leader review room and approver tasks badge', async ({ page }) => {
   const violations = watchCsp(page);
   await login(page, leader);
   await page.goto('/drawings/tasks');
-  await expect(page.getByRole('heading', { name: /Menunggu Check/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Menunggu Draft Review/ })).toBeVisible();
   await page.goto(`/drawings/library/${d.id}/review`);
   await expect(page.locator('.pdfViewer canvas').first()).toBeVisible({ timeout: 30000 });
   await page.getByRole('button', { name: 'Tolak', exact: true }).click();
   await page.getByLabel(/Catatan/).fill('Perbaiki notasi');
-  await page.getByRole('button', { name: 'Tolak Check' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Tolak' }).click();
+  await page.getByRole('button', { name: 'Tolak Draft Review' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Tolak', exact: true }).click();
   await page.waitForURL(new RegExp(`/drawings/library/${d.id}$`));
   await expect(page.locator('.drawing-status[data-status=check_rejected]').first()).toBeVisible();
   expect(violations).toEqual([]);
@@ -607,7 +707,7 @@ test('request images: 10 photos are compressed to webp with thumbnails; the 11th
   await login(page, viewer);
   await page.goto('/drawings/requests/new');
   await page.getByLabel('HAC/SAC').fill('L61-BF1');
-  await page.getByLabel('Description').fill('Foto dari 11 sudut');
+  await page.getByLabel('Deskripsi').fill('Foto dari 11 sudut');
   await page.getByLabel('Keperluan').fill('Referensi drafter');
   const input = page.locator('input[type=file]');
   await input.setInputFiles(photos);

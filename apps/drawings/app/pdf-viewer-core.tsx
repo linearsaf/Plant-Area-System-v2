@@ -7,6 +7,7 @@ import { Icon } from '@plant/ui';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import type { EventBus, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import { detectPdfViewerProfile, shouldPruneCachedPage } from './pdf-viewer-profile';
+import { StampOverlay, type StampOverlayConfig } from './stamp-overlay';
 import { PdfToolbar, useViewerFullscreen } from './pdf-toolbar';
 
 export type PdfViewerProps = {
@@ -20,6 +21,7 @@ export type PdfViewerProps = {
   printUrl?: string;
   /** Tinggi area viewer; bawaan mengikuti viewport. */
   height?: string;
+  stampOverlay?: StampOverlayConfig;
 };
 
 const MIN_SCALE = 0.1,
@@ -71,6 +73,7 @@ export default function PdfViewerCore({
   downloadUrl,
   printUrl,
   height,
+  stampOverlay,
 }: PdfViewerProps) {
   const frame = useRef<HTMLDivElement>(null),
     container = useRef<HTMLDivElement>(null),
@@ -85,7 +88,10 @@ export default function PdfViewerCore({
     [pages, setPages] = useState(0),
     [scale, setScale] = useState(1),
     [preset, setPreset] = useState('auto'),
-    [panning, setPanning] = useState(true);
+    [panning, setPanning] = useState(true),
+    [stampPage, setStampPage] = useState<HTMLElement | null>(null),
+    [stampPageSize, setStampPageSize] = useState<{ widthPt: number; heightPt: number } | null>(null),
+    [rotation, setRotation] = useState(0);
   const { fullscreen, pseudoFullscreen, toggleFullscreen } = useViewerFullscreen(frame, () => {
     const viewport = viewer.current?.getPageView(page - 1)?.viewport;
     return !!viewport && viewport.width > viewport.height;
@@ -107,6 +113,9 @@ export default function PdfViewerCore({
       }
     };
     setFailure(null);
+    setStampPage(null);
+    setStampPageSize(null);
+    setRotation(0);
     setReady(false);
     setProgress(0);
     (async () => {
@@ -212,6 +221,16 @@ export default function PdfViewerCore({
         isReady = true;
         instance.currentScaleValue = 'auto';
         setPages(instance.pagesCount);
+        const firstPage = instance.getPageView(0);
+        setStampPage(firstPage?.div ?? null);
+        if (firstPage) {
+          const { pageWidth, pageHeight } = firstPage.viewport.rawDims;
+          const sideways = firstPage.viewport.rotation % 180 !== 0;
+          setStampPageSize({
+            widthPt: sideways ? pageHeight : pageWidth,
+            heightPt: sideways ? pageWidth : pageHeight,
+          });
+        }
         setReady(true);
         setProgress(null);
       });
@@ -349,7 +368,9 @@ export default function PdfViewerCore({
     instance.currentPageNumber = Math.min(pages, Math.max(1, Math.round(value)));
   };
   const rotate = () => {
-    if (viewer.current) viewer.current.pagesRotation = (viewer.current.pagesRotation + 90) % 360;
+    if (!viewer.current) return;
+    viewer.current.pagesRotation = (viewer.current.pagesRotation + 90) % 360;
+    setRotation(viewer.current.pagesRotation);
   };
   // Keep preset zoom (auto / fit) correct when the container changes size (layout, rotation, fullscreen).
   const presetRef = useRef(preset);
@@ -556,6 +577,16 @@ export default function PdfViewerCore({
           </button>
         }
       />
+      {stampOverlay && (
+        <StampOverlay
+          key={stampOverlay.target}
+          config={stampOverlay}
+          page={ready ? stampPage : null}
+          pageSize={ready ? stampPageSize : null}
+          rotation={rotation}
+          onReveal={() => goTo(1)}
+        />
+      )}
       <div className="pdf-stage">
         <div
           ref={container}
