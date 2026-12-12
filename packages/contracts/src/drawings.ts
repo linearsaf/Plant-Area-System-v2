@@ -190,7 +190,6 @@ export function canDraw(identity: Identity, action: DrawingsAction | 'read') {
 
 export type DrawingsNavItem = { key: string; label: string; href: string };
 const navigation: { key: string; label: string; path: string; action: DrawingsAction }[] = [
-  { key: 'summary', label: 'Ringkasan', path: '', action: 'final.read' },
   { key: 'library', label: 'Drawing Library', path: '/library', action: 'final.read' },
   { key: 'tasks', label: 'Tugas saya', path: '/tasks', action: 'tasks' },
   { key: 'requests', label: 'Drawing Request', path: '/requests', action: 'final.read' },

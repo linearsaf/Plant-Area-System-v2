@@ -118,24 +118,30 @@
     border-color: var(--warning-border);
   }
   .timeline {
-    border-left: 1px solid var(--border);
-    margin: var(--space-5) 0 0 var(--space-2);
-    padding-left: var(--space-4);
+    margin: var(--space-4) 0 0;
+    padding: 0;
   }
   .timeline article {
     position: relative;
-    padding-bottom: var(--space-6);
+    padding: 0 0 var(--space-5) var(--space-6);
   }
-  .timeline article:before {
+  .timeline article:last-child {
+    padding-bottom: 0;
+  }
+  .timeline article:not(:last-child) {
+    background: linear-gradient(var(--border), var(--border)) 6px 8px / 1px 100% no-repeat;
+  }
+  .timeline article::before {
     content: '';
     position: absolute;
-    left: -23px;
+    left: 2px;
     top: 4px;
     width: 9px;
     height: 9px;
     border-radius: 50%;
-    background: var(--brand-lavender);
+    background: var(--primary-500);
     border: 2px solid var(--surface);
+    z-index: 1;
   }
   .timeline strong {
     font-size: var(--type-caption);
@@ -159,21 +165,27 @@
   }
   .history-item {
     display: flex;
-    gap: var(--space-4);
-    padding: var(--space-5) 0;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-4) 0;
     border-bottom: 1px solid var(--border);
   }
   .history-item:last-child {
     border: 0;
   }
   .history-count {
-    border-radius: var(--radius-menuItem);
-    width: 42px;
-    height: 42px;
+    border-radius: var(--radius-pill);
+    min-width: 32px;
+    height: 24px;
+    padding: 0 var(--space-2);
+    margin-top: 1px;
     flex-shrink: 0;
-    display: grid;
-    place-items: center;
-    font-size: var(--type-headline);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--type-caption);
+    line-height: var(--leading-caption);
+    font-variant-numeric: tabular-nums;
   }
   .history-item strong {
     font-size: var(--type-footnote);
@@ -257,13 +269,6 @@
     }
     .overview-panel .fine {
       font-size: var(--type-caption);
-    }
-    .bag-grid {
-      gap: var(--space-half);
-    }
-    .bag-cell {
-      font-size: var(--type-caption);
-      min-height: 28px;
     }
     .history-item {
       gap: var(--space-2);

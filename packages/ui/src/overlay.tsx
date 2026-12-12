@@ -8,6 +8,9 @@ export function Overlay({
   open,
   onClose,
   title,
+  titleHref,
+  titleCurrent = false,
+  id: dialogId,
   children,
   kind = 'dialog',
   anchor,
@@ -16,10 +19,15 @@ export function Overlay({
   className = '',
   showHandle = true,
   onNavigate,
+  onBackdropClick,
+  positionKey,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  titleHref?: string;
+  titleCurrent?: boolean;
+  id?: string;
   children: React.ReactNode;
   kind?: 'dialog' | 'menu' | 'sheet' | 'command' | 'drawer';
   anchor?: React.RefObject<HTMLElement | null>;
@@ -28,6 +36,8 @@ export function Overlay({
   className?: string;
   showHandle?: boolean;
   onNavigate?: (direction: -1 | 1) => void;
+  onBackdropClick?: (e: React.MouseEvent<HTMLDialogElement>) => boolean | void;
+  positionKey?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     last = useRef<HTMLElement | null>(null),
@@ -46,6 +56,8 @@ export function Overlay({
     position = useRef(0);
   const retained = useRef(children),
     retainedTitle = useRef(title),
+    retainedTitleHref = useRef(titleHref),
+    retainedTitleCurrent = useRef(titleCurrent),
     openRef = useRef(open),
     closeRef = useRef(onClose);
   const gesture = useRef<{
@@ -62,6 +74,8 @@ export function Overlay({
   if (open) {
     retained.current = children;
     retainedTitle.current = title;
+    retainedTitleHref.current = titleHref;
+    retainedTitleCurrent.current = titleCurrent;
   }
   openRef.current = open;
   closeRef.current = onClose;
@@ -86,7 +100,7 @@ export function Overlay({
   };
   useEffect(() => {
     const trigger = anchor?.current;
-    if (kind !== 'menu' || !trigger) return;
+    if ((kind !== 'menu' && kind !== 'drawer') || !trigger) return;
     const pointer = () => {
         menuInput.current = 'pointer';
       },
@@ -105,7 +119,7 @@ export function Overlay({
       trigger.removeEventListener('keydown', keyboard, true);
       trigger.removeEventListener('click', click, true);
     };
-  }, [anchor, kind, container]);
+  }, [anchor, kind, container, positionKey]);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -113,7 +127,7 @@ export function Overlay({
     cancelSpring.current?.();
     if (open) {
       setPresent(true);
-      if (kind === 'menu') dialog.dataset.focusInput = menuInput.current;
+      if (kind === 'menu' || kind === 'drawer') dialog.dataset.focusInput = menuInput.current;
       const wasClosed = !dialog.open;
       if (wasClosed) {
         last.current = anchor?.current ?? (document.activeElement as HTMLElement);
@@ -191,7 +205,7 @@ export function Overlay({
     return () => {
       if (closingTimer.current) clearTimeout(closingTimer.current);
     };
-  }, [open, kind, anchor, placement, container]);
+  }, [open, kind, anchor, placement, container, positionKey]);
   useEffect(
     () => () => {
       cancelSpring.current?.();
@@ -302,16 +316,21 @@ export function Overlay({
   }
   if (!container) return null;
   const activeTitle = open ? title : present ? retainedTitle.current : title;
+  const activeTitleHref = open ? titleHref : present ? retainedTitleHref.current : titleHref;
+  const activeTitleCurrent = open ? titleCurrent : present ? retainedTitleCurrent.current : titleCurrent;
   return createPortal(
     <dialog
       ref={ref}
+      id={dialogId}
       className={`overlay overlay-${kind} ${className}`}
       aria-labelledby={id}
       onPointerDownCapture={(e) => {
-        if (kind === 'menu') e.currentTarget.dataset.focusInput = menuInput.current = 'pointer';
+        if (kind === 'menu' || kind === 'drawer')
+          e.currentTarget.dataset.focusInput = menuInput.current = 'pointer';
       }}
       onKeyDownCapture={(e) => {
-        if (kind === 'menu') e.currentTarget.dataset.focusInput = menuInput.current = 'keyboard';
+        if (kind === 'menu' || kind === 'drawer')
+          e.currentTarget.dataset.focusInput = menuInput.current = 'keyboard';
       }}
       onTransitionEnd={(e) => {
         if (e.target === e.currentTarget && !openRef.current) finish();
@@ -345,7 +364,9 @@ export function Overlay({
         }
         if (kind !== 'menu' || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
         const items = Array.from(
-          ref.current!.querySelectorAll<HTMLElement>('.menu-item:not(:disabled), .activity-row'),
+          ref.current!.querySelectorAll<HTMLElement>(
+            '.overlay-title-link, .menu-item:not(:disabled), .activity-row',
+          ),
         );
         if (!items.length) return;
         e.preventDefault();
@@ -379,7 +400,7 @@ export function Overlay({
           const r = e.currentTarget.getBoundingClientRect();
           if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
             e.preventDefault();
-            onClose();
+            if (!onBackdropClick?.(e)) onClose();
           }
         }
         backdropPress.current = false;
@@ -405,7 +426,20 @@ export function Overlay({
           </div>
         )}
         <div className={hideTitle ? 'sr-only' : 'overlay-heading'}>
-          <h2 id={id}>{activeTitle}</h2>
+          <h2 id={id}>
+            {activeTitleHref ? (
+              <a
+                className="overlay-title-link"
+                href={activeTitleHref}
+                aria-current={activeTitleCurrent ? 'page' : undefined}
+              >
+                <span>{activeTitle}</span>
+                <Icon name="arrow" />
+              </a>
+            ) : (
+              activeTitle
+            )}
+          </h2>
           {!hideTitle && (
             <button
               type="button"

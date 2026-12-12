@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { canConsume, type Identity } from '@plant/contracts';
 import { Icon, type IconName } from './icon';
 import { Overlay } from './overlay';
@@ -51,9 +51,42 @@ export function SidebarNavigation({
   casLinks?: Item[];
 }) {
   const [openApp, setOpenApp] = useState<string | null>(context),
-    [equipmentOpen, setEquipmentOpen] = useState(true),
-    [flyout, setFlyout] = useState<App | null>(null);
-  const anchor = useRef<HTMLButtonElement>(null);
+    [flyout, setFlyout] = useState<App | null>(null),
+    [fade, setFade] = useState({ top: false, bottom: false });
+  const anchor = useRef<HTMLButtonElement>(null),
+    navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    setOpenApp(context);
+  }, [context]);
+  const updateFade = useCallback(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const top = el.scrollTop > 2;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    setFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+  }, []);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    updateFade();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateFade) : null;
+    ro?.observe(el);
+    for (const child of Array.from(el.children)) ro?.observe(child);
+    // Re-measure after submenu collapse animation settles (220ms).
+    const timer = setTimeout(updateFade, 260);
+    return () => {
+      clearTimeout(timer);
+      ro?.disconnect();
+    };
+  }, [
+    updateFade,
+    openApp,
+    compact,
+    equipmentLinks.length,
+    stockLinks.length,
+    drawingLinks.length,
+    casLinks.length,
+  ]);
   const bagGrant = identity.grants.find((g) => g.appId === 'bag-filter');
   const apps: { id: App; label: string; icon: IconName; items: Item[] }[] = [
     ...(bagGrant
@@ -63,7 +96,6 @@ export function SidebarNavigation({
             label: 'Bag Filter',
             icon: 'filter' as const,
             items: [
-              { label: 'Ringkasan', href: '/bag-filter' },
               ...equipmentLinks,
               ...(bagGrant.role === 'admin' ? [{ label: 'Audit', href: '/bag-filter/audit' }] : []),
             ],
@@ -87,13 +119,14 @@ export function SidebarNavigation({
       ? [
           {
             id: 'compressed-air' as const,
-            label: 'Compressed Air Supply',
+            label: 'Compressed Air',
             icon: 'air' as const,
             items: casLinks,
           },
         ]
       : []),
   ];
+  const flyoutApp = apps.find((a) => a.id === flyout);
   const link = (item: Item) => (
     <li key={item.href} className="nav-tree-item">
       <a
@@ -101,7 +134,7 @@ export function SidebarNavigation({
         href={item.href}
         aria-current={activeHref === item.href ? 'page' : undefined}
       >
-        {item.label}
+        <span>{item.label}</span>
         {!!item.count && (
           <span
             className="r22-nav-count"
@@ -115,7 +148,15 @@ export function SidebarNavigation({
   );
   return (
     <>
-      <nav aria-label="Navigasi utama" className="sidebar-navigation">
+      <nav
+        ref={navRef}
+        aria-label="Navigasi utama"
+        className="sidebar-navigation"
+        data-fade-top={fade.top || undefined}
+        data-fade-bottom={fade.bottom || undefined}
+        onScroll={updateFade}
+        onTransitionEnd={updateFade}
+      >
         <a
           href="/"
           aria-current={activeHref === '/' ? 'page' : undefined}
@@ -128,41 +169,60 @@ export function SidebarNavigation({
         </a>
         {apps.map((app) => {
           const current = context === app.id,
-            expanded = current && openApp === app.id && !compact;
+            hasItems = app.items.length > 0,
+            expanded = !compact && hasItems && openApp === app.id,
+            isAppRoot = activeHref === `/${app.id}`,
+            hasActiveChild = current && !isAppRoot,
+            rowActive = isAppRoot || (hasActiveChild && (compact || !expanded)),
+            ancestor = hasActiveChild && expanded && !compact,
+            pendingCount = app.items.reduce((sum, item) => sum + (item.count ?? 0), 0);
           return (
-            <div key={app.id} className="nav-application" data-app={app.id} data-active={current}>
+            <div
+              key={app.id}
+              className="nav-application"
+              data-app={app.id}
+              data-active={current}
+              data-row-active={rowActive || undefined}
+              data-ancestor={ancestor || undefined}
+            >
               <div className="application-row">
                 {compact ? (
                   <button
                     type="button"
                     className="nav-group app-flyout-trigger"
+                    data-app={app.id}
                     aria-label={`Menu ${app.label}`}
                     title={app.label}
                     aria-haspopup="dialog"
                     aria-expanded={flyout === app.id}
                     onClick={(e) => {
                       anchor.current = e.currentTarget;
-                      setFlyout(app.id);
+                      setFlyout(flyout === app.id ? null : app.id);
                     }}
                   >
                     <span className="nav-icon">
                       <Icon name={app.icon} />
                     </span>
+                    {pendingCount > 0 && <span className="nav-count" aria-hidden="true" />}
                   </button>
                 ) : (
                   <a
                     href={`/${app.id}`}
                     className="application-link"
-                    aria-current={!expanded && activeHref === `/${app.id}` ? 'page' : undefined}
+                    aria-current={isAppRoot ? 'page' : undefined}
                   >
                     <span className="nav-icon">
                       <Icon name={app.icon} />
                     </span>
                     <span className="sidebar-label">{app.label}</span>
-                    {app.id === 'bag-filter' && <span className="nav-count">{equipmentLinks.length}</span>}
+                    {!expanded && pendingCount > 0 && (
+                      <span className="nav-count" aria-label={`${pendingCount} item perlu perhatian`}>
+                        {pendingCount}
+                      </span>
+                    )}
                   </a>
                 )}
-                {!compact && current && (
+                {!compact && hasItems && (
                   <button
                     className="application-toggle"
                     type="button"
@@ -175,43 +235,14 @@ export function SidebarNavigation({
                   </button>
                 )}
               </div>
-              {current && !compact && (
+              {!compact && hasItems && (
                 <Collapsible open={expanded}>
                   <NavigationTree
                     className="nav-children application-children"
                     id={`navigation-${app.id}`}
                     label={`Submenu ${app.label}`}
                   >
-                    {app.id !== 'bag-filter' ? (
-                      app.items.map(link)
-                    ) : (
-                      <>
-                        {link(app.items[0])}
-                        {!!equipmentLinks.length && (
-                          <li className="nav-tree-item">
-                            <button
-                              type="button"
-                              className="nav-tree-row equipment-subgroup"
-                              aria-expanded={equipmentOpen}
-                              aria-controls="navigation-equipment"
-                              onClick={() => setEquipmentOpen((v) => !v)}
-                            >
-                              Equipment <Icon name="chevron" />
-                            </button>
-                            <Collapsible open={equipmentOpen}>
-                              <NavigationTree
-                                className="equipment-links"
-                                id="navigation-equipment"
-                                label="Equipment Bag Filter"
-                              >
-                                {equipmentLinks.map(link)}
-                              </NavigationTree>
-                            </Collapsible>
-                          </li>
-                        )}
-                        {bagGrant?.role === 'admin' && link({ label: 'Audit', href: '/bag-filter/audit' })}
-                      </>
-                    )}
+                    {app.items.map(link)}
                   </NavigationTree>
                 </Collapsible>
               )}
@@ -220,14 +251,22 @@ export function SidebarNavigation({
         })}
       </nav>
       <nav aria-label="Akun dan administrasi" className="sidebar-account">
-        <a href="/profile" aria-current={activeHref === '/profile' ? 'page' : undefined} title="Profil saya">
+        <a
+          href="/profile"
+          aria-current={activeHref === '/profile' ? 'page' : undefined}
+          title={compact ? 'Profil saya' : undefined}
+        >
           <span className="nav-icon">
             <Icon name="user" />
           </span>
           <span className="sidebar-label">Profil saya</span>
         </a>
         {identity.portalAdmin && (
-          <a href="/admin" aria-current={activeHref === '/admin' ? 'page' : undefined} title="Kelola akses">
+          <a
+            href="/admin"
+            aria-current={activeHref === '/admin' ? 'page' : undefined}
+            title={compact ? 'Kelola akses' : undefined}
+          >
             <span className="nav-icon">
               <Icon name="settings" />
             </span>
@@ -238,32 +277,47 @@ export function SidebarNavigation({
       <Overlay
         open={!!flyout}
         onClose={() => setFlyout(null)}
-        title={apps.find((a) => a.id === flyout)?.label ?? 'Aplikasi'}
+        title={flyoutApp?.label ?? 'Aplikasi'}
+        titleHref={flyoutApp ? `/${flyoutApp.id}` : undefined}
+        titleCurrent={flyoutApp ? activeHref === `/${flyoutApp.id}` : false}
         kind="menu"
+        className="overlay-menu-app"
         placement="right"
         anchor={anchor}
+        positionKey={flyout ?? ''}
+        onBackdropClick={(e) => {
+          const hit = Array.from(
+            document.querySelectorAll<HTMLButtonElement>('button.app-flyout-trigger[data-app]'),
+          ).find((el) => {
+            const r = el.getBoundingClientRect();
+            return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+          });
+          if (!hit) return false;
+          const next = hit.dataset.app as App | undefined;
+          if (!next || next === flyout) return false;
+          anchor.current = hit;
+          setFlyout(next);
+          return true;
+        }}
       >
-        {apps
-          .find((a) => a.id === flyout)
-          ?.items.map((item) => (
-            <a
-              className="menu-item"
-              key={item.href}
-              href={item.href}
-              aria-current={activeHref === item.href ? 'page' : undefined}
-            >
-              <Icon
-                name={
-                  item.href.includes('/equipment/')
-                    ? 'filter'
-                    : item.href.startsWith('/drawings')
-                      ? 'drawing'
-                      : 'grid'
-                }
-              />
-              {item.label}
-            </a>
-          ))}
+        {flyoutApp?.items.map((item) => (
+          <a
+            className="menu-item"
+            key={item.href}
+            href={item.href}
+            aria-current={activeHref === item.href ? 'page' : undefined}
+          >
+            <span>{item.label}</span>
+            {!!item.count && (
+              <span
+                className="r22-nav-count"
+                aria-label={item.countLabel ?? `${item.count} item dalam keranjang`}
+              >
+                {item.count}
+              </span>
+            )}
+          </a>
+        ))}
       </Overlay>
     </>
   );

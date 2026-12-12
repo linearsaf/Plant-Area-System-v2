@@ -207,9 +207,8 @@ for (const value of ['light', 'dark']) {
         if (path !== '/') {
           const expected =
             path === '/bag-filter'
-              ? ['Ringkasan', ...equipmentCodes, 'Audit']
+              ? [...equipmentCodes, 'Audit']
               : [
-                  'Ringkasan',
                   'Cari material',
                   'Consume Order',
                   'Return Order',
@@ -296,9 +295,11 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
   await expect(
     page
       .getByRole('navigation', { name: 'Navigasi utama' })
-      .getByRole('link', { name: 'Ringkasan', exact: true }),
+      .getByRole('link', { name: 'Consumable Room', exact: true }),
   ).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.sidebar .equipment-links')).toHaveCount(0);
+  await expect(
+    page.locator('.sidebar .nav-application[data-app="bag-filter"] .nav-collapse[data-open="true"]'),
+  ).toHaveCount(0);
   expect(
     await page
       .locator('.quarter-stack')
@@ -374,10 +375,12 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
   ).toHaveAttribute('aria-pressed', 'true');
   await page.goto('/bag-filter');
   await expect(page.locator('.bar-chart')).toBeVisible();
-  await expect(page.locator('.sidebar .equipment-links a')).toHaveCount(6);
-  await expect(page.locator('.sidebar .nav-application[data-app="consumables"] .nav-children')).toHaveCount(
-    0,
-  );
+  await expect(
+    page.locator('.sidebar .nav-application[data-app="bag-filter"] .nav-children a[href*="/equipment/"]'),
+  ).toHaveCount(6);
+  await expect(
+    page.locator('.sidebar .nav-application[data-app="consumables"] .nav-collapse[data-open="true"]'),
+  ).toHaveCount(0);
   await page.locator('.dashboard-grid').screenshot({ path: '.test-runtime/bag-gold-polish.png' });
   await page.goto('/bag-filter/audit');
   await expect(
@@ -387,20 +390,24 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
   ).toHaveAttribute('aria-current', 'page');
   for (const path of ['/profile', '/admin']) {
     await page.goto(path);
-    await expect(page.locator('.sidebar .nav-children')).toHaveCount(0);
+    await expect(page.locator('.sidebar .nav-collapse[data-open="true"]')).toHaveCount(0);
     await expect(page.locator('.sidebar-account a[aria-current="page"]')).toHaveAttribute('href', path);
   }
   await page.goto('/bag-filter');
   await page.keyboard.press('Control+b');
   await page.getByRole('button', { name: 'Menu Consumable Room', exact: true }).click();
   const menu = page.getByRole('dialog', { name: 'Consumable Room', exact: true });
-  await expect(menu.getByRole('link', { name: 'Ringkasan', exact: true })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Consumable Room', exact: true })).toHaveAttribute(
+    'href',
+    '/consumables',
+  );
+  await expect(menu.getByRole('link', { name: 'Cari material', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Menu Consumable Room', exact: true })).toBeFocused();
   await page.keyboard.press('Control+b');
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Ringkasan Consumable Room', exact: true })).toBeVisible();
-  await expect(page.locator('.sidebar .nav-children')).toHaveCount(0);
+  await expect(page.locator('.sidebar .nav-collapse[data-open="true"]')).toHaveCount(0);
   await expect(page.locator('.quarter-chart')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -682,7 +682,7 @@ export default function BagMonitor({
             <p className="eyebrow">{eq.code} / Seluruh equipment</p>
             <h2>Peta kompartemen</h2>
           </div>
-          <span className="badge">{eq.compartments} comp.</span>
+          <span className="badge">{eq.compartments} komp.</span>
         </div>
         <div className="age-legend" aria-label="Filter umur bag">
           <div className="age-gradient" />
@@ -719,21 +719,24 @@ export default function BagMonitor({
         </div>
         <OverviewMap equipmentCode={eq.code} perSide={eq.perSide} onScroll={leaveHover}>
           {eq.sides.map(({ name: band }, index) => (
-            <div className="overview-band" aria-label={`Sisi ${band}`} key={band}>
-              {Array.from({ length: eq.perSide }, (_, i) => (
-                <OverviewCompartment
-                  key={i + 1}
-                  eq={eq}
-                  band={band}
-                  index={index}
-                  local={i + 1}
-                  active={side === band && compartment === i + 1}
-                  latest={latest}
-                  now={now}
-                  picked={pickedByCompartment.get(`${band}-${i + 1}`) ?? ''}
-                  actions={overviewActions}
-                />
-              ))}
+            <div className="overview-side" key={band}>
+              <p className="overview-side-label">Sisi {band}</p>
+              <div className="overview-band" aria-label={`Sisi ${band}`}>
+                {Array.from({ length: eq.perSide }, (_, i) => (
+                  <OverviewCompartment
+                    key={i + 1}
+                    eq={eq}
+                    band={band}
+                    index={index}
+                    local={i + 1}
+                    active={side === band && compartment === i + 1}
+                    latest={latest}
+                    now={now}
+                    picked={pickedByCompartment.get(`${band}-${i + 1}`) ?? ''}
+                    actions={overviewActions}
+                  />
+                ))}
+              </div>
             </div>
           ))}
         </OverviewMap>
@@ -955,10 +958,10 @@ export default function BagMonitor({
               </div>
             </div>
             <p className="fine" style={{ marginTop: 18 }}>
-              Arahkan mouse untuk info cepat; tap bag untuk memperbarui Riwayat koordinat.{' '}
+              Pilih bag untuk melihat Riwayat koordinat.{' '}
               {writable
-                ? 'Gunakan Pilih banyak untuk kompartemen/area.'
-                : 'Klik posisi untuk membaca riwayat.'}
+                ? 'Gunakan Pilih banyak untuk memilih kompartemen atau area.'
+                : 'Klik atau tap posisi untuk membaca riwayat.'}
             </p>
           </section>
           {writable && (
@@ -993,10 +996,25 @@ export default function BagMonitor({
                     {displayError}
                   </p>
                 )}
-                <p className="eyebrow">Pencatatan penggantian</p>
                 <h2>{writable ? `${selected.length} posisi dipilih` : 'Akses baca'}</h2>
                 {writable ? (
                   <>
+                    <div className="batch-capacity">
+                      <div>
+                        <span>Bag dipilih</span>
+                        <span>{selected.length} / 500</span>
+                      </div>
+                      <div className="capacity-track">
+                        <span
+                          className="hatched"
+                          style={{
+                            transform: `scaleX(${selected.length / 500})`,
+                            background:
+                              selected.length >= 450 ? 'var(--secondary-400)' : 'var(--primary-400)',
+                          }}
+                        />
+                      </div>
+                    </div>
                     <div className="selection-summary">
                       <div className="selection-summary-head">
                         <p className="fine">
@@ -1098,7 +1116,7 @@ export default function BagMonitor({
                         />
                       </label>
                       <label>
-                        WO Number (opsional)
+                        Nomor WO (opsional)
                         <Input
                           value={wo}
                           onChange={(e) => setWo(e.target.value)}
@@ -1117,26 +1135,11 @@ export default function BagMonitor({
                   </>
                 ) : (
                   <p className="read-only">
-                    Anda dapat membaca status dan history equipment. Hak pencatatan diberikan oleh admin
+                    Anda dapat membaca status dan riwayat equipment. Hak pencatatan diberikan oleh admin
                     sistem.
                   </p>
                 )}
               </section>
-              <div className="batch-capacity">
-                <div>
-                  <span>Bag dipilih</span>
-                  <span>{selected.length} / 500</span>
-                </div>
-                <div className="capacity-track">
-                  <span
-                    className="hatched"
-                    style={{
-                      transform: `scaleX(${selected.length / 500})`,
-                      background: selected.length >= 450 ? 'var(--secondary-400)' : 'var(--primary-400)',
-                    }}
-                  />
-                </div>
-              </div>
             </Overlay>
             <section className="panel" id="position-history">
               <p className="eyebrow">Riwayat koordinat</p>
@@ -1182,7 +1185,7 @@ export default function BagMonitor({
                 />
               )}
               {historyBusy && !history.items.length ? (
-                <p className="loading-line">Memuat history…</p>
+                <p className="loading-line">Memuat riwayat…</p>
               ) : !history.items.length ? (
                 <p className="empty">
                   {search
@@ -1211,28 +1214,30 @@ export default function BagMonitor({
                 </div>
               )}
               {history.nextCursor && (
-                <button
-                  className="secondary"
-                  disabled={historyBusy}
-                  onClick={async () => {
-                    setHistoryBusy(true);
-                    try {
-                      const next = await read<Page<Batch>>(
-                        `${base}/batches?q=${encodeURIComponent(search)}&cursor=${history.nextCursor}`,
-                      );
-                      setHistory((old) => ({
-                        items: [...old.items, ...next.items],
-                        nextCursor: next.nextCursor,
-                      }));
-                    } catch (e) {
-                      setHistoryError((e as Error).message);
-                    } finally {
-                      setHistoryBusy(false);
-                    }
-                  }}
-                >
-                  Muat 50 batch berikutnya
-                </button>
+                <div className="history-more">
+                  <button
+                    className="secondary"
+                    disabled={historyBusy}
+                    onClick={async () => {
+                      setHistoryBusy(true);
+                      try {
+                        const next = await read<Page<Batch>>(
+                          `${base}/batches?q=${encodeURIComponent(search)}&cursor=${history.nextCursor}`,
+                        );
+                        setHistory((old) => ({
+                          items: [...old.items, ...next.items],
+                          nextCursor: next.nextCursor,
+                        }));
+                      } catch (e) {
+                        setHistoryError((e as Error).message);
+                      } finally {
+                        setHistoryBusy(false);
+                      }
+                    }}
+                  >
+                    Muat 50 batch berikutnya
+                  </button>
+                </div>
               )}
             </section>
           </div>

@@ -170,7 +170,7 @@ for (const theme of ['light', 'dark'])
     for (const option of await page.getByRole('option').all()) await readable(option);
     await page.keyboard.press('Escape');
     await page.goto('/bag-filter');
-    await readable(page.locator('.equipment-subgroup'));
+    await readable(page.locator('.sidebar .nav-tree-row').first());
     // One critical zero-stock row, so an empty test database still covers the warning text on hover.
     await page.route('**/consumables/api/inventory?*', (route) =>
       route.fulfill({ json: { items: [zeroStock], nextCursor: null } }),

@@ -151,25 +151,17 @@ test('permission matrix matches PRD §3', () => {
 
 test('sidebar navigation follows role (PRD §9)', () => {
   const labels = (role: DrawingsRole) => drawingsNavigation(as(role)).map((n) => n.label);
-  assert.deepEqual(labels('viewer'), ['Ringkasan', 'Drawing Library', 'Drawing Request']);
-  assert.deepEqual(labels('drafter'), [
-    'Ringkasan',
-    'Drawing Library',
-    'Tugas saya',
-    'Drawing Request',
-    'Buat drawing',
-  ]);
+  assert.deepEqual(labels('viewer'), ['Drawing Library', 'Drawing Request']);
+  assert.deepEqual(labels('drafter'), ['Drawing Library', 'Tugas saya', 'Drawing Request', 'Buat drawing']);
   assert.deepEqual(labels('leader'), [
-    'Ringkasan',
     'Drawing Library',
     'Tugas saya',
     'Drawing Request',
     'Unggah Legacy Ready',
   ]);
   for (const role of ['approver', 'head'] as const)
-    assert.deepEqual(labels(role), ['Ringkasan', 'Drawing Library', 'Tugas saya', 'Drawing Request']);
+    assert.deepEqual(labels(role), ['Drawing Library', 'Tugas saya', 'Drawing Request']);
   assert.deepEqual(labels('admin'), [
-    'Ringkasan',
     'Drawing Library',
     'Tugas saya',
     'Drawing Request',
@@ -178,8 +170,8 @@ test('sidebar navigation follows role (PRD §9)', () => {
     'Pengelolaan',
     'Audit',
   ]);
-  assert.ok(drawingsNavigation(as('admin')).every((n) => n.href.startsWith('/drawings')));
-  assert.equal(drawingsNavigation(as('admin'))[0].href, '/drawings');
+  assert.ok(drawingsNavigation(as('admin')).every((n) => n.href.startsWith('/drawings/')));
+  assert.equal(drawingsNavigation(as('admin'))[0].href, '/drawings/library');
 });
 
 test('section access mirrors navigation and rejects unknown sections', () => {

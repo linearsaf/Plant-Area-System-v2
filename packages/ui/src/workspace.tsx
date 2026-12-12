@@ -115,6 +115,7 @@ function WorkspaceInner({
     [unread, setUnread] = useState(false);
   const [account, setAccount] = useState(false);
   const sidebar = useRef<HTMLElement>(null),
+    mobileMenuButton = useRef<HTMLButtonElement>(null),
     notificationButton = useRef<HTMLButtonElement>(null),
     accountButton = useRef<HTMLButtonElement>(null),
     commandInput = useRef<HTMLInputElement>(null),
@@ -135,28 +136,25 @@ function WorkspaceInner({
     return () => window.removeEventListener('r22-cart-change', update);
   }, [identity.id]);
   const stockLinks: LinkItem[] = stockGrant
-    ? [
-        { label: 'Ringkasan', href: '/consumables', icon: 'grid', group: 'Consumable Room' },
-        ...(
-          [
-            ['stock', 'Cari material', 'read'],
-            ['consume', 'Consume Order', 'issue'],
-            ['return', 'Return Order', 'return'],
-            ['picklist', 'Penerimaan Picklist', 'receive'],
-            ['history', 'Riwayat', 'read'],
-            ['manage', 'Pengelolaan', 'manage'],
-            ['audit', 'Audit', 'audit'],
-          ] as const
-        )
-          .filter((v) => canConsume(identity, v[2]))
-          .map(([path, label]) => ({
-            label,
-            href: '/consumables/' + path,
-            icon: 'grid' as const,
-            group: 'Consumable Room',
-            count: cartCounts[path],
-          })),
-      ]
+    ? (
+        [
+          ['stock', 'Cari material', 'read'],
+          ['consume', 'Consume Order', 'issue'],
+          ['return', 'Return Order', 'return'],
+          ['picklist', 'Penerimaan Picklist', 'receive'],
+          ['history', 'Riwayat', 'read'],
+          ['manage', 'Pengelolaan', 'manage'],
+          ['audit', 'Audit', 'audit'],
+        ] as const
+      )
+        .filter((v) => canConsume(identity, v[2]))
+        .map(([path, label]) => ({
+          label,
+          href: '/consumables/' + path,
+          icon: 'grid' as const,
+          group: 'Consumable Room',
+          count: cartCounts[path],
+        }))
     : [];
   const drawingNavigation = drawingsNavigation(identity);
   const hasDrawingTasks = drawingNavigation.some((n) => n.key === 'tasks');
@@ -604,16 +602,27 @@ function WorkspaceInner({
       {!mobile ? (
         side
       ) : (
-        <Overlay open={drawer} onClose={() => setDrawer(false)} title="Navigasi" kind="drawer" hideTitle>
+        <Overlay
+          id="mobile-navigation-drawer"
+          open={drawer}
+          onClose={() => setDrawer(false)}
+          title="Navigasi"
+          kind="drawer"
+          anchor={mobileMenuButton}
+          hideTitle
+        >
           {side}
         </Overlay>
       )}
       <div className="workspace">
         <header ref={topbar} className="topbar">
           <button
+            ref={mobileMenuButton}
             type="button"
             className="icon-button mobile-menu"
             aria-label="Buka navigasi"
+            aria-expanded={drawer}
+            aria-controls="mobile-navigation-drawer"
             onClick={() => setDrawer(true)}
           >
             <Icon name="menu" />

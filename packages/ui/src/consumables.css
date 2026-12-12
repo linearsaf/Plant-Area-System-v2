@@ -546,7 +546,7 @@
       grid-column: 1 / -1;
     }
     .r22-cart-table .r22-cart-action > .busy-button {
-      min-height: 44px;
+      min-height: 38px;
     }
     .r22-receipt {
       padding: var(--space-4);
@@ -1003,7 +1003,7 @@
     .stock-action-card > a,
     .stock-overview-footer > a,
     .stock-summary .section-title > a {
-      min-height: 44px;
+      min-height: 38px;
     }
     .stock-dashboard .quarter-chart {
       height: 190px;
@@ -1618,7 +1618,7 @@
       grid-column: 1 / -1;
     }
     .r22-cart-action > .busy-button {
-      min-height: 44px;
+      min-height: 38px;
     }
   }
   @container r22-picklist (max-width: 48rem) {
@@ -1810,9 +1810,9 @@
   }
   @media (pointer: coarse), (max-width: 639px) {
     button.r22-refresh-button {
-      width: 44px;
-      height: 44px;
-      min-height: 44px;
+      width: 38px;
+      height: 38px;
+      min-height: 38px;
     }
   }
   .r22-manage-chips {
@@ -1855,7 +1855,7 @@
   }
   @media (pointer: coarse) {
     .r22-filter-chip {
-      min-height: 44px;
+      min-height: 38px;
     }
   }
 
@@ -1926,7 +1926,7 @@
   }
   @media (pointer: coarse) {
     .r22-stock-secondary-actions > a.button {
-      min-height: 44px;
+      min-height: 38px;
     }
   }
   @media (max-width: 639px) {
@@ -1937,7 +1937,7 @@
     }
     .r22-stock-secondary-actions > a.button {
       flex: 1 1 auto;
-      min-height: 44px;
+      min-height: 38px;
     }
   }
   .r22-row-sub {
@@ -2436,7 +2436,7 @@
   }
   @media (pointer: coarse) {
     .r22-requester-bar .r22-onbehalf {
-      min-height: 44px;
+      min-height: 38px;
     }
   }
   @media (max-width: 639px) {
@@ -2642,7 +2642,7 @@
   @media (pointer: coarse), (max-width: 639px) {
     .r22-search-empty-action > button,
     .r22-picklist-search-bar > button {
-      min-height: 44px;
+      min-height: 38px;
     }
   }
   .r22-mmid-field {
@@ -2687,6 +2687,25 @@
   @container r22-picklist (max-width: 18rem) {
     .r22-picklist-table .r22-cart-row.has-override {
       grid-template-areas: 'material' 'quantity' 'unit' 'override' 'result' 'action';
+    }
+  }
+  @media (max-width: 767px) {
+    .r22-onbehalf,
+    .r22-picklist-table .r22-picklist-result,
+    .stock-filters > label.inline,
+    .stock-picker button,
+    .stock-action-card:not(.feature-widget) > a,
+    .heading > a.button.primary,
+    .r22-stock-actions > button,
+    .r22-sheet-tabs [role='tab'],
+    .r22-unit-suffix,
+    .r22-checkbox-row,
+    .r22-manage-form .form-actions > button,
+    .r22-confirm-actions > button,
+    .r22-conversion-token,
+    .r22-locked-unit,
+    .r22-mmid-field > button {
+      min-height: 38px;
     }
   }
 }

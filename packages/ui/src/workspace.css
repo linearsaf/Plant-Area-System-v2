@@ -303,7 +303,7 @@
     content: '';
     position: absolute;
     left: 0;
-    top: 14px;
+    top: calc(50% - 10px);
     width: 3px;
     height: 20px;
     border-radius: var(--radius-legendDot);
@@ -425,7 +425,7 @@
     height: 8px;
     min-width: 8px;
     font-size: 0;
-    right: -4px;
+    right: 6px;
     top: 8px;
     margin: 0;
     box-shadow: 0 0 0 2px var(--sidebar-bg);
@@ -669,7 +669,7 @@
     .mobile-brand {
       display: inline-flex;
       align-items: center;
-      min-height: 44px;
+      min-height: 38px;
       margin-right: auto;
       padding: 0 var(--space-1);
       border-radius: var(--radius-control);
@@ -696,11 +696,11 @@
     .topbar .theme-toggle,
     .topbar .icon-button,
     .topbar .user-menu-trigger {
-      width: 44px;
-      min-width: 44px;
-      max-width: 44px;
-      height: 44px;
-      min-height: 44px;
+      width: 38px;
+      min-width: 38px;
+      max-width: 38px;
+      height: 38px;
+      min-height: 38px;
       padding: 0;
       border: 0;
       background: transparent;
@@ -730,8 +730,8 @@
       border: 1px solid var(--border);
     }
     .topbar .notification-dot {
-      right: 10px;
-      top: 10px;
+      right: 7px;
+      top: 7px;
     }
     .heading {
       padding: var(--space-2) 0 var(--space-5);
@@ -781,10 +781,10 @@
       margin-bottom: 0;
     }
     .overlay-drawer .sidebar-close {
-      width: 44px;
-      height: 44px;
-      min-height: 44px;
-      flex: 0 0 44px;
+      width: 38px;
+      height: 38px;
+      min-height: 38px;
+      flex: 0 0 38px;
       padding: 0;
     }
     .overlay-drawer .sidebar .sidebar-label {
@@ -861,6 +861,26 @@
     flex-flow: column nowrap;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--borderStrong) transparent;
+  }
+  .sidebar .sidebar-navigation[data-fade-top='true'] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px);
+    mask-image: linear-gradient(to bottom, transparent, #000 18px);
+  }
+  .sidebar .sidebar-navigation[data-fade-bottom='true'] {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
+  }
+  .sidebar .sidebar-navigation[data-fade-top='true'][data-fade-bottom='true'] {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 18px,
+      #000 calc(100% - 18px),
+      transparent
+    );
+    mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 18px), transparent);
   }
   .sidebar-navigation > * {
     flex-shrink: 0;
@@ -886,7 +906,8 @@
     align-items: center;
     flex: 1;
     min-width: 0;
-    height: 48px;
+    min-height: 48px;
+    height: auto;
     color: var(--sidebar-text);
     text-decoration: none;
     padding: 0;
@@ -897,33 +918,43 @@
     white-space: nowrap;
     border-radius: var(--radius-input);
   }
-  .sidebar nav .application-link:hover {
-    color: var(--sidebar-text);
+  .sidebar nav .application-link:hover,
+  .application-row:hover .application-link {
+    color: var(--sidebar-itemHoverText);
     background: transparent;
   }
   .sidebar nav .application-link .nav-count {
-    width: 20px;
+    min-width: 20px;
+    padding: 0 5px;
     font-size: var(--type-caption);
     font-weight: 500;
   }
-  .nav-application[data-active='true'] > .application-row {
+  .nav-application[data-row-active='true'] > .application-row {
     background: var(--sidebar-itemActiveBg);
     color: var(--sidebar-itemActiveText);
   }
-  .nav-application[data-active='true'] > .application-row::before {
+  .nav-application[data-row-active='true'] > .application-row .application-link,
+  .nav-application[data-row-active='true'] > .application-row:hover .application-link {
+    color: var(--sidebar-itemActiveText);
+  }
+  .nav-application[data-row-active='true'] > .application-row::before {
     content: '';
     position: absolute;
     left: 0;
-    top: 14px;
+    top: calc(50% - 10px);
     width: 3px;
     height: 20px;
     border-radius: var(--radius-legendDot);
     background: var(--sidebar-indicator);
   }
+  .nav-application[data-ancestor='true'] > .application-row,
+  .nav-application[data-ancestor='true'] > .application-row .application-link {
+    color: var(--sidebar-itemActiveText);
+  }
   .application-row:hover {
     background: var(--sidebar-itemHoverBg);
   }
-  .nav-application[data-active='true'] > .application-row:hover {
+  .nav-application[data-row-active='true'] > .application-row:hover {
     background: var(--sidebar-itemActiveBg);
   }
   .application-toggle {
@@ -933,8 +964,16 @@
     padding: var(--space-1);
     border: 0;
     background: transparent;
-    color: inherit;
+    color: var(--sidebar-text);
     margin-right: var(--space-1);
+  }
+  .application-row:hover .application-toggle,
+  .application-toggle:hover {
+    color: var(--sidebar-itemHoverText);
+  }
+  .nav-application[data-row-active='true'] > .application-row .application-toggle,
+  .nav-application[data-ancestor='true'] > .application-row .application-toggle {
+    color: var(--sidebar-itemActiveText);
   }
   .application-toggle svg {
     width: 14px;
@@ -945,12 +984,13 @@
     transform: rotate(-90deg);
   }
   .application-row:has(.application-toggle) .nav-count {
-    margin-right: 0;
+    margin-right: var(--space-1);
   }
   .sidebar nav .application-link .sidebar-label {
     font-size: var(--type-body);
     line-height: var(--leading-body);
     font-weight: var(--weight-medium);
+    padding-block: 6px;
     /* A long app name wraps to a balanced second line instead of running under the submenu toggle. */
     min-width: 0;
     white-space: normal;
@@ -1043,20 +1083,6 @@
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
-  .equipment-subgroup svg {
-    width: 14px;
-    height: 14px;
-    flex-shrink: 0;
-    transform: rotate(90deg);
-    transition: transform var(--duration-base) var(--ease-standard);
-  }
-  .equipment-subgroup[aria-expanded='true'] svg {
-    transform: rotate(-90deg);
-  }
-  .equipment-links {
-    margin-inline-start: var(--space-2);
-    padding-block-end: var(--space-1);
-  }
 
   .is-collapsed .application-row {
     width: 44px;
@@ -1069,11 +1095,12 @@
       width: auto;
     }
     .overlay-drawer .nav-tree {
-      --nav-tree-row-height: 44px;
+      --nav-tree-row-height: 38px;
     }
     .overlay-drawer .application-toggle {
-      width: 44px;
-      min-width: 44px;
+      width: 38px;
+      min-width: 38px;
+      height: 38px;
     }
   }
 

@@ -65,9 +65,10 @@ test('role permissions and area scope', () => {
   ]);
   assert.deepEqual(
     casNavigation(person('inspector')).map((n) => n.key),
-    ['dashboard', 'inspection', 'breakdowns', 'watchlist', 'history'],
+    ['inspection', 'breakdowns', 'watchlist', 'history'],
   );
-  assert.equal(casNavigation(person('viewer'))[0].href, '/compressed-air');
+  assert.equal(casNavigation(person('viewer'))[0].href, '/compressed-air/inspection');
+  assert.equal(casNavigation(person('viewer')).find((n) => n.key === 'history')?.label, 'Riwayat');
   assert.ok(canCas(person('inspector'), 'watch'));
   assert.ok(!canCas(person('viewer'), 'watch'));
   assert.ok(validCasGrantAreas('all'));

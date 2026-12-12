@@ -159,7 +159,7 @@ export function HistoryView({
           description="Tidak ada inspeksi terkirim yang cocok dengan filter ini."
         />
       ) : (
-        <div className="scroll-table" tabIndex={0} role="region" aria-label="History bacaan">
+        <div className="scroll-table" tabIndex={0} role="region" aria-label="Riwayat bacaan">
           <table className="audit-table cas-table cas-stack">
             <thead>
               <tr>

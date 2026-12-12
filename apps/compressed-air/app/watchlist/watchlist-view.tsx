@@ -70,6 +70,7 @@ export function WatchlistView({
           Tanggal (WIB)
           <Input
             type="date"
+            required
             value={date}
             max={today}
             onChange={(e) => e.target.value && setDate(e.target.value)}

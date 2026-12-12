@@ -99,7 +99,7 @@ test('admin cancellation preserves draft, retries a lost response once, refreshe
   await page.getByRole('button', { name: 'Catat penggantian', exact: true }).click();
   const recording = page.getByRole('dialog', { name: 'Pencatatan penggantian', exact: true });
   await recording.getByLabel('Alasan penggantian / pemasangan awal').fill('Draft kept during cancellation');
-  await recording.getByLabel('WO Number (opsional)').fill('DRAFT-WO');
+  await recording.getByLabel('Nomor WO (opsional)').fill('DRAFT-WO');
   await recording.getByRole('button', { name: 'Tutup Pencatatan penggantian' }).click();
   const row = page.locator(`[data-batch-id="${wrong}"]`);
   const dialog = page.getByRole('dialog', { name: 'Batalkan catatan', exact: true });
@@ -168,7 +168,7 @@ test('admin cancellation preserves draft, retries a lost response once, refreshe
   await expect(recording.getByLabel('Alasan penggantian / pemasangan awal')).toHaveValue(
     'Draft kept during cancellation',
   );
-  await expect(recording.getByLabel('WO Number (opsional)')).toHaveValue('DRAFT-WO');
+  await expect(recording.getByLabel('Nomor WO (opsional)')).toHaveValue('DRAFT-WO');
   await recording.getByRole('button', { name: 'Tutup Pencatatan penggantian' }).click();
   await row.getByRole('button', { name: '5B B14', exact: true }).click();
   const timeline = page.getByRole('region', { name: 'Daftar riwayat koordinat', exact: true });

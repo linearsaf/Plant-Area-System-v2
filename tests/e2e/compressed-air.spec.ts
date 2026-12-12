@@ -123,7 +123,7 @@ test('inspector submits a Daily Inspection with a LOW PV and a new breakdown', a
   await login(page, inspector);
   const nav = page.getByRole('navigation', { name: 'Navigasi utama' });
   const labels = await nav.locator('.sidebar-label').allTextContents();
-  expect(labels.indexOf('Compressed Air Supply')).toBe(labels.indexOf('Drawing Control') + 1);
+  expect(labels.indexOf('Compressed Air')).toBe(labels.indexOf('Drawing Control') + 1);
 
   await page.goto('/compressed-air/inspection');
   const context = await (await inspector.api.get(`/compressed-air/api/inspections/${area}/${today}`)).json();
@@ -169,8 +169,13 @@ test('Dashboard drills down to area and unit; Watchlist item and export download
   // CAS sub-links are rendered only inside the CAS app, not on the portal home.
   await page.goto('/compressed-air');
   const nav = page.getByRole('navigation', { name: 'Navigasi utama' });
-  for (const name of ['Dashboard', 'Watchlist', 'History'])
+  await expect(nav.getByRole('link', { name: 'Compressed Air', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  for (const name of ['Daily Inspection', 'Watchlist', 'Riwayat'])
     await expect(nav.getByRole('link', { name, exact: true }).first()).toBeAttached();
+  await expect(nav.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: 'Master aset' })).toHaveCount(0);
 
   const context = await (await inspector.api.get(`/compressed-air/api/inspections/${area}/${today}`)).json();

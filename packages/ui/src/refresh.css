@@ -212,13 +212,13 @@
     padding: var(--space-1) var(--space-3);
     font-size: var(--type-footnote);
   }
-  /* Compact on desktop; touch gets the 44 px target used across the platform. */
+  /* Compact on desktop; touch uses the 38 px mobile control height across the platform. */
   @media (pointer: coarse) {
     button,
     .secondary,
     .header-action,
     button.small {
-      min-height: 44px;
+      min-height: 38px;
     }
   }
   button:disabled,
@@ -386,7 +386,8 @@
   .input-clear {
     position: absolute;
     right: 6px;
-    top: 7px;
+    top: 50%;
+    transform: translateY(-50%);
     width: 30px;
     height: 30px;
     min-height: 30px;
@@ -453,19 +454,59 @@
     position: relative;
     display: flex;
     align-items: center;
+    width: 100%;
+    min-width: 0;
   }
   .date-field input {
-    padding-right: var(--space-20);
+    width: 100%;
+    min-width: 0;
+    padding-right: 84px;
+    font-variant-numeric: tabular-nums;
+  }
+  .date-field.date-field-date input {
+    padding-right: 42px;
   }
   .date-field input::-webkit-calendar-picker-indicator {
     display: none;
+    -webkit-appearance: none;
+  }
+  input:is([type='date'], [type='time'], [type='datetime-local'])::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.72;
+    border-radius: var(--radius-bar);
+  }
+  input:is([type='date'], [type='time'], [type='datetime-local'])::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
   }
   .date-field > .icon-button {
     position: absolute;
-    right: 4px;
-    width: 36px;
-    height: 36px;
-    min-height: 36px;
+    right: 5px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    border-radius: var(--radius-menuItem);
+    background: transparent;
+    color: var(--textSecondary);
+  }
+  .date-field > .icon-button svg {
+    width: 17px;
+    height: 17px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .date-field > .icon-button:hover:not(:disabled) {
+      background: var(--surfaceMuted);
+      color: var(--textPrimary);
+    }
+  }
+  .date-field > .icon-button[aria-expanded='true'] {
+    background: var(--surfaceMuted);
+    color: var(--textPrimary);
+  }
+  .date-field > .icon-button:disabled {
+    background: transparent;
+    opacity: 0.4;
   }
   .unit-chip {
     position: absolute;
@@ -475,6 +516,7 @@
     border-radius: var(--radius-bar);
     background: var(--surfaceSunken);
     color: var(--textSecondary);
+    pointer-events: none;
   }
   .panel,
   .stat,
@@ -718,12 +760,12 @@
     height: 32px;
     min-height: 32px;
   }
-  /* Compact on desktop; touch gets the 44 px target used across the platform. */
+  /* Compact on desktop; touch uses the 38 px mobile control height across the platform. */
   @media (pointer: coarse) {
     .overlay-heading .icon-button {
-      width: 44px;
-      height: 44px;
-      min-height: 44px;
+      width: 38px;
+      height: 38px;
+      min-height: 38px;
     }
   }
   .overlay-dialog {
@@ -743,6 +785,15 @@
       width: auto;
       min-width: max(var(--trigger-width, 0px), 260px);
       max-width: min(320px, calc(100vw - 16px));
+    }
+    .overlay-menu-app {
+      width: 248px;
+      max-width: min(280px, calc(100vw - 16px));
+    }
+    .overlay-menu-calendar {
+      width: 296px;
+      max-width: min(320px, calc(100vw - 16px));
+      max-height: min(540px, calc(100dvh - 16px));
     }
     .overlay-menu-activity {
       width: min(380px, calc(100vw - 16px));
@@ -780,6 +831,64 @@
   .overlay-menu .overlay-heading h2 {
     font-size: var(--type-headline);
     line-height: var(--leading-headline);
+  }
+  .overlay-menu-app .overlay-heading {
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-1) var(--space-2);
+    margin-bottom: var(--space-1);
+    border-bottom: 1px solid var(--divider);
+  }
+  .overlay-menu-app .overlay-heading h2 {
+    flex: 1;
+    min-width: 0;
+  }
+  .overlay-title-link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-menuItem);
+    color: var(--textPrimary);
+    text-decoration: none;
+    font-size: var(--type-headline);
+    line-height: var(--leading-headline);
+    font-weight: var(--weight-semibold);
+    transition: background-color var(--duration-fast) ease;
+  }
+  .overlay-title-link > span {
+    min-width: 0;
+  }
+  .overlay-title-link svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    color: var(--textSecondary);
+    transition:
+      transform var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) ease;
+  }
+  .overlay-title-link:hover {
+    background: var(--surfaceSunken);
+  }
+  .overlay-title-link:hover svg {
+    color: var(--textPrimary);
+    transform: translateX(2px);
+  }
+  .overlay-title-link[aria-current='page'] {
+    background: var(--sidebar-itemActiveBg);
+    color: var(--sidebar-itemActiveText);
+  }
+  .overlay-title-link[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: calc(50% - 8px);
+    width: 2px;
+    height: 16px;
+    border-radius: var(--radius-legendDot);
+    background: var(--sidebar-indicator);
   }
 
   .overlay-menu > .overlay-content > .fine {
@@ -920,6 +1029,21 @@
   .menu-item[aria-pressed='true'] {
     font-weight: 500;
   }
+  .menu-item[aria-current='page'] {
+    background: var(--sidebar-itemActiveBg);
+    color: var(--sidebar-itemActiveText);
+    font-weight: var(--weight-medium);
+  }
+  .menu-item[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: calc(50% - 8px);
+    width: 2px;
+    height: 16px;
+    border-radius: var(--radius-legendDot);
+    background: var(--sidebar-indicator);
+  }
   .select-search {
     position: sticky;
     top: 0;
@@ -953,48 +1077,91 @@
   .calendar-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: var(--space-1);
-    padding: var(--space-3);
+    gap: 2px;
+    padding: var(--space-2);
   }
   .calendar-grid > span {
     text-align: center;
-    padding: var(--space-1);
+    padding: var(--space-1) 0;
     font-size: var(--type-caption);
+    font-weight: var(--weight-medium);
     color: var(--textSecondary);
   }
   .calendar-grid button {
     padding: 0;
     width: 100%;
-    height: 36px;
-    min-height: 36px;
-    border-radius: var(--radius-control);
+    height: 34px;
+    min-height: 34px;
+    border-radius: var(--radius-menuItem);
     background: transparent;
     color: var(--textPrimary);
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-regular);
+    font-variant-numeric: tabular-nums;
   }
-  .calendar-grid button:hover {
-    background: var(--surfaceSunken);
+  .calendar-grid button:hover:not(:disabled) {
+    background: var(--surfaceMuted);
+    color: var(--textPrimary);
   }
   .calendar-grid button[aria-pressed='true'] {
     background: var(--ink);
     color: var(--onInk);
+    font-weight: var(--weight-semibold);
   }
-  .calendar-grid .today {
-    box-shadow: inset 0 0 0 1px var(--ink);
+  .calendar-grid button.today:not([aria-pressed='true']) {
+    box-shadow: inset 0 0 0 1px var(--borderStrong);
+    font-weight: var(--weight-semibold);
+  }
+  .calendar-grid button:disabled {
+    background: transparent;
+    border-color: transparent;
+    color: var(--textSecondary);
+    opacity: 0.35;
+    cursor: not-allowed;
   }
   .calendar-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2) 0;
+  }
+  .calendar-head strong {
+    font-size: var(--type-body);
+    font-weight: var(--weight-semibold);
+    text-transform: capitalize;
+  }
+  .calendar-head .icon-button {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    border-radius: var(--radius-menuItem);
+  }
+  .calendar-head .icon-button svg {
+    width: 16px;
+    height: 16px;
   }
   .calendar-time {
-    padding: 0 var(--space-3) var(--space-3);
+    padding: 0 var(--space-2) var(--space-2);
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: var(--space-4);
+    justify-content: space-between;
+    gap: var(--space-3);
   }
   .calendar-time input {
-    width: 160px;
+    width: 148px;
+    min-height: 36px;
+    padding: var(--space-1) var(--space-2);
+  }
+  .calendar-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border-top: 1px solid var(--divider);
+    margin-top: var(--space-1);
   }
   .overlay-menu .inline {
     padding: var(--space-2) var(--space-3);
@@ -1243,15 +1410,6 @@
     }
   }
   @media (max-width: 639px) {
-    input,
-    select,
-    textarea,
-    .select-trigger {
-      min-height: 48px;
-    }
-    .input-clear {
-      top: 9px;
-    }
     .overlay-menu,
     .overlay-sheet {
       position: fixed;
@@ -1306,7 +1464,7 @@
       font-size: var(--type-headline);
     }
     .menu-item {
-      min-height: 44px;
+      min-height: 38px;
     }
     .overlay-menu .menu-list {
       max-height: 50dvh;
@@ -1314,18 +1472,13 @@
     .form-grid {
       grid-template-columns: 1fr;
     }
-    .date-field > .icon-button {
-      width: 44px;
-      height: 44px;
-      min-height: 44px;
-    }
     .calendar-grid button {
-      height: 44px;
-      min-height: 44px;
+      height: 38px;
+      min-height: 38px;
     }
     .calendar-grid {
       padding: var(--space-1);
-      gap: var(--space-half);
+      gap: 2px;
     }
   }
   @keyframes bottom-in {
@@ -1369,7 +1522,10 @@
     outline-offset: -2px;
   }
   /* WebKit marks showModal() autofocus as focus-visible even after a pointer click. */
-  .overlay-menu[data-focus-input='pointer'] .menu-item:focus-visible {
+  .overlay-menu[data-focus-input='pointer'] .menu-item:focus-visible,
+  .overlay-menu[data-focus-input='pointer'] .overlay-title-link:focus-visible,
+  .overlay-menu-calendar[data-focus-input='pointer'] :focus-visible,
+  .overlay-drawer[data-focus-input='pointer'] :focus-visible {
     outline: none;
   }
   .overlay-menu .menu-item > svg:last-child {
@@ -1379,11 +1535,46 @@
     navigation: auto;
   }
   @media (max-width: 767px) {
-    button.small {
-      min-height: 44px;
-    }
+    button,
+    .secondary,
+    .header-action,
+    button.small,
+    .command-result,
     .chart-panel .select-trigger {
-      min-height: 44px;
+      min-height: 38px;
+    }
+    input:not([type='checkbox']):not([type='radio']),
+    select,
+    .select-trigger {
+      min-height: 38px;
+      padding-top: var(--space-2);
+      padding-bottom: var(--space-2);
+    }
+    /* Inner-field icon buttons stay centered inside the 38 px input border without clipping the focus halo. */
+    .input-wrap .input-clear,
+    .date-field > .icon-button {
+      width: 30px;
+      min-width: 30px;
+      height: 30px;
+      min-height: 30px;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    .date-field .unit-chip {
+      right: 38px;
+    }
+    .date-field input {
+      padding-right: 78px;
+    }
+    .date-field.date-field-date input {
+      padding-right: 38px;
+    }
+  }
+  @media (pointer: coarse) {
+    .input-wrap .input-clear,
+    .date-field > .icon-button {
+      min-height: 30px;
     }
   }
   .busy-button {
@@ -1479,23 +1670,21 @@
   .overlay-drawer .overlay-content {
     touch-action: pan-y;
   }
-  @media (max-width: 639px) {
-    .input-clear {
-      min-width: 44px;
-      width: 44px;
-      height: 44px;
-      top: 2px;
-      right: 2px;
+  @media (max-width: 767px) {
+    .time-column button {
+      min-height: 38px;
+      height: 38px;
     }
+  }
+  @media (max-width: 639px) {
     .input-wrap input {
-      padding-right: var(--space-12);
+      padding-right: var(--space-10);
     }
     .overlay-heading .icon-button,
-    .date-field > .icon-button,
     .toast .icon-button {
-      width: 44px;
-      height: 44px;
-      min-height: 44px;
+      width: 38px;
+      height: 38px;
+      min-height: 38px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
