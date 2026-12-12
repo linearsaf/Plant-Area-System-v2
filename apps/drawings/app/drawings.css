@@ -676,10 +676,13 @@
     width: 20px;
     height: 20px;
     border-radius: var(--radius-pill);
-    background: var(--warning-bg);
-    color: var(--warning-text);
+    background: var(--success-bg);
+    color: var(--primary-800);
     vertical-align: middle;
     flex: none;
+  }
+  :root[data-theme='dark'] .legacy-mark {
+    color: var(--primary-300);
   }
   .legacy-mark svg {
     width: 12px;
