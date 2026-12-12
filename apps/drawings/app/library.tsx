@@ -542,14 +542,15 @@ export function Library({
                       <a href={`/drawings/library/${d.id}`} className="code-text row-link">
                         {d.number || 'Tanpa nomor'}
                       </a>
-                      {d.source === 'legacy' && (
-                        <span className="legacy-dot" title="Legacy Drawing">
-                          <span className="sr-only">Legacy Drawing</span>
-                        </span>
-                      )}
                     </td>
                     <td data-cell="rev">
                       <span className="badge neutral drawing-rev-chip">Rev {d.revisionNo}</span>
+                      {d.source === 'legacy' && (
+                        <span className="legacy-mark" title="Legacy Drawing">
+                          <Icon name="archive" />
+                          <span className="sr-only">Legacy Drawing</span>
+                        </span>
+                      )}
                     </td>
                     <td data-cell="title">
                       {d.title || '–'}
@@ -590,7 +591,10 @@ export function Library({
             </table>
             {hasLegacy && (
               <p className="legacy-legend" aria-hidden="true">
-                <span className="legacy-dot" /> Legacy Drawing
+                <span className="legacy-mark">
+                  <Icon name="archive" />
+                </span>{' '}
+                Legacy Drawing
               </p>
             )}
           </div>

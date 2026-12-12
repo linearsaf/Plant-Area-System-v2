@@ -8,6 +8,8 @@
   }
   .stamp-overlay-controls {
     grid-row: 2;
+    position: relative;
+    z-index: 3;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -42,17 +44,97 @@
     white-space: nowrap;
     color: var(--textSecondary);
   }
+  .stamp-overlay-help {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .stamp-overlay-help .stamp-help-trigger {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    color: var(--textSecondary);
+    background: var(--surface);
+  }
+  .stamp-overlay-help .stamp-help-trigger svg {
+    width: 18px;
+    height: 18px;
+  }
+  .stamp-help-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    left: auto;
+    z-index: 20;
+    width: min(290px, calc(100vw - 32px));
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--borderStrong);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--textPrimary);
+    font-size: var(--type-caption);
+    line-height: 1.45;
+    box-shadow: var(--shadow-overlay);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-4px);
+    transition:
+      opacity var(--duration-fast) var(--ease-standard),
+      transform var(--duration-fast) var(--ease-standard);
+  }
+  .stamp-help-popover[data-open='true'],
+  .stamp-overlay-help:focus-within .stamp-help-popover {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .stamp-overlay-help:hover .stamp-help-popover {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+  }
   @media (pointer: coarse), (max-width: 767px) {
     .stamp-overlay-controls .select-trigger {
       height: 40px;
       min-height: 40px;
     }
+    .stamp-overlay-help .stamp-help-trigger {
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
+    }
   }
-  .stamp-overlay-hint {
-    margin: 0;
-    flex-basis: 100%;
-    font-size: var(--type-caption);
-    color: var(--textSecondary);
+  @media (max-width: 767px) {
+    .stamp-overlay-controls {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto;
+      align-items: end;
+      gap: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+    }
+    .stamp-overlay-controls label {
+      display: grid;
+      gap: 4px;
+      min-width: 0;
+      font-size: var(--type-caption);
+    }
+    .stamp-overlay-controls .select-control,
+    .stamp-overlay-controls .select-trigger {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .stamp-overlay-controls > [role='status'],
+    .stamp-overlay-controls > [role='alert'] {
+      grid-column: 1 / -1;
+    }
+    .stamp-help-popover {
+      left: auto;
+      right: 0;
+    }
   }
   .stamp-overlay-host,
   .stamp-overlay-plane {
@@ -554,7 +636,7 @@
     white-space: normal;
     min-width: 13rem;
   }
-  .stack-table td[data-cell='num'] .legacy-dot {
+  .stack-table td[data-cell='rev'] .legacy-mark {
     margin-left: var(--space-2);
   }
   /* Quick view sits above the row-wide link overlay; compact so rows keep their height. */
@@ -587,20 +669,28 @@
     font-weight: var(--weight-medium);
     vertical-align: 0.1em;
   }
-  .legacy-dot {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    border: 1.5px solid var(--control-border);
+  .legacy-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
     border-radius: var(--radius-pill);
-    background: var(--textSecondary);
-    vertical-align: -1px;
+    background: var(--warning-bg);
+    color: var(--warning-text);
+    vertical-align: middle;
+    flex: none;
+  }
+  .legacy-mark svg {
+    width: 12px;
+    height: 12px;
+    stroke-width: 1.9;
   }
   .legacy-legend {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    margin: var(--space-3) 0 0;
+    margin: var(--space-3) 0 var(--space-1);
     color: var(--textSecondary);
     font-size: var(--type-caption);
   }
@@ -746,7 +836,17 @@
     .stack-table td[data-cell='rev'] {
       order: 2;
       flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
       margin-left: var(--space-1);
+    }
+    .stack-table td[data-cell='rev'] .legacy-mark {
+      margin-left: 0;
+    }
+    .drawing-library-catalog .legacy-legend {
+      margin: 0;
+      padding: var(--space-3) var(--space-1) var(--space-3);
     }
     .stack-table td[data-cell='status'] {
       order: 3;
