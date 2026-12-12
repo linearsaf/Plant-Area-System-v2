@@ -254,7 +254,6 @@
     grid-row: 2;
     position: relative;
     height: var(--pdf-height);
-    background: var(--surfaceSunken);
   }
   /* PDFViewer requires an absolutely positioned scroll container. */
   .pdf-container {
@@ -284,8 +283,6 @@
   /* Paper stays white in light and dark themes. */
   .pdf-container .pdfViewer .page {
     background-color: #fff;
-    /* Page borders are off (full-width fit); a hairline keeps the sheet edge readable. */
-    box-shadow: 0 0 0 1px var(--border);
   }
   .pdf-watermark {
     position: absolute;
