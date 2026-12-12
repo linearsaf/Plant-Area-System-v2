@@ -202,8 +202,10 @@ export function SidebarNavigation({
                   >
                     <span className="nav-icon">
                       <Icon name={app.icon} />
+                      {pendingCount > 0 && (
+                        <span className="nav-count" aria-label={`${pendingCount} item perlu perhatian`} />
+                      )}
                     </span>
-                    {pendingCount > 0 && <span className="nav-count" aria-hidden="true" />}
                   </button>
                 ) : (
                   <a
@@ -213,13 +215,11 @@ export function SidebarNavigation({
                   >
                     <span className="nav-icon">
                       <Icon name={app.icon} />
+                      {!expanded && pendingCount > 0 && (
+                        <span className="nav-count" aria-label={`${pendingCount} item perlu perhatian`} />
+                      )}
                     </span>
                     <span className="sidebar-label">{app.label}</span>
-                    {!expanded && pendingCount > 0 && (
-                      <span className="nav-count" aria-label={`${pendingCount} item perlu perhatian`}>
-                        {pendingCount}
-                      </span>
-                    )}
                   </a>
                 )}
                 {!compact && hasItems && (

@@ -310,6 +310,7 @@
     background: var(--sidebar-indicator);
   }
   .nav-icon {
+    position: relative;
     width: 44px;
     min-width: 44px;
     height: 44px;
@@ -325,16 +326,16 @@
     opacity: 1;
   }
   .nav-count {
-    margin-left: auto;
-    margin-right: var(--space-3);
-    min-width: 20px;
-    height: 20px;
+    position: absolute;
+    right: 6px;
+    top: 8px;
+    width: 8px;
+    height: 8px;
+    min-width: 8px;
     border-radius: var(--radius-pill);
-    display: grid;
-    place-items: center;
-    font-size: var(--type-caption);
     background: var(--sidebar-badgeBg);
-    color: var(--sidebar-badgeText);
+    box-shadow: 0 0 0 2px var(--sidebar-bg);
+    pointer-events: none;
   }
   .nav-group {
     width: 100%;
@@ -418,17 +419,6 @@
     position: absolute;
     pointer-events: none;
     visibility: hidden;
-  }
-  .is-collapsed .nav-count {
-    position: absolute;
-    width: 8px;
-    height: 8px;
-    min-width: 8px;
-    font-size: 0;
-    right: 6px;
-    top: 8px;
-    margin: 0;
-    box-shadow: 0 0 0 2px var(--sidebar-bg);
   }
   .is-collapsed .nav-children,
   .is-collapsed .group-chevron {
@@ -923,15 +913,18 @@
     color: var(--sidebar-itemHoverText);
     background: transparent;
   }
-  .sidebar nav .application-link .nav-count {
-    min-width: 20px;
-    padding: 0 5px;
-    font-size: var(--type-caption);
-    font-weight: 500;
-  }
   .nav-application[data-row-active='true'] > .application-row {
     background: var(--sidebar-itemActiveBg);
     color: var(--sidebar-itemActiveText);
+  }
+  .nav-application[data-row-active='true'] > .application-row .nav-count {
+    box-shadow: 0 0 0 2px var(--sidebar-itemActiveBg);
+  }
+  .application-row:hover .nav-count {
+    box-shadow: 0 0 0 2px var(--sidebar-itemHoverBg);
+  }
+  .nav-application[data-row-active='true'] > .application-row:hover .nav-count {
+    box-shadow: 0 0 0 2px var(--sidebar-itemActiveBg);
   }
   .nav-application[data-row-active='true'] > .application-row .application-link,
   .nav-application[data-row-active='true'] > .application-row:hover .application-link {
@@ -982,9 +975,6 @@
   }
   .application-toggle[aria-expanded='true'] svg {
     transform: rotate(-90deg);
-  }
-  .application-row:has(.application-toggle) .nav-count {
-    margin-right: var(--space-1);
   }
   .sidebar nav .application-link .sidebar-label {
     font-size: var(--type-body);
