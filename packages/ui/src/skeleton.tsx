@@ -1,5 +1,5 @@
 import { BrandLogo } from './brand';
-import { Icon } from './icon';
+import { Icon, type IconName } from './icon';
 export function TableSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div className="table-skeleton" role="status" aria-label="Memuat data">
@@ -17,16 +17,21 @@ export function TableSkeleton({ rows = 5 }: { rows?: number }) {
 export function EmptyState({
   title,
   description,
+  icon = 'box',
+  headingLevel = 'h2',
   children,
 }: {
   title: string;
   description: string;
+  icon?: IconName;
+  headingLevel?: 'h2' | 'h3';
   children?: React.ReactNode;
 }) {
+  const HeadingTag = headingLevel;
   return (
     <div className="empty-state">
-      <Icon name="box" />
-      <h3>{title}</h3>
+      <Icon name={icon} />
+      <HeadingTag>{title}</HeadingTag>
       <p className="muted">{description}</p>
       {children}
     </div>

@@ -112,8 +112,9 @@ export function AnimatedNumber({ value }: { value: number }) {
     return () => cancelAnimationFrame(frame);
   }, [value]);
   return (
-    <span className="animated-number" aria-label={n(value)}>
-      {n(display)}
+    <span className="animated-number">
+      <span aria-hidden="true">{n(display)}</span>
+      <span className="sr-only">{n(value)}</span>
     </span>
   );
 }

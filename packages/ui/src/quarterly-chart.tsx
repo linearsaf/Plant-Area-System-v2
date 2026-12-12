@@ -34,7 +34,7 @@ export function QuarterlyChart({
   const selected = quarters[active] ?? quarters[0];
   return (
     <>
-      <div className="chart-legend" aria-label={legendLabel}>
+      <div className="chart-legend" role="group" aria-label={legendLabel}>
         {series.map((s) => (
           <span key={s.key}>
             <i

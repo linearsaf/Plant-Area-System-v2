@@ -54,6 +54,7 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
     [q, setQ] = useState(''),
     [items, setItems] = useState<RequestListItem[] | null>(null),
     [cursor, setCursor] = useState<string | null>(null),
+    [loadingMore, setLoadingMore] = useState(false),
     [error, setError] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [yoloBusy, setYoloBusy] = useState(false);
@@ -93,14 +94,31 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
       <div className="library-head">
         {scopes.length > 1 && (
           <div role="tablist" aria-label="Cakupan request" className="segmented">
-            {scopes.map((s) => (
+            {scopes.map((s, idx) => (
               <button
                 key={s}
+                id={`request-tab-${s}`}
                 type="button"
                 role="tab"
                 aria-selected={scope === s}
+                aria-controls="request-list-panel"
+                tabIndex={scope === s ? 0 : -1}
                 className={scope === s ? 'is-active' : ''}
                 onClick={() => setScope(s)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End')
+                    return;
+                  e.preventDefault();
+                  const nextIdx =
+                    e.key === 'Home'
+                      ? 0
+                      : e.key === 'End'
+                        ? scopes.length - 1
+                        : (idx + (e.key === 'ArrowRight' ? 1 : -1) + scopes.length) % scopes.length;
+                  const nextScope = scopes[nextIdx];
+                  setScope(nextScope);
+                  document.getElementById(`request-tab-${nextScope}`)?.focus();
+                }}
               >
                 {scopeLabels[s]}
               </button>
@@ -166,78 +184,117 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
           }}
         />
       )}
-      {!items ? (
-        <TableSkeleton />
-      ) : !items.length ? (
-        <EmptyState
-          title="Belum ada request"
-          description="Drawing Request dalam cakupan Anda akan tampil di sini."
-        />
-      ) : (
-        <div className="table-scroll" role="region" aria-label="Daftar request" tabIndex={0}>
-          <table className="drawing-table stack-table">
-            <thead>
-              <tr>
-                {yolo.active && <th scope="col">Pilih</th>}
-                <th scope="col">Nomor</th>
-                <th scope="col">HAC/SAC</th>
-                <th scope="col">Deskripsi</th>
-                <th scope="col">Status</th>
-                <th scope="col">Pemohon</th>
-                <th scope="col">Drafter</th>
-                <th scope="col">Diperbarui</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((r) => (
-                <tr key={r.id}>
-                  {yolo.active && (
-                    <td data-cell="select">
-                      <input
-                        type="checkbox"
-                        className="yolo-row-checkbox"
-                        aria-label={`Pilih ${r.number}`}
-                        checked={selectedIds.has(r.id)}
-                        onChange={(e) => {
-                          const nextSet = new Set(selectedIds);
-                          if (e.target.checked) nextSet.add(r.id);
-                          else nextSet.delete(r.id);
-                          setSelectedIds(nextSet);
-                        }}
-                      />
-                    </td>
-                  )}
-                  <td data-cell="num">
-                    <a className="code-text row-link" href={`/drawings/requests/${r.id}`}>
-                      {r.number}
-                    </a>
-                  </td>
-                  <td className="code-text" data-cell="hac">
-                    {r.hac}
-                  </td>
-                  <td data-cell="desc">
-                    {r.description.length > 120 ? r.description.slice(0, 117) + '…' : r.description}
-                  </td>
-                  <td data-cell="status">
-                    <RequestBadge status={r.status} />
-                  </td>
-                  <td data-label="Pemohon">{r.requester.name}</td>
-                  <td data-label="Drafter">{r.drafter?.name ?? '–'}</td>
-                  <td data-label="Diperbarui">{formatWib(r.updatedAt)}</td>
+      <div
+        id="request-list-panel"
+        role={scopes.length > 1 ? 'tabpanel' : undefined}
+        aria-labelledby={scopes.length > 1 ? `request-tab-${scope}` : undefined}
+      >
+        {!items ? (
+          <TableSkeleton />
+        ) : !items.length ? (
+          status || q.trim() ? (
+            <EmptyState
+              icon="drawing"
+              title="Tidak ada request yang cocok"
+              description="Ubah kata kunci pencarian atau hapus filter status untuk melihat semua request."
+            >
+              <Button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setQ('');
+                  setStatus('');
+                }}
+              >
+                Reset filter
+              </Button>
+            </EmptyState>
+          ) : (
+            <EmptyState
+              icon="drawing"
+              title="Belum ada request"
+              description="Ajukan Drawing Request baru atau pantau permintaan yang masuk dalam cakupan Anda."
+            >
+              <a className="button secondary" href="/drawings/requests/new">
+                Buat Drawing Request
+              </a>
+            </EmptyState>
+          )
+        ) : (
+          <div className="table-scroll" role="region" aria-label="Daftar request" tabIndex={0}>
+            <table className="drawing-table stack-table">
+              <thead>
+                <tr>
+                  {yolo.active && <th scope="col">Pilih</th>}
+                  <th scope="col">Nomor</th>
+                  <th scope="col">HAC/SAC</th>
+                  <th scope="col">Deskripsi</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Pemohon</th>
+                  <th scope="col">Drafter</th>
+                  <th scope="col">Diperbarui</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {items.map((r) => (
+                  <tr key={r.id}>
+                    {yolo.active && (
+                      <td data-cell="select">
+                        <input
+                          type="checkbox"
+                          className="yolo-row-checkbox"
+                          aria-label={`Pilih ${r.number}`}
+                          checked={selectedIds.has(r.id)}
+                          onChange={(e) => {
+                            const nextSet = new Set(selectedIds);
+                            if (e.target.checked) nextSet.add(r.id);
+                            else nextSet.delete(r.id);
+                            setSelectedIds(nextSet);
+                          }}
+                        />
+                      </td>
+                    )}
+                    <td data-cell="num">
+                      <a className="code-text row-link" href={`/drawings/requests/${r.id}`}>
+                        {r.number}
+                      </a>
+                    </td>
+                    <td className="code-text" data-cell="hac">
+                      {r.hac}
+                    </td>
+                    <td data-cell="desc">
+                      {r.description.length > 120 ? r.description.slice(0, 117) + '…' : r.description}
+                    </td>
+                    <td data-cell="status">
+                      <RequestBadge status={r.status} />
+                    </td>
+                    <td data-label="Pemohon">{r.requester.name}</td>
+                    <td data-label="Drafter">{r.drafter?.name ?? '–'}</td>
+                    <td data-label="Diperbarui">{formatWib(r.updatedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
       {cursor && (
         <div className="form-actions">
           <Button
             className="secondary"
+            busy={loadingMore}
             onClick={async () => {
-              const d = await getJson<Page>(path(cursor));
-              setItems((v) => [...(v ?? []), ...d.items]);
-              setCursor(d.nextCursor);
+              setLoadingMore(true);
+              setError('');
+              try {
+                const d = await getJson<Page>(path(cursor));
+                setItems((v) => [...(v ?? []), ...d.items]);
+                setCursor(d.nextCursor);
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setLoadingMore(false);
+              }
             }}
           >
             Muat lagi
@@ -401,6 +458,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
   const [note, setNote] = useState(''),
     [drafter, setDrafter] = useState(''),
     [people, setPeople] = useState<Person[]>([]),
+    [peopleLoading, setPeopleLoading] = useState(false),
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
     [key, setKey] = useState(newKey());
@@ -409,9 +467,11 @@ export function RequestView({ request }: { request: RequestDetail }) {
   const [deleteError, setDeleteError] = useState('');
   useEffect(() => {
     if (!request.can.review) return;
+    setPeopleLoading(true);
     getJson<{ people: Person[] }>('people?for=drafter')
       .then((d) => setPeople(d.people))
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setPeopleLoading(false));
   }, [request.can.review]);
   const selectedDrafter = people.find((person) => person.id === drafter);
   async function run(
@@ -470,7 +530,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
               <dt>Review</dt>
               <dd>
                 {request.reviewer.name}
-                {request.reviewNote ? ` — ${request.reviewNote}` : ''}
+                {request.reviewNote ? ` · ${request.reviewNote}` : ''}
               </dd>
             </>
           )}
@@ -479,7 +539,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
               <dt>Drafter</dt>
               <dd>
                 {request.drafter.name}
-                {request.drafterNote ? ` — ${request.drafterNote}` : ''}
+                {request.drafterNote ? ` · ${request.drafterNote}` : ''}
               </dd>
             </>
           )}
@@ -514,6 +574,8 @@ export function RequestView({ request }: { request: RequestDetail }) {
                     <img
                       src={`/drawings/api/attachments/${f.id}?variant=thumb`}
                       alt={f.name}
+                      width={72}
+                      height={72}
                       loading="lazy"
                     />
                   </a>
@@ -535,11 +597,22 @@ export function RequestView({ request }: { request: RequestDetail }) {
             {request.can.review && (
               <label>
                 Tugaskan ke Drafter
-                <Select value={drafter} onChange={(e) => setDrafter(e.target.value)}>
-                  <option value="">Pilih Drafter</option>
+                <Select
+                  value={drafter}
+                  disabled={peopleLoading}
+                  aria-describedby="request-action-hint"
+                  onChange={(e) => setDrafter(e.target.value)}
+                >
+                  <option value="">
+                    {peopleLoading
+                      ? 'Memuat daftar Drafter…'
+                      : people.length
+                        ? 'Pilih Drafter'
+                        : 'Belum ada Drafter aktif'}
+                  </option>
                   {people.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name + (p.position ? ` — ${p.position}` : '')}
+                      {p.name + (p.position ? ` · ${p.position}` : '')}
                     </option>
                   ))}
                 </Select>
@@ -548,7 +621,15 @@ export function RequestView({ request }: { request: RequestDetail }) {
             {(request.can.review || request.can.drafterDecision || request.can.cancel) && (
               <label>
                 {request.can.cancel ? 'Alasan pembatalan (opsional)' : 'Catatan (wajib bila menolak)'}
-                <Textarea maxLength={1000} rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+                <Textarea
+                  maxLength={1000}
+                  rows={3}
+                  aria-describedby={
+                    request.can.review || request.can.drafterDecision ? 'request-action-hint' : undefined
+                  }
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
               </label>
             )}
             {(request.can.review || request.can.drafterDecision) && (
@@ -624,7 +705,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
           <div className="yolo-danger-zone-head">
             <strong>YOLO-MODE Drawing Request</strong>
             <span className="yolo-badge-pill">
-              <Icon name="bolt" />
+              <Icon name="shield" />
               YOLO
             </span>
           </div>

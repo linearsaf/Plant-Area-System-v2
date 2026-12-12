@@ -53,17 +53,20 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
       });
     return () => abort.abort();
   }, [year, reload]);
+  const [tasksError, setTasksError] = useState('');
+  const [tasksReload, setTasksReload] = useState(0);
   useEffect(() => {
     const abort = new AbortController();
     setTasksLoading(true);
+    setTasksError('');
     getJson<{ items: TaskItem[] }>('tasks', abort.signal)
       .then((d) => setTasks(d.items))
-      .catch(() => undefined)
+      .catch((e) => !abort.signal.aborted && setTasksError((e as Error).message))
       .finally(() => {
         if (!abort.signal.aborted) setTasksLoading(false);
       });
     return () => abort.abort();
-  }, []);
+  }, [tasksReload]);
   if (!data)
     return error ? (
       <div className="panel dashboard-error" role="alert">
@@ -200,6 +203,17 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
               </div>
               {tasksLoading ? (
                 <TableSkeleton rows={3} />
+              ) : tasksError ? (
+                <div className="notice error" role="alert">
+                  <p>{tasksError}</p>
+                  <Button
+                    type="button"
+                    className="small secondary"
+                    onClick={() => setTasksReload((v) => v + 1)}
+                  >
+                    Coba lagi
+                  </Button>
+                </div>
               ) : !tasks.length ? (
                 <p className="muted">Tidak ada drawing yang menunggu tindakan Anda.</p>
               ) : (

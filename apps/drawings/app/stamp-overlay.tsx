@@ -166,7 +166,7 @@ export function StampOverlay({
   return (
     <>
       {showControls && (
-        <div className="stamp-overlay-controls" aria-label="Penempatan QR stamp">
+        <div className="stamp-overlay-controls" role="group" aria-label="Penempatan QR stamp">
           {editable && (
             <>
               <label>
@@ -228,7 +228,17 @@ export function StampOverlay({
             </>
           )}
           {pending && <span role="status">Memuat posisi QR stamp…</span>}
-          {error && <span role="status">{error}</span>}
+          {error && (
+            <span role="alert" className="error-text">
+              {error}
+            </span>
+          )}
+          {canDrag && (
+            <p className="stamp-overlay-hint">
+              Geser kotak QR langsung pada gambar, atau fokus kotak dan tekan tombol panah (tahan Shift untuk
+              langkah lebih besar).
+            </p>
+          )}
         </div>
       )}
       {page &&

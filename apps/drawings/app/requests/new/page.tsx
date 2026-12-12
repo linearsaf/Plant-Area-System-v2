@@ -1,8 +1,12 @@
+import type { Metadata } from 'next';
 import { pageIdentity } from '@plant/server';
 import { canDraw } from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
 import { RequestForm } from '../../requests-ui';
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  title: 'Drawing Request baru',
+};
 
 export default async function Page() {
   const identity = await pageIdentity('/drawings/requests/new');

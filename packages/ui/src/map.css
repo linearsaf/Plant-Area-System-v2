@@ -534,14 +534,14 @@
       gap: 12px;
     }
     .bag-grid {
-      grid-template-columns: 28px repeat(8, 38px);
-      min-width: 364px;
+      grid-template-columns: 28px repeat(8, 40px);
+      min-width: 380px;
       max-width: none;
       gap: 4px;
     }
     .bag-cell {
-      min-width: 38px;
-      min-height: 38px;
+      min-width: 40px;
+      min-height: 40px;
       aspect-ratio: 1;
     }
     .bag-grid > .grid-label {
@@ -562,7 +562,7 @@
     .selection-bar button {
       padding: var(--space-2) var(--space-3);
       font-size: 12px;
-      min-height: 38px;
+      min-height: 40px;
     }
     .age-buckets {
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -866,7 +866,7 @@
       flex: 1 1 140px;
     }
     .selection-summary-head button {
-      min-height: 38px;
+      min-height: 40px;
     }
   }
 
@@ -1105,19 +1105,19 @@
     .bulk-compartment-choice,
     .selection-group > summary,
     .cancellation-actions > button {
-      min-height: 38px;
+      min-height: 40px;
     }
     .overlay-bulk .overlay-heading .icon-button,
     .batch-cancellation-dialog .overlay-heading .icon-button {
-      width: 38px;
-      height: 38px;
-      min-height: 38px;
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
     }
     .overview-scroll-button {
-      width: 38px;
-      height: 38px;
-      min-width: 38px;
-      min-height: 38px;
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      min-height: 40px;
     }
   }
 

@@ -212,13 +212,15 @@
     padding: var(--space-1) var(--space-3);
     font-size: var(--type-footnote);
   }
-  /* Compact on desktop; touch uses the 38 px mobile control height across the platform. */
+  /* Compact on desktop; touch uses the 40 px mobile control height across the platform. */
   @media (pointer: coarse) {
     button,
     .secondary,
     .header-action,
-    button.small {
-      min-height: 38px;
+    button.small,
+    a.button,
+    a.button.small {
+      min-height: 40px;
     }
   }
   button:disabled,
@@ -650,6 +652,21 @@
     font-size: var(--type-footnote);
     line-height: var(--leading-footnote);
   }
+  .notice.info {
+    background: var(--info-bg);
+    color: var(--info-text);
+    border: 1px solid var(--borderStrong);
+  }
+  .notice.warning {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+    border: 1px solid var(--warning-border);
+  }
+  .notice.success {
+    background: var(--success-bg);
+    color: var(--success-text);
+    border: 1px solid var(--success-border);
+  }
   .notice.error {
     background: var(--danger-bg);
     color: var(--danger-text);
@@ -735,6 +752,10 @@
     overscroll-behavior: contain;
     animation: overlay-in var(--duration-base) var(--ease-enter);
   }
+  .overlay[data-closing] {
+    pointer-events: none;
+    z-index: 900;
+  }
   .overlay::backdrop {
     background: var(--scrim);
     backdrop-filter: blur(4px);
@@ -755,17 +776,23 @@
     letter-spacing: -0.01em;
     margin: 0;
   }
+  .overlay-heading-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: none;
+  }
   .overlay-heading .icon-button {
     width: 32px;
     height: 32px;
     min-height: 32px;
   }
-  /* Compact on desktop; touch uses the 38 px mobile control height across the platform. */
+  /* Compact on desktop; touch uses the 40 px mobile control height across the platform. */
   @media (pointer: coarse) {
     .overlay-heading .icon-button {
-      width: 38px;
-      height: 38px;
-      min-height: 38px;
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
     }
   }
   .overlay-dialog {
@@ -1464,7 +1491,7 @@
       font-size: var(--type-headline);
     }
     .menu-item {
-      min-height: 38px;
+      min-height: 40px;
     }
     .overlay-menu .menu-list {
       max-height: 50dvh;
@@ -1473,8 +1500,8 @@
       grid-template-columns: 1fr;
     }
     .calendar-grid button {
-      height: 38px;
-      min-height: 38px;
+      height: 40px;
+      min-height: 40px;
     }
     .calendar-grid {
       padding: var(--space-1);
@@ -1535,46 +1562,54 @@
     navigation: auto;
   }
   @media (max-width: 767px) {
+    .panel + .panel {
+      margin-top: var(--space-3);
+    }
     button,
     .secondary,
     .header-action,
     button.small,
+    a.button,
+    a.button.small,
     .command-result,
     .chart-panel .select-trigger {
-      min-height: 38px;
+      min-height: 40px;
     }
     input:not([type='checkbox']):not([type='radio']),
     select,
     .select-trigger {
-      min-height: 38px;
+      min-height: 40px;
       padding-top: var(--space-2);
       padding-bottom: var(--space-2);
     }
-    /* Inner-field icon buttons stay centered inside the 38 px input border without clipping the focus halo. */
+    /* Inner-field icon buttons match the 40 px mobile touch target inside the input height. */
     .input-wrap .input-clear,
     .date-field > .icon-button {
-      width: 30px;
-      min-width: 30px;
-      height: 30px;
-      min-height: 30px;
-      right: 4px;
+      width: 40px;
+      min-width: 40px;
+      height: 40px;
+      min-height: 40px;
+      right: 0;
       top: 50%;
       transform: translateY(-50%);
     }
     .date-field .unit-chip {
-      right: 38px;
+      right: 42px;
     }
     .date-field input {
-      padding-right: 78px;
+      padding-right: 84px;
     }
     .date-field.date-field-date input {
-      padding-right: 38px;
+      padding-right: 42px;
     }
   }
   @media (pointer: coarse) {
     .input-wrap .input-clear,
     .date-field > .icon-button {
-      min-height: 30px;
+      width: 40px;
+      min-width: 40px;
+      height: 40px;
+      min-height: 40px;
     }
   }
   .busy-button {
@@ -1614,7 +1649,8 @@
       transform: rotate(360deg);
     }
   }
-  :is(input, textarea):user-invalid {
+  :is(input, textarea):user-invalid,
+  .select-trigger[aria-invalid='true'] {
     border-color: var(--danger);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 15%, transparent);
   }
@@ -1672,8 +1708,8 @@
   }
   @media (max-width: 767px) {
     .time-column button {
-      min-height: 38px;
-      height: 38px;
+      min-height: 40px;
+      height: 40px;
     }
   }
   @media (max-width: 639px) {
@@ -1682,9 +1718,9 @@
     }
     .overlay-heading .icon-button,
     .toast .icon-button {
-      width: 38px;
-      height: 38px;
-      min-height: 38px;
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -1851,6 +1887,8 @@
       .icon-button,
       .select-trigger,
       .header-action,
+      a.button.primary,
+      a.button.secondary,
       a.secondary,
       .segmented > button,
       button:is(.primary, .secondary, .accent, .danger, .ghost, .small)
@@ -1863,6 +1901,8 @@
         .icon-button,
         .select-trigger,
         .header-action,
+        a.button.primary,
+        a.button.secondary,
         a.secondary,
         .segmented > button,
         button:is(.primary, .secondary, .accent, .danger, .ghost, .small)
@@ -1908,9 +1948,15 @@
     padding: var(--space-8) var(--space-4);
     gap: var(--space-2);
   }
+  .empty-state h2,
   .empty-state h3,
   .empty-state p {
     margin: 0;
+  }
+  .empty-state h2,
+  .empty-state h3 {
+    font-size: var(--type-headline);
+    line-height: var(--leading-headline);
   }
   .empty-state > svg {
     color: var(--textSecondary);

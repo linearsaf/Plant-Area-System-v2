@@ -104,14 +104,11 @@ export function PdfUpload({
       )}
       {staged && (
         <>
-          <div className="upload-meta" aria-label="Detail file">
+          <div className="upload-meta" role="group" aria-label="Detail file">
             <div className="upload-meta-info">
-              <strong>{staged.name}</strong>
+              <strong title={`SHA-256: ${staged.sha256}`}>{staged.name}</strong>
               <span>{formatSize(staged.size)}</span>
               <span>{staged.pageCount} halaman</span>
-              <span>
-                SHA-256 <code>{staged.sha256.slice(0, 16)}…</code>
-              </span>
             </div>
             <Button
               type="button"

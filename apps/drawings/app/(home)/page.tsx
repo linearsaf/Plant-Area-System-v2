@@ -1,10 +1,15 @@
+import type { Metadata } from 'next';
 import { pageIdentity } from '@plant/server';
-import { canDraw } from '@plant/contracts';
+import { canDraw, canSeeWip } from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
 import { DrawingsSummary, type DrawingQuickAction } from '../summary';
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  title: 'Ringkasan',
+};
 export default async function Page() {
   const identity = await pageIdentity('/drawings');
+  const showsWip = canSeeWip(identity, { ownerId: identity.id });
   const actions: DrawingQuickAction[] = [];
   if (canDraw(identity, 'drawing.create')) {
     actions.push({
@@ -51,7 +56,11 @@ export default async function Page() {
       <Heading
         eyebrow="Engineering / Drawing Control"
         title="Drawing Control"
-        description="Released Drawing, revisi yang sedang diproses, dan tugas yang menunggu tindakan Anda."
+        description={
+          showsWip
+            ? 'Released Drawing, revisi yang sedang diproses, dan tugas yang menunggu tindakan Anda.'
+            : 'Telusuri Released Drawing yang berlaku dan ajukan Drawing Request baru.'
+        }
       />
       {canDraw(identity, 'read') ? (
         <DrawingsSummary actions={actions.slice(0, 3)} />

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { AppError, canDraw } from '@plant/contracts';
@@ -5,6 +6,9 @@ import { Shell, Heading } from '@plant/ui';
 import { revisionContext } from '@plant/drawings-core';
 import { PdfViewer } from '../../pdf-viewer';
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  title: 'Viewer Drawing',
+};
 
 /** Viewer penuh satu revisi. Izin sama dengan endpoint file; watermark untuk revisi belum final. */
 export default async function Page({ params }: { params: Promise<{ revisionId: string }> }) {
@@ -32,7 +36,7 @@ export default async function Page({ params }: { params: Promise<{ revisionId: s
         url={context.hasFile ? url('view') : null}
         tileBaseUrl={context.hasFile ? `/drawings/api/revisions/${revisionId}` : null}
         title={`${context.number ?? 'Drawing'} Rev ${context.revisionNo}`}
-        height="calc(100vh - 220px)"
+        height="calc(100dvh - 220px)"
         watermark={
           final
             ? undefined

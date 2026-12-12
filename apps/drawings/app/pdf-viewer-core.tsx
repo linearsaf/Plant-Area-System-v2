@@ -22,6 +22,10 @@ export type PdfViewerProps = {
   /** Tinggi area viewer; bawaan mengikuti viewport. */
   height?: string;
   stampOverlay?: StampOverlayConfig;
+  /** Sembunyikan tombol layar penuh internal bila viewer sudah berada dalam modal layar penuh. */
+  hideFullscreen?: boolean;
+  /** Tengahkan lembar gambar secara vertikal ketika tinggi dokumen lebih pendek dari kanvas. */
+  centerCanvas?: boolean;
 };
 
 const MIN_SCALE = 0.1,
@@ -74,6 +78,7 @@ export default function PdfViewerCore({
   printUrl,
   height,
   stampOverlay,
+  hideFullscreen = false,
 }: PdfViewerProps) {
   const frame = useRef<HTMLDivElement>(null),
     container = useRef<HTMLDivElement>(null),
@@ -525,6 +530,7 @@ export default function PdfViewerCore({
         printUrl={printUrl}
         fullscreen={fullscreen}
         onToggleFullscreen={toggleFullscreen}
+        hideFullscreen={hideFullscreen}
         zoomControls={
           <>
             <button
@@ -591,6 +597,7 @@ export default function PdfViewerCore({
         <div
           ref={container}
           className={`pdf-container${panning ? ' is-panning' : ''}`}
+          role="region"
           tabIndex={0}
           aria-label={`Dokumen ${title}`}
           onPointerDown={pointerDown}

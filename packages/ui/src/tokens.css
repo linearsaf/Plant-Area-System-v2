@@ -105,11 +105,11 @@
     --accentFill: var(--primary-500);
     --accentFillSoft: var(--primary-200);
     --positiveText: var(--primary-700);
-    --negativeText: var(--secondary-700);
+    --negativeText: var(--secondary-800);
     --warningText: var(--secondary-800); /* secondary-700 is 4.34:1 on surfaceSunken (hovered rows). */
     --selectionRing: var(--gray-950);
     --selectionGap: var(--gray-0);
-    --focusBorder: var(--primary-600);
+    --focusBorder: var(--primary-700);
     --focusHalo: rgba(140, 194, 51, 0.28);
     --tooltipBg: var(--gray-950);
     --tooltipText: var(--gray-0);
@@ -230,7 +230,7 @@
     --text-muted: var(--textSecondary);
     --surface-muted: var(--surfaceMuted);
     --border: var(--divider);
-    --control-border: var(--borderStrong);
+    --control-border: #8c8c8c;
     --control-hover: var(--surfaceSunken);
     --action: var(--buttonPrimaryBg);
     --action-hover: var(--buttonPrimaryHover);
@@ -272,10 +272,13 @@
   }
   :root[data-theme='dark'] {
     --caption-canvas: var(--gray-400);
+    --control-border: #767676;
     --success-bg: var(--primary-950);
     --success-text: var(--primary-300);
+    --success-border: var(--primary-800);
     --warning-bg: var(--secondary-950);
     --warning-text: var(--secondary-300);
+    --warning-border: var(--secondary-800);
     --danger-bg: color-mix(in srgb, var(--danger) 12%, var(--surface));
     --danger-solid: var(--danger);
     --danger-hover: var(--secondary-300);

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import {
@@ -46,6 +47,14 @@ const pages: Record<string, { title: string; description: string }> = {
     description: 'Telusuri perubahan drawing, revisi, file dan master beserta pencatatnya.',
   },
 };
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ section: string }>;
+}): Promise<Metadata> {
+  const { section } = await params;
+  return { title: pages[section]?.title ?? 'Drawing Control' };
+}
 export default async function Page({
   params,
   searchParams,
@@ -58,13 +67,18 @@ export default async function Page({
   const identity = await pageIdentity(`/drawings/${section}`);
   const page = pages[section];
   const allowed = canOpenDrawingsSection(identity, section);
+  const showsWip = canSeeWip(identity, { ownerId: identity.id });
+  const description =
+    section === 'library' && !showsWip
+      ? 'Cari Released Drawing yang berlaku berdasarkan nomor, judul atau HAC/SAC.'
+      : page.description;
   const masters =
     allowed && ['library', 'new', 'legacy', 'manage'].includes(section) ? await listMasters() : null;
   const maxMb = maxPdfBytes() / 1024 / 1024;
   const actor = { id: identity.id, name: identity.name };
   return (
     <Shell identity={identity} active="drawings" activePath={`/drawings/${section}`}>
-      <Heading eyebrow="Drawing Control" title={page.title} description={page.description}>
+      <Heading eyebrow="Drawing Control" title={page.title} description={description}>
         {section === 'requests' && allowed && canDraw(identity, 'request.create') && (
           <a className="button primary request-create" href="/drawings/requests/new">
             Request baru
@@ -105,6 +119,7 @@ export default async function Page({
       ) : (
         <section className="panel">
           <EmptyState
+            icon="drawing"
             title="Halaman sedang disiapkan"
             description="Fitur ini tersedia pada tahap implementasi berikutnya."
           />

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { AppError, canDraw, editableRevisionStatuses } from '@plant/contracts';
@@ -5,6 +6,13 @@ import { Shell, Heading, Icon } from '@plant/ui';
 import { drawingDetail, listMasters, maxPdfBytes } from '@plant/drawings-core';
 import { DrawingForm } from '../../../drawing-form';
 export const dynamic = 'force-dynamic';
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ correct?: string }>;
+}): Promise<Metadata> {
+  return { title: (await searchParams).correct === '1' ? 'Koreksi metadata' : 'Edit draft' };
+}
 
 export default async function Page({
   params,

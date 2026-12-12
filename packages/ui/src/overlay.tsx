@@ -21,6 +21,7 @@ export function Overlay({
   onNavigate,
   onBackdropClick,
   positionKey,
+  headerActions,
 }: {
   open: boolean;
   onClose: () => void;
@@ -38,6 +39,7 @@ export function Overlay({
   onNavigate?: (direction: -1 | 1) => void;
   onBackdropClick?: (e: React.MouseEvent<HTMLDialogElement>) => boolean | void;
   positionKey?: string;
+  headerActions?: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     last = useRef<HTMLElement | null>(null),
@@ -93,10 +95,13 @@ export function Overlay({
     dialog.removeAttribute('data-closing');
     dialog.style.removeProperty('transform');
     position.current = 0;
-    (last.current?.isConnected
-      ? last.current
-      : document.querySelector<HTMLElement>('[data-sheet-trigger]')
-    )?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    if (!active || active === document.body || dialog.contains(active)) {
+      (last.current?.isConnected
+        ? last.current
+        : document.querySelector<HTMLElement>('[data-sheet-trigger]')
+      )?.focus({ preventScroll: true });
+    }
   };
   useEffect(() => {
     const trigger = anchor?.current;
@@ -129,9 +134,11 @@ export function Overlay({
       setPresent(true);
       if (kind === 'menu' || kind === 'drawer') dialog.dataset.focusInput = menuInput.current;
       const wasClosed = !dialog.open;
-      if (wasClosed) {
+      const wasModal = dialog.open && dialog.matches(':modal');
+      if (!wasModal) {
+        if (dialog.open) dialog.close();
         last.current = anchor?.current ?? (document.activeElement as HTMLElement);
-        dialog.dataset.entering = '';
+        if (wasClosed) dialog.dataset.entering = '';
         dialog.showModal();
       }
       delete dialog.dataset.closing;
@@ -193,6 +200,12 @@ export function Overlay({
       dialog.getBoundingClientRect();
       delete dialog.dataset.dragging;
       dialog.style.removeProperty('transform');
+      if (kind === 'menu' && dialog.matches(':modal')) {
+        // Drop top-layer inertness immediately while keeping the non-modal exit animation visible.
+        dialog.close();
+        dialog.show();
+        dialog.getBoundingClientRect();
+      }
       dialog.dataset.closing = '';
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const duration =
@@ -355,11 +368,11 @@ export function Overlay({
         if (
           (kind === 'sheet' || kind === 'dialog') &&
           onNavigate &&
-          ['ArrowUp', 'ArrowDown'].includes(e.key)
+          ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
         ) {
           e.preventDefault();
           e.stopPropagation();
-          onNavigate(e.key === 'ArrowUp' ? -1 : 1);
+          onNavigate(e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
           return;
         }
         if (kind !== 'menu' || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
@@ -441,16 +454,19 @@ export function Overlay({
             )}
           </h2>
           {!hideTitle && (
-            <button
-              type="button"
-              className="icon-button ghost"
-              aria-label={`Tutup ${activeTitle}`}
-              onClick={() => {
-                if (openRef.current) onClose();
-              }}
-            >
-              <Icon name="x" />
-            </button>
+            <div className="overlay-heading-actions">
+              {headerActions}
+              <button
+                type="button"
+                className="icon-button ghost"
+                aria-label={activeTitle.endsWith('?') ? 'Tutup dialog' : `Tutup ${activeTitle}`}
+                onClick={() => {
+                  if (openRef.current) onClose();
+                }}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
           )}
         </div>
         <Fragment key={generation.current}>{open ? children : present ? retained.current : null}</Fragment>

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { EmptyState, TableSkeleton } from '@plant/ui';
+import { EmptyState, Icon, TableSkeleton } from '@plant/ui';
 import type { TaskItem, TaskKind } from '@plant/contracts';
 import { formatWib, getJson } from './client-api';
 import { ToneBadge } from './status-badge';
@@ -56,6 +56,7 @@ export function TaskList() {
     return (
       <section className="panel">
         <EmptyState
+          icon="drawing"
           title="Tidak ada tugas"
           description="Semua drawing yang menunggu tindakan Anda sudah selesai."
         />
@@ -76,20 +77,23 @@ export function TaskList() {
               {list.map((t) => (
                 <li key={t.key}>
                   <a href={t.href}>
-                    <span className="revision-row">
-                      <strong className="code-text">{t.number || 'Tanpa nomor'}</strong>
-                      {t.revisionNo && <span>Rev {t.revisionNo}</span>}
-                      {
-                        // Perlu identitas status bila satu kelompok berisi beberapa jenis revisi.
-                        (g.kind === 'rejected' || g.kind === 'inactive_approver') && (
-                          <ToneBadge label={t.statusLabel} tone={t.tone} status={t.status} />
-                        )
-                      }
+                    <span className="task-list-main">
+                      <span className="revision-row">
+                        <strong className="code-text">{t.number || 'Tanpa nomor'}</strong>
+                        {t.revisionNo && <span>Rev {t.revisionNo}</span>}
+                        {
+                          // Perlu identitas status bila satu kelompok berisi beberapa jenis revisi.
+                          (g.kind === 'rejected' || g.kind === 'inactive_approver') && (
+                            <ToneBadge label={t.statusLabel} tone={t.tone} status={t.status} />
+                          )
+                        }
+                      </span>
+                      <span>{t.title || 'Nama drawing belum diisi'}</span>
+                      <small className="muted">
+                        {t.requestId ? 'Pemohon' : 'Drawn by'} {t.owner} · diperbarui {formatWib(t.updatedAt)}
+                      </small>
                     </span>
-                    <span>{t.title || 'Nama drawing belum diisi'}</span>
-                    <small className="muted">
-                      {t.requestId ? 'Pemohon' : 'Drawn by'} {t.owner} · diperbarui {formatWib(t.updatedAt)}
-                    </small>
+                    <Icon name="chevron" />
                   </a>
                 </li>
               ))}

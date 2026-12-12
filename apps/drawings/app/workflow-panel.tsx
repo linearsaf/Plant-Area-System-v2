@@ -25,19 +25,26 @@ export function WorkflowPanel({
     [l1, setL1] = useState(''),
     [l2, setL2] = useState(''),
     [people, setPeople] = useState<{ l1: Person[]; l2: Person[] }>({ l1: [], l2: [] }),
+    [peopleLoading, setPeopleLoading] = useState(false),
     [revisionNo, setRevisionNo] = useState(nextRevisionNo(drawing.released?.revisionNo ?? '0')),
     [note, setNote] = useState('');
   useEffect(() => {
     if (sheet !== 'reassign' || !current) return;
+    setPeopleLoading(true);
     Promise.all([
       getJson<{ people: Person[] }>(`people?for=approver-l1&revision=${current.id}`),
       getJson<{ people: Person[] }>(`people?for=approver-l2&revision=${current.id}`),
     ])
       .then(([a, b]) => setPeople({ l1: a.people, l2: b.people }))
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setPeopleLoading(false));
   }, [sheet, current]);
   const open = (value: Sheet) => {
     setError('');
+    setNote('');
+    setL1('');
+    setL2('');
+    setRevisionNo(nextRevisionNo(drawing.released?.revisionNo ?? '0'));
     setKey(newKey());
     setSheet(value);
   };
@@ -74,7 +81,7 @@ export function WorkflowPanel({
     <section className="panel workflow-panel">
       <h2>Alur Persetujuan</h2>
       {available.makerBlocked && (
-        <p className="notice" role="status">
+        <p className="notice warning" role="status">
           Anda owner, pembuat atau pengirim revisi ini, sehingga tidak dapat memutus Draft Review, Technical
           Check, atau Approval (maker-checker).
         </p>
@@ -107,28 +114,30 @@ export function WorkflowPanel({
           {error}
         </p>
       )}
-      <div className="detail-actions">
-        {reviewable && (
-          <a className="button primary" href={`/drawings/library/${drawing.id}/review`}>
-            {available.check ? 'Draft Review' : available.approveL1 ? 'Technical Check' : 'Approval'}
-          </a>
-        )}
-        {available.reassign && (
-          <Button className="secondary" onClick={() => open('reassign')}>
-            Ubah penugasan
-          </Button>
-        )}
-        {available.newRevision && (
-          <Button className="secondary" onClick={() => open('revision')}>
-            Buat revisi baru
-          </Button>
-        )}
-        {available.cancelRevision && (
-          <Button className="danger" onClick={() => open('cancel')}>
-            Batalkan revisi
-          </Button>
-        )}
-      </div>
+      {anyAction && (
+        <div className="detail-actions">
+          {reviewable && (
+            <a className="button primary" href={`/drawings/library/${drawing.id}/review`}>
+              {available.check ? 'Draft Review' : available.approveL1 ? 'Technical Check' : 'Approval'}
+            </a>
+          )}
+          {available.reassign && (
+            <Button className="secondary" onClick={() => open('reassign')}>
+              Ubah penugasan
+            </Button>
+          )}
+          {available.newRevision && (
+            <Button className="secondary" onClick={() => open('revision')}>
+              Buat revisi baru
+            </Button>
+          )}
+          {available.cancelRevision && (
+            <Button className="danger" onClick={() => open('cancel')}>
+              Batalkan revisi
+            </Button>
+          )}
+        </div>
+      )}
       {!!actions.length && (
         <>
           <h3>Riwayat Persetujuan</h3>
@@ -159,6 +168,8 @@ export function WorkflowPanel({
                           <img
                             src={`/drawings/api/attachments/${f.id}?variant=thumb`}
                             alt={f.name}
+                            width={72}
+                            height={72}
                             loading="lazy"
                           />
                         </a>
@@ -196,11 +207,11 @@ export function WorkflowPanel({
           {current?.status === 'waiting_approval_1' && (
             <label>
               Engineer (Checker) (saat ini: {l1Step?.assignee.name ?? '–'})
-              <Select value={l1} onChange={(e) => setL1(e.target.value)}>
-                <option value="">Tidak diubah</option>
+              <Select disabled={peopleLoading} value={l1} onChange={(e) => setL1(e.target.value)}>
+                <option value="">{peopleLoading ? 'Memuat kandidat…' : 'Tidak diubah'}</option>
                 {people.l1.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name + (p.position ? ` — ${p.position}` : '')}
+                    {p.name + (p.position ? ` · ${p.position}` : '')}
                   </option>
                 ))}
               </Select>
@@ -208,14 +219,14 @@ export function WorkflowPanel({
           )}
           <label>
             Approver (saat ini: {l2Step?.assignee.name ?? 'tidak dipakai'})
-            <Select value={l2} onChange={(e) => setL2(e.target.value)}>
-              <option value="">Tidak diubah</option>
+            <Select disabled={peopleLoading} value={l2} onChange={(e) => setL2(e.target.value)}>
+              <option value="">{peopleLoading ? 'Memuat kandidat…' : 'Tidak diubah'}</option>
               {current?.status === 'waiting_approval_1' && l2Step && (
                 <option value="none">Tanpa Approver</option>
               )}
               {people.l2.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name + (p.position ? ` — ${p.position}` : '')}
+                  {p.name + (p.position ? ` · ${p.position}` : '')}
                 </option>
               ))}
             </Select>
