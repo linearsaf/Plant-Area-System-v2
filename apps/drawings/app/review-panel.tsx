@@ -59,10 +59,10 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
       decision === 'reject'
         ? 'Revisi dikembalikan ke Drafter.'
         : willRelease
-          ? 'Revisi ini akan terbit sebagai Final Drawing.'
+          ? 'Revisi ini akan diterbitkan sebagai Released Drawing.'
           : level === 0
-            ? 'Revisi diteruskan ke Approver L1 dan posisi QR dikunci.'
-            : 'Revisi diteruskan ke Final Approver.';
+            ? 'Revisi diteruskan ke Engineer (Checker) untuk Technical Check dan posisi QR dikunci.'
+            : 'Revisi diteruskan ke Approver untuk Approval.';
     if (
       !(await confirm(identity + '. ' + consequence, {
         title: label + ' ' + approvalLevels[level] + '?',
@@ -101,7 +101,7 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
       </a>
       <div className="review-room">
         <section
-          className="panel review-drawing"
+          className="panel viewer-panel review-drawing"
           id="review-drawing"
           tabIndex={-1}
           aria-label="File yang ditinjau"
@@ -124,7 +124,7 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
                   }
                 : undefined
             }
-            watermark="Belum final"
+            watermark="NOT FOR USE"
             height="calc(100vh - 240px)"
           />
         </section>
@@ -137,8 +137,11 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
           </div>
           <dl className="meta-list">
             <dt>Revisi</dt>
-            <dd>
-              Rev {rev.revisionNo} · Siklus {rev.cycle} <StatusBadge status={rev.status} />
+            <dd className="revision-row">
+              <span>
+                Rev {rev.revisionNo} · Siklus {rev.cycle}
+              </span>
+              <StatusBadge status={rev.status} />
             </dd>
             <dt>Drawn by</dt>
             <dd>{drawing.owner.name}</dd>
@@ -146,8 +149,8 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
             <dd>{formatWib(rev.submittedAt)}</dd>
             {rev.changeNote && (
               <>
-                <dt>Change Note</dt>
-                <dd>{rev.changeNote}</dd>
+                <dt className="is-stacked">Catatan Revisi</dt>
+                <dd className="is-stacked">{rev.changeNote}</dd>
               </>
             )}
             {level > 0 &&
@@ -176,37 +179,39 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
               </ul>
             </details>
           )}
-          <form className="form-stack" onSubmit={submit}>
+          <form className="form-stack review-decision-form" onSubmit={submit}>
             {error && (
               <p className="notice error" role="alert">
                 {error}
               </p>
             )}
             <fieldset className="decision-choice">
-              <legend className="sr-only">Keputusan</legend>
-              <Button
-                type="button"
-                className="secondary"
-                aria-pressed={decision === 'approve'}
-                onClick={() => change(setDecision)('approve')}
-              >
-                Setujui
-              </Button>
-              <Button
-                type="button"
-                className="secondary"
-                aria-pressed={decision === 'reject'}
-                onClick={() => change(setDecision)('reject')}
-              >
-                Tolak
-              </Button>
+              <legend>Keputusan</legend>
+              <div className="segmented decision-segmented">
+                <button
+                  type="button"
+                  data-choice="approve"
+                  aria-pressed={decision === 'approve'}
+                  onClick={() => change(setDecision)('approve')}
+                >
+                  Setujui
+                </button>
+                <button
+                  type="button"
+                  data-choice="reject"
+                  aria-pressed={decision === 'reject'}
+                  onClick={() => change(setDecision)('reject')}
+                >
+                  Tolak
+                </button>
+              </div>
             </fieldset>
             {level === 0 && decision === 'approve' && (
               <>
                 <label>
-                  Approver L1 (wajib)
+                  Engineer (Checker) — wajib
                   <Select required value={l1} onChange={(e) => change(setL1)(e.target.value)}>
-                    <option value="">Pilih Approver L1</option>
+                    <option value="">Pilih Engineer (Checker)</option>
                     {people.l1.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name + (p.position ? ` — ${p.position}` : '')}
@@ -215,9 +220,9 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
                   </Select>
                 </label>
                 <label>
-                  Final Approval (opsional)
+                  Approver (opsional)
                   <Select value={l2} onChange={(e) => change(setL2)(e.target.value)}>
-                    <option value="">Tanpa Final Approval</option>
+                    <option value="">Tanpa Approver</option>
                     {people.l2.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name + (p.position ? ` — ${p.position}` : '')}
@@ -225,9 +230,7 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
                     ))}
                   </Select>
                 </label>
-                <p className="fine">
-                  Tanpa Final Approval, persetujuan Approval L1 langsung menyelesaikan revisi.
-                </p>
+                <p className="fine">Tanpa Approver, persetujuan Technical Check langsung merilis drawing.</p>
               </>
             )}
             <label>
@@ -246,7 +249,7 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
             </Button>
             {decision === 'reject' && (
               <p className="fine">
-                Reject mengembalikan revisi ke owner untuk diperbaiki dan di-submit ulang.
+                Penolakan mengembalikan revisi ke Drafter untuk diperbaiki dan dikirim ulang.
               </p>
             )}
           </form>

@@ -37,7 +37,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       >
         <span className="detail-actions">
           {drawing.released && !drawing.voided ? (
-            <span className="badge success">Final Drawing berlaku</span>
+            <span className="badge success">Released</span>
           ) : (
             shown && <DrawingStatusBadge status={shown.status} voided={!!drawing.voided} />
           )}

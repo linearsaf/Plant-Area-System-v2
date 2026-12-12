@@ -153,12 +153,7 @@ test('sidebar navigation follows role (PRD §9)', () => {
   const labels = (role: DrawingsRole) => drawingsNavigation(as(role)).map((n) => n.label);
   assert.deepEqual(labels('viewer'), ['Drawing Library', 'Drawing Request']);
   assert.deepEqual(labels('drafter'), ['Drawing Library', 'Tugas saya', 'Drawing Request', 'Buat drawing']);
-  assert.deepEqual(labels('leader'), [
-    'Drawing Library',
-    'Tugas saya',
-    'Drawing Request',
-    'Unggah Legacy Ready',
-  ]);
+  assert.deepEqual(labels('leader'), ['Drawing Library', 'Tugas saya', 'Drawing Request', 'Unggah Legacy']);
   for (const role of ['approver', 'head'] as const)
     assert.deepEqual(labels(role), ['Drawing Library', 'Tugas saya', 'Drawing Request']);
   assert.deepEqual(labels('admin'), [
@@ -166,7 +161,7 @@ test('sidebar navigation follows role (PRD §9)', () => {
     'Tugas saya',
     'Drawing Request',
     'Buat drawing',
-    'Unggah Legacy Ready',
+    'Unggah Legacy',
     'Pengelolaan',
     'Audit',
   ]);

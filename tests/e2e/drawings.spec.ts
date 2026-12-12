@@ -361,7 +361,7 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
     expect(response?.status()).toBe(200);
     expect(response?.headers()['cache-control']).toBe('no-store');
     expect(response?.headers()['referrer-policy']).toBe('no-referrer');
-    await expect(verify.getByRole('heading', { name: 'BERLAKU / APPROVED' })).toBeVisible();
+    await expect(verify.getByRole('heading', { name: 'RELEASED / BERLAKU' })).toBeVisible();
     for (const role of ['leader', 'approver', 'head'])
       await expect(verify.getByText('E2E ' + role + ' ' + suffix, { exact: false })).toBeVisible();
     const html = await response?.text();
@@ -675,12 +675,12 @@ test('UI: leader review room and approver tasks badge', async ({ page }) => {
   const violations = watchCsp(page);
   await login(page, leader);
   await page.goto('/drawings/tasks');
-  await expect(page.getByRole('heading', { name: /Menunggu Check/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Menunggu Draft Review/ })).toBeVisible();
   await page.goto(`/drawings/library/${d.id}/review`);
   await expect(page.locator('.pdfViewer canvas').first()).toBeVisible({ timeout: 30000 });
   await page.getByRole('button', { name: 'Tolak', exact: true }).click();
   await page.getByLabel(/Catatan/).fill('Perbaiki notasi');
-  await page.getByRole('button', { name: 'Tolak Check' }).click();
+  await page.getByRole('button', { name: 'Tolak Draft Review' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Tolak', exact: true }).click();
   await page.waitForURL(new RegExp(`/drawings/library/${d.id}$`));
   await expect(page.locator('.drawing-status[data-status=check_rejected]').first()).toBeVisible();
@@ -707,7 +707,7 @@ test('request images: 10 photos are compressed to webp with thumbnails; the 11th
   await login(page, viewer);
   await page.goto('/drawings/requests/new');
   await page.getByLabel('HAC/SAC').fill('L61-BF1');
-  await page.getByLabel('Description').fill('Foto dari 11 sudut');
+  await page.getByLabel('Deskripsi').fill('Foto dari 11 sudut');
   await page.getByLabel('Keperluan').fill('Referensi drafter');
   const input = page.locator('input[type=file]');
   await input.setInputFiles(photos);

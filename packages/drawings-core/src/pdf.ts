@@ -168,9 +168,9 @@ async function qrStampPage(input: QrStampInput, width: number, height: number) {
   const x = height * 1.02;
   const maxWidth = width - x - inset;
   const lines = [
-    ['Approved by', input.approvedBy],
-    ['Approved', formatStampTime(input.approvedAt)],
-    ['Status', 'Approved · Rev ' + input.revisionNo],
+    ['Released by', input.approvedBy],
+    ['Released', formatStampTime(input.approvedAt)],
+    ['Status', 'Released · Rev ' + input.revisionNo],
   ];
   lines.forEach(([label, value], i) => {
     const y = height * (0.84 - i * 0.285);

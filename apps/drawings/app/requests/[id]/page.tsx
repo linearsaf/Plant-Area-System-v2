@@ -19,7 +19,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <a className="back-link" href="/drawings/requests">
         <Icon name="arrow" /> Daftar Request
       </a>
-      <Heading eyebrow="Drawing Request" title={request.number} description={`HAC/SAC ${request.hac}`} />
+      <Heading eyebrow="Drawing Request" title={request.number} description={`HAC/SAC ${request.hac}`}>
+        {request.status === 'closed' && request.drawing && request.closeReason === 'Drawing terbit' && (
+          <a className="button primary" href={`/drawings/library/${request.drawing.id}`}>
+            Buka Released Drawing
+          </a>
+        )}
+      </Heading>
       <RequestView request={request} />
     </Shell>
   );

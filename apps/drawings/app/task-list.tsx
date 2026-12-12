@@ -7,24 +7,32 @@ import { ToneBadge } from './status-badge';
 
 const groups: { kind: TaskKind; title: string; hint: string }[] = [
   { kind: 'rejected', title: 'Perlu diperbaiki', hint: 'Revisi ditolak dan kembali kepada Anda.' },
-  { kind: 'draft', title: 'Draft', hint: 'Lengkapi lalu kirim ke Check.' },
+  { kind: 'draft', title: 'Draft', hint: 'Lengkapi lalu kirim ke Draft Review.' },
   {
     kind: 'request_assignment',
     title: 'Request ditugaskan',
     hint: 'Terima atau tolak Drawing Request yang ditugaskan kepada Anda.',
   },
-  { kind: 'waiting_check', title: 'Menunggu Check', hint: 'Periksa drawing dan susun approval plan.' },
+  {
+    kind: 'waiting_check',
+    title: 'Menunggu Draft Review',
+    hint: 'Periksa standar drawing dan tentukan rencana persetujuan.',
+  },
   {
     kind: 'request_review',
     title: 'Request menunggu review',
     hint: 'Tugaskan ke Drafter atau tolak dengan alasan.',
   },
-  { kind: 'approval_l1', title: 'Approval L1', hint: 'Revisi yang ditugaskan kepada Anda.' },
-  { kind: 'approval_l2', title: 'Final Approval', hint: 'Revisi yang ditugaskan kepada Anda.' },
+  {
+    kind: 'approval_l1',
+    title: 'Technical Check',
+    hint: 'Revisi yang ditugaskan untuk pemeriksaan teknis.',
+  },
+  { kind: 'approval_l2', title: 'Approval', hint: 'Revisi yang ditugaskan untuk pengesahan.' },
   {
     kind: 'inactive_approver',
-    title: 'Approver tidak aktif',
-    hint: 'Ganti approver agar revisi dapat dilanjutkan.',
+    title: 'Pemeriksa / Approver tidak aktif',
+    hint: 'Ubah penugasan agar revisi dapat dilanjutkan.',
   },
 ];
 

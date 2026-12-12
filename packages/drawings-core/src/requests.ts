@@ -150,7 +150,7 @@ export async function reviewRequest(
   directory: () => Promise<DirectoryPerson[]>,
 ) {
   if (!canDraw(actor, 'request.review'))
-    throw new AppError(403, 'Hanya Draft Leader atau Admin yang mereview request.');
+    throw new AppError(403, 'Hanya Drafting SPV atau Admin yang meninjau request.');
   const data = parse(requestReviewSchema, input);
   const drafter =
     data.decision === 'assign'
@@ -172,7 +172,7 @@ export async function reviewRequest(
           reviewerName: actor.name,
           reviewNote: data.note,
           closedAt: now,
-          closeReason: 'Ditolak Draft Leader',
+          closeReason: 'Ditolak Drafting SPV',
         },
         now,
       );
@@ -351,7 +351,7 @@ export async function closeRequestForDrawing(
     {
       recipientId: r.requesterId,
       kind: released ? 'request.completed' : 'request.closed',
-      title: released ? `${r.number} selesai: Final Drawing terbit` : `${r.number} ditutup`,
+      title: released ? `${r.number} selesai: Released Drawing terbit` : `${r.number} ditutup`,
       body: released ? `Drawing ${drawing.number ?? ''} dapat dibuka.` : closeReason,
       href: released ? `/drawings/library/${drawing.id}` : link(r),
       sourceKey: `request:${r.id}:closed`,

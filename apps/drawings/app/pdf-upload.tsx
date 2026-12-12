@@ -16,11 +16,13 @@ export function PdfUpload({
   onStaged,
   stampOverlay,
   label = 'File PDF',
+  viewerHeight,
 }: {
   maxMb: number;
   onStaged?: (file: Staged | null) => void;
   label?: string;
   stampOverlay?: Omit<StampOverlayConfig, 'target'>;
+  viewerHeight?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number | null>(null),
@@ -64,52 +66,55 @@ export function PdfUpload({
   }
   return (
     <div className="upload-drop">
-      <div className="form-stack">
-        {!staged && (
-          <FileDrop
-            label={label}
-            hint={`Pilih atau tarik file PDF ke sini · maksimal ${maxMb} MB`}
-            accept="application/pdf,.pdf"
-            inputRef={input}
-            disabled={!mounted || progress !== null}
-            onFiles={(files) => {
-              const file = files?.[0];
-              if (file) upload(file);
-            }}
-          />
-        )}
-        {progress !== null && (
-          <div role="status" aria-live="polite">
-            <p className="fine">Mengunggah dan memeriksa PDF… {progress}%</p>
-            <div
-              className="progress-track"
-              role="progressbar"
-              aria-valuenow={progress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <i style={{ transform: `scaleX(${progress / 100})` }} />
+      {(!staged || progress !== null || error) && (
+        <div className="form-stack upload-drop-zone">
+          {!staged && (
+            <FileDrop
+              label={label}
+              hint={`Pilih atau tarik file PDF ke sini · maksimal ${maxMb} MB`}
+              accept="application/pdf,.pdf"
+              inputRef={input}
+              disabled={!mounted || progress !== null}
+              onFiles={(files) => {
+                const file = files?.[0];
+                if (file) upload(file);
+              }}
+            />
+          )}
+          {progress !== null && (
+            <div role="status" aria-live="polite">
+              <p className="fine">Mengunggah dan memeriksa PDF… {progress}%</p>
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-valuenow={progress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <i style={{ transform: `scaleX(${progress / 100})` }} />
+              </div>
             </div>
-          </div>
-        )}
-        {error && (
-          <p className="notice error" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
+          )}
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
       {staged && (
         <>
           <div className="upload-meta" aria-label="Detail file">
-            <span>
+            <div className="upload-meta-info">
               <strong>{staged.name}</strong>
-            </span>
-            <span>{formatSize(staged.size)}</span>
-            <span>{staged.pageCount} halaman</span>
-            <span>
-              SHA-256 <code>{staged.sha256.slice(0, 16)}…</code>
-            </span>
+              <span>{formatSize(staged.size)}</span>
+              <span>{staged.pageCount} halaman</span>
+              <span>
+                SHA-256 <code>{staged.sha256.slice(0, 16)}…</code>
+              </span>
+            </div>
             <Button
+              type="button"
               className="small secondary"
               onClick={() => {
                 setStaged(null);
@@ -123,7 +128,8 @@ export function PdfUpload({
           <PdfViewer
             url={`/drawings/api/uploads/${staged.fileId}/file`}
             title={staged.name}
-            watermark="Draft"
+            watermark="DRAFT"
+            height={viewerHeight}
             stampOverlay={stampOverlay && { ...stampOverlay, target: 'uploads/' + staged.fileId }}
           />
         </>

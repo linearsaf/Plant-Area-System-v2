@@ -11,9 +11,9 @@ export const metadata: Metadata = {
 
 const time = (iso: string) => formatStampTime(new Date(iso));
 const labels = {
-  valid: 'BERLAKU / APPROVED',
+  valid: 'RELEASED / BERLAKU',
   obsolete: 'OBSOLETE / TIDAK BERLAKU',
-  void: 'DIBATALKAN / VOID',
+  void: 'VOID / DIBATALKAN',
 };
 
 export default async function VerifyDrawingPage({ params }: { params: Promise<{ token: string }> }) {
@@ -21,12 +21,11 @@ export default async function VerifyDrawingPage({ params }: { params: Promise<{ 
   const data = await getPublicVerification(token);
   if (!data) notFound();
   const fields = [
-    ['Drawing Number', data.number],
-    ['Drawing Name', data.title],
+    ['Drawing No.', data.number ? `${data.number} · Rev ${data.revisionNo}` : `Rev ${data.revisionNo}`],
+    ['Drawing Title', data.title],
     ['HAC/SAC', data.hac],
     ...(data.otherHacs.length ? [['HAC/SAC lain', data.otherHacs.join(', ')]] : []),
     ['Discipline', data.discipline],
-    ['Revision Number', data.revisionNo],
     ['Drawn by', data.drawnBy],
     ['Waktu rilis', time(data.releasedAt)],
   ];
@@ -40,7 +39,7 @@ export default async function VerifyDrawingPage({ params }: { params: Promise<{ 
       </header>
       <section className="verify-banner" data-status={data.status}>
         <h1>{labels[data.status]}</h1>
-        {data.status === 'valid' && <p>Dokumen ini adalah Final Drawing yang berlaku saat ini.</p>}
+        {data.status === 'valid' && <p>Dokumen ini adalah Released Drawing yang berlaku saat ini.</p>}
         {data.status === 'obsolete' && (
           <p>
             {data.latestRevisionNo ? (
@@ -68,7 +67,7 @@ export default async function VerifyDrawingPage({ params }: { params: Promise<{ 
         </dl>
       </section>
       <section className="verify-card">
-        <h2>Riwayat Approval</h2>
+        <h2>Riwayat Persetujuan</h2>
         <ol>
           {data.approvals.map((approval) => (
             <li key={approval.level}>

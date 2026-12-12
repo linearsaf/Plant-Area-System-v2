@@ -72,11 +72,11 @@ export function WorkflowPanel({
   if (!anyAction && !steps.length && !actions.length && !available.makerBlocked) return null;
   return (
     <section className="panel workflow-panel">
-      <h2>Alur approval</h2>
+      <h2>Alur Persetujuan</h2>
       {available.makerBlocked && (
         <p className="notice" role="status">
-          Anda owner, pembuat atau pengirim revisi ini, sehingga tidak dapat memutus Check atau Approval
-          (maker-checker).
+          Anda owner, pembuat atau pengirim revisi ini, sehingga tidak dapat memutus Draft Review, Technical
+          Check, atau Approval (maker-checker).
         </p>
       )}
       {!!steps.length && current && current.status.startsWith('waiting_approval') && (
@@ -89,15 +89,15 @@ export function WorkflowPanel({
                   <dd>
                     {s.assignee.name}
                     {s.decided && <span className="badge success">Diputus</span>}
-                    {s.inactive && !s.decided && <span className="badge orange">Approver tidak aktif</span>}
+                    {s.inactive && !s.decided && <span className="badge orange">Tidak aktif</span>}
                   </dd>
                 </div>
               ),
           )}
           {!l2Step && l1Step && (
             <>
-              <dt>Final Approval</dt>
-              <dd className="muted">Tidak dipakai; Approval L1 langsung menyelesaikan revisi.</dd>
+              <dt>Approval</dt>
+              <dd className="muted">Tidak dipakai; Technical Check langsung merilis drawing.</dd>
             </>
           )}
         </dl>
@@ -110,12 +110,12 @@ export function WorkflowPanel({
       <div className="detail-actions">
         {reviewable && (
           <a className="button primary" href={`/drawings/library/${drawing.id}/review`}>
-            {available.check ? 'Check' : available.approveL1 ? 'Approval L1' : 'Final Approval'}
+            {available.check ? 'Draft Review' : available.approveL1 ? 'Technical Check' : 'Approval'}
           </a>
         )}
         {available.reassign && (
           <Button className="secondary" onClick={() => open('reassign')}>
-            Ganti approver
+            Ubah penugasan
           </Button>
         )}
         {available.newRevision && (
@@ -131,7 +131,7 @@ export function WorkflowPanel({
       </div>
       {!!actions.length && (
         <>
-          <h3>Riwayat approval</h3>
+          <h3>Riwayat Persetujuan</h3>
           <ul className="timeline-list">
             {actions.map((a) => (
               <li key={a.id}>
@@ -171,7 +171,7 @@ export function WorkflowPanel({
           </ul>
         </>
       )}
-      <Overlay open={sheet === 'reassign'} onClose={() => setSheet(null)} title="Ganti approver" kind="sheet">
+      <Overlay open={sheet === 'reassign'} onClose={() => setSheet(null)} title="Ubah penugasan" kind="sheet">
         <form
           className="form-stack"
           onSubmit={(e) => {
@@ -183,7 +183,7 @@ export function WorkflowPanel({
               'PATCH',
               `revisions/${current?.id}/approval-plan`,
               body,
-              'Approval plan diperbarui.',
+              'Rencana persetujuan diperbarui.',
               false,
             );
           }}
@@ -195,7 +195,7 @@ export function WorkflowPanel({
           )}
           {current?.status === 'waiting_approval_1' && (
             <label>
-              Approver L1 (saat ini: {l1Step?.assignee.name ?? '–'})
+              Engineer (Checker) (saat ini: {l1Step?.assignee.name ?? '–'})
               <Select value={l1} onChange={(e) => setL1(e.target.value)}>
                 <option value="">Tidak diubah</option>
                 {people.l1.map((p) => (
@@ -207,11 +207,11 @@ export function WorkflowPanel({
             </label>
           )}
           <label>
-            Final Approval (saat ini: {l2Step?.assignee.name ?? 'tidak dipakai'})
+            Approver (saat ini: {l2Step?.assignee.name ?? 'tidak dipakai'})
             <Select value={l2} onChange={(e) => setL2(e.target.value)}>
               <option value="">Tidak diubah</option>
               {current?.status === 'waiting_approval_1' && l2Step && (
-                <option value="none">Tidak memakai Final Approval</option>
+                <option value="none">Tanpa Approver</option>
               )}
               {people.l2.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -220,9 +220,9 @@ export function WorkflowPanel({
               ))}
             </Select>
           </label>
-          <p className="fine">Approver yang terkena maker-checker tidak ditampilkan.</p>
+          <p className="fine">Pengguna yang terkena maker-checker tidak ditampilkan.</p>
           <Button className="primary" busy={busy} disabled={!l1 && !l2}>
-            Simpan approver
+            Simpan penugasan
           </Button>
         </form>
       </Overlay>
@@ -250,11 +250,11 @@ export function WorkflowPanel({
             </p>
           )}
           <p className="fine">
-            Final Drawing Rev {drawing.released?.revisionNo} tetap berlaku dan dapat dibuka sampai revisi baru
-            selesai.
+            Released Drawing Rev {drawing.released?.revisionNo} tetap berlaku dan dapat dibuka sampai revisi
+            baru dirilis.
           </p>
           <label>
-            Revision Number
+            Rev
             <Input
               required
               maxLength={20}
@@ -264,7 +264,7 @@ export function WorkflowPanel({
             />
           </label>
           <label>
-            Change Note
+            Catatan Revisi
             <Textarea maxLength={1000} rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
           <Button className="primary" busy={busy}>
@@ -281,7 +281,7 @@ export function WorkflowPanel({
               'POST',
               `revisions/${current?.id}/cancel`,
               { reason: note },
-              'Revisi dibatalkan. Final Drawing sebelumnya tetap berlaku.',
+              'Revisi dibatalkan. Released Drawing sebelumnya tetap berlaku.',
             );
           }}
         >

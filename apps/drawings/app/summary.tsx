@@ -22,7 +22,7 @@ export type DrawingQuickAction = {
 
 const series: ChartSeries[] = [
   { key: 'released', label: 'Lewat approval', color: 'var(--primary-500)' },
-  { key: 'legacy', label: 'Legacy Ready', color: 'var(--primary-200)', hatch: true },
+  { key: 'legacy', label: 'Legacy Drawing', color: 'var(--primary-200)', hatch: true },
 ];
 const n = (v: number) => v.toLocaleString('id-ID');
 
@@ -88,7 +88,7 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
   const viewer = data.inProgress === null;
   const metrics: { label: string; value: number; href: string; note: string; tone?: string }[] = [
     {
-      label: 'Final Drawing',
+      label: 'Released Drawing',
       value: data.final,
       href: '/drawings/library',
       note: 'Berlaku & dirilis',
@@ -131,7 +131,7 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
             <div className="chart-panel">
               <div className="section-head">
                 <div>
-                  <h2>Final Drawing terbit</h2>
+                  <h2>Released Drawing terbit</h2>
                   <span className="display-xl">
                     <AnimatedNumber value={total} />
                     <small> drawing</small>
@@ -261,12 +261,12 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
               className="activity-scroll"
               tabIndex={0}
               role="region"
-              aria-label="Rilis Final Drawing terbaru"
+              aria-label="Rilis Released Drawing terbaru"
             >
               {!data.recent.length ? (
                 <div className="empty">
                   <Icon name="clock" />
-                  <p>Belum ada Final Drawing.</p>
+                  <p>Belum ada Released Drawing.</p>
                 </div>
               ) : (
                 data.recent.map((r) => (
@@ -293,7 +293,7 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
               )}
             </div>
             <div className="drawings-recent-footer">
-              <span className="fine">{n(data.final)} Final Drawing berlaku</span>
+              <span className="fine">{n(data.final)} Released Drawing berlaku</span>
               <a className="stock-inline-link" href="/drawings/library">
                 Library <Icon name="arrow" />
               </a>

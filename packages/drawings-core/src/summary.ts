@@ -220,7 +220,7 @@ export async function drawingsPortalSummary(
     appId: 'drawings',
     updatedAt: (recent[0]?.d.releasedAt ?? new Date(now)).toISOString(),
     headline: {
-      label: 'Final Drawing',
+      label: 'Released Drawing',
       value: c.final,
       total: total || c.final,
       unit: 'drawing',
@@ -228,7 +228,7 @@ export async function drawingsPortalSummary(
         ? c.inProgress
           ? `${c.inProgress.toLocaleString('id-ID')} drawing lain sedang diproses`
           : 'Semua drawing aktif sudah terbit'
-        : 'Belum ada Final Drawing',
+        : 'Belum ada Released Drawing',
       href: '/drawings/library',
     },
     metrics: metrics.slice(0, 2),

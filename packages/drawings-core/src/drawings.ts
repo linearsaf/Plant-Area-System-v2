@@ -82,7 +82,7 @@ export const facts = (d: DrawingRow) => ({
 export const conflictNumber = (e: unknown) => {
   const constraint = uniqueConstraint(e);
   if (constraint === 'drawings_number_active_uq')
-    return new AppError(409, 'Drawing Number sudah dipakai drawing lain yang aktif.', 'DUPLICATE_NUMBER');
+    return new AppError(409, 'Drawing No. sudah dipakai drawing lain yang aktif.', 'DUPLICATE_NUMBER');
   if (constraint === 'drawing_revisions_no_uq')
     return new AppError(409, 'Nomor revisi sudah dipakai pada drawing ini.', 'DUPLICATE_REVISION');
   return e;
@@ -200,7 +200,7 @@ export async function createLegacyDrawing(
   options: { drawnByName?: string } = {},
 ) {
   if (!canDraw(actor, 'drawing.legacy_upload'))
-    throw new AppError(403, 'Anda tidak dapat mengunggah Legacy Ready.');
+    throw new AppError(403, 'Anda tidak dapat mengunggah Legacy Drawing.');
   const data = parse(legacyCreateSchema, input);
   let ownerName = actor.name;
   if (options.drawnByName !== undefined) {
@@ -306,7 +306,7 @@ export async function updateDrawing(actor: Identity, id: string, input: unknown)
       const correction = released && touchesMetadata;
       if (correction) {
         if (!permissions.correct)
-          throw new AppError(403, 'Metadata Final Drawing hanya dapat dikoreksi Admin.');
+          throw new AppError(403, 'Metadata Released Drawing hanya dapat dikoreksi Admin.');
         if (!reason) throw new AppError(400, 'Alasan koreksi wajib diisi.', 'VALIDATION');
       } else if (touchesMetadata && !permissions.edit)
         throw new AppError(403, 'Anda tidak dapat mengedit drawing ini.');
@@ -850,7 +850,7 @@ export async function revisionFile(actor: Identity, revisionId: string, intent: 
   if (intent !== 'view' && rev.status !== 'completed')
     throw new AppError(
       409,
-      'Unduh dan cetak hanya untuk Final Drawing yang sudah selesai.',
+      'Unduh dan cetak hanya untuk Released Drawing yang sudah terbit.',
       'INVALID_TRANSITION',
     );
   if (intent !== 'view' && d.voidedAt)

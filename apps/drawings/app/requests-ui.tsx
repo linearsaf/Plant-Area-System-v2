@@ -181,7 +181,7 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
                 {yolo.active && <th scope="col">Pilih</th>}
                 <th scope="col">Nomor</th>
                 <th scope="col">HAC/SAC</th>
-                <th scope="col">Description</th>
+                <th scope="col">Deskripsi</th>
                 <th scope="col">Status</th>
                 <th scope="col">Pemohon</th>
                 <th scope="col">Drafter</th>
@@ -352,7 +352,7 @@ export function RequestForm() {
         </datalist>
       </label>
       <label>
-        Description
+        Deskripsi
         <Textarea
           required
           maxLength={2000}
@@ -454,18 +454,10 @@ export function RequestView({ request }: { request: RequestDetail }) {
           <dt>Status</dt>
           <dd>
             <RequestBadge status={request.status} />
-            {request.status === 'closed' && request.drawing && request.closeReason === 'Drawing terbit' && (
-              <a
-                className="button small secondary request-release-link"
-                href={'/drawings/library/' + request.drawing.id}
-              >
-                Buka Final Drawing
-              </a>
-            )}
           </dd>
           <dt>HAC/SAC</dt>
           <dd className="code-text">{request.hac}</dd>
-          <dt>Description</dt>
+          <dt>Deskripsi</dt>
           <dd>{request.description}</dd>
           <dt>Keperluan</dt>
           <dd>{request.purpose}</dd>
@@ -566,7 +558,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
                   : 'Isi catatan untuk menolak request.'}
               </p>
             )}
-            <div className="detail-actions">
+            <div className="detail-actions request-actions">
               {request.can.review && (
                 <>
                   <Button
@@ -586,7 +578,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
                     Tugaskan
                   </Button>
                   <Button
-                    className="danger"
+                    className="secondary is-danger-action"
                     disabled={!note.trim()}
                     busy={busy === 'reviewTolak request'}
                     onClick={() => void run('review', { decision: 'reject', note }, 'Tolak request', true)}
@@ -605,7 +597,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
                     Terima dan buat draft
                   </Button>
                   <Button
-                    className="danger"
+                    className="secondary is-danger-action"
                     disabled={!note.trim()}
                     busy={busy === 'drafter-decisionTolak'}
                     onClick={() => void run('drafter-decision', { decision: 'reject', note }, 'Tolak', true)}
@@ -616,7 +608,7 @@ export function RequestView({ request }: { request: RequestDetail }) {
               )}
               {request.can.cancel && (
                 <Button
-                  className="danger"
+                  className="secondary is-danger-action"
                   busy={busy === 'cancelBatalkan request'}
                   onClick={() => void run('cancel', { reason: note }, 'Batalkan request', true)}
                 >

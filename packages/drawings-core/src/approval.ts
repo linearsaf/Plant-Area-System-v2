@@ -90,7 +90,7 @@ function requireNotMaker(actor: Identity, d: DrawingRow, rev: RevisionRow) {
   if (makerIds(d, rev).has(actor.id))
     throw new AppError(
       403,
-      'Pembuat, owner atau pengirim revisi ini tidak dapat memutus Check atau Approval.',
+      'Pembuat, owner atau pengirim revisi ini tidak dapat memutus Draft Review, Technical Check, atau Approval.',
       'MAKER_CHECKER',
     );
 }
@@ -108,11 +108,11 @@ async function requireCandidate(
   const person = (await directory()).find(
     (p) => p.id === personId && (approverRoles[level] as readonly string[]).includes(p.role),
   );
-  const label = level === 1 ? 'Approver L1' : 'Final Approval';
+  const label = level === 1 ? 'Engineer (Checker)' : 'Approver';
   if (!person)
     throw new AppError(
       400,
-      `${label} harus pengguna aktif ber-role ${level === 1 ? 'Approver L1 atau Admin' : 'Head atau Admin'}.`,
+      `${label} harus pengguna aktif ber-role ${level === 1 ? 'Engineer (Checker) atau Admin' : 'Approver atau Admin'}.`,
       'VALIDATION',
     );
   if (maker.has(person.id))
@@ -243,14 +243,18 @@ export async function submitRevision(
       throw new AppError(403, 'Hanya owner atau Admin yang dapat submit revisi ini.');
     const to = nextStatus(rev.status as RevisionStatus, 'submit');
     const missing = [
-      !d.number && 'Drawing Number',
-      !d.title && 'Drawing Name',
+      !d.number && 'Drawing No.',
+      !d.title && 'Drawing Title',
       !d.disciplineId && 'Discipline',
     ].filter(Boolean);
     if (missing.length)
-      throw new AppError(400, `Lengkapi ${missing.join(', ')} sebelum Submit.`, 'VALIDATION');
+      throw new AppError(
+        400,
+        `Lengkapi ${missing.join(', ')} sebelum dikirim ke Draft Review.`,
+        'VALIDATION',
+      );
     if (!rev.workingFileId)
-      throw new AppError(400, 'File PDF wajib diunggah sebelum Submit.', 'FILE_REQUIRED');
+      throw new AppError(400, 'File PDF wajib diunggah sebelum dikirim ke Draft Review.', 'FILE_REQUIRED');
     const now = new Date(),
       cycle = rev.cycle + 1;
     await tx
@@ -288,7 +292,7 @@ export async function checkRevision(
   key: string | null,
   directory: Directory,
 ) {
-  if (!canDraw(actor, 'revision.check')) throw new AppError(403, 'Anda tidak dapat melakukan Check.');
+  if (!canDraw(actor, 'revision.check')) throw new AppError(403, 'Anda tidak dapat melakukan Draft Review.');
   const data = parse(checkDecisionSchema, input);
   return idempotent(
     actor,
@@ -664,8 +668,8 @@ export async function decideApproval(
           {
             recipientId: d.ownerId,
             kind: 'drawing.completed',
-            title: `${label} selesai`,
-            body: 'Final Drawing terbit dan dapat dibuka semua role.',
+            title: `${label} dirilis`,
+            body: 'Released Drawing terbit dan dapat dibuka semua role.',
             href: `/drawings/library/${d.id}`,
             sourceKey: `revision:${rev.id}:completed`,
           },
@@ -694,7 +698,7 @@ export async function updateApprovalPlan(
   directory: Directory,
 ) {
   if (!canDraw(actor, 'revision.reassign_approver'))
-    throw new AppError(403, 'Anda tidak dapat mengganti approver.');
+    throw new AppError(403, 'Anda tidak dapat mengubah rencana persetujuan.');
   const data = parse(approvalPlanSchema, input);
   return db().transaction(async (tx) => {
     const { d, rev } = await lockRevision(tx, actor, revisionId, data.expectedVersion);
@@ -702,7 +706,7 @@ export async function updateApprovalPlan(
     if (status !== 'waiting_approval_1' && status !== 'waiting_approval_2')
       throw new AppError(
         409,
-        'Approver hanya dapat diganti selama revisi menunggu approval.',
+        'Penugasan hanya dapat diubah selama revisi menunggu Technical Check atau Approval.',
         'INVALID_TRANSITION',
       );
     const maker = makerIds(d, rev);
@@ -711,7 +715,11 @@ export async function updateApprovalPlan(
     const plan = await steps(tx, rev.id, true);
     if (data.approverL1Id !== undefined) {
       if (status !== 'waiting_approval_1')
-        throw new AppError(409, 'Approver L1 tidak dapat diganti setelah L1 diputus.', 'INVALID_TRANSITION');
+        throw new AppError(
+          409,
+          'Engineer (Checker) tidak dapat diganti setelah Technical Check diputus.',
+          'INVALID_TRANSITION',
+        );
       const person = await requireCandidate(directory, 1, data.approverL1Id, maker);
       changes.l1 = { from: plan.find((s) => s.level === 1)?.assigneeName ?? null, to: person.name };
       await upsertStep(tx, actor, rev.id, 1, person, now);
@@ -722,7 +730,7 @@ export async function updateApprovalPlan(
         if (status === 'waiting_approval_2')
           throw new AppError(
             409,
-            'Final Approval tidak dapat dikosongkan saat revisi menunggu Final Approval.',
+            'Approver tidak dapat dikosongkan saat revisi menunggu Approval.',
             'INVALID_TRANSITION',
           );
         changes.l2 = { from: plan.find((s) => s.level === 2)?.assigneeName ?? null, to: null };
@@ -759,7 +767,7 @@ export async function createRevision(actor: Identity, drawingId: string, input: 
       if (!d.releasedRevisionId || d.currentRevisionId !== d.releasedRevisionId)
         throw new AppError(
           409,
-          'Revisi baru hanya dibuat dari Final Drawing tanpa revisi aktif.',
+          'Revisi baru hanya dibuat dari Released Drawing tanpa revisi aktif.',
           'INVALID_TRANSITION',
         );
       const [released] = await tx.select().from(revisions).where(eq(revisions.id, d.releasedRevisionId));
@@ -811,7 +819,7 @@ export async function cancelRevision(
     if (!d.releasedRevisionId || d.releasedRevisionId === rev.id)
       throw new AppError(
         409,
-        'Hanya revisi lanjutan dari Final Drawing yang dapat dibatalkan. Gunakan void untuk drawing.',
+        'Hanya revisi lanjutan dari Released Drawing yang dapat dibatalkan. Gunakan void untuk drawing.',
         'INVALID_TRANSITION',
       );
     nextStatus(rev.status as RevisionStatus, 'cancel');

@@ -36,8 +36,8 @@ export function DrawingTitle({
     <button
       type="button"
       className="icon-button ghost copy-number"
-      aria-label={copied ? 'Drawing Number disalin' : `Salin Drawing Number ${copyValue}`}
-      title={copied ? 'Disalin' : 'Salin Drawing Number'}
+      aria-label={copied ? 'Drawing No. disalin' : `Salin Drawing No. ${copyValue}`}
+      title={copied ? 'Disalin' : 'Salin Drawing No.'}
       onClick={() => void copy()}
     >
       <Icon name={copied ? 'check' : 'copy'} />
@@ -83,7 +83,7 @@ export function DrawingTitle({
           </>
         )}
         <span className="sr-only" role="status">
-          {copied ? 'Drawing Number disalin.' : ''}
+          {copied ? 'Drawing No. disalin.' : ''}
         </span>
       </div>
       {children}

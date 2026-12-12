@@ -140,7 +140,7 @@ test('summarizeUserGrants reflects disabled app status', () => {
       disabled: false,
     },
     { appId: 'consumables', shortAppName: 'R22', roleLabel: 'R22 Cashier', detail: '', disabled: true },
-    { appId: 'drawings', shortAppName: 'Drawing', roleLabel: 'Draft Leader', detail: '', disabled: false },
+    { appId: 'drawings', shortAppName: 'Drawing', roleLabel: 'Drafting SPV', detail: '', disabled: false },
   ]);
 });
 

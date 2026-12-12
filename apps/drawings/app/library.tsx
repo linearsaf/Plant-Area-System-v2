@@ -394,10 +394,10 @@ export function Library({
           <EmptyState
             title={
               tab === 'released'
-                ? 'Belum ada Final Drawing'
+                ? 'Belum ada Released Drawing'
                 : tab === 'wip'
                   ? 'Tidak ada drawing dalam proses'
-                  : 'Tidak ada drawing dibatalkan'
+                  : 'Tidak ada drawing Void'
             }
             description="Drawing akan tampil di sini."
           />
@@ -408,9 +408,9 @@ export function Library({
             <thead>
               <tr>
                 {yolo.active && <th scope="col">Pilih</th>}
-                <th scope="col">Drawing Number</th>
+                <th scope="col">Drawing No.</th>
                 <th scope="col">Rev</th>
-                <th scope="col">Drawing Name</th>
+                <th scope="col">Drawing Title</th>
                 <th scope="col">HAC/SAC</th>
                 {showStatus && <th scope="col">Status</th>}
                 <th scope="col">Drawn by</th>
@@ -444,8 +444,8 @@ export function Library({
                       {d.number || 'Tanpa nomor'}
                     </a>
                     {d.source === 'legacy' && (
-                      <span className="legacy-dot" title="Legacy Ready">
-                        <span className="sr-only">Legacy Ready</span>
+                      <span className="legacy-dot" title="Legacy Drawing">
+                        <span className="sr-only">Legacy Drawing</span>
                       </span>
                     )}
                   </td>
@@ -489,7 +489,7 @@ export function Library({
           </table>
           {hasLegacy && (
             <p className="legacy-legend" aria-hidden="true">
-              <span className="legacy-dot" /> Legacy Ready
+              <span className="legacy-dot" /> Legacy Drawing
             </p>
           )}
         </div>

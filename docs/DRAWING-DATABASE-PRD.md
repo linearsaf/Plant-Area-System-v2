@@ -1,6 +1,6 @@
 # Drawing Database v1 — PRD dan prompt implementasi
 
-> Catatan Desember 2026: nama tampilan aplikasi kini **Drawing Control**, halaman Portal tampil sebagai **Beranda**, dan role admin portal tampil sebagai **Admin sistem**. Isi dokumen di bawah dipertahankan sebagai riwayat; id, route `/drawings` dan nama database tidak berubah.
+> Catatan Desember 2026: nama tampilan aplikasi kini **Drawing Control**, halaman Portal tampil sebagai **Beranda**, dan role admin portal tampil sebagai **Admin sistem**. Standardisasi terminologi _mechanical engineering drawing_ diterapkan pada label UI/notifikasi/QR stamp: 3 gerbang menjadi **Draft Review → Technical Check → Approval** (selaras _title block_ `Drawn → Ckd. by → Appr.`), label role menjadi **Viewer · Drafter · Drafting SPV · Engineer (Checker) · Approver · Admin**, status rilis menjadi **Released / Obsolete / Void** (**Released Drawing**), arsip scan menjadi **Legacy Drawing** (**Unggah Legacy**), dan QR stamp memakai **Released by / Released / Status: Released · Rev X**. Kode role, enum status, route `/drawings`, dan nama database tidak berubah.
 
 Disusun 14 November 2026 untuk TQ-CMMS (Plant Area System v2). Status: diimplementasikan pada branch `feat/drawing-database` (Fase 1–6, November 2026); hasil aktual di [VALIDATION](VALIDATION.md). Area dihapus atas keputusan pemilik 15 November 2026. Drawing Database menjadi aplikasi operasional kelima pada `/drawings`, memakai SSO, grant, UI dan pola operasional yang sama dengan Bag Filter dan Consumable Room.
 
@@ -43,14 +43,14 @@ Versi terstruktur dokumen ini: [drawing-database-brief.jsonc](design/drawing-dat
 
 Grant berbentuk `{ appId: "drawings", role }`, satu role per pengguna, diatur admin portal melalui **Kelola akses**. Status admin portal dan jabatan tidak otomatis memberi hak. Tidak ada scope equipment atau lokasi.
 
-| Label        | Role API   | Padanan DrafTerra | Ringkasan hak                                                                 |
-| ------------ | ---------- | ----------------- | ----------------------------------------------------------------------------- |
-| Viewer       | `viewer`   | CONSUMER          | Membaca, print dan download Final Drawing; membuat Drawing Request            |
-| Drafter      | `drafter`  | DRAFTER           | Membuat drawing, mengedit dan submit draft miliknya, menjawab assignment      |
-| Draft Leader | `leader`   | DRAFT_LEADER      | Check, menyusun approval plan, review request, Upload Old Drawing             |
-| Approver L1  | `approver` | APPROVER_L1       | Approval level 1 untuk revisi yang ditugaskan; membuat Drawing Request        |
-| Head         | `head`     | HEAD              | Final Approval untuk revisi yang ditugaskan; membuat Drawing Request          |
-| Admin        | `admin`    | ADMIN             | Seluruh hak operasional, void, master, audit; tetap tunduk pada maker-checker |
+| Label              | Role API   | Padanan DrafTerra | Ringkasan hak                                                                     |
+| ------------------ | ---------- | ----------------- | --------------------------------------------------------------------------------- |
+| Viewer             | `viewer`   | CONSUMER          | Membaca, print dan download Released Drawing; membuat Drawing Request             |
+| Drafter            | `drafter`  | DRAFTER           | Membuat drawing, mengedit dan kirim draft miliknya, menjawab penugasan            |
+| Drafting SPV       | `leader`   | DRAFT_LEADER      | Draft Review, menentukan rencana persetujuan, meninjau request, Unggah Legacy     |
+| Engineer (Checker) | `approver` | APPROVER_L1       | Technical Check (`Ckd. by`) untuk revisi yang ditugaskan; membuat Drawing Request |
+| Approver           | `head`     | HEAD              | Approval (`Appr.`) untuk revisi yang ditugaskan; membuat Drawing Request          |
+| Admin              | `admin`    | ADMIN             | Seluruh hak operasional, void, master, audit; tetap tunduk pada maker-checker     |
 
 ### Matriks izin
 
@@ -83,26 +83,26 @@ Aturan tambahan:
 
 ## 4. Alur kerja
 
-Alur utama mengikuti referensi:
+Alur utama mengikuti siklus _mechanical engineering drawing_ (`Drawn → Ckd. by → Appr.`):
 
-- `Drawing Request → review Draft Leader → Drafter menerima → Draft → Check → Approval → Final Drawing`
-- `Create Drawing → Submit to Check → Check → Approval L1 → (Final Approval) → Final Drawing`
-- `Upload Old Drawing → Final Drawing (Legacy Ready)`
+- `Drawing Request → review Drafting SPV → Drafter menerima → Draft → Draft Review → Technical Check → (Approval) → Released Drawing`
+- `Buat drawing → Kirim ke Draft Review → Draft Review → Technical Check → (Approval) → Released Drawing`
+- `Unggah Legacy → Released Drawing (Legacy Drawing)`
 
 ### 4.1 Status revisi
 
-| Status API            | Label UI                | Dapat diedit |
-| --------------------- | ----------------------- | ------------ |
-| `draft`               | Draft                   | Ya           |
-| `waiting_check`       | Waiting Check           | Tidak        |
-| `check_rejected`      | Check Rejected          | Ya           |
-| `waiting_approval_1`  | Waiting Approval L1     | Tidak        |
-| `approval_1_rejected` | Approval L1 Rejected    | Ya           |
-| `waiting_approval_2`  | Waiting Final Approval  | Tidak        |
-| `approval_2_rejected` | Final Approval Rejected | Ya           |
-| `completed`           | Completed               | Tidak        |
-| `obsolete`            | Obsolete                | Tidak        |
-| `cancelled`           | Cancelled               | Tidak        |
+| Status API            | Label UI                 | Dapat diedit |
+| --------------------- | ------------------------ | ------------ |
+| `draft`               | Draft                    | Ya           |
+| `waiting_check`       | Menunggu Draft Review    | Tidak        |
+| `check_rejected`      | Draft Review ditolak     | Ya           |
+| `waiting_approval_1`  | Menunggu Technical Check | Tidak        |
+| `approval_1_rejected` | Technical Check ditolak  | Ya           |
+| `waiting_approval_2`  | Menunggu Approval        | Tidak        |
+| `approval_2_rejected` | Approval ditolak         | Ya           |
+| `completed`           | Released                 | Tidak        |
+| `obsolete`            | Obsolete                 | Tidak        |
+| `cancelled`           | Dibatalkan               | Tidak        |
 
 | Dari                          | Aksi                                  | Pelaku                      | Ke                    |
 | ----------------------------- | ------------------------------------- | --------------------------- | --------------------- |
