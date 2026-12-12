@@ -112,6 +112,7 @@ export function AreaBoard({ initialDate, canInspect }: { initialDate: string; ca
           Tanggal inspeksi (WIB)
           <Input
             type="date"
+            required
             value={date}
             max={data?.today}
             onChange={(e) => e.target.value && setDate(e.target.value)}

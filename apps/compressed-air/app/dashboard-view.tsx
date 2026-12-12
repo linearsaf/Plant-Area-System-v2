@@ -538,7 +538,7 @@ export function DashboardView({ initialDate }: { initialDate: string }) {
   const heading = (
     <Heading
       eyebrow="Utilities / Compressed Air Supply"
-      title="Dashboard"
+      title="Compressed Air Supply"
       description="Masalah terbuka, cadangan kompresor dan tekanan PV terhadap minimumnya di seluruh area dalam akses Anda."
     >
       <div className="heading-actions">
@@ -546,6 +546,7 @@ export function DashboardView({ initialDate }: { initialDate: string }) {
           Tanggal (WIB)
           <Input
             type="date"
+            required
             value={date}
             max={today}
             onChange={(e) => e.target.value && setDate(e.target.value)}

@@ -432,7 +432,7 @@ test('bag ranges, drag, keyboard, legend, sheet draft, calendar and contrast', a
   await page.getByRole('button', { name: 'Tutup Pencatatan penggantian' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#bag-detail').scrollIntoViewIfNeeded();
-  expect((await cells.first().boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  expect((await cells.first().boundingBox())!.width).toBeGreaterThanOrEqual(38);
   await page.locator('.bag-grid-scroll').evaluate((el) => {
     el.scrollLeft = 96;
   });

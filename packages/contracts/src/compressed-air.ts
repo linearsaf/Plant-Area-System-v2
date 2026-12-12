@@ -218,11 +218,10 @@ export function validCasGrantAreas(value: unknown): value is CasAreaId[] | 'all'
 
 export type CasNavItem = { key: string; label: string; href: string };
 const navigation: { key: string; label: string; path: string; action: CasAction }[] = [
-  { key: 'dashboard', label: 'Dashboard', path: '', action: 'read' },
   { key: 'inspection', label: 'Daily Inspection', path: '/inspection', action: 'read' },
   { key: 'breakdowns', label: 'Breakdown', path: '/breakdowns', action: 'read' },
   { key: 'watchlist', label: 'Watchlist', path: '/watchlist', action: 'read' },
-  { key: 'history', label: 'History', path: '/history', action: 'read' },
+  { key: 'history', label: 'Riwayat', path: '/history', action: 'read' },
   { key: 'master', label: 'Master aset', path: '/master', action: 'manage' },
   { key: 'imports', label: 'Impor data', path: '/imports', action: 'manage' },
   { key: 'audit', label: 'Audit', path: '/audit', action: 'audit' },

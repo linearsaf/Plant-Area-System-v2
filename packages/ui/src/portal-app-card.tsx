@@ -37,10 +37,10 @@ declare global {
 }
 
 const SERIES_COLORS = [
-  'var(--primary-500)',
-  'var(--primary-800)',
-  'var(--primary-300)',
-  'var(--gray-700)',
+  'var(--portal-series-1)',
+  'var(--portal-series-2)',
+  'var(--portal-series-3)',
+  'var(--portal-series-4)',
 ] as const;
 
 export function PortalAppCard({
@@ -185,6 +185,18 @@ export function PortalActivityChart({
   const weeks = useMemo(() => wibWeekStarts(Date.now(), 12), []);
   // null until the user picks a week; until then the latest week with records is shown.
   const [pickedSlot, setActiveSlot] = useState<number | null>(null);
+  const [compactWeeks, setCompactWeeks] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => {
+      setCompactWeeks(mq.matches);
+      setActiveSlot(null);
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   // Determine series config per app
   const seriesConfig = useMemo(() => {
@@ -239,18 +251,24 @@ export function PortalActivityChart({
     });
   }, [weeks, activeApps, states]);
 
-  const totalCatatan12Minggu = useMemo(() => slots.reduce((sum, s) => sum + s.total, 0), [slots]);
+  const visibleSlots = useMemo(() => (compactWeeks ? slots.slice(-8) : slots), [compactWeeks, slots]);
+  const weekCount = visibleSlots.length;
+  const totalCatatan = useMemo(() => visibleSlots.reduce((sum, s) => sum + s.total, 0), [visibleSlots]);
 
-  const maxVal = Math.max(...slots.map((s) => s.total), 1);
+  const maxVal = Math.max(...visibleSlots.map((s) => s.total), 1);
   const { maximum: max, ticks } = countScale(maxVal);
 
-  const latestWithData = slots.map((s) => s.total > 0).lastIndexOf(true);
-  const activeSlot = pickedSlot ?? (latestWithData >= 0 ? latestWithData : slots.length - 1);
-  const activeSlotData = slots[activeSlot] ?? slots[slots.length - 1];
+  const latestWithData = visibleSlots.map((s) => s.total > 0).lastIndexOf(true);
+  const activeSlot = Math.min(
+    visibleSlots.length - 1,
+    pickedSlot ?? (latestWithData >= 0 ? latestWithData : visibleSlots.length - 1),
+  );
+  const activeSlotData = visibleSlots[activeSlot] ?? visibleSlots[visibleSlots.length - 1];
 
-  const currentWeekTotal = slots[11]?.total ?? 0;
-  const prev11Total = slots.slice(0, 11).reduce((sum, s) => sum + s.total, 0);
-  const prev11Avg = Math.round(prev11Total / 11);
+  const currentWeekTotal = visibleSlots[visibleSlots.length - 1]?.total ?? 0;
+  const prevWeeksCount = Math.max(1, visibleSlots.length - 1);
+  const prevTotal = visibleSlots.slice(0, -1).reduce((sum, s) => sum + s.total, 0);
+  const prevAvg = Math.round(prevTotal / prevWeeksCount);
 
   const hasFailedApp = activeApps.some((app) => states[app.id]?.status === 'error');
 
@@ -259,22 +277,19 @@ export function PortalActivityChart({
       <div className="section-head">
         <div>
           <p className="eyebrow">Catatan pekerjaan</p>
-          <strong
-            className="display-xl"
-            title="Satu catatan = satu catatan penggantian Bag Filter atau satu dokumen Consumable Room yang final. Catatan yang dibatalkan tidak dihitung."
-          >
-            <AnimatedNumber value={totalCatatan12Minggu} />
+          <strong className="display-xl">
+            <AnimatedNumber value={totalCatatan} />
             <small> catatan</small>
           </strong>
-          <p className="muted">12 minggu terakhir · Senin–Minggu (WIB)</p>
+          <p className="muted">{weekCount} minggu terakhir · Senin–Minggu (WIB)</p>
         </div>
       </div>
 
       {activeApps.length >= 2 && (
         <div className="chart-legend">
-          {seriesConfig.map((item) => (
+          {seriesConfig.map((item, idx) => (
             <span key={item.appId}>
-              <i style={{ background: item.color }} />
+              <i className={idx === 2 ? 'series-outlined' : undefined} style={{ background: item.color }} />
               {item.appName}
             </span>
           ))}
@@ -284,7 +299,7 @@ export function PortalActivityChart({
       <div
         className="bar-chart"
         role="figure"
-        aria-label={`Catatan pekerjaan 12 minggu: ${totalCatatan12Minggu} catatan`}
+        aria-label={`Catatan pekerjaan ${weekCount} minggu: ${totalCatatan} catatan`}
       >
         <div className="chart-grid-lines">
           {ticks.map((t) => (
@@ -293,8 +308,8 @@ export function PortalActivityChart({
             </span>
           ))}
         </div>
-        <div className="bar-slots">
-          {slots.map((slot, i) => {
+        <div className="bar-slots" data-slot-count={weekCount}>
+          {visibleSlots.map((slot, i) => {
             const isActive = i === activeSlot;
             return (
               <button
@@ -312,7 +327,7 @@ export function PortalActivityChart({
                     setActiveSlot(Math.max(0, activeSlot - 1));
                   } else if (e.key === 'ArrowRight') {
                     e.preventDefault();
-                    setActiveSlot(Math.min(slots.length - 1, activeSlot + 1));
+                    setActiveSlot(Math.min(visibleSlots.length - 1, activeSlot + 1));
                   }
                 }}
               >
@@ -320,16 +335,19 @@ export function PortalActivityChart({
                   {slot.total > 0 ? (
                     slot.segments
                       .filter((seg) => seg.count > 0)
-                      .map((seg) => (
-                        <i
-                          key={seg.appId}
-                          className={isActive ? 'hatched' : ''}
-                          style={{
-                            height: `${(seg.count / max) * 100}%`,
-                            background: isActive ? seg.color : 'var(--placeholder)',
-                          }}
-                        />
-                      ))
+                      .map((seg) => {
+                        const isOutlined = isActive && seg.color === SERIES_COLORS[2];
+                        return (
+                          <i
+                            key={seg.appId}
+                            className={`${isActive ? 'hatched' : ''}${isOutlined ? ' series-outlined' : ''}`.trim()}
+                            style={{
+                              height: `${(seg.count / max) * 100}%`,
+                              background: isActive ? seg.color : 'var(--placeholder)',
+                            }}
+                          />
+                        );
+                      })
                   ) : (
                     <i className="empty-bar" />
                   )}
@@ -358,7 +376,7 @@ export function PortalActivityChart({
               );
             }
             const summary = state?.summary;
-            const weekCount =
+            const weekTotal =
               summary?.activity.weeks.find((x) => x.start === activeSlotData?.start)?.count ?? 0;
             const unit = summary?.activity.unitSingular ?? 'catatan';
             return (
@@ -367,7 +385,7 @@ export function PortalActivityChart({
                 <span>
                   {app.name}{' '}
                   <b>
-                    {weekCount.toLocaleString('id-ID')} {unit}
+                    {weekTotal.toLocaleString('id-ID')} {unit}
                   </b>
                 </span>
               </Fragment>
@@ -377,8 +395,8 @@ export function PortalActivityChart({
       </div>
 
       <p className="trend-row">
-        Minggu ini {currentWeekTotal.toLocaleString('id-ID')} catatan · rata-rata 11 minggu sebelumnya{' '}
-        {prev11Avg.toLocaleString('id-ID')}
+        Minggu ini {currentWeekTotal.toLocaleString('id-ID')} catatan · rata-rata {prevWeeksCount} minggu
+        sebelumnya {prevAvg.toLocaleString('id-ID')}
       </p>
     </div>
   );
@@ -507,8 +525,9 @@ export function PortalKpiRail({
         </article>
       ) : (
         top3.map((grp) => {
-          const smallText =
-            grp.items.length > 1 ? `di ${grp.items.length} equipment · ${grp.appName}` : grp.appName;
+          const multiLabel =
+            grp.appId === 'bag-filter' ? `di ${grp.items.length} equipment` : `${grp.items.length} item`;
+          const smallText = grp.items.length > 1 ? `${multiLabel} · ${grp.appName}` : grp.appName;
           return (
             <a key={grp.key} href={grp.primaryHref} className="metric-block metric-block-link">
               <span>{grp.label}</span>
@@ -602,7 +621,7 @@ export function PortalQuickActions({
         });
       }
     }
-    return list.slice(0, 3);
+    return list.slice(0, 4);
   }, [activeApps, states]);
 
   if (actions.length === 0) {
@@ -659,6 +678,34 @@ export function PortalActivityFeed({
   anyLoading: boolean;
 }) {
   const [feedFilter, setFeedFilter] = useState<string>('all');
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const [filterFade, setFilterFade] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
+
+  const updateFilterFade = useCallback(() => {
+    const el = filtersRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setFilterFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    const el = filtersRef.current;
+    if (!el) return;
+    updateFilterFade();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateFilterFade) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [activeApps.length, updateFilterFade]);
+
+  const handleSelectFilter = (next: string, btn: HTMLButtonElement) => {
+    setFeedFilter(next);
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    btn.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' });
+  };
 
   const allRecent = useMemo(() => {
     const list: {
@@ -693,7 +740,7 @@ export function PortalActivityFeed({
 
   const filteredRecent = useMemo(() => {
     const list = feedFilter === 'all' ? allRecent : allRecent.filter((item) => item.appId === feedFilter);
-    return list.slice(0, 8);
+    return list.slice(0, 15);
   }, [feedFilter, allRecent]);
 
   return (
@@ -704,12 +751,20 @@ export function PortalActivityFeed({
       </div>
 
       {activeApps.length >= 3 && (
-        <div className="portal-feed-filters" role="group" aria-label="Filter aplikasi">
+        <div
+          ref={filtersRef}
+          className="portal-feed-filters"
+          role="group"
+          aria-label="Filter aplikasi"
+          data-fade-left={filterFade.left ? '' : undefined}
+          data-fade-right={filterFade.right ? '' : undefined}
+          onScroll={updateFilterFade}
+        >
           <button
             type="button"
             className={`portal-filter-chip${feedFilter === 'all' ? ' is-active' : ''}`}
             aria-pressed={feedFilter === 'all'}
-            onClick={() => setFeedFilter('all')}
+            onClick={(e) => handleSelectFilter('all', e.currentTarget)}
           >
             Semua
           </button>
@@ -719,7 +774,7 @@ export function PortalActivityFeed({
               type="button"
               className={`portal-filter-chip${feedFilter === app.id ? ' is-active' : ''}`}
               aria-pressed={feedFilter === app.id}
-              onClick={() => setFeedFilter(app.id)}
+              onClick={(e) => handleSelectFilter(app.id, e.currentTarget)}
             >
               {app.name}
             </button>
@@ -797,8 +852,6 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
     [catalog, grants],
   );
 
-  const plannedApps = useMemo(() => catalog.filter((app) => app.status === 'planned'), [catalog]);
-
   const fetchAppSummary = useCallback(
     (app: PortalCatalogApp & { portalSummary: string }, force = false) => {
       const cacheKey = `${fixture ? 'fx' : 'std'}:${app.id}:${app.portalSummary}`;
@@ -860,7 +913,12 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
 
   const anyLoading = activeApps.some((app) => (states[app.id]?.status ?? 'loading') === 'loading');
 
-  const appGridColsClass = activeApps.length <= 1 ? 'cols-1' : activeApps.length === 2 ? 'cols-2' : 'cols-3';
+  const appGridColsClass =
+    activeApps.length <= 1
+      ? 'cols-1'
+      : activeApps.length === 2 || activeApps.length === 4
+        ? 'cols-2'
+        : 'cols-3';
 
   const canHaveQuickActions = useMemo(() => {
     return grants.some((g) => g.role !== 'viewer' && activeApps.some((a) => a.id === g.appId));
@@ -874,12 +932,12 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
   return (
     <div className="portal-hub">
       <div className="heading portal-heading">
-        <div>
+        <div className="portal-heading-top">
           <p className="eyebrow">TQ-CMMS / Beranda</p>
-          <h1>Ringkasan pekerjaan</h1>
-          <p className="muted">Catatan kerja, hal yang perlu ditindak dan aktivitas terbaru di area Anda</p>
+          <time className="portal-date-slot">{dateLabel}</time>
         </div>
-        <time className="portal-date-slot">{dateLabel}</time>
+        <h1>Ringkasan pekerjaan</h1>
+        <p className="muted">Catatan kerja, hal yang perlu ditindak dan aktivitas terbaru di area Anda</p>
       </div>
 
       <div className="dashboard-grid">
@@ -913,30 +971,6 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
             <div className="panel empty portal-no-access">
               Belum ada akses aplikasi. Hubungi admin sistem untuk menentukan peran dan cakupan Anda.
             </div>
-          )}
-
-          {plannedApps.length > 0 && (
-            <section className="portal-planned" aria-label="Segera hadir">
-              <div className="section-head">
-                <div>
-                  <h2 className="portal-section-title">Segera hadir</h2>
-                  <p className="fine">Dalam pengembangan</p>
-                </div>
-              </div>
-              <div className={`portal-planned-grid ${appGridColsClass}`}>
-                {plannedApps.map((app) => (
-                  <div key={app.id} className="portal-planned-tile">
-                    <span className="portal-planned-icon" aria-hidden="true">
-                      <Icon name={app.icon} />
-                    </span>
-                    <div className="portal-planned-copy">
-                      <strong>{app.name}</strong>
-                      <span>{app.description}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
           )}
         </div>
 

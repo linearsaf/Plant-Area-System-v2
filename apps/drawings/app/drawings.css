@@ -249,7 +249,7 @@
   }
   @media (pointer: coarse) {
     .view-toggle button {
-      min-width: 44px;
+      min-width: 38px;
     }
   }
   .segmented button.is-active {
@@ -259,7 +259,7 @@
   }
   @media (pointer: coarse) {
     .segmented button {
-      min-height: 44px;
+      min-height: 38px;
     }
   }
   .library-filters {
@@ -843,7 +843,7 @@
   }
   @media (pointer: coarse) {
     .clamp-text > button {
-      min-height: 44px;
+      min-height: 38px;
     }
   }
   .revision-notice {
@@ -962,9 +962,9 @@
   }
   @media (pointer: coarse) {
     .drawing-number .copy-number {
-      width: 44px;
-      height: 44px;
-      min-height: 44px;
+      width: 38px;
+      height: 38px;
+      min-height: 38px;
     }
   }
   .field-hint {
@@ -1257,11 +1257,11 @@
       .pdf-toolbar .icon-button,
       .pdf-toolbar .pdf-page input,
       .pdf-toolbar .pdf-zoom {
-        height: 44px;
-        min-height: 44px;
+        height: 38px;
+        min-height: 38px;
       }
       .pdf-toolbar .icon-button {
-        width: 44px;
+        width: 38px;
       }
       .pdf-toolbar .pdf-page input {
         width: 3.5em;
@@ -1363,6 +1363,19 @@
     }
     .drawing-detail > .panel:first-child:not(.viewer-panel) {
       padding: var(--space-2);
+    }
+    .pdf-toolbar .icon-button,
+    .panel-head .icon-button {
+      width: 38px;
+      height: 38px;
+      min-height: 38px;
+    }
+    .pdf-page input,
+    .pdf-zoom,
+    .library-filters summary,
+    .filter-toggle,
+    .back-link {
+      min-height: 38px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

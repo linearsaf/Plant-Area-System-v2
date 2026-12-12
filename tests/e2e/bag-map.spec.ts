@@ -395,8 +395,8 @@ test('all six maps keep uniform square cells and aligned labels at seven widths 
               }),
             ).toBe(true);
             const cell = await page.locator('.bag-cell').first().boundingBox();
-            expect(cell!.width).toBeGreaterThanOrEqual(44);
-            expect(cell!.height).toBeGreaterThanOrEqual(44);
+            expect(cell!.width).toBeGreaterThanOrEqual(38);
+            expect(cell!.height).toBeGreaterThanOrEqual(38);
           }
           if ([390, 1440, 1920, 2552].includes(width))
             await page

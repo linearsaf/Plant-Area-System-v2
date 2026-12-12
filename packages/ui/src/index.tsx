@@ -13,7 +13,7 @@ export { Workspace as Shell } from './workspace';
 export { Icon } from './icon';
 export { BrandLogo, brandIcon } from './brand';
 export { Button } from './button';
-export { Select, Input, Textarea, DateTimeField } from './fields';
+export { Select, Input, Textarea, DateField, DateTimeField } from './fields';
 export { Overlay, Toast } from './overlay';
 export { Heading } from './heading';
 

@@ -269,6 +269,7 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
     form.addEventListener('submit', hide);
     return () => form.removeEventListener('submit', hide);
   }, [password]);
+  if (props.type === 'date') return <DateField {...props} />;
   if (['checkbox', 'radio', 'hidden', 'datetime-local', 'time'].includes(props.type || ''))
     return <input {...props} />;
   return (
@@ -403,20 +404,34 @@ function TimeColumn({
   );
 }
 
-export function DateTimeField({
-  calendarLabel = 'Buka kalender pemasangan',
+const WEEKDAYS = ['Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb', 'Mg'] as const;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function emitNativeValue(el: HTMLInputElement | null, next: string) {
+  if (!el) return;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, next);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+export function DateField({
+  calendarLabel = 'Buka kalender',
+  calendarTitle = 'Pilih tanggal',
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { calendarLabel?: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & { calendarLabel?: string; calendarTitle?: string }) {
   const [open, setOpen] = useState(false),
+    [uncontrolled, setUncontrolled] = useState(String(props.defaultValue ?? '')),
     button = useRef<HTMLButtonElement>(null),
     ref = useRef<HTMLInputElement>(null);
-  const value = String(props.value || wibInput()),
-    [month, setMonth] = useState(value.slice(0, 7));
-  const change = (v: string) => {
-    if (ref.current) {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(ref.current, v);
-      ref.current.dispatchEvent(new Event('input', { bubbles: true }));
-    }
+  const today = wibInput().slice(0, 10);
+  const actual = String(props.value ?? uncontrolled);
+  const initialMonth = (ISO_DATE.test(actual) ? actual : today).slice(0, 7);
+  const [month, setMonth] = useState(initialMonth);
+  const minDate = typeof props.min === 'string' && ISO_DATE.test(props.min) ? props.min : '';
+  const maxDate = typeof props.max === 'string' && ISO_DATE.test(props.max) ? props.max : '';
+  const outOfRange = (day: string) => (!!minDate && day < minDate) || (!!maxDate && day > maxDate);
+  const change = (next: string) => {
+    setUncontrolled(next);
+    emitNativeValue(ref.current, next);
   };
   const first = new Date(`${month}-01T00:00:00Z`),
     offset = (first.getUTCDay() + 6) % 7,
@@ -425,17 +440,30 @@ export function DateTimeField({
     setMonth(
       new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + n, 1)).toISOString().slice(0, 7),
     );
+  const blocked = !!(props.disabled || props.readOnly);
+  const todayDisabled = outOfRange(today);
   return (
-    <span className="date-field">
-      <input {...props} ref={ref} type="datetime-local" />
-      <span className="unit-chip">WIB</span>
+    <span className="date-field date-field-date">
+      <input
+        {...props}
+        ref={ref}
+        type="date"
+        onChange={(e) => {
+          setUncontrolled(e.target.value);
+          props.onChange?.(e);
+        }}
+      />
       <button
         ref={button}
         type="button"
-        className="icon-button ghost"
+        className="icon-button ghost date-trigger"
         aria-label={calendarLabel}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        disabled={blocked}
         onClick={() => {
-          setMonth(value.slice(0, 7));
+          const base = (ISO_DATE.test(actual) ? actual : today).slice(0, 7);
+          setMonth(base);
           setOpen(true);
         }}
       >
@@ -444,8 +472,10 @@ export function DateTimeField({
       <Overlay
         open={open}
         onClose={() => setOpen(false)}
-        title="Tanggal & jam pemasangan (WIB)"
+        title={calendarTitle}
         kind="menu"
+        className="overlay-menu-calendar"
+        placement="bottom-end"
         anchor={button}
       >
         <div className="calendar-head">
@@ -470,8 +500,8 @@ export function DateTimeField({
           </button>
         </div>
         <div className="calendar-grid">
-          {['S', 'S', 'R', 'K', 'J', 'S', 'M'].map((d, i) => (
-            <span key={i}>{d}</span>
+          {WEEKDAYS.map((d) => (
+            <span key={d}>{d}</span>
           ))}
           {Array.from({ length: offset }, (_, i) => (
             <span key={`blank${i}`} />
@@ -482,8 +512,138 @@ export function DateTimeField({
               <button
                 type="button"
                 key={day}
+                disabled={outOfRange(day)}
+                aria-pressed={actual === day}
+                className={day === today ? 'today' : ''}
+                onClick={() => {
+                  change(day);
+                  setOpen(false);
+                }}
+              >
+                {i + 1}
+              </button>
+            );
+          })}
+        </div>
+        <div className="calendar-footer">
+          <button
+            type="button"
+            className="secondary small"
+            disabled={todayDisabled}
+            onClick={() => {
+              change(today);
+              setMonth(today.slice(0, 7));
+              setOpen(false);
+            }}
+          >
+            Hari ini
+          </button>
+          {!props.required && !!actual && (
+            <button
+              type="button"
+              className="secondary small"
+              onClick={() => {
+                change('');
+                setOpen(false);
+              }}
+            >
+              Kosongkan
+            </button>
+          )}
+        </div>
+      </Overlay>
+    </span>
+  );
+}
+
+export function DateTimeField({
+  calendarLabel = 'Buka kalender pemasangan',
+  calendarTitle = 'Tanggal & jam pemasangan (WIB)',
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { calendarLabel?: string; calendarTitle?: string }) {
+  const [open, setOpen] = useState(false),
+    button = useRef<HTMLButtonElement>(null),
+    ref = useRef<HTMLInputElement>(null);
+  const value = String(props.value || wibInput()),
+    today = wibInput().slice(0, 10),
+    [month, setMonth] = useState(value.slice(0, 7));
+  const minDate = typeof props.min === 'string' && props.min.length >= 10 ? props.min.slice(0, 10) : '';
+  const maxDate = typeof props.max === 'string' && props.max.length >= 10 ? props.max.slice(0, 10) : '';
+  const outOfRange = (day: string) => (!!minDate && day < minDate) || (!!maxDate && day > maxDate);
+  const change = (v: string) => emitNativeValue(ref.current, v);
+  const first = new Date(`${month}-01T00:00:00Z`),
+    offset = (first.getUTCDay() + 6) % 7,
+    total = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  const move = (n: number) =>
+    setMonth(
+      new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + n, 1)).toISOString().slice(0, 7),
+    );
+  const blocked = !!(props.disabled || props.readOnly);
+  return (
+    <span className="date-field">
+      <input {...props} ref={ref} type="datetime-local" />
+      <span className="unit-chip">WIB</span>
+      <button
+        ref={button}
+        type="button"
+        className="icon-button ghost date-trigger"
+        aria-label={calendarLabel}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        disabled={blocked}
+        onClick={() => {
+          setMonth(value.slice(0, 7));
+          setOpen(true);
+        }}
+      >
+        <Icon name="calendar" />
+      </button>
+      <Overlay
+        open={open}
+        onClose={() => setOpen(false)}
+        title={calendarTitle}
+        kind="menu"
+        className="overlay-menu-calendar"
+        placement="bottom-end"
+        anchor={button}
+      >
+        <div className="calendar-head">
+          <button
+            type="button"
+            className="icon-button ghost"
+            aria-label="Bulan sebelumnya"
+            onClick={() => move(-1)}
+          >
+            <Icon name="chevron" style={{ transform: 'rotate(180deg)' }} />
+          </button>
+          <strong>
+            {first.toLocaleDateString('id-ID', { timeZone: 'UTC', month: 'long', year: 'numeric' })}
+          </strong>
+          <button
+            type="button"
+            className="icon-button ghost"
+            aria-label="Bulan berikutnya"
+            onClick={() => move(1)}
+          >
+            <Icon name="chevron" />
+          </button>
+        </div>
+        <div className="calendar-grid">
+          {WEEKDAYS.map((d) => (
+            <span key={d}>{d}</span>
+          ))}
+          {Array.from({ length: offset }, (_, i) => (
+            <span key={`blank${i}`} />
+          ))}
+          {Array.from({ length: total }, (_, i) => {
+            const day = `${month}-${String(i + 1).padStart(2, '0')}`;
+            return (
+              <button
+                type="button"
+                key={day}
+                disabled={outOfRange(day)}
                 aria-pressed={value.startsWith(day)}
-                className={day === wibInput().slice(0, 10) ? 'today' : ''}
+                className={day === today ? 'today' : ''}
                 onClick={() => change(`${day}T${value.slice(11) || '00:00'}`)}
               >
                 {i + 1}
@@ -518,10 +678,10 @@ export function DateTimeField({
             />
           </div>
         )}
-        <div className="inline">
+        <div className="calendar-footer">
           <button
             type="button"
-            className="secondary"
+            className="secondary small"
             onClick={() => {
               change(wibInput());
               setMonth(wibInput().slice(0, 7));
@@ -529,7 +689,7 @@ export function DateTimeField({
           >
             Sekarang
           </button>
-          <button type="button" onClick={() => setOpen(false)}>
+          <button type="button" className="small" onClick={() => setOpen(false)}>
             Selesai
           </button>
         </div>

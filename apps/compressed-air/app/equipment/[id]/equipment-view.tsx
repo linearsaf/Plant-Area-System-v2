@@ -59,7 +59,7 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
   const heading = (
     <div>
       <nav className="breadcrumbs" aria-label="Lokasi halaman">
-        <a href={`/compressed-air?date=${date}`}>Dashboard</a>
+        <a href={`/compressed-air?date=${date}`}>Compressed Air Supply</a>
         {unit && (
           <>
             <span aria-hidden="true">/</span>
@@ -85,6 +85,7 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
             Tanggal (WIB)
             <Input
               type="date"
+              required
               value={date}
               max={today}
               onChange={(e) => e.target.value && setDate(e.target.value)}
@@ -212,7 +213,7 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
         <div className="section-head">
           <h2>Bacaan terverifikasi</h2>
           <a href={`/compressed-air/history?equipmentId=${u.id}&areaId=${u.areaId}&kind=${u.kind}`}>
-            History lengkap
+            Riwayat lengkap
           </a>
         </div>
         {/* Pola melewati batas dalam bacaan yang ditampilkan, agar terlihat tanpa membaca 30 baris (audit E-02). */}

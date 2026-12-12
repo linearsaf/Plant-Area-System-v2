@@ -161,7 +161,7 @@ test('408 + 42 mixed selection, grouped review, undo and a lost save response pr
   await form.screenshot({ path: 'test-results/bulk-review-450-desktop.png' });
   await choose(page, 'Brand/Pabrikan', 'Filtras');
   await form.getByLabel('Alasan penggantian / pemasangan awal').fill(reason);
-  await form.getByLabel('WO Number (opsional)').fill('BULK-450');
+  await form.getByLabel('Nomor WO (opsional)').fill('BULK-450');
   await form.locator('input[type="datetime-local"]').fill('2026-10-29T08:00');
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {

@@ -39,7 +39,7 @@ export function AreaView({
     <div className="cas-board" aria-busy={busy}>
       <div>
         <nav className="breadcrumbs" aria-label="Lokasi halaman">
-          <a href={`/compressed-air?date=${date}`}>Dashboard</a>
+          <a href={`/compressed-air?date=${date}`}>Compressed Air Supply</a>
           <span aria-hidden="true">/</span>
           <strong aria-current="page">{label}</strong>
         </nav>
@@ -53,6 +53,7 @@ export function AreaView({
               Tanggal (WIB)
               <Input
                 type="date"
+                required
                 value={date}
                 max={today}
                 onChange={(e) => e.target.value && setDate(e.target.value)}

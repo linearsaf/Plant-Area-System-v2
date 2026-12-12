@@ -62,11 +62,10 @@ export const HistoryItem = memo(function HistoryItem({
         <span className="history-count">{batch.positionCount}</span>
       )}
       <div>
-        <strong>
-          {batch.wo || 'Tanpa WO'} · {batch.positionCount} bag
-        </strong>
+        <strong>{batch.wo || batch.reason}</strong>
         <small>
-          {batch.reason} · dipasang {formatDate(batch.installedAt)} WIB
+          {batch.wo ? `${batch.reason} · ` : 'Tanpa WO · '}
+          {batch.positionCount} bag · dipasang {formatDate(batch.installedAt)} WIB
         </small>
         <small>Brand/Pabrikan: {batch.brand || 'Belum tercatat'}</small>
         <small>
