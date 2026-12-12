@@ -202,9 +202,6 @@ export function Select({
             <Icon name="search" />
             <input
               autoFocus
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={open}
               aria-controls={id}
               aria-activedescendant={filtered[index] ? `${id}-opt-${index}` : undefined}
               aria-label="Cari opsi"

@@ -134,11 +134,9 @@ export function Overlay({
       setPresent(true);
       if (kind === 'menu' || kind === 'drawer') dialog.dataset.focusInput = menuInput.current;
       const wasClosed = !dialog.open;
-      const wasModal = dialog.open && dialog.matches(':modal');
-      if (!wasModal) {
-        if (dialog.open) dialog.close();
+      if (wasClosed) {
         last.current = anchor?.current ?? (document.activeElement as HTMLElement);
-        if (wasClosed) dialog.dataset.entering = '';
+        dialog.dataset.entering = '';
         dialog.showModal();
       }
       delete dialog.dataset.closing;
@@ -200,12 +198,6 @@ export function Overlay({
       dialog.getBoundingClientRect();
       delete dialog.dataset.dragging;
       dialog.style.removeProperty('transform');
-      if (kind === 'menu' && dialog.matches(':modal')) {
-        // Drop top-layer inertness immediately while keeping the non-modal exit animation visible.
-        dialog.close();
-        dialog.show();
-        dialog.getBoundingClientRect();
-      }
       dialog.dataset.closing = '';
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const duration =

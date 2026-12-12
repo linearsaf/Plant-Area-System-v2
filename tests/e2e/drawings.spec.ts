@@ -545,7 +545,7 @@ test.describe('mobile touch', () => {
     userAgent:
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
   });
-  test('UI mobile touch: tile viewer keeps page jumps and toolbar controls usable', async ({
+  test('UI mobile touch: tile viewer keeps zoom, scrolling and single-row toolbar usable', async ({
     page,
     browserName,
   }) => {
@@ -564,21 +564,16 @@ test.describe('mobile touch', () => {
       .toBeGreaterThan(0);
     await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
     expect(await toolbarOverlaps(page)).toBe(false);
-    const field = frame.getByRole('textbox', { name: 'Nomor halaman' });
-    await expect(frame.getByRole('button', { name: 'Halaman berikutnya' })).toHaveCSS('width', '38px');
-    for (const target of [2, 4, 1]) {
-      await field.fill(String(target));
-      await field.press('Enter');
-      await expect
-        .poll(() =>
-          frame.locator('.tile-page[data-page="' + target + '"]').evaluate((element) => {
-            const stage = element.closest('.tile-stage-scroll')!;
-            return Math.abs(element.getBoundingClientRect().top - stage.getBoundingClientRect().top);
-          }),
-        )
-        .toBeLessThan(12);
-      await expect(field).toHaveValue(String(target));
-    }
+    // Page stepper stays hidden on mobile so all controls fit cleanly on a single 40 px row.
+    await expect(frame.locator('.pdf-nav')).toBeHidden();
+    const zoomIn = frame.getByRole('button', { name: 'Perbesar tampilan' });
+    await expect(zoomIn).toHaveCSS('width', '40px');
+    await expect(zoomIn).toHaveCSS('height', '40px');
+    await expect(frame.locator('.tile-page')).toHaveCount(4);
+    await zoomIn.tap();
+    await expect(frame.locator('.tile-zoom-readout')).toHaveText('150%');
+    await frame.locator('.tile-zoom-readout').tap();
+    await expect(frame.locator('.tile-zoom-readout')).toHaveText('100%');
     // Double-tap zooms to 2.75x; the sharper level arrives as 512 px WebP tiles over the preview.
     const tile = page.waitForResponse((r) =>
       /\/pages\/1\/tile\?z=\d&x=\d+&y=\d+&v=[0-9a-f]{16}$/.test(r.url()),
