@@ -13,6 +13,7 @@ tower-http = { version = "0.6", features = ["limit", "trace"] }
 futures-util = "0.3"
 # Default features: thread_safe + image + pdfium_latest (Pdfium API 8125, pinned in the Dockerfile).
 pdfium-render = "0.9"
+qrcode-generator = { version = "5.0.0", default-features = false }
 # libwebp (bundled C build) for lossy WebP; the `image` crate encoder is lossless only.
 webp = "0.3"
 sha2 = "0.10"

@@ -125,22 +125,79 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
         ? 'Dibatalkan'
         : undefined;
 
-  async function run(path: string, body: Record<string, unknown>, success: string) {
+  async function run(
+    path: string,
+    body: Record<string, unknown>,
+    success: string,
+    mutationKey = key,
+    onError = setError,
+  ) {
     setBusy(true);
     setError('');
     try {
-      await sendJson('POST', path, { expectedVersion: drawing.version, ...body }, key);
+      await sendJson('POST', path, { expectedVersion: drawing.version, ...body }, mutationKey);
       setToast(success);
       setSheet(null);
       setTimeout(() => location.reload(), 600);
     } catch (e) {
-      setError((e as Error).message);
+      onError((e as Error).message);
       setBusy(false);
     }
   }
 
+  const current = drawing.current;
+  const submitKey = useRef(newKey());
+  const [submitError, setSubmitError] = useState('');
   return (
     <>
+      {drawing.workflow.available.submit && current && selected?.id !== current.id && (
+        <div className="drawing-next-action">
+          <Button
+            className="secondary"
+            onClick={() => {
+              setSelected(current);
+              choosePane('drawing');
+            }}
+          >
+            Tampilkan revisi kerja Rev {current.revisionNo}
+          </Button>
+        </div>
+      )}
+      {drawing.workflow.available.submit && current && selected?.id === current.id && (
+        <div className="drawing-next-action">
+          <Button
+            className="primary"
+            busy={busy}
+            onClick={async () => {
+              if (
+                !(await confirm(
+                  'Kirim Rev ' + current.revisionNo + ' ke Check? Revisi tidak dapat diedit selama ditinjau.',
+                  {
+                    confirmLabel: 'Kirim ke Check',
+                    variant: 'primary',
+                  },
+                ))
+              )
+                return;
+              setSubmitError('');
+              await run(
+                'revisions/' + current.id + '/submit',
+                {},
+                'Revisi dikirim ke Check.',
+                submitKey.current,
+                setSubmitError,
+              );
+            }}
+          >
+            Kirim Rev {current.revisionNo} ke Check
+          </Button>
+          {submitError && (
+            <p className="notice error" role="alert">
+              {submitError}
+            </p>
+          )}
+        </div>
+      )}
       <div role="tablist" aria-label="Bagian drawing" className="segmented detail-tabs">
         {panes.map((t, i) => (
           <button
@@ -205,6 +262,17 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
               tileBaseUrl={selected.hasFile ? `/drawings/api/revisions/${selected.id}` : null}
               title={`${drawing.number ?? 'Drawing'} Rev ${selected.revisionNo}`}
               watermark={watermark}
+              stampOverlay={
+                selected.hasFile && !selected.completedAt && selected.stampPlacement
+                  ? {
+                      target: 'revisions/' + selected.id,
+                      revisionNo: selected.revisionNo,
+                      placement: selected.stampPlacement,
+                      locked:
+                        selected.status === 'waiting_approval_1' || selected.status === 'waiting_approval_2',
+                    }
+                  : undefined
+              }
               downloadUrl={isFinal ? fileUrl(selected, 'download') : undefined}
               printUrl={isFinal ? fileUrl(selected, 'print') : undefined}
             />

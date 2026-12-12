@@ -1,5 +1,9 @@
 /** Nama aksi audit dalam bahasa pengguna; kode mentah tetap tampil sebagai cadangan. */
 export const actionLabels: Record<string, string> = {
+  'request.accepted': 'Menerima request dan membuat draft',
+  'request.assigned': 'Menugaskan request ke Drafter',
+  'request.closed': 'Menutup request setelah drawing terbit',
+  'request.closed_void': 'Menutup request setelah drawing dibatalkan',
   'drawing.created': 'Membuat drawing',
   'drawing.legacy_uploaded': 'Unggah Legacy Ready',
   'drawing.updated': 'Mengubah draft',

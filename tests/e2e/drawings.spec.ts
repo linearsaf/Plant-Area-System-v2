@@ -28,12 +28,14 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
-async function pdf(label: string, rotate = 0) {
+async function pdf(label: string, rotate = 0, pageCount = 1) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const page = doc.addPage([1191, 842]);
-  page.drawText(`${label} PUMP-HOUSE`, { x: 80, y: 700, size: 36, font });
-  if (rotate) page.setRotation(degrees(rotate));
+  for (let n = 1; n <= pageCount; n++) {
+    const page = doc.addPage([1191, 842]);
+    page.drawText(`${label} PUMP-HOUSE ${n}`, { x: 80, y: 700, size: 36, font });
+    if (rotate) page.setRotation(degrees(rotate));
+  }
   return Buffer.from(await doc.save());
 }
 async function signIn(email: string) {
@@ -235,7 +237,9 @@ test('upload rejects non-PDF, SVG and oversize; gateway sends the /drawings CSP'
   expect(page.headers()['strict-transport-security']).toBeTruthy();
 });
 
-test('full approval path with Final Approval, reject at Check, maker-checker and stamp', async () => {
+test('full approval path with Final Approval, reject at Check, maker-checker and stamp', async ({
+  browser,
+}) => {
   const { drafter, leader, approver, head, admin, viewer } = people as Required<typeof people>;
   const fileId = await upload(drafter.api, 'pdf', await pdf('Released', 90), 'released.pdf');
   const created = await post(drafter.api, 'drawings', {
@@ -287,6 +291,8 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
         decision: 'approve',
         approverL1Id: approver.id,
         approverL2Id: head.id,
+        note: 'Catatan Check privat untuk uji QR',
+        stampPlacement: { x: 0.25, y: 0.4, scale: 'lg' },
       })
     ).status(),
   ).toBe(200);
@@ -326,6 +332,68 @@ test('full approval path with Final Approval, reject at Check, maker-checker and
   const notes = await json(drafter.api, 'notifications');
   expect(notes.items.some((n: { kind: string }) => n.kind === 'drawing.completed')).toBeTruthy();
   expect((await viewer.api.get(`/drawings/api/attachments/${image}`)).status()).toBe(404);
+  expect(detail.released.stampPlacement).toEqual({ x: 0.25, y: 0.4, scale: 'lg' });
+  expect(detail.released.verifyToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
+  const verifyPath = '/drawings/verify/' + detail.released.verifyToken;
+  const anonymous = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+  try {
+    const verify = await anonymous.newPage();
+    const internalCalls: string[] = [];
+    verify.on('request', (request) => {
+      if (/\/(drawings\/api|auth\/manage)\//.test(request.url())) internalCalls.push(request.url());
+    });
+    const response = await verify.goto(verifyPath);
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()['cache-control']).toBe('no-store');
+    expect(response?.headers()['referrer-policy']).toBe('no-referrer');
+    await expect(verify.getByRole('heading', { name: 'BERLAKU / APPROVED' })).toBeVisible();
+    for (const role of ['leader', 'approver', 'head'])
+      await expect(verify.getByText('E2E ' + role + ' ' + suffix, { exact: false })).toBeVisible();
+    const html = await response?.text();
+    expect(html).not.toContain('Catatan Check privat untuk uji QR');
+    expect(html).not.toContain('/drawings/api/revisions/');
+    expect(internalCalls).toEqual([]);
+    expect((await anonymous.request.get(draftUrl, { maxRedirects: 0 })).status()).toBe(401);
+    expect((await anonymous.request.get('/drawings/verify/' + randomUUID())).status()).toBe(404);
+
+    const next = await post(drafter.api, 'drawings/' + released.id + '/revisions', {
+      expectedVersion: await v(),
+    });
+    expect(next.status()).toBe(201);
+    const nextRev = (await next.json()).id;
+    const nextFile = await upload(drafter.api, 'pdf', await pdf('Revision 1', 0, 4), 'rev-1.pdf');
+    const update = await drafter.api.patch('/drawings/api/drawings/' + released.id, {
+      headers: { origin },
+      data: { expectedVersion: await v(), fileId: nextFile },
+    });
+    expect(update.status()).toBe(200);
+    expect(
+      (await post(drafter.api, 'revisions/' + nextRev + '/submit', { expectedVersion: await v() })).status(),
+    ).toBe(200);
+    expect(
+      (
+        await post(leader.api, 'revisions/' + nextRev + '/check', {
+          expectedVersion: await v(),
+          decision: 'approve',
+          approverL1Id: approver.id,
+        })
+      ).status(),
+    ).toBe(200);
+    expect(
+      (
+        await post(approver.api, 'revisions/' + nextRev + '/approve-l1', {
+          expectedVersion: await v(),
+          decision: 'approve',
+        })
+      ).status(),
+    ).toBe(200);
+    released.revisionId = nextRev;
+    await verify.reload();
+    await expect(verify.getByRole('heading', { name: 'OBSOLETE / TIDAK BERLAKU' })).toBeVisible();
+    await expect(verify.getByText('Rev 1', { exact: true })).toBeVisible();
+  } finally {
+    await anonymous.close();
+  }
 });
 
 test('admin maker-checker: Admin cannot check a drawing they created', async () => {
@@ -463,7 +531,7 @@ test.describe('mobile touch', () => {
     userAgent:
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
   });
-  test('UI mobile touch: server-side tile viewer with previews, zoom tiles and a one-row toolbar', async ({
+  test('UI mobile touch: tile viewer keeps page jumps and toolbar controls usable', async ({
     page,
     browserName,
   }) => {
@@ -481,6 +549,21 @@ test.describe('mobile touch', () => {
       .toBeGreaterThan(0);
     await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
     expect(await toolbarOverlaps(page)).toBe(false);
+    const field = frame.getByRole('textbox', { name: 'Nomor halaman' });
+    await expect(frame.getByRole('button', { name: 'Halaman berikutnya' })).toHaveCSS('width', '44px');
+    for (const target of [2, 4, 1]) {
+      await field.fill(String(target));
+      await field.press('Enter');
+      await expect
+        .poll(() =>
+          frame.locator('.tile-page[data-page="' + target + '"]').evaluate((element) => {
+            const stage = element.closest('.tile-stage-scroll')!;
+            return Math.abs(element.getBoundingClientRect().top - stage.getBoundingClientRect().top);
+          }),
+        )
+        .toBeLessThan(12);
+      await expect(field).toHaveValue(String(target));
+    }
     // Double-tap zooms to 2.75x; the sharper level arrives as 512 px WebP tiles over the preview.
     const tile = page.waitForResponse((r) =>
       /\/pages\/1\/tile\?z=\d&x=\d+&y=\d+&v=[0-9a-f]{16}$/.test(r.url()),
@@ -516,7 +599,7 @@ test('tile endpoints check permission before the renderer and validate their par
   const pages = await viewer.api.get(base);
   expect(pages.status(), await pages.text()).toBe(200);
   const meta = await pages.json();
-  expect(meta.pageCount).toBe(1);
+  expect(meta.pageCount).toBe(4);
   expect(meta.pages[0].levels).toHaveLength(4);
   expect(pages.headers()['cache-control']).toBe('private, no-cache, no-transform');
   const etag = pages.headers()['etag']!;

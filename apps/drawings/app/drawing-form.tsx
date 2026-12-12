@@ -2,8 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Input, Select, Textarea, useDebouncedValue } from '@plant/ui';
 import { cleanOtherHacs, normalizeHac, splitHacs } from '@plant/contracts';
-import type { DrawingDetail, DrawingsMasters, MasterItem } from '@plant/contracts';
+import type { DrawingDetail, DrawingsMasters, MasterItem, StampPlacement } from '@plant/contracts';
 import { ApiError, getJson, newKey, sendJson } from './client-api';
+import { PdfViewer } from './pdf-viewer';
 import { PdfUpload, type Staged } from './pdf-upload';
 
 type Mode = 'create' | 'legacy' | 'edit';
@@ -55,6 +56,12 @@ export function DrawingForm({
     [error, setError] = useState(''),
     [people, setPeople] = useState<Person[]>([]),
     [suggestions, setSuggestions] = useState<string[]>([]);
+  const [stampPlacement, setStampPlacement] = useState(revision?.stampPlacement ?? null);
+  const [stagedPlacement, setStagedPlacement] = useState<StampPlacement | null>(null);
+  const setUploadPlacement = (position: StampPlacement) => {
+    key.current = newKey();
+    setStagedPlacement(position);
+  };
   // One key per logical submission: a retry after a network error reuses it, an edit renews it.
   const key = useRef(newKey());
   const set = (field: keyof typeof values) => (e: { target: { value: string } }) => {
@@ -102,6 +109,7 @@ export function DrawingForm({
             revisionNo: values.revisionNo,
             changeNote: values.changeNote,
             fileId: file?.fileId ?? null,
+            ...(file && stagedPlacement ? { stampPlacement: stagedPlacement } : {}),
           },
           key.current,
         );
@@ -140,7 +148,12 @@ export function DrawingForm({
         if (showRevision && revision) {
           if (values.revisionNo !== revision.revisionNo) changes.revisionNo = values.revisionNo;
           if (values.changeNote !== revision.changeNote) changes.changeNote = values.changeNote;
-          if (file) changes.fileId = file.fileId;
+          if (file) {
+            changes.fileId = file.fileId;
+            if (stagedPlacement) changes.stampPlacement = stagedPlacement;
+          } else if (stampPlacement !== revision.stampPlacement) {
+            changes.stampPlacement = stampPlacement;
+          }
         }
         if (
           correction &&
@@ -277,17 +290,41 @@ export function DrawingForm({
           <div className="full">
             {mode === 'edit' && revision?.hasFile && (
               <p className="fine">
-                File saat ini: <strong>{revision.fileName}</strong>. Unggah file baru untuk menggantinya.
+                File saat ini: <strong>{revision.fileName}</strong>.
               </p>
             )}
             <PdfUpload
               maxMb={maxMb}
               label={mode === 'edit' && revision?.hasFile ? 'Ganti file PDF' : 'File PDF'}
+              stampOverlay={
+                mode !== 'legacy'
+                  ? {
+                      revisionNo: values.revisionNo,
+                      placement: stagedPlacement,
+                      onPlacementChange: setUploadPlacement,
+                    }
+                  : undefined
+              }
               onStaged={(f) => {
                 key.current = newKey();
+                setStagedPlacement(null);
                 setFile(f);
               }}
             />
+            {mode === 'edit' && revision?.hasFile && !file && (
+              <PdfViewer
+                url={'/drawings/api/revisions/' + revision.id + '/file?intent=view'}
+                tileBaseUrl={'/drawings/api/revisions/' + revision.id}
+                title={revision.fileName ?? 'File PDF'}
+                watermark="Draft"
+                stampOverlay={{
+                  target: 'revisions/' + revision.id,
+                  revisionNo: values.revisionNo,
+                  placement: stampPlacement,
+                  onPlacementChange: setStampPlacement,
+                }}
+              />
+            )}
           </div>
         </fieldset>
       )}

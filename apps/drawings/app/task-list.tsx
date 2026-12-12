@@ -71,7 +71,12 @@ export function TaskList() {
                     <span className="revision-row">
                       <strong className="code-text">{t.number || 'Tanpa nomor'}</strong>
                       {t.revisionNo && <span>Rev {t.revisionNo}</span>}
-                      <ToneBadge label={t.statusLabel} tone={t.tone} status={t.status} />
+                      {
+                        // Perlu identitas status bila satu kelompok berisi beberapa jenis revisi.
+                        (g.kind === 'rejected' || g.kind === 'inactive_approver') && (
+                          <ToneBadge label={t.statusLabel} tone={t.tone} status={t.status} />
+                        )
+                      }
                     </span>
                     <span>{t.title || 'Nama drawing belum diisi'}</span>
                     <small className="muted">

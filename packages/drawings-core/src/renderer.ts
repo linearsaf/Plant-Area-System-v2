@@ -12,6 +12,7 @@ export type RendererTarget =
   | { kind: 'tile'; page: number; z: number; x: number; y: number };
 /** Reads DRAWINGS_RENDERER_URL and SERVICE_TOKEN; process.env by default. */
 type RendererEnv = Record<string, string | undefined>;
+type RendererOptions = { storage?: Storage; env?: RendererEnv };
 
 const METADATA_TIMEOUT_MS = 15_000,
   IMAGE_TIMEOUT_MS = 10_000;
@@ -20,7 +21,7 @@ const RENDERER_MAX_PAGE = 500,
   RENDERER_MAX_TILE_INDEX = 255;
 
 const unavailable = () =>
-  AppError.technical(503, 'Renderer tile sementara tidak tersedia.', 'RENDERER_UNAVAILABLE');
+  AppError.technical(503, 'Renderer drawing sementara tidak tersedia.', 'RENDERER_UNAVAILABLE');
 
 /** Base URL without trailing slash, or null when unset or not http(s). */
 export function rendererBaseUrl(env: RendererEnv = process.env): string | null {
@@ -142,6 +143,76 @@ async function uploadDocument(file: RendererFile, storage: Storage | undefined, 
   }
   await discard(response);
   if (response.status !== 200 && response.status !== 201) throw unavailable();
+}
+
+export async function requestQrMatrix(
+  data: string,
+  ecc: 'L' | 'M' | 'Q' | 'H' = 'M',
+  { env = process.env }: RendererOptions = {},
+): Promise<boolean[][]> {
+  const { base, token } = sidecar(env);
+  const response = await call(
+    `${base}/internal/qr`,
+    {
+      method: 'POST',
+      headers: { 'x-plant-service-token': token, 'content-type': 'application/json' },
+      body: JSON.stringify({ data, ecc }),
+    },
+    IMAGE_TIMEOUT_MS,
+  );
+  if (!response.ok) {
+    await discard(response);
+    throw unavailable();
+  }
+  const result = await response.json().catch(() => null);
+  const { size, rows } = result ?? {};
+  if (
+    !Number.isInteger(size) ||
+    size < 21 ||
+    size > 177 ||
+    !Array.isArray(rows) ||
+    rows.length !== size ||
+    !rows.every((row) => typeof row === 'string' && row.length === size && /^[01]+$/.test(row))
+  )
+    throw unavailable();
+  return rows.map((row: string) => [...row].map((bit) => bit === '1'));
+}
+
+type RendererSlot = { x: number; y: number; clear: boolean; pageWidthPt: number; pageHeightPt: number };
+
+export async function suggestStampSlot(
+  file: RendererFile,
+  widthPt: number,
+  heightPt: number,
+  { storage, env = process.env }: RendererOptions = {},
+): Promise<RendererSlot | null> {
+  if (!/^[0-9a-f]{64}$/.test(file.sha256)) return null;
+  try {
+    const { base, token } = sidecar(env);
+    const url = `${base}/internal/documents/${file.sha256}/pages/1/stamp-slot?w=${widthPt}&h=${heightPt}`;
+    const get = () => call(url, { headers: { 'x-plant-service-token': token } }, IMAGE_TIMEOUT_MS);
+    let response = await get();
+    if (response.status === 404) {
+      await discard(response);
+      await ensureDocumentInRenderer(file, storage, env);
+      response = await get();
+    }
+    if (!response.ok) {
+      await discard(response);
+      return null;
+    }
+    const slot = await response.json();
+    if (
+      !slot ||
+      typeof slot.clear !== 'boolean' ||
+      ![slot.x, slot.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1) ||
+      ![slot.pageWidthPt, slot.pageHeightPt].every((n) => Number.isFinite(n) && n > 0)
+    )
+      return null;
+    return slot;
+  } catch {
+    return null;
+  }
 }
 
 /**

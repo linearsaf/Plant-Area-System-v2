@@ -145,6 +145,69 @@ async function ownerOf(id: string) {
   return Object.values(u).find((p) => p.id === ownerId)!;
 }
 
+test('a failed QR request leaves Final Approval pending and the same request can retry', async (t) => {
+  const d = await draft();
+  await submitRevision(u.drafter, d.revisionId, { expectedVersion: await v(d.id) }, key());
+  await checkRevision(
+    u.leader,
+    d.revisionId,
+    { expectedVersion: await v(d.id), decision: 'approve', approverL1Id: u.approver.id },
+    key(),
+    directory,
+  );
+  const pending = await drawingDetail(u.admin, d.id);
+  const working = await revisionFile(u.drafter, d.revisionId, 'view');
+  const request = { expectedVersion: pending.version, decision: 'approve' };
+  const approvalKey = key();
+  const renderer = 'http://renderer.example.test';
+  const savedEnv = {
+    DRAWINGS_RENDERER_URL: process.env.DRAWINGS_RENDERER_URL,
+    SERVICE_TOKEN: process.env.SERVICE_TOKEN,
+    PUBLIC_ORIGIN: process.env.PUBLIC_ORIGIN,
+  };
+  t.after(() => {
+    for (const [name, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  process.env.DRAWINGS_RENDERER_URL = renderer;
+  process.env.SERVICE_TOKEN = 'integration-fixture';
+  process.env.PUBLIC_ORIGIN = 'https://plant.example.test';
+  let qrRequests = 0;
+  const originalFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (String(input) === `${renderer}/internal/qr`) {
+      qrRequests += 1;
+      if (qrRequests === 1) return new Response(null, { status: 503 });
+      return Response.json({ size: 21, rows: Array(21).fill('10'.repeat(10) + '1') });
+    }
+    if (String(input).startsWith(`${renderer}/`)) return new Response(null, { status: 503 });
+    return originalFetch(input, init);
+  });
+
+  await assert.rejects(
+    decideApproval(u.approver, 1, d.revisionId, request, approvalKey),
+    rejects(503, 'RENDERER_UNAVAILABLE'),
+  );
+  const failed = await drawingDetail(u.admin, d.id);
+  assert.equal(failed.version, pending.version);
+  assert.equal(failed.current?.status, 'waiting_approval_1');
+  assert.equal(failed.current?.verifyToken, null);
+  assert.equal(failed.released, null);
+  assert.deepEqual(failed.workflow.actions, pending.workflow.actions);
+
+  await decideApproval(u.approver, 1, d.revisionId, request, approvalKey);
+  await decideApproval(u.approver, 1, d.revisionId, request, approvalKey);
+  const released = await drawingDetail(u.admin, d.id);
+  assert.equal(qrRequests, 2);
+  assert.equal(released.released?.id, d.revisionId);
+  assert.match(released.released?.verifyToken ?? '', /^[A-Za-z0-9_-]{32}$/);
+  assert.equal(released.workflow.actions.length, pending.workflow.actions.length + 1);
+  const issued = await revisionFile(u.viewer, d.revisionId, 'view');
+  assert.notEqual(issued.file.id, working.file.id);
+});
+
 test('visibility per role for drafts, Final Drawing, obsolete and void (PRD §3)', async () => {
   const d = await draft();
   await assert.rejects(drawingDetail(u.viewer, d.id), rejects(404));

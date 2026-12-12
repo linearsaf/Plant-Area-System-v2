@@ -8,7 +8,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
-    routing::{get, head},
+    routing::{get, head, post},
 };
 use futures_util::StreamExt;
 use serde::Deserialize;
@@ -21,6 +21,7 @@ use crate::cache::Cache;
 use crate::config::Config;
 use crate::pdf::{PdfWorker, RenderError, Rgba, Spec};
 use crate::pyramid::{self, Pages, TILE_SIZE};
+use crate::{qr, slot};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -77,12 +78,58 @@ pub fn router(state: AppState) -> Router {
         .route("/internal/documents/{sha256}/pages", get(pages))
         .route("/internal/documents/{sha256}/pages/{page}/preview", get(preview))
         .route("/internal/documents/{sha256}/pages/{page}/tile", get(tile))
+        .route("/internal/documents/{sha256}/pages/1/stamp-slot", get(stamp_slot))
+        .route("/internal/qr", post(qr_matrix))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
         .route("/health/live", get(|| async { Json(serde_json::json!({ "ok": true })) }))
         .route("/health/ready", get(ready))
         .merge(internal)
         .with_state(state)
+}
+
+#[derive(Deserialize)]
+struct QrInput {
+    data: String,
+    ecc: Option<String>,
+}
+
+async fn qr_matrix(Json(input): Json<QrInput>) -> Result<Response, ApiError> {
+    let matrix = qr::make_matrix(&input.data, input.ecc.as_deref()).map_err(ApiError::BadRequest)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(matrix)).into_response())
+}
+
+#[derive(Deserialize)]
+struct StampQuery {
+    w: f32,
+    h: f32,
+}
+
+async fn stamp_slot(
+    State(state): State<AppState>,
+    Path(sha256): Path<String>,
+    Query(StampQuery { w, h }): Query<StampQuery>,
+) -> Result<Response, ApiError> {
+    let sha = sha(&sha256)?;
+    if !(w.is_finite() && w > 0.0 && h.is_finite() && h > 0.0) {
+        return Err(ApiError::BadRequest("Ukuran stamp tidak valid."));
+    }
+    let pdf = state.cache.pdf_path(sha);
+    if !state.cache.exists(&pdf) {
+        return Err(ApiError::NotFound);
+    }
+    let (pages, _) = load_pages(&state, sha).await?;
+    let info = page_of(&pages, 1)?;
+    let (pw, ph) = (info.width_pt, info.height_pt);
+    if w > pw || h > ph {
+        return Err(ApiError::BadRequest("Ukuran stamp melebihi halaman."));
+    }
+    let scale = 1024.0 / pw.max(ph);
+    let spec = Spec::Preview { width: (pw * scale).round().max(1.0) as u32, height: (ph * scale).round().max(1.0) as u32 };
+    let Rgba { width, height, data } = state.worker.render(pdf, 0, spec).await?;
+    let slot = tokio::task::spawn_blocking(move || slot::find_stamp_slot(&data, width, height, pw, ph, w, h))
+        .await.map_err(|_| ApiError::Internal)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(slot)).into_response())
 }
 
 async fn ready(State(state): State<AppState>) -> Response {

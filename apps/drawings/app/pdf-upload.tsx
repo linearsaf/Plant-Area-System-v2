@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { Button, FileDrop } from '@plant/ui';
+import type { StampOverlayConfig } from './stamp-overlay';
 import { PdfViewer } from './pdf-viewer';
 
 export type Staged = { fileId: string; name: string; size: number; sha256: string; pageCount: number | null };
@@ -13,11 +14,13 @@ const formatSize = (bytes: number) =>
 export function PdfUpload({
   maxMb,
   onStaged,
+  stampOverlay,
   label = 'File PDF',
 }: {
   maxMb: number;
   onStaged?: (file: Staged | null) => void;
   label?: string;
+  stampOverlay?: Omit<StampOverlayConfig, 'target'>;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number | null>(null),
@@ -121,6 +124,7 @@ export function PdfUpload({
             url={`/drawings/api/uploads/${staged.fileId}/file`}
             title={staged.name}
             watermark="Draft"
+            stampOverlay={stampOverlay && { ...stampOverlay, target: 'uploads/' + staged.fileId }}
           />
         </>
       )}

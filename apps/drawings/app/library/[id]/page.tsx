@@ -42,6 +42,16 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             shown && <DrawingStatusBadge status={shown.status} voided={!!drawing.voided} />
           )}
           {drawing.source === 'legacy' && <LegacyBadge />}
+          {drawing.released?.verifyToken && (
+            <a
+              className="button small secondary"
+              href={'/drawings/verify/' + drawing.released.verifyToken}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Verifikasi QR
+            </a>
+          )}
         </span>
       </DrawingTitle>
       <DrawingView drawing={drawing} />

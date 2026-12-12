@@ -68,8 +68,7 @@ export function WorkflowPanel({
   const l1Step = steps.find((s) => s.level === 1),
     l2Step = steps.find((s) => s.level === 2);
   const reviewable = available.check || available.approveL1 || available.approveL2;
-  const anyAction =
-    reviewable || available.submit || available.reassign || available.newRevision || available.cancelRevision;
+  const anyAction = reviewable || available.reassign || available.newRevision || available.cancelRevision;
   if (!anyAction && !steps.length && !actions.length && !available.makerBlocked) return null;
   return (
     <section className="panel workflow-panel">
@@ -109,24 +108,6 @@ export function WorkflowPanel({
         </p>
       )}
       <div className="detail-actions">
-        {available.submit && current && (
-          <Button
-            className="primary"
-            busy={busy && !sheet}
-            onClick={async () => {
-              if (
-                !(await confirm('Kirim revisi ini ke Check? Revisi tidak dapat diedit selama ditinjau.', {
-                  confirmLabel: 'Kirim ke Check',
-                }))
-              )
-                return;
-              setKey(newKey());
-              await run('POST', `revisions/${current.id}/submit`, {}, 'Revisi dikirim ke Check.');
-            }}
-          >
-            Kirim ke Check
-          </Button>
-        )}
         {reviewable && (
           <a className="button primary" href={`/drawings/library/${drawing.id}/review`}>
             {available.check ? 'Check' : available.approveL1 ? 'Approval L1' : 'Final Approval'}

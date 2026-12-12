@@ -1,6 +1,7 @@
 // Drawing Database — status, data, schema input dan aturan visibilitas (PRD §3–§5).
 // Fungsi murni; server memeriksa ulang setiap aturan terhadap data terkunci.
 import { z } from 'zod';
+import { stampPlacementSchema, type StampPlacement } from './drawings-stamp';
 import type { Identity } from './index';
 import { canDraw, drawingsPermission, drawingsRole } from './drawings';
 
@@ -100,6 +101,7 @@ export const drawingCreateSchema = z
     revisionNo: revisionNoSchema.default('0'),
     changeNote: text('Change Note', 0, 1000).default(''),
     fileId: id.nullable().optional(),
+    stampPlacement: stampPlacementSchema.nullable().optional(),
   })
   .strict();
 export type DrawingCreateInput = z.input<typeof drawingCreateSchema>;
@@ -133,12 +135,13 @@ export const drawingUpdateSchema = z
     revisionNo: revisionNoSchema.optional(),
     changeNote: text('Change Note', 0, 1000).optional(),
     fileId: id.optional(),
+    stampPlacement: stampPlacementSchema.nullable().optional(),
     reason: text('Alasan koreksi', 1, 500).optional(),
   })
   .strict();
 export type DrawingUpdateInput = z.input<typeof drawingUpdateSchema>;
 export const drawingMetadataFields = ['number', 'title', 'hac', 'disciplineId', 'description'] as const;
-export const revisionDataFields = ['revisionNo', 'changeNote', 'fileId'] as const;
+export const revisionDataFields = ['revisionNo', 'changeNote', 'fileId', 'stampPlacement'] as const;
 
 export const voidSchema = z.object({ expectedVersion: version, reason: text('Alasan', 1, 500) }).strict();
 export const transferOwnerSchema = z
@@ -164,6 +167,8 @@ export type DrawingsMasters = { disciplines: MasterItem[] };
 export type PersonRef = { id: string; name: string };
 export type RevisionSummary = {
   id: string;
+  stampPlacement: StampPlacement | null;
+  verifyToken: string | null;
   revisionNo: string;
   status: RevisionStatus;
   cycle: number;

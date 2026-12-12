@@ -1,4 +1,11 @@
-import { AppError, optionalYoloFlag, canDraw, drawingsNavigation, drawingsRole } from '@plant/contracts';
+import {
+  AppError,
+  optionalYoloFlag,
+  canDraw,
+  drawingsNavigation,
+  drawingsRole,
+  stampScales,
+} from '@plant/contracts';
 import {
   apiIdentity,
   failure,
@@ -31,6 +38,7 @@ import {
   serveImage,
   stageUpload,
   stagedFileForOwner,
+  suggestStampPlacementForFile,
   transferOwner,
   updateDrawing,
   updateMaster,
@@ -127,6 +135,25 @@ export async function GET(request: Request, context: Context) {
         ),
       );
     if (path === 'activity') return json(await drawingsActivity(actor));
+    if (
+      segments.length === 3 &&
+      segments[2] === 'stamp-slot' &&
+      (segments[0] === 'uploads' || segments[0] === 'revisions')
+    ) {
+      const scale = stampScales.find((value) => value === (params.get('scale') ?? 'md'));
+      if (!scale) throw AppError.technical(400, 'Ukuran stamp tidak valid.', 'VALIDATION');
+      return json(
+        await suggestStampPlacementForFile(
+          actor,
+          {
+            kind: segments[0] === 'uploads' ? 'upload' : 'revision',
+            id: segments[1],
+          },
+          scale,
+          params.get('mode') !== 'default',
+        ),
+      );
+    }
     if (path === 'discovery') return json(await drawingsDiscovery(actor, params.get('q') || ''));
     if (path === 'notifications') return json(await listNotifications(actor, params));
     if (path === 'requests') return json(await listRequests(actor, params));

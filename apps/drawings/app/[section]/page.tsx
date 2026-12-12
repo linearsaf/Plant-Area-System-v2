@@ -65,12 +65,12 @@ export default async function Page({
     <Shell identity={identity} active="drawings" activePath={`/drawings/${section}`}>
       <Heading eyebrow="Drawing Control" title={page.title} description={page.description}>
         {section === 'requests' && allowed && canDraw(identity, 'request.create') && (
-          <a className="button primary" href="/drawings/requests/new">
+          <a className="button primary request-create" href="/drawings/requests/new">
             Request baru
           </a>
         )}
         {section === 'library' && allowed && canOpenDrawingsSection(identity, 'new') && (
-          <a className="button primary" href="/drawings/new">
+          <a className="button primary library-create-drawing" href="/drawings/new">
             Buat drawing
           </a>
         )}

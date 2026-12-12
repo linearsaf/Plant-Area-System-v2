@@ -1,6 +1,7 @@
 // Drawing Database — alur approval (PRD §4.1–§4.4, K7, K8). Fungsi murni dengan unit test;
 // server memeriksa ulang setiap aturan terhadap baris yang dikunci.
 import { z } from 'zod';
+import { stampPlacementSchema } from './drawings-stamp';
 import { AppError } from './index';
 import { IMAGE_MAX_PER_ITEM, type RevisionStatus } from './drawings-model';
 
@@ -81,11 +82,14 @@ export const checkDecisionSchema = z
     attachmentIds: attachments,
     approverL1Id: id.optional(),
     approverL2Id: id.nullable().optional(),
+    stampPlacement: stampPlacementSchema.nullable().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
     if (v.decision === 'reject' && !v.note)
       ctx.addIssue({ code: 'custom', message: 'Catatan reject wajib diisi.' });
+    if (v.decision === 'reject' && v.stampPlacement !== undefined)
+      ctx.addIssue({ code: 'custom', message: 'Posisi stamp hanya dapat diatur saat Check disetujui.' });
     if (v.decision === 'approve' && !v.approverL1Id)
       ctx.addIssue({ code: 'custom', message: 'Approver L1 wajib dipilih.' });
     if (v.decision === 'approve' && v.attachmentIds.length)
@@ -138,6 +142,7 @@ export type ApprovalStep = {
 };
 export type ApprovalActionView = {
   id: string;
+  revisionId: string;
   cycle: number;
   level: ApprovalLevel;
   decision: 'approved' | 'rejected';

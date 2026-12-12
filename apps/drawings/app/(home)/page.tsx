@@ -1,7 +1,7 @@
 import { pageIdentity } from '@plant/server';
 import { canDraw } from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
-import { DrawingsSummary, type DrawingQuickAction } from './summary';
+import { DrawingsSummary, type DrawingQuickAction } from '../summary';
 export const dynamic = 'force-dynamic';
 export default async function Page() {
   const identity = await pageIdentity('/drawings');

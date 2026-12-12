@@ -1,25 +1,30 @@
-// Validasi PDF dan stamp approval (PRD §6.1, §6.4, K6). Geometri stamp dipindahkan dari
-// referensi DrafTerra `src/server/storage/pdf-signature.ts`: tinggi 60 pt, lebar 128–168 pt,
-// margin 24 pt, jarak 10 pt, satu slot per level, mengikuti rotasi halaman 0/90/180/270.
 import { readFile } from 'node:fs/promises';
-import { PDFDocument, StandardFonts, degrees, rgb, EncryptedPDFError, type PDFFont } from '@cantoo/pdf-lib';
-import { AppError } from '@plant/contracts';
+import {
+  PDFDocument,
+  StandardFonts,
+  degrees,
+  rgb,
+  EncryptedPDFError,
+  type PDFFont,
+  type PDFPage,
+} from '@cantoo/pdf-lib';
+import {
+  AppError,
+  clampStampPlacement,
+  computeStampDimensions,
+  defaultStampPlacement,
+  type StampPlacement,
+} from '@plant/contracts';
 
-export const STAMP_HEIGHT = 60;
-export const STAMP_MARGIN = 24;
-export const STAMP_GAP = 10;
-export const STAMP_MIN_WIDTH = 128;
-export const STAMP_MAX_WIDTH = 168;
-
-export type StampSlot = {
-  /** Judul level, mis. "Check", "Approval L1", "Final Approval". */
-  title: string;
-  name: string;
-  role: string;
-  decidedAt: Date;
+export type QrStampInput = {
+  approvedBy: string;
+  approvedAt: Date;
+  revisionNo: string;
+  qrMatrix: boolean[][];
+  placement?: StampPlacement | null;
 };
 
-// PDF processing is memory heavy; run one job at a time per process (PRD §6.4).
+// PDF processing is memory heavy; run one job at a time per process (PRD Â§6.4).
 let queue: Promise<unknown> = Promise.resolve();
 export function serialPdfJob<T>(job: () => Promise<T>): Promise<T> {
   const run = queue.then(job, job);
@@ -56,111 +61,146 @@ export function winAnsiSafe(value: string, font: PDFFont) {
     .replace(/[\u0000-\u001f]/g, ' ');
 }
 
-function clampText(value: string, max: number) {
-  return value.length <= max ? value : `${value.slice(0, Math.max(0, max - 3))}...`;
-}
-
 export function normalizeRotation(angle: number) {
   const value = (((Math.round(angle / 90) * 90) % 360) + 360) % 360;
   return value as 0 | 90 | 180 | 270;
 }
 
-/** Lebar slot berdasarkan lebar visual halaman; tiga slot muat berdampingan bila memungkinkan. */
-export function stampWidth(visualWidth: number) {
-  return Math.min(
-    STAMP_MAX_WIDTH,
-    Math.max(STAMP_MIN_WIDTH, Math.floor((visualWidth - 2 * STAMP_MARGIN - 2 * STAMP_GAP) / 3)),
-  );
+type PageBox = { x: number; y: number; width: number; height: number };
+
+function visiblePageBox(page: PDFPage): PageBox {
+  const media = page.getMediaBox();
+  const crop = page.getCropBox();
+  const x = Math.max(media.x, crop.x);
+  const y = Math.max(media.y, crop.y);
+  const width = Math.min(media.x + media.width, crop.x + crop.width) - x;
+  const height = Math.min(media.y + media.height, crop.y + crop.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : media;
 }
 
-/**
- * Titik pasang slot (koordinat PDF tak berotasi, relatif terhadap kotak halaman) sehingga
- * slot tampak di kiri-bawah visual dan tegak setelah rotasi halaman diterapkan viewer.
- */
-export function stampPlacement(
-  box: { x: number; y: number; width: number; height: number },
-  rotation: number,
-  level: number,
-  width: number,
-) {
-  const along = STAMP_MARGIN + level * (width + STAMP_GAP);
-  const across = STAMP_MARGIN;
-  switch (normalizeRotation(rotation)) {
+function visualSize(box: PageBox, rotation: ReturnType<typeof normalizeRotation>) {
+  const sideways = rotation === 90 || rotation === 270;
+  return {
+    widthPt: sideways ? box.height : box.width,
+    heightPt: sideways ? box.width : box.height,
+    rotation,
+  };
+}
+
+export async function getPage1VisualSize(bytes: Uint8Array) {
+  const { doc } = await parsePdfDocument(bytes);
+  const page = doc.getPage(0);
+  return visualSize(visiblePageBox(page), normalizeRotation(page.getRotation().angle));
+}
+
+/** Maps the badge's visual bottom-left onto the original rotated page coordinate system. */
+export function stampPlacementToPdf(box: PageBox, angle: number, placement?: StampPlacement | null) {
+  const { widthPt, heightPt, rotation } = visualSize(box, normalizeRotation(angle));
+  const bounded = placement
+    ? clampStampPlacement(placement, widthPt, heightPt)
+    : defaultStampPlacement(widthPt, heightPt);
+  const { widthPt: width, heightPt: height } = computeStampDimensions(widthPt, heightPt, bounded.scale);
+  const vx = bounded.x * widthPt;
+  const vy = (1 - bounded.y) * heightPt - height;
+  const { x, y } = box;
+  const size = { width, height, rotate: rotation };
+  switch (rotation) {
     case 90:
-      return { x: box.x + box.width - across, y: box.y + along, rotate: 90 };
+      return { x: x + box.width - vy, y: y + vx, ...size };
     case 180:
-      return { x: box.x + box.width - along, y: box.y + box.height - across, rotate: 180 };
+      return { x: x + box.width - vx, y: y + box.height - vy, ...size };
     case 270:
-      return { x: box.x + across, y: box.y + box.height - along, rotate: 270 };
+      return { x: x + vy, y: y + box.height - vx, ...size };
     default:
-      return { x: box.x + along, y: box.y + across, rotate: 0 };
+      return { x: x + vx, y: y + vy, ...size };
   }
 }
 
-async function stampPage(slot: StampSlot, width: number) {
+function fitText(value: string, font: PDFFont, size: number, width: number) {
+  const text = winAnsiSafe(value, font);
+  if (font.widthOfTextAtSize(text, size) <= width) return text;
+  let truncated = text;
+  while (truncated && font.widthOfTextAtSize(truncated + '...', size) > width)
+    truncated = truncated.slice(0, -1);
+  return truncated + '...';
+}
+
+async function qrStampPage(input: QrStampInput, width: number, height: number) {
   const doc = await PDFDocument.create();
-  const page = doc.addPage([width, STAMP_HEIGHT]);
+  const page = doc.addPage([width, height]);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const regular = await doc.embedFont(StandardFonts.Helvetica);
-  const padding = 8;
-  const ink = rgb(0.23, 0.31, 0.59);
+  const ink = rgb(0.06, 0.08, 0.1);
+  const border = Math.min(0.6, height * 0.06);
   page.drawRectangle({
-    x: 0,
-    y: 0,
-    width,
-    height: STAMP_HEIGHT,
-    color: rgb(0.97, 0.98, 1),
-    borderColor: ink,
-    borderWidth: 0.7,
-    opacity: 0.4,
-    borderOpacity: 0.4,
-  });
-  page.drawRectangle({ x: 0, y: STAMP_HEIGHT - 18, width, height: 18, color: ink, opacity: 0.4 });
-  page.drawText(winAnsiSafe(clampText(slot.title, 28), bold), {
-    x: padding,
-    y: STAMP_HEIGHT - 13,
-    size: 8,
-    font: bold,
+    x: border / 2,
+    y: border / 2,
+    width: width - border,
+    height: height - border,
     color: rgb(1, 1, 1),
-    opacity: 0.8,
+    borderColor: rgb(0.8, 0.83, 0.87),
+    borderWidth: border,
+    opacity: 1,
   });
+
+  const matrix = input.qrMatrix;
+  const quiet = 4;
+  const inset = height * 0.08;
+  const module = (height - 2 * inset) / (matrix.length + 2 * quiet);
+  matrix.forEach((row, y) => {
+    for (let x = 0; x < row.length;) {
+      if (!row[x]) {
+        x++;
+        continue;
+      }
+      const start = x++;
+      while (row[x]) x++;
+      page.drawRectangle({
+        x: inset + (quiet + start) * module,
+        y: height - inset - (quiet + y + 1) * module,
+        width: (x - start) * module,
+        height: module,
+        color: ink,
+      });
+    }
+  });
+
+  const x = height * 1.02;
+  const maxWidth = width - x - inset;
   const lines = [
-    `Nama: ${clampText(slot.name, 22)}`,
-    `Role: ${clampText(slot.role, 20)}`,
-    `Waktu: ${formatStampTime(slot.decidedAt)}`,
+    ['Approved by', input.approvedBy],
+    ['Approved', formatStampTime(input.approvedAt)],
+    ['Status', 'Approved · Rev ' + input.revisionNo],
   ];
-  lines.forEach((line, i) =>
-    page.drawText(winAnsiSafe(line, regular), {
-      x: padding,
-      y: STAMP_HEIGHT - 28 - i * 9,
-      size: 7,
+  lines.forEach(([label, value], i) => {
+    const y = height * (0.84 - i * 0.285);
+    const labelSize = height * 0.098;
+    const valueSize = height * 0.12;
+    page.drawText(label, { x, y, font: bold, size: labelSize, color: ink });
+    page.drawText(fitText(value, regular, valueSize, maxWidth), {
+      x,
+      y: y - height * 0.13,
       font: regular,
-      color: rgb(0.13, 0.15, 0.16),
-      opacity: 0.8,
-    }),
-  );
+      size: valueSize,
+      color: ink,
+    });
+  });
   return doc.save();
 }
 
-/** Menyalin PDF dan menambahkan blok stamp di kiri-bawah halaman 1. Input tidak diubah. */
-export async function stampPdf(source: Uint8Array, slots: StampSlot[]) {
-  if (!slots.length || slots.length > 3) throw Error('Stamp memerlukan 1–3 slot.');
+/** Adds one vector badge to the first page of a copy of the source PDF. */
+export async function stampPdf(source: Uint8Array, input: QrStampInput) {
+  if (input.qrMatrix.length < 21 || !input.qrMatrix.every((row) => row.length === input.qrMatrix.length))
+    throw Error('Matriks QR tidak valid.');
   const doc = await PDFDocument.load(source, { updateMetadata: false });
   const page = doc.getPage(0);
-  const rotation = normalizeRotation(page.getRotation().angle);
-  const box = page.getCropBox();
-  const width = stampWidth(rotation === 90 || rotation === 270 ? box.height : box.width);
-  for (const [level, slot] of slots.entries()) {
-    const [embedded] = await doc.embedPdf(await stampPage(slot, width), [0]);
-    const at = stampPlacement(box, rotation, level, width);
-    page.drawPage(embedded, {
-      x: at.x,
-      y: at.y,
-      width,
-      height: STAMP_HEIGHT,
-      rotate: degrees(at.rotate),
-    });
-  }
+  const { rotate, ...position } = stampPlacementToPdf(
+    visiblePageBox(page),
+    page.getRotation().angle,
+    input.placement,
+  );
+  const [embedded] = await doc.embedPdf(await qrStampPage(input, position.width, position.height), [0]);
+  page.drawPage(embedded, { ...position, rotate: degrees(rotate) });
   return doc.save({ useObjectStreams: true });
 }
 
@@ -194,18 +234,19 @@ export async function parsePdfDocument(bytes: Uint8Array): Promise<{ doc: PDFDoc
 /** Menguji pemberian stamp approval di memori tanpa mengubah input. */
 export async function assertStampable(bytes: Uint8Array): Promise<void> {
   try {
-    await stampPdf(bytes, [
-      { title: 'Check', name: 'Uji stamp', role: 'Draft Leader', decidedAt: new Date() },
-      { title: 'Approval L1', name: 'Uji stamp', role: 'Approver L1', decidedAt: new Date() },
-      { title: 'Final Approval', name: 'Uji stamp', role: 'Head', decidedAt: new Date() },
-    ]);
+    await stampPdf(bytes, {
+      approvedBy: 'Uji stamp',
+      approvedAt: new Date(0),
+      revisionNo: '0',
+      qrMatrix: Array.from({ length: 25 }, (_, y) => Array.from({ length: 25 }, (_, x) => (x + y) % 2 === 0)),
+    });
   } catch {
     throw invalid('PDF tidak dapat diberi stamp approval. Simpan ulang PDF lalu unggah lagi.');
   }
 }
 
 /**
- * Memvalidasi PDF: magic bytes, dapat di-parse, ≥ 1 halaman, tidak terenkripsi/berpassword,
+ * Memvalidasi PDF: magic bytes, dapat di-parse, â‰¥ 1 halaman, tidak terenkripsi/berpassword,
  * dan lolos uji stamp di memori (hasil dibuang). Mengembalikan jumlah halaman.
  */
 export async function validatePdf(path: string): Promise<{ pageCount: number }> {

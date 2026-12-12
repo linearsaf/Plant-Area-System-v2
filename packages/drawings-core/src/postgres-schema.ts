@@ -4,6 +4,7 @@ import {
   char,
   integer,
   bigint,
+  doublePrecision,
   timestamp,
   boolean,
   index,
@@ -128,6 +129,10 @@ export const revisions = pgTable(
     cycle: integer('cycle').notNull().default(0),
     workingFileId: key('working_file_id', { length: 36 }),
     issuedFileId: key('issued_file_id', { length: 36 }),
+    verifyToken: key('verify_token', { length: 64 }),
+    stampX: doublePrecision('stamp_x'),
+    stampY: doublePrecision('stamp_y'),
+    stampScale: varchar('stamp_scale', { length: 8 }),
     changeNote: varchar('change_note', { length: 1000 }).notNull().default(''),
     createdById: key('created_by_id', { length: 36 }).notNull(),
     createdByName: varchar('created_by_name', { length: 100 }).notNull(),
@@ -151,6 +156,12 @@ export const revisions = pgTable(
     index('drawing_revisions_drawing_idx').on(t.drawingId, t.createdAt),
     index('drawing_revisions_status_idx').on(t.status, t.updatedAt),
     check('drawing_revisions_status_ck', oneOf(t.status, revisionStatuses)),
+    uniqueIndex('drawing_revisions_verify_token_uq')
+      .on(t.verifyToken)
+      .where(sql`${t.verifyToken} IS NOT NULL`),
+    check('drawing_revisions_stamp_x_ck', sql`${t.stampX} BETWEEN 0 AND 1`),
+    check('drawing_revisions_stamp_y_ck', sql`${t.stampY} BETWEEN 0 AND 1`),
+    check('drawing_revisions_stamp_scale_ck', oneOf(t.stampScale, ['sm', 'md', 'lg'])),
   ],
 );
 

@@ -249,15 +249,16 @@ Konsekuensi yang harus disiapkan:
 
 ### 6.4 Stamp approval (K6)
 
-Saat revisi sumber `standard` menjadi Completed, sistem membuat file **issued**: salinan file asli dengan blok stamp di kiri-bawah halaman 1. Geometri dipindahkan dari `src/server/storage/pdf-signature.ts` referensi: tinggi 60 pt, lebar 128–168 pt, margin 24 pt, jarak 10 pt, satu slot per level (Check, Approval L1, Final Approval bila dipakai), mengikuti rotasi halaman 0/90/180/270. Isi tiap slot: judul level, nama, role, dan waktu keputusan dalam WIB.
+Saat revisi lolos approval digital, sistem menerbitkan salinan PDF **issued** dengan satu badge QR vektor di halaman 1. Badge putih solid berasio 2,75:1 menampilkan nama approver terakhir (Head bila ada, atau Approver L1), waktu persetujuan WIB, dan status beserta nomor revisi. Badge berukuran 176 × 64 pt pada A3 dengan preset Sedang dan dapat disesuaikan untuk A4–A0. Sistem mengukur teks WinAnsi dan mengikuti CropBox serta rotasi asli halaman.
 
-- Sumber data adalah keputusan siklus terakhir. Catatan keputusan tidak dicetak pada stamp.
-- Zona waktu dihitung eksplisit sebagai Asia/Jakarta, tidak memakai zona waktu container.
-- Font standar PDF hanya mendukung WinAnsi; karakter di luar itu pada nama diganti agar stamp tidak gagal.
-- Urutan aman: validasi izin → buat file issued di storage → transaksi (kunci, periksa ulang status/versi, simpan keputusan, status, penunjuk rilis, obsolete, audit, notifikasi) → bila transaksi gagal, file issued menjadi yatim dan dibersihkan. Tidak ada I/O file di dalam transaksi database.
-- Pemrosesan PDF (validasi, stamp) dijalankan satu per satu per proses agar memori terkendali.
+- Drafter dapat memilih Kecil, Sedang, atau Besar dan menggeser badge di pratinjau draft. Saat PDF diganti, sistem menghapus posisi lama kecuali Drafter menyertakan posisi baru.
+- Draft Leader dapat menyesuaikan posisi saat menyetujui Check. Posisi tersimpan di revisi dan terkunci selama Approval L1 dan Final Approval.
+- Sidecar Rust memakai Pdfium untuk merender halaman 1 dan integral image untuk mencari bagian paling kosong. Jika saran gagal atau halaman terlalu padat, sistem menawarkan sudut kiri-bawah.
+- Saat rilis, sidecar mengodekan URL verifikasi dengan `qrcode-generator`. Jika renderer gagal, persetujuan akhir menjawab 503 `RENDERER_UNAVAILABLE` dan revisi tetap menunggu persetujuan.
+- Sistem membuat file issued sebelum transaksi. Transaksi memeriksa ulang status dan versi, menyimpan persetujuan, token dan posisi akhir, mengganti penunjuk rilis, menandai revisi lama Obsolete, lalu mencatat audit dan notifikasi. File issued dibersihkan bila transaksi gagal.
+- Arsip Legacy Ready dan rilis historis tidak distempel ulang. Revisi baru yang melewati approval digital memperoleh token dan badge.
 
-Library: referensi memakai `pdf-lib` 1.17.1. Bandingkan dengan fork terpelihara `@cantoo/pdf-lib` saat implementasi dan pin versi persisnya.
+QR membuka `/drawings/verify/<token>` tanpa sesi. Halaman menampilkan identitas dokumen dan keputusan yang disetujui pada siklus terakhir, dengan status Berlaku, Obsolete (beserta rilis pengganti), atau Void. Catatan, lampiran, alasan void, dan tautan PDF tetap privat. Tautan ke Library tetap memerlukan SSO.
 
 ## 7. PDF viewer (K11)
 
@@ -338,26 +339,29 @@ Keunikan nomor drawing di antara yang tidak void dan nomor revisi di antara yang
 
 Base `/drawings/api`. Mengikuti kontrak platform: identitas dari cookie sesi, `Origin` sama dengan `PUBLIC_ORIGIN` untuk operasi tulis, respons `no-store`, galat `{ error, code }`, tanggal ISO UTC, daftar berpaginasi cursor 50.
 
-| Method     | Path                                                                                                  | Keterangan                                                |
-| ---------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| GET        | `/portal-summary`, `/dashboard?year=`, `/activity`, `/discovery?q=`                                   | Kartu Portal, ringkasan, lonceng, command palette         |
-| GET        | `/tasks`, `/tasks/count`                                                                              | Tugas saya                                                |
-| GET        | `/drawings?tab=&q=&status=&disciplineId=&ownerId=&revision=&from=&to=&cursor=`                        | Library; `tab` = `released`, `wip`, `void`                |
-| GET        | `/drawings/:id`, `/drawings/:id/timeline?cursor=`                                                     | Detail, revisi, approval plan, riwayat, izin actor; audit |
-| GET        | `/revisions/:id/file`, `/attachments/:id`                                                             | Biner; lihat §6.3                                         |
-| GET        | `/requests?scope=&status=&cursor=`, `/requests/:id`                                                   | Drawing Request                                           |
-| GET        | `/people?for=`, `/masters`, `/hac-suggestions?q=`, `/notifications?filter=&cursor=`, `/audit?cursor=` | Kandidat, master, saran, notifikasi, audit admin          |
-| POST       | `/uploads?kind=`                                                                                      | Upload biner                                              |
-| POST       | `/drawings`, `/drawings/legacy`                                                                       | Create Drawing (opsi `submit`), Upload Old Drawing        |
-| PATCH      | `/drawings/:id`                                                                                       | Edit draft atau koreksi admin                             |
-| POST       | `/drawings/:id/revisions`, `/drawings/:id/void`, `/drawings/:id/owner`                                | Revisi baru, void, alih owner                             |
-| POST       | `/revisions/:id/submit`, `/check`, `/approve-l1`, `/approve-l2`, `/cancel`                            | Transisi alur                                             |
-| PATCH      | `/revisions/:id/approval-plan`                                                                        | Ganti approver                                            |
-| POST       | `/requests`, `/requests/:id/review`, `/requests/:id/drafter-decision`, `/requests/:id/cancel`         | Alur request                                              |
-| POST       | `/notifications/read`                                                                                 | Tandai dibaca                                             |
-| POST/PATCH | `/masters/disciplines[/:id]`                                                                          | Master                                                    |
+| Method     | Path                                                                                                  | Keterangan                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| GET        | `/portal-summary`, `/dashboard?year=`, `/activity`, `/discovery?q=`                                   | Kartu Portal, ringkasan, lonceng, command palette            |
+| GET        | `/tasks`, `/tasks/count`                                                                              | Tugas saya                                                   |
+| GET        | `/drawings?tab=&q=&status=&disciplineId=&ownerId=&revision=&from=&to=&cursor=`                        | Library; `tab` = `released`, `wip`, `void`                   |
+| GET        | `/drawings/:id`, `/drawings/:id/timeline?cursor=`                                                     | Detail, revisi, approval plan, riwayat, izin actor; audit    |
+| GET        | `/uploads/:fileId/stamp-slot?scale=md`, `/revisions/:id/stamp-slot?scale=md`                          | Saran posisi QR pada halaman 1 untuk file yang boleh dibuka. |
+| GET        | `/revisions/:id/file`, `/attachments/:id`                                                             | Biner; lihat §6.3                                            |
+| GET        | `/requests?scope=&status=&cursor=`, `/requests/:id`                                                   | Drawing Request                                              |
+| GET        | `/people?for=`, `/masters`, `/hac-suggestions?q=`, `/notifications?filter=&cursor=`, `/audit?cursor=` | Kandidat, master, saran, notifikasi, audit admin             |
+| POST       | `/uploads?kind=`                                                                                      | Upload biner                                                 |
+| POST       | `/drawings`, `/drawings/legacy`                                                                       | Create Drawing (opsi `submit`), Upload Old Drawing           |
+| PATCH      | `/drawings/:id`                                                                                       | Edit draft atau koreksi admin                                |
+| POST       | `/drawings/:id/revisions`, `/drawings/:id/void`, `/drawings/:id/owner`                                | Revisi baru, void, alih owner                                |
+| POST       | `/revisions/:id/submit`, `/check`, `/approve-l1`, `/approve-l2`, `/cancel`                            | Transisi alur                                                |
+| PATCH      | `/revisions/:id/approval-plan`                                                                        | Ganti approver                                               |
+| POST       | `/requests`, `/requests/:id/review`, `/requests/:id/drafter-decision`, `/requests/:id/cancel`         | Alur request                                                 |
+| POST       | `/notifications/read`                                                                                 | Tandai dibaca                                                |
+| POST/PATCH | `/masters/disciplines[/:id]`                                                                          | Master                                                       |
 
 Kode galat khusus: `VERSION_CONFLICT`, `INVALID_TRANSITION`, `NOT_ASSIGNEE`, `MAKER_CHECKER`, `FILE_REQUIRED`, `FILE_INVALID`, `STORAGE_UNAVAILABLE`. Kontrak rinci ditambahkan ke `docs/API.md` saat implementasi.
+
+Rute publik `GET /drawings/verify/:token` berada di luar API. Token acak yang tidak dikenali menghasilkan 404. Respons verifikasi tidak disimpan di cache atau diindeks.
 
 ### 8.4 Gateway
 

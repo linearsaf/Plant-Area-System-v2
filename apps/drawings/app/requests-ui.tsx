@@ -413,8 +413,20 @@ export function RequestView({ request }: { request: RequestDetail }) {
       .then((d) => setPeople(d.people))
       .catch((e) => setError(e.message));
   }, [request.can.review]);
-  async function run(path: string, body: Record<string, unknown>, label: string, danger = false) {
-    if (!(await confirm(`${label}?`, { confirmLabel: label, variant: danger ? 'danger' : 'primary' })))
+  const selectedDrafter = people.find((person) => person.id === drafter);
+  async function run(
+    path: string,
+    body: Record<string, unknown>,
+    label: string,
+    danger = false,
+    message?: string,
+  ) {
+    if (
+      !(await confirm(message ?? `${label} ${request.number}?`, {
+        confirmLabel: label,
+        variant: danger ? 'danger' : 'primary',
+      }))
+    )
       return;
     setBusy(path + label);
     setError('');
@@ -442,6 +454,14 @@ export function RequestView({ request }: { request: RequestDetail }) {
           <dt>Status</dt>
           <dd>
             <RequestBadge status={request.status} />
+            {request.status === 'closed' && request.drawing && request.closeReason === 'Drawing terbit' && (
+              <a
+                className="button small secondary request-release-link"
+                href={'/drawings/library/' + request.drawing.id}
+              >
+                Buka Final Drawing
+              </a>
+            )}
           </dd>
           <dt>HAC/SAC</dt>
           <dd className="code-text">{request.hac}</dd>
@@ -551,10 +571,16 @@ export function RequestView({ request }: { request: RequestDetail }) {
                 <>
                   <Button
                     className="primary"
-                    disabled={!drafter}
+                    disabled={!selectedDrafter}
                     busy={busy === 'reviewTugaskan'}
                     onClick={() =>
-                      void run('review', { decision: 'assign', drafterId: drafter, note }, 'Tugaskan')
+                      void run(
+                        'review',
+                        { decision: 'assign', drafterId: drafter, note },
+                        'Tugaskan',
+                        false,
+                        'Tugaskan ' + request.number + ' ke ' + (selectedDrafter?.name ?? 'Drafter') + '?',
+                      )
                     }
                   >
                     Tugaskan

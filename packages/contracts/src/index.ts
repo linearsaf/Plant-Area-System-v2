@@ -21,6 +21,7 @@ export * from './compressed-air-analytics';
 export * from './drawings';
 export * from './drawings-model';
 export * from './drawings-workflow';
+export * from './drawings-stamp';
 export * from './drawings-requests';
 export * from './yolo';
 export * from './yolo-workbench';
