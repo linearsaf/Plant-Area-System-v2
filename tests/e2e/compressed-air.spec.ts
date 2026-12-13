@@ -233,7 +233,7 @@ test('admin imports legacy CSV: preview, commit, rollback; denied mutations are 
   await page
     .getByLabel('File CSV')
     .setInputFiles(fileURLToPath(new URL('../fixtures/cas-legacy-sample.csv', import.meta.url)));
-  await page.getByRole('button', { name: 'Unggah dan preview' }).click();
+  await page.getByRole('button', { name: 'Unggah untuk ditinjau' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'cas-legacy-sample.csv' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Data karantina' })).toContainText('D37-CX4');
   await expect(page.getByRole('region', { name: 'Event breakdown dari impor' })).toContainText('D31-CX2');
@@ -242,13 +242,13 @@ test('admin imports legacy CSV: preview, commit, rollback; denied mutations are 
     .getByRole('dialog', { name: 'Konfirmasi impor data' })
     .getByRole('button', { name: 'Impor data', exact: true })
     .click();
-  await expect(page.getByText('Impor di-commit.')).toBeVisible();
+  await expect(page.getByText('Impor data selesai.')).toBeVisible();
   // Rollback agar data impor tidak memengaruhi tes lain pada deployment uji.
   await page.getByRole('button', { name: 'Batalkan hasil impor', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Konfirmasi pembatalan impor' });
   await dialog.getByLabel('Alasan').fill('Uji E2E selesai');
   await dialog.getByRole('button', { name: 'Batalkan hasil impor', exact: true }).click();
-  await expect(page.getByText('Impor di-rollback.')).toBeVisible();
+  await expect(page.getByText('Hasil impor dibatalkan.')).toBeVisible();
   const audit = await (await admin.api.get('/compressed-air/api/audit')).json();
   expect(audit.items.map((i: { action: string }) => i.action)).toEqual(
     expect.arrayContaining(['mutation.denied', 'import.committed', 'import.rolled_back']),
