@@ -186,11 +186,15 @@ export function StockSummary({ identity }: { identity?: Identity }) {
     },
   ];
   const emptyNote =
-    data.empty === 0
-      ? 'Semua material terkonfirmasi memiliki stok tersedia.'
-      : data.criticalEmpty > 0
-        ? `Termasuk ${n(data.criticalEmpty)} material kritis dengan saldo nol.`
-        : 'Saldo nol terkonfirmasi, perlu penerimaan atau pengadaan.';
+    data.operational === 0
+      ? 'Belum ada material di stok R22.'
+      : counted === 0
+        ? 'Belum ada saldo awal terkonfirmasi.'
+        : data.empty === 0
+          ? 'Saldo semua material yang sudah dihitung berada di atas nol.'
+          : data.criticalEmpty > 0
+            ? `Termasuk ${n(data.criticalEmpty)} material kritis dengan saldo nol.`
+            : 'Saldo nol terkonfirmasi, perlu penerimaan atau pengadaan.';
   return (
     <section className="stock-summary" aria-label="Ringkasan Consumable Room" aria-busy={busy}>
       {error && (
@@ -323,10 +327,12 @@ export function StockSummary({ identity }: { identity?: Identity }) {
               </div>
               <div className="stock-attention">
                 <span className="stock-attention-label">Stok nol</span>
-                <p className="stock-counted stock-attention-metric">
-                  <strong className={data.empty > 0 ? 'stock-warning-value' : ''}>{n(data.empty)}</strong>
-                  <span>material bersaldo nol</span>
-                </p>
+                {counted > 0 && (
+                  <p className="stock-counted stock-attention-metric">
+                    <strong className={data.empty > 0 ? 'stock-warning-value' : ''}>{n(data.empty)}</strong>
+                    <span>material bersaldo nol</span>
+                  </p>
+                )}
                 <p className="fine">{emptyNote}</p>
               </div>
               <a className="stock-inline-link" href="/consumables/stock?availability=empty">

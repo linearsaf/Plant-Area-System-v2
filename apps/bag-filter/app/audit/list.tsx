@@ -79,13 +79,13 @@ export default function AuditList() {
                 <td>{e.equipmentCode}</td>
                 <td>{e.actorName}</td>
                 <td>
-                  {actionLabels[e.action] || 'Pencatatan penggantian'}
+                  {actionLabels[e.action] ?? `Aksi belum dikenali (${e.action})`}
                   {e.details.reason && <small className="audit-reason">{e.details.reason}</small>}
                 </td>
                 <td>{e.details.count ?? '–'}</td>
                 <td>{e.details.wo || 'Tanpa WO'}</td>
                 <td>{e.details.brand || 'Belum tercatat'}</td>
-                <td>{e.batchId || e.details.deletedBatchId || '—'}</td>
+                <td>{e.batchId || e.details.deletedBatchId || 'Tidak ada'}</td>
               </tr>
             ))}
           </tbody>

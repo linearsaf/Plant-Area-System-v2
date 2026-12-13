@@ -1,5 +1,7 @@
+import { casArea } from '@plant/contracts';
 import { pageIdentity } from '@plant/server';
 import { Shell, Heading, LogoutButton, ThemePreferenceControl } from '@plant/ui';
+import { appDisplayName, roleLabelForApp } from '../admin/admin-helpers';
 import { ProfileForm } from './profile-form';
 export const dynamic = 'force-dynamic';
 export default async function Profile() {
@@ -34,17 +36,29 @@ export default async function Profile() {
       </section>
       <section className="panel">
         <h2>Akses aplikasi</h2>
-        {identity.grants.map((g) => (
-          <p key={g.appId}>
-            <strong>
-              {g.appId} · {g.role}
-            </strong>
-            <br />
-            <span className="muted">
-              {g.appId === 'bag-filter' ? g.equipment.join(', ') : 'Stok R22 bersama'}
-            </span>
-          </p>
-        ))}
+        {identity.grants.map((grant) => {
+          let scope = '';
+          if (grant.appId === 'bag-filter') scope = grant.equipment.join(', ');
+          if (grant.appId === 'consumables') scope = 'Stok R22 bersama';
+          if (grant.appId === 'compressed-air')
+            scope =
+              grant.areas === 'all'
+                ? 'Semua area'
+                : grant.areas.map((id) => casArea(id)?.label ?? id).join(', ');
+          return (
+            <p key={grant.appId}>
+              <strong>
+                {appDisplayName(grant.appId)} · {roleLabelForApp(grant.appId, grant.role)}
+              </strong>
+              {scope && (
+                <>
+                  <br />
+                  <span className="muted">{scope}</span>
+                </>
+              )}
+            </p>
+          );
+        })}
         {!identity.grants.length && <p className="muted">Belum ada akses aplikasi.</p>}
       </section>
     </Shell>

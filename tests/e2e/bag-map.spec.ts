@@ -100,7 +100,7 @@ test('active ages, compact detail workspace, inset selection and one recording a
   const updatedBadge = page.getByRole('main').locator('[data-equipment-updated]');
   await expect(updatedBadge).toHaveText('Belum ada pembaruan');
   const kpi = page.getByRole('main').locator('[data-kpi="active-age"]');
-  await expect(kpi.locator('[data-age-range]')).toHaveText('—');
+  await expect(kpi.locator('[data-age-range]')).toHaveText('Belum tercatat');
   await expect(kpi).toContainText('Belum ada pemasangan tercatat');
   const annual = page.getByRole('main').locator('[data-kpi="replacements"]');
   const year = new Date(Date.now() + 7 * 3600000).getUTCFullYear();
@@ -244,7 +244,7 @@ test('active ages, compact detail workspace, inset selection and one recording a
         fullPage: width >= 1280,
       });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.locator('.selection-bar').getByRole('button', { name: 'Bersihkan semua' }).click();
+      await page.locator('.selection-bar').getByRole('button', { name: 'Hapus semua pilihan' }).click();
     }
   }
   const coordinate = page
@@ -1035,7 +1035,7 @@ test('summary shows operational metrics, priority, WO status and a keyboard map 
 
   healthy = true;
   await page.reload();
-  await expect(page.locator('.priority-widget')).toContainText('Semua unit sehat');
+  await expect(page.locator('.priority-widget')).toContainText('Umur bag tercatat masih di bawah ambang');
   await expect(page.locator('.unrecorded-banner')).toHaveCount(0);
   await expect(page.locator('.critical-compartments')).toContainText('Tidak ada kompartemen');
 });

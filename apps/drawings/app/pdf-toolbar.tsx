@@ -138,7 +138,7 @@ export function PdfToolbar({
       </div>
       <div className="pdf-toolbar-group pdf-actions">
         {downloadUrl && (
-          <a className="icon-button" href={downloadUrl} aria-label="Download" title="Download">
+          <a className="icon-button" href={downloadUrl} aria-label="Unduh PDF" title="Unduh PDF">
             <Icon name="download" />
           </a>
         )}
@@ -148,8 +148,8 @@ export function PdfToolbar({
             href={printUrl}
             target="_blank"
             rel="noopener"
-            aria-label="Print"
-            title="Print"
+            aria-label="Cetak PDF"
+            title="Cetak PDF"
           >
             <Icon name="print" />
           </a>

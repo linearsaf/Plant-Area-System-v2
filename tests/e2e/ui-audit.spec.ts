@@ -363,9 +363,16 @@ test('portal renders 0, 1, 2, 3 and 5 active apps from catalog, isolates errors 
       const rcaCard = page.locator('[data-app-id="rca"]');
       await expect(rcaCard.locator('.portal-card-error')).toContainText('Layanan RCA sedang pemeliharaan.');
       await expect(page.locator('[data-app-id="part-cost"] .app-card-metric')).toHaveCount(2);
+      await expect(page.locator('.chart-panel').getByText('Data sebagian')).toBeVisible();
+      await expect(page.locator('.kpi-rail').getByText('Ringkasan sebagian')).toBeVisible();
+      const feed = page.getByRole('region', { name: 'Aktivitas terbaru' });
+      await feed.getByRole('button', { name: 'Root Cause Analysis' }).click();
+      await expect(feed.getByText('Aktivitas Root Cause Analysis belum dapat dimuat.')).toBeVisible();
       rcaShouldFail = false;
       await rcaCard.getByRole('button', { name: 'Coba lagi' }).click();
       await expect(rcaCard.locator('.app-card-metric')).toHaveCount(2);
+      await expect(page.locator('.chart-panel').getByText('Data sebagian')).toHaveCount(0);
+      await expect(page.locator('.kpi-rail').getByText('Ringkasan sebagian')).toHaveCount(0);
     }
   }
 

@@ -560,7 +560,6 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                 </>
               ) : (
                 <>
-                  <strong className="display-lg">—</strong>
                   <p className="fine">Belum ada pemasangan pada {data.year}.</p>
                 </>
               )}
@@ -644,7 +643,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
               </div>
             </section>
             <section className="panel gauge-card">
-              <h2>Indeks kesehatan bag</h2>
+              <h2>Bag di bawah ambang umur</h2>
               <p className="fine">Persentase bag terpasang yang berumur di bawah {n(bagAgeScaleDays)} hari</p>
               <svg
                 viewBox="0 0 240 150"
@@ -696,7 +695,9 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                   strokeDasharray={`${health} 100`}
                 />
               </svg>
-              <strong className="display-md">{data.installed ? formatPercent(health) : '—'}</strong>
+              <strong className="display-md">
+                {data.installed ? formatPercent(health) : 'Belum tercatat'}
+              </strong>
               <p className="fine">
                 {data.installed
                   ? `${n(healthy)} dari ${n(data.installed)} bag terpasang`
@@ -783,7 +784,9 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
               </>
             ) : (
               <>
-                <h2>{data.installed ? 'Semua unit sehat' : 'Belum ada bag terpasang'}</h2>
+                <h2>
+                  {data.installed ? 'Umur bag tercatat masih di bawah ambang' : 'Belum ada bag terpasang'}
+                </h2>
                 <p>
                   {data.installed
                     ? `Semua bag terpasang berumur di bawah ${n(bagWarningDays)} hari.`

@@ -153,7 +153,7 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
           )}
           {limits.length > 0 && (
             <>
-              <dt>Threshold berlaku</dt>
+              <dt>Batas yang berlaku</dt>
               <dd>
                 {limits
                   .map(

@@ -70,8 +70,8 @@ type Detail = {
 const MAX_BYTES = 5 * 1024 * 1024;
 const statusLabels: Record<Status, [string, string]> = {
   staged: ['Menunggu review', 'orange'],
-  committed: ['Ter-commit', 'success'],
-  rolled_back: ['Di-rollback', 'neutral'],
+  committed: ['Diimpor', 'success'],
+  rolled_back: ['Impor dibatalkan', 'neutral'],
   discarded: ['Dibuang', 'neutral'],
 };
 const partLabels: Record<string, string> = {
@@ -110,7 +110,7 @@ export function ImportsView() {
       <UploadPanel
         onStaged={(id) => {
           setSelected(id);
-          setToast('File diunggah. Tinjau preview sebelum commit.');
+          setToast('File diunggah. Tinjau hasilnya sebelum mengimpor.');
           list.reload();
         }}
       />
@@ -231,7 +231,7 @@ function UploadPanel({ onStaged }: { onStaged: (id: string) => void }) {
         />
         <div className="form-actions">
           <Button type="submit" className="primary" busy={busy} disabled={!file}>
-            Unggah dan preview
+            Unggah untuk ditinjau
           </Button>
         </div>
       </form>
@@ -260,16 +260,16 @@ function BatchDetail({ id, onChanged }: { id: string; onChanged: (message: strin
   const s = preview.summary;
   const commit = async () => {
     const ok = await confirm(
-      `Commit akan menulis ${s.sessions} sesi, ${s.readings} bacaan dan ${s.events} event breakdown. ` +
-        `${s.quarantined} baris karantina tidak diimpor. Rencana dihitung ulang terhadap data live saat commit.`,
-      { title: 'Commit impor', confirmLabel: 'Commit', variant: 'primary' },
+      `Impor akan mencatat ${s.sessions} sesi, ${s.readings} bacaan dan ${s.events} event breakdown. ` +
+        `${s.quarantined} baris masuk karantina. Sistem menghitung ulang hasil impor berdasarkan data yang tersimpan saat konfirmasi.`,
+      { title: 'Konfirmasi impor data', confirmLabel: 'Impor data', variant: 'primary' },
     );
     if (!ok) return;
     setActing(true);
     setActionError('');
     try {
       await sendJson('POST', `imports/${id}/commit`, { expectedVersion: batch.version });
-      onChanged('Impor di-commit.');
+      onChanged('Impor data selesai.');
       reload();
     } catch (err) {
       setActionError((err as Error).message);
@@ -297,13 +297,13 @@ function BatchDetail({ id, onChanged }: { id: string; onChanged: (message: strin
                 Buang
               </Button>
               <Button type="button" className="primary" busy={acting} disabled={!s.sessions} onClick={commit}>
-                Commit
+                Impor data
               </Button>
             </>
           )}
           {batch.status === 'committed' && (
             <Button type="button" className="danger" onClick={() => setClosing('rollback')}>
-              Rollback
+              Batalkan hasil impor
             </Button>
           )}
         </div>
@@ -316,7 +316,9 @@ function BatchDetail({ id, onChanged }: { id: string; onChanged: (message: strin
       )}
       <ErrorNotice error={error} retry={reload} />
       {batch.status === 'staged' && (
-        <p className="fine">Preview dihitung ulang terhadap data saat ini setiap kali halaman dimuat.</p>
+        <p className="fine">
+          Sistem menghitung ulang pratinjau dari data terkini setiap kali halaman dimuat.
+        </p>
       )}
       <div className="stats cas-kpis" aria-label="Ringkasan impor">
         <article className="stat">
@@ -531,7 +533,7 @@ function CloseDialog({
     try {
       await sendJson('POST', `imports/${batch.id}/${mode}`, { expectedVersion: batch.version, reason });
       setReason('');
-      onDone(rollback ? 'Impor di-rollback.' : 'Batch dibuang.');
+      onDone(rollback ? 'Hasil impor dibatalkan.' : 'Batch dibuang.');
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -539,12 +541,12 @@ function CloseDialog({
     }
   };
   return (
-    <Overlay open={!!mode} onClose={onClose} title={rollback ? 'Rollback impor' : 'Buang batch'}>
+    <Overlay open={!!mode} onClose={onClose} title={rollback ? 'Konfirmasi pembatalan impor' : 'Buang batch'}>
       <form className="form-stack" onSubmit={submit}>
         <p>
           {rollback
-            ? `Semua sesi, bacaan dan event breakdown dari ${batch.filename} dihapus. Batch, baris staging dan audit tetap tersimpan. Rollback ditolak bila data live sudah bergantung pada batch ini.`
-            : `Batch ${batch.filename} tidak di-commit; file yang sama boleh diunggah ulang.`}
+            ? `Semua sesi, bacaan dan event breakdown dari ${batch.filename} dihapus. Batch, baris staging dan audit tetap tersimpan. Pembatalan hanya tersedia selama data operasional belum bergantung pada batch ini.`
+            : `Batch ${batch.filename} akan dibuang. Anda dapat mengunggah kembali file yang sama.`}
         </p>
         <label>
           Alasan
@@ -563,7 +565,7 @@ function CloseDialog({
         )}
         <div className="form-actions">
           <Button type="submit" className={rollback ? 'danger' : 'primary'} busy={busy}>
-            {rollback ? 'Rollback' : 'Buang batch'}
+            {rollback ? 'Batalkan hasil impor' : 'Buang batch'}
           </Button>
         </div>
       </form>

@@ -271,7 +271,7 @@ export function LineChart({
               <i className="line-key" style={{ '--key': s.color } as CSSProperties} aria-hidden="true" />
               {s.label}
               <b>
-                {isNum(s.values[active]) ? `${format(s.values[active]!)} ${unit}` : '—'}
+                {isNum(s.values[active]) ? `${format(s.values[active]!)} ${unit}` : 'Tidak ada data'}
                 {s.estimated?.[active] ? ' · estimasi' : ''}
               </b>
               {s.notes?.[active] ? <span>{s.notes[active]}</span> : null}
@@ -286,7 +286,11 @@ export function LineChart({
                 aria-hidden="true"
               />
               {reference.label}
-              <b>{isNum(reference.values[active]) ? `${format(reference.values[active]!)} ${unit}` : '—'}</b>
+              <b>
+                {isNum(reference.values[active])
+                  ? `${format(reference.values[active]!)} ${unit}`
+                  : 'Tidak ada data'}
+              </b>
             </small>
           )}
         </div>
@@ -316,11 +320,13 @@ export function LineChart({
                 <th>{day(d, longDay)}</th>
                 {series.map((s) => (
                   <td key={s.key}>
-                    {isNum(s.values[i]) ? format(s.values[i]!) : '—'}
+                    {isNum(s.values[i]) ? format(s.values[i]!) : 'Tidak ada data'}
                     {s.estimated?.[i] ? ' (estimasi)' : ''}
                   </td>
                 ))}
-                {reference && <td>{isNum(reference.values[i]) ? format(reference.values[i]!) : '—'}</td>}
+                {reference && (
+                  <td>{isNum(reference.values[i]) ? format(reference.values[i]!) : 'Tidak ada data'}</td>
+                )}
               </tr>
             ))}
           </tbody>

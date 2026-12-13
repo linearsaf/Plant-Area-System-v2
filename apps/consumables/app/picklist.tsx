@@ -433,7 +433,7 @@ export function Picklist({ identity }: { identity: Identity }) {
         </p>
         <div className="form-actions">
           <a className="button primary" href={`/consumables/documents/${success.document.id}`}>
-            Lihat / Cetak bukti
+            Buka bukti transaksi
           </a>
           <Button
             className="secondary"
@@ -530,7 +530,7 @@ export function Picklist({ identity }: { identity: Identity }) {
                   )}
                   {R22_COST_CENTERS.map((cc) => (
                     <option key={cc.code} value={cc.code}>
-                      {cc.code} — {cc.description}
+                      {cc.code} · {cc.description}
                     </option>
                   ))}
                 </Select>
@@ -902,7 +902,7 @@ export function Picklist({ identity }: { identity: Identity }) {
                   <div className="r22-conversion-output" role="cell">
                     <span className="r22-picklist-field-label">Jumlah R22</span>
                     <span className="r22-picklist-result">
-                      <strong>{result ? formatQuantity(result) : '—'}</strong>
+                      <strong>{result ? formatQuantity(result) : 'Belum dihitung'}</strong>
                       {result && <span>{evaluated.effectiveR22Unit}</span>}
                     </span>
                     {result && mode !== 'base' && evaluated.effectivePackSize && (
@@ -933,7 +933,7 @@ export function Picklist({ identity }: { identity: Identity }) {
         </section>
         <section className="panel r22-picklist-submit">
           <div>
-            <strong>{draft.lines.length} item siap ditinjau</strong>
+            <strong>{draft.lines.length} item dalam Picklist</strong>
             <p className="fine">
               Seluruh baris diterima dalam satu transaksi. Kuantitas berbeda satuan tidak dijumlahkan.
             </p>

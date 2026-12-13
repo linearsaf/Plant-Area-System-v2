@@ -138,7 +138,7 @@ export async function compressedAirActivity(actor: Identity) {
       return {
         id: r.id,
         title: activityTitles[r.action] ?? r.action,
-        body: `${subject} — ${r.actorName}`,
+        body: `${subject} · ${r.actorName}`,
         href:
           r.targetType === 'breakdown'
             ? `/compressed-air/breakdowns?id=${r.targetId}`

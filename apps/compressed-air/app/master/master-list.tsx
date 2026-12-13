@@ -206,7 +206,7 @@ function EquipmentSheet({
             </label>
           ))}
           <label>
-            Tanggal install
+            Tanggal pemasangan
             <Input type="date" value={draft.installedOn} onChange={set('installedOn')} />
           </label>
           <label>

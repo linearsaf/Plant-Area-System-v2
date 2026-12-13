@@ -776,8 +776,8 @@ function WorkspaceInner({
           <input
             ref={commandInput}
             autoFocus
-            aria-label="Cari HAC, drawing, atau material"
-            placeholder="Cari HAC, drawing, atau material"
+            aria-label="Cari di aplikasi Anda"
+            placeholder="Cari di aplikasi Anda"
             maxLength={200}
             value={query}
             onChange={(e) => {

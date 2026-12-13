@@ -17,7 +17,7 @@ export function MasterView({ areas, initialArea }: { areas: Area[]; initialArea:
       <Heading
         eyebrow="Utilities / Compressed Air Supply"
         title="Master aset"
-        description="Kompresor, air dryer dan pressure vessel per area, serta threshold. Aset tidak dihapus; retire mengeluarkannya dari roster mulai tanggal itu."
+        description="Kompresor, air dryer, pressure vessel, dan batas parameter per area. Setelah masa pakai aset diakhiri, riwayat inspeksinya tetap tersedia."
       >
         <div className="heading-actions">
           <label className="cas-heading-field">

@@ -37,7 +37,14 @@ import {
   signed,
 } from '../../cas-ui';
 import type { AreaSummary } from '../area-board';
-import { backupKey, clearBackup, pendingBackup, writeBackup, type Backup } from './draft-backup';
+import {
+  backupKey,
+  clearBackup,
+  draftBackupStore,
+  pendingBackup,
+  writeBackup,
+  type Backup,
+} from './draft-backup';
 
 type ActiveBreakdown = {
   id: string;
@@ -111,6 +118,7 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
   const [next, setNext] = useState<{ id: string; label: string } | null | undefined>(undefined);
   const submitKey = useRef<{ payload: string; key: string } | null>(null);
   const saving = useRef(false);
+  const localCopy = useRef<{ key: string; values: CasValues } | null>(null);
 
   const load = useCallback(async () => {
     setLoadError('');
@@ -121,11 +129,11 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
       setVersion(next.session?.status === 'draft' ? next.session.version : (next.session?.version ?? null));
       const editing = next.permissions.edit && next.session?.status !== 'submitted';
       setMode(editing ? 'edit' : 'view');
-      if (next.session?.status === 'submitted') clearBackup(localStorage, backup);
+      if (next.session?.status === 'submitted') clearBackup(draftBackupStore(), backup);
       // Isian yang belum sampai server dari kunjungan sebelumnya ditawarkan, tidak dipakai diam-diam (D-03).
       setRestore(
         editing
-          ? pendingBackup(localStorage, backup, {
+          ? pendingBackup(draftBackupStore(), backup, {
               values: next.session?.values ?? null,
               updatedAt: next.session?.status === 'draft' ? next.session.updatedAt : null,
             })
@@ -142,9 +150,11 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
       setLoadError((e as Error).message);
     }
   }, [areaId, date, backup]);
-  // Setiap perubahan disalin ke perangkat sebelum autosave; dihapus begitu server menyimpan.
   useEffect(() => {
-    if (mode === 'edit' && dirty) writeBackup(localStorage, backup, values);
+    localCopy.current =
+      mode === 'edit' && dirty && writeBackup(draftBackupStore(), backup, values)
+        ? { key: backup, values }
+        : null;
   }, [values, dirty, mode, backup]);
   useEffect(() => {
     void load();
@@ -203,14 +213,16 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
           setToast('Draft yang sudah tersimpan dimuat.');
         }
         setDirty(false);
-        clearBackup(localStorage, backup);
+        clearBackup(draftBackupStore(), backup);
         setSave({ kind: 'saved', at: r.session.updatedAt });
       } catch (e) {
         setSave({
           kind: 'error',
           message:
             e instanceof ApiError && e.code === 'NETWORK'
-              ? 'Belum tersimpan ke server; salinan aman di perangkat ini.'
+              ? localCopy.current?.key === backup && localCopy.current.values === values
+                ? 'Draft belum tersimpan ke server. Salinan draft tersimpan di browser ini.'
+                : 'Draft belum tersimpan ke server. Biarkan halaman ini terbuka dan periksa koneksi.'
               : (e as Error).message,
         });
         if (e instanceof ApiError && e.status === 409) setDirty(false);
@@ -219,7 +231,7 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
       }
     }, 1200);
     return () => clearTimeout(timer);
-  }, [values, dirty, mode, version, areaId, date]);
+  }, [values, dirty, mode, version, areaId, date, backup]);
 
   const update = (fn: (v: CasValues) => CasValues) => {
     setValues((v) => fn(v));
@@ -288,7 +300,7 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
         if (submitKey.current?.payload !== payload) submitKey.current = { payload, key: newKey() };
         await sendJson('POST', `inspections/${areaId}/${date}/submit`, body, submitKey.current.key);
         setToast('Inspeksi terkirim.');
-        clearBackup(localStorage, backup);
+        clearBackup(draftBackupStore(), backup);
         void getJson<{ areas: AreaSummary[] }>('areas?date=' + date)
           .then(({ areas }) => {
             const i = areas.findIndex((a) => a.id === areaId);
@@ -309,7 +321,7 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
     }
   };
   const discard = async () => {
-    clearBackup(localStorage, backup);
+    clearBackup(draftBackupStore(), backup);
     if (version === null) return load();
     try {
       await sendJson('POST', `inspections/${areaId}/${date}/discard`, { expectedVersion: version });
@@ -817,7 +829,7 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
       {restore && mode === 'edit' && (
         <section className="panel cas-restore" role="status">
           <p>
-            <strong>Ada isian yang belum tersimpan ke server</strong>, disimpan di perangkat ini{' '}
+            <strong>Salinan draft tersimpan di browser ini</strong> ·{' '}
             {formatWib(new Date(restore.savedAt).toISOString())}.
           </p>
           <div className="cas-head-actions">
@@ -836,7 +848,7 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
               type="button"
               className="ghost"
               onClick={() => {
-                clearBackup(localStorage, backup);
+                clearBackup(draftBackupStore(), backup);
                 setRestore(null);
               }}
             >
@@ -1107,14 +1119,14 @@ export function InspectionForm({ areaId, date, userId }: { areaId: string; date:
                     {s ? casStatusLabels[s as keyof typeof casStatusLabels] : '–'}
                     {u.activeBreakdown &&
                       mode !== 'correct' &&
-                      (entry.resolve ? ' · Solved' : ' · carry-forward')}
+                      (entry.resolve ? ' · Solved' : ' · Masih aktif')}
                   </li>
                 );
               })}
           </ul>
           {(opened.length > 0 || resolved.length > 0 || carried.length > 0) && (
             <p className="fine">
-              {opened.length} breakdown baru · {resolved.length} Solved · {carried.length} carry-forward
+              {opened.length} breakdown baru · {resolved.length} Solved · {carried.length} masih aktif
             </p>
           )}
           {mode === 'correct' && (

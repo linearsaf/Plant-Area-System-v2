@@ -12,7 +12,7 @@ export default async function Page() {
       <Heading
         eyebrow="Utilities / Compressed Air Supply"
         title="Impor data"
-        description="Data Google Sheets lama masuk lewat staging: unggah CSV, tinjau karantina, lalu commit. Rollback menghapus seluruh hasil batch selama belum dipakai data live."
+        description="Unggah CSV dari Google Sheets, tinjau baris karantina, lalu impor. Hasil impor bisa dibatalkan selama data operasional belum bergantung padanya."
       />
       <ImportsView />
     </Shell>

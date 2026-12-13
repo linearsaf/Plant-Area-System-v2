@@ -6,10 +6,10 @@ Jika workspace adalah `/opt/tq-cmms` (VPS produksi tq-cmms.com), kamu adalah ope
 
 ## Konteks proyek
 
-Repositori ini berisi Portal SSO, Bag Filter, Consumable Room R22, dan Drawing Database. Source aktif berada di `apps/`, `packages/`, `infra/`, dan `scripts/`.
+Repositori ini berisi Portal SSO, Auth, Bag Filter, Consumable Room R22, Drawing Control, dan Compressed Air Supply. Source aktif berada di `apps/`, `packages/`, `infra/`, dan `scripts/`.
 
 - Mulai dari [README.md](README.md) untuk setup dan perintah proyek.
-- Gunakan [PRD v2](docs/PRD-v2.md), [PRD Consumable Room](docs/CONSUMABLE-ROOM-PRD.md), [PRD Drawing Database](docs/DRAWING-DATABASE-PRD.md), [kontrak API](docs/API.md), dan [tema UI](docs/UI-THEME.md) sesuai bagian yang dikerjakan.
+- Gunakan [PRD v2](docs/PRD-v2.md), [PRD Consumable Room](docs/CONSUMABLE-ROOM-PRD.md), [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md), [PRD Compressed Air Supply](docs/COMPRESSED-AIR-PRD.md), [kontrak API](docs/API.md), dan [tema UI](docs/UI-THEME.md) sesuai bagian yang dikerjakan.
 - Edit package bersama melalui source `packages/*`. Gunakan versi Node dan pnpm yang ditetapkan dalam `package.json` dan README.
 
 ## Memakai Graphify pada sesi baru

@@ -641,7 +641,7 @@ export default function BagMonitor({
           <span>Umur bag aktif</span>
           <strong data-age-range>
             {ages.min === null || ages.max === null ? (
-              '—'
+              'Belum tercatat'
             ) : (
               <>
                 {ages.min !== ages.max && <>{ages.min.toLocaleString('id-ID')}–</>}
@@ -802,7 +802,7 @@ export default function BagMonitor({
                   disabled={busy || selection.previous === null}
                   onClick={undoSelection}
                 >
-                  Undo
+                  Urungkan pilihan terakhir
                 </button>
               </div>
             )}
@@ -1027,7 +1027,7 @@ export default function BagMonitor({
                             disabled={busy || selection.previous === null}
                             onClick={undoSelection}
                           >
-                            Undo
+                            Urungkan pilihan terakhir
                           </button>
                           {selected.length > 0 && (
                             <button
@@ -1036,7 +1036,7 @@ export default function BagMonitor({
                               disabled={busy}
                               onClick={clearSelection}
                             >
-                              Bersihkan semua
+                              Hapus semua pilihan
                             </button>
                           )}
                         </div>
@@ -1129,8 +1129,8 @@ export default function BagMonitor({
                       </Button>
                     </form>
                     <p className="fine" style={{ marginTop: 15, marginBottom: 0 }}>
-                      Satu tanggal, Brand/Pabrikan, alasan, dan WO berlaku untuk seluruh posisi. Catatan yang
-                      disimpan tidak dapat diubah pada rilis ini.
+                      Satu tanggal, Brand/Pabrikan, alasan, dan WO berlaku untuk seluruh posisi. Jika catatan
+                      salah, minta admin Bag Filter meninjau pembatalannya.
                     </p>
                   </>
                 ) : (
@@ -1331,7 +1331,7 @@ export default function BagMonitor({
               />
             </label>
             <label>
-              WO Number
+              Nomor WO
               <Input
                 value={yoloEditWo}
                 onChange={(e) => setYoloEditWo(e.target.value)}
@@ -1424,7 +1424,7 @@ export default function BagMonitor({
         >
           <strong>{selected.length} posisi dipilih</strong>
           <button type="button" className="ghost" disabled={busy} onClick={clearSelection}>
-            Bersihkan semua
+            Hapus semua pilihan
           </button>
           <button
             type="button"

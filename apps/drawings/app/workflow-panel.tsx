@@ -82,8 +82,7 @@ export function WorkflowPanel({
       <h2>Alur Persetujuan</h2>
       {available.makerBlocked && (
         <p className="notice warning" role="status">
-          Anda owner, pembuat atau pengirim revisi ini, sehingga tidak dapat memutus Draft Review, Technical
-          Check, atau Approval (maker-checker).
+          Revisi ini perlu ditinjau oleh orang lain karena Anda adalah pemilik, pembuat, atau pengirimnya.
         </p>
       )}
       {!!steps.length && current && current.status.startsWith('waiting_approval') && (

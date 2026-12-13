@@ -140,7 +140,8 @@ export function HistoryView({
           ]}
         />
         <p className="fine">
-          XLSX dengan sheet Data dan Info, sesuai filter di atas. Maksimal 366 hari dan 50.000 baris.
+          Ekspor XLSX mengikuti pilihan tanggal, area, jenis, dan aset. Filter Status berlaku untuk bacaan
+          inspeksi. Maksimal 366 hari dan 50.000 baris per file.
         </p>
       </div>
       <ErrorNotice error={error} retry={reload} />
@@ -148,7 +149,9 @@ export function HistoryView({
         <p className="muted" role="status">
           {data.total.toLocaleString('id-ID')} bacaan terverifikasi {formatDay(data.from)} –{' '}
           {formatDay(data.to)}
-          {data.truncated ? '; tabel menampilkan 500 terbaru, export untuk semua.' : '.'}
+          {data.truncated
+            ? '. Tabel menampilkan 500 bacaan terbaru. Gunakan Ekspor, lalu pilih Bacaan inspeksi untuk melihat hasil lain dalam batas ekspor.'
+            : '.'}
         </p>
       )}
       {!data ? (

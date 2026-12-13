@@ -46,7 +46,7 @@ export function AreaView({
         <Heading
           eyebrow="Utilities / Compressed Air Supply"
           title={label}
-          description="Roster dengan bacaan terakhir, tekanan PV, temuan inspeksi dan trend area ini."
+          description="Daftar aset, bacaan terakhir, tekanan PV, temuan inspeksi, dan tren area ini."
         >
           <div className="heading-actions">
             <label className="cas-heading-field">
@@ -133,16 +133,16 @@ export function AreaView({
               ) : (
                 <p className="muted">
                   Tidak ada temuan dari inspeksi {formatDay(date)}. Suhu dan PDP hanya diklasifikasikan bila
-                  threshold sudah ditetapkan.
+                  batasnya sudah ditetapkan.
                 </p>
               )}
             </section>
           </div>
           <section className="panel">
             <div className="section-head">
-              <h2>Roster</h2>
+              <h2>Daftar aset</h2>
             </div>
-            <div className="scroll-table" tabIndex={0} role="region" aria-label={`Roster ${data.label}`}>
+            <div className="scroll-table" tabIndex={0} role="region" aria-label={`Daftar aset ${data.label}`}>
               <table className="audit-table cas-table cas-stack">
                 <thead>
                   <tr>

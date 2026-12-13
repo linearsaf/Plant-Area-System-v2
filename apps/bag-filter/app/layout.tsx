@@ -12,7 +12,7 @@ const inter = localFont({
 
 export const metadata: Metadata = {
   title: 'Bag Filter | TQ-CMMS',
-  description: 'TQ-CMMS — Maintenance Tuban',
+  description: 'TQ-CMMS · Maintenance Tuban',
   robots: { index: false, follow: false },
   icons: { icon: brandIcon('/bag-filter') },
 };

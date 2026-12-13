@@ -381,7 +381,7 @@ test('bag ranges, drag, keyboard, legend, sheet draft, calendar and contrast', a
   await page.keyboard.press('Shift+ArrowRight');
   await expect(cells.nth(1)).toBeFocused();
   await expect(cells.nth(1)).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('.selection-bar').getByRole('button', { name: 'Bersihkan semua' }).click();
+  await page.locator('.selection-bar').getByRole('button', { name: 'Hapus semua pilihan' }).click();
   const a = (await cells.nth(8).boundingBox())!,
     b = (await cells.nth(17).boundingBox())!;
   await page.mouse.move(a.x + 3, a.y + 3);

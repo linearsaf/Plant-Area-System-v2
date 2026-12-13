@@ -636,7 +636,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
             e.preventDefault();
             if (
               !(await confirm(
-                'Drawing dibatalkan permanen dan hilang dari Library. Data dan file tetap tersimpan.',
+                'Drawing akan masuk tab Batal di Drawing Library. Hentikan penggunaan dokumen ini untuk pekerjaan. Sistem menyimpan data dan file untuk riwayat.',
                 { variant: 'danger', confirmLabel: 'Batalkan drawing' },
               ))
             )
