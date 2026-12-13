@@ -308,7 +308,7 @@ export function AdminConsole({
               <h2>Daftar pengguna</h2>
               <small>
                 Menampilkan {filteredUsers.length} dari {users.length} pengguna
-                {checkedAt ? ` · Diperbarui ${formatDate(checkedAt)} WIB` : ''}
+                {checkedAt ? ` · Diperbarui ${formatDate(checkedAt)}` : ''}
               </small>
             </div>
             {hasActiveFilter && (

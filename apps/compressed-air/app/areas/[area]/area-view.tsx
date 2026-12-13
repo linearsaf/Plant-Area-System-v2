@@ -50,7 +50,7 @@ export function AreaView({
         >
           <div className="heading-actions">
             <label className="cas-heading-field">
-              Tanggal (WIB)
+              Tanggal
               <Input
                 type="date"
                 required

@@ -367,7 +367,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                     <AnimatedNumber value={data.periodTotal} />
                     <small> bag</small>
                   </strong>
-                  <p className="muted">Per kuartal berdasarkan tanggal pemasangan (WIB)</p>
+                  <p className="muted">Per kuartal berdasarkan tanggal pemasangan</p>
                 </div>
                 <label className="sr-label">
                   Tahun grafik
@@ -831,7 +831,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                       <small>
                         {item.brand || 'Pabrikan belum diisi'} · {item.actorName}
                       </small>
-                      <small>{formatDate(item.createdAt)} WIB</small>
+                      <small>{formatDate(item.createdAt)}</small>
                     </span>
                   </a>
                 ))

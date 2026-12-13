@@ -37,7 +37,7 @@ export function StockActivity({ items }: { items: StockDocument[] }) {
                 </small>
                 <small title={d.requesterName}>{d.requesterName}</small>
                 <small>
-                  {d.actorName} · {formatDate(d.createdAt)} WIB
+                  {d.actorName} · {formatDate(d.createdAt)}
                 </small>
               </span>
               <span className="stock-activity-value">

@@ -109,7 +109,7 @@ export function AreaBoard({ initialDate, canInspect }: { initialDate: string; ca
     <section className="cas-board" aria-busy={busy}>
       <div className="cas-toolbar">
         <label>
-          Tanggal inspeksi (WIB)
+          Tanggal inspeksi
           <Input
             type="date"
             required

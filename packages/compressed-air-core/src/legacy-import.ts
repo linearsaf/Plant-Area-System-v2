@@ -165,7 +165,7 @@ export function readLegacyCsv(text: string) {
       if (stamp && wibDate(stamp) === date) measuredAt = stamp;
       else {
         measuredAt = new Date(`${date}T12:00:00+07:00`);
-        warnings.push('Jam tidak tercatat (Timestamp kosong atau beda tanggal); dipakai 12.00 WIB.');
+        warnings.push('Jam tidak tercatat (Timestamp kosong atau beda tanggal); dipakai 12.00.');
       }
     }
     const sec = v.sec ? normalizeSec(v.sec) : null;

@@ -407,11 +407,11 @@ export function Library({
               </Select>
             </label>
             <label>
-              Dari tanggal (WIB)
+              Dari tanggal
               <Input type="date" value={filters.from} onChange={set('from')} />
             </label>
             <label>
-              Sampai tanggal (WIB)
+              Sampai tanggal
               <Input type="date" value={filters.to} onChange={set('to')} />
             </label>
             <div className="full">

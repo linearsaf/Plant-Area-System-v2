@@ -159,7 +159,7 @@ export function DrawingsSummary({ actions }: { actions: DrawingQuickAction[] }) 
                   </Select>
                 </label>
               </div>
-              <p className="muted">Per kuartal berdasarkan waktu revisi selesai (WIB).</p>
+              <p className="muted">Per kuartal berdasarkan waktu revisi selesai.</p>
               <QuarterlyChart
                 year={data.year}
                 quarters={data.series.map((q) => ({ quarter: q.quarter, values: [q.released, q.legacy] }))}

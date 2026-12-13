@@ -172,7 +172,7 @@ export function NotificationActivity({
             return (
               <p key={source}>
                 Aktivitas {notificationSources[source].label} belum dapat dimuat.
-                {updated && <> Menampilkan hasil dari {formatDate(updated)} WIB.</>}
+                {updated && <> Menampilkan hasil dari {formatDate(updated)}.</>}
               </p>
             );
           })}
@@ -212,7 +212,7 @@ export function NotificationActivity({
                             <time
                               className="notification-time tabular-nums"
                               dateTime={item.createdAt}
-                              title={`${formatDate(item.createdAt)} WIB`}
+                              title={formatDate(item.createdAt)}
                             >
                               {formatTimeWib(item.createdAt)}
                             </time>

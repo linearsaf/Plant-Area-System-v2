@@ -460,11 +460,8 @@
   .date-field input {
     width: 100%;
     min-width: 0;
-    padding-right: 84px;
-    font-variant-numeric: tabular-nums;
-  }
-  .date-field.date-field-date input {
     padding-right: 42px;
+    font-variant-numeric: tabular-nums;
   }
   .date-field input::-webkit-calendar-picker-indicator {
     display: none;
@@ -507,16 +504,6 @@
   .date-field > .icon-button:disabled {
     background: transparent;
     opacity: 0.4;
-  }
-  .unit-chip {
-    position: absolute;
-    right: 44px;
-    font-size: var(--type-caption);
-    padding: var(--space-half) var(--space-1);
-    border-radius: var(--radius-bar);
-    background: var(--surfaceSunken);
-    color: var(--textSecondary);
-    pointer-events: none;
   }
   .panel,
   .stat,
@@ -1911,15 +1898,6 @@
       right: 0;
       top: 50%;
       transform: translateY(-50%);
-    }
-    .date-field .unit-chip {
-      right: 42px;
-    }
-    .date-field input {
-      padding-right: 84px;
-    }
-    .date-field.date-field-date input {
-      padding-right: 42px;
     }
   }
   @media (pointer: coarse) {

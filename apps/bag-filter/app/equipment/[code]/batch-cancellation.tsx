@@ -29,7 +29,7 @@ export function CancellationNotice({ cancellation }: { cancellation: BatchCancel
       <span className="badge cancellation-badge">Dibatalkan</span>
       <small>{cancellation.reason}</small>
       <small>
-        {cancellation.actorName} · dibatalkan {formatDate(cancellation.cancelledAt)} WIB
+        {cancellation.actorName} · dibatalkan {formatDate(cancellation.cancelledAt)}
       </small>
     </div>
   );
@@ -124,7 +124,7 @@ export function BatchCancellationDialog({
             </div>
             <div>
               <dt>Pemasangan</dt>
-              <dd>{formatDate(batch.installedAt)} WIB</dd>
+              <dd>{formatDate(batch.installedAt)}</dd>
             </div>
             <div>
               <dt>Brand/Pabrikan</dt>
@@ -137,7 +137,7 @@ export function BatchCancellationDialog({
             <div>
               <dt>Pencatat</dt>
               <dd>
-                {batch.actorName} · {formatDate(batch.createdAt)} WIB
+                {batch.actorName} · {formatDate(batch.createdAt)}
               </dd>
             </div>
           </dl>

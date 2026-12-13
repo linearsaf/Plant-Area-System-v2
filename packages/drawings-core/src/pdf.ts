@@ -41,10 +41,10 @@ const wibFormatter = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
-/** `dd/mm/yyyy HH:mm WIB`, selalu dihitung dalam Asia/Jakarta (bukan zona waktu container). */
+/** `dd/mm/yyyy HH:mm`, selalu dihitung dalam Asia/Jakarta (bukan zona waktu container). */
 export function formatStampTime(value: Date) {
   const parts = Object.fromEntries(wibFormatter.formatToParts(value).map((p) => [p.type, p.value]));
-  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute} WIB`;
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
 /** Mengganti karakter yang tidak dapat dikodekan font standar (WinAnsi) agar stamp tidak gagal. */

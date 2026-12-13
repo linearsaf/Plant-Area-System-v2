@@ -306,7 +306,7 @@
     padding-top: var(--space-4);
     border-top: 1px solid var(--divider);
   }
-  /* Kolom 180px terlalu sempit untuk DateTimeField (tanggal + jam + WIB). */
+  /* Kolom 180px terlalu sempit untuk DateTimeField (tanggal + jam). */
   .cas-grid.cas-admin-form {
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   }

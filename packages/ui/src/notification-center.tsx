@@ -329,7 +329,7 @@ export function NotificationCenter({
               <p>
                 Tindak lanjut Drawing Control belum dapat dimuat.
                 {actions.items && actionsLoadedAt && (
-                  <> Menampilkan hasil dari {formatDate(actionsLoadedAt)} WIB.</>
+                  <> Menampilkan hasil dari {formatDate(actionsLoadedAt)}.</>
                 )}
               </p>
               <button
@@ -357,7 +357,7 @@ export function NotificationCenter({
                         <time
                           className="notification-time tabular-nums"
                           dateTime={item.createdAt}
-                          title={`${formatDate(item.createdAt)} WIB`}
+                          title={formatDate(item.createdAt)}
                         >
                           {formatCompactWib(item.createdAt)}
                         </time>

@@ -225,7 +225,7 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
         <div className="section-title r22-manage-toolbar">
           <div>
             <h2>Ketersediaan stok R22</h2>
-            <small>{checked ? `Diperbarui ${formatDate(checked)} WIB` : ''}</small>
+            <small>{checked ? `Diperbarui ${formatDate(checked)}` : ''}</small>
           </div>
           <Button
             type="button"

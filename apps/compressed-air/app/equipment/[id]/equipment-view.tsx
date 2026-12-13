@@ -82,7 +82,7 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
       >
         <div className="heading-actions">
           <label className="cas-heading-field">
-            Tanggal (WIB)
+            Tanggal
             <Input
               type="date"
               required
@@ -408,7 +408,7 @@ function MeterEventSheet({ unitId, onDone }: { unitId: string; onDone: (message:
             </Select>
           </label>
           <label className="cas-field">
-            Waktu kejadian (WIB)
+            Waktu kejadian
             <DateTimeField
               type="datetime-local"
               calendarLabel="Buka kalender meter event"

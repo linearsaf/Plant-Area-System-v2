@@ -47,7 +47,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           <p className="fine">TQ-CMMS / Consumable Room</p>
           <h1>{titles[d.type]}</h1>
           <strong className="r22-document-number code-text">{d.number}</strong>
-          <p>{formatDate(d.createdAt)} WIB</p>
+          <p>{formatDate(d.createdAt)}</p>
         </header>
         <dl className="stock-detail-grid">
           {[

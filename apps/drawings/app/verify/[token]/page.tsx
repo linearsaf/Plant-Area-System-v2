@@ -14,7 +14,7 @@ const wib = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
-const time = (iso: string) => `${wib.format(new Date(iso))} WIB`;
+const time = (iso: string) => wib.format(new Date(iso));
 const labels = {
   valid: 'RELEASED / BERLAKU',
   obsolete: 'OBSOLETE / TIDAK BERLAKU',

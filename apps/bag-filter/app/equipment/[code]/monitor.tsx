@@ -1072,7 +1072,7 @@ export default function BagMonitor({
                     )}
                     <form className="form-stack" onSubmit={save}>
                       <label>
-                        Tanggal & jam pemasangan (WIB)
+                        Tanggal & jam pemasangan
                         <DateTimeField
                           type="datetime-local"
                           value={installedAt}
@@ -1292,7 +1292,7 @@ export default function BagMonitor({
               </p>
             )}
             <label>
-              Tanggal & jam pemasangan (WIB)
+              Tanggal & jam pemasangan
               <DateTimeField
                 type="datetime-local"
                 value={yoloEditInstalledAt}
@@ -1459,7 +1459,7 @@ export default function BagMonitor({
               <small>{hours === null ? 'Belum tercatat' : Math.floor(hours / 24) + ' hari'}</small>
               {installed && (
                 <>
-                  <small>{formatDate(installed.installedAt)} WIB</small>
+                  <small>{formatDate(installed.installedAt)}</small>
                   <small>Brand/Pabrikan: {installed.brand || 'Belum tercatat'}</small>
                 </>
               )}

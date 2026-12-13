@@ -203,11 +203,11 @@ export function StockHistory({ identity }: { identity: Identity }) {
               </Select>
             </label>
             <label>
-              Dari tanggal (WIB)
+              Dari tanggal
               <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
             </label>
             <label>
-              Sampai tanggal (WIB)
+              Sampai tanggal
               <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
             </label>
           </div>
@@ -261,7 +261,7 @@ export function StockHistory({ identity }: { identity: Identity }) {
                   <span>
                     <strong>{d.lineCount} item</strong>
                     <small>
-                      {formatDate(d.createdAt)} WIB · {d.actorName}
+                      {formatDate(d.createdAt)} · {d.actorName}
                     </small>
                   </span>
                 </button>
@@ -348,7 +348,7 @@ export function StockHistory({ identity }: { identity: Identity }) {
                 ['Peminta', detail.document.requesterName, false],
                 ['NIK', detail.document.requesterNik || 'Belum tercatat', true],
                 ['Pencatat', detail.document.actorName, false],
-                ['Waktu WIB', formatDate(detail.document.createdAt), false],
+                ['Waktu', formatDate(detail.document.createdAt), false],
                 ...(detail.document.costCenter
                   ? [['Cost Center', costCenterLabel(detail.document.costCenter), false] as const]
                   : []),
