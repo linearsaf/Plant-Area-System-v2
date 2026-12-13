@@ -7,7 +7,6 @@
   .audit-table th,
   .audit-table td {
     text-align: left;
-    padding: var(--space-3) var(--space-2);
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
   }
@@ -336,7 +335,6 @@
     }
   }
 
-  /* Right slide-over sheet (560px desktop / bottom sheet mobile) */
   .overlay-sheet.admin-sheet {
     width: min(560px, 100vw);
   }
@@ -622,7 +620,6 @@
     }
   }
 
-  /* Applications catalog tab */
   .admin-app-list {
     display: flex;
     flex-direction: column;
@@ -661,7 +658,6 @@
     flex: none;
   }
 
-  /* Audit tab */
   .admin-audit-filters {
     display: grid;
     grid-template-columns: minmax(220px, 340px) minmax(0, 1fr);

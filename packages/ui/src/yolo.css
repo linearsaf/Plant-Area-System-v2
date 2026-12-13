@@ -12,7 +12,6 @@
     --yolo-border: color-mix(in srgb, var(--danger) 36%, var(--border));
   }
 
-  /* Icon + text centering inside YOLO and Busy buttons */
   .yolo-workbench .button-label,
   .yolo-danger-zone .button-label,
   .yolo-bulk-bar .button-label,
@@ -56,7 +55,6 @@
     }
   }
 
-  /* Active YOLO banner & bypass notice */
   .yolo-banner {
     display: flex;
     flex-wrap: wrap;
@@ -142,7 +140,6 @@
     display: block;
   }
 
-  /* Pill badge */
   .yolo-badge-pill {
     display: inline-flex;
     align-items: center;
@@ -165,7 +162,6 @@
     display: block;
   }
 
-  /* Bulk action bar */
   .yolo-bulk-bar {
     display: flex;
     flex-wrap: wrap;
@@ -185,7 +181,6 @@
     gap: var(--space-2);
   }
 
-  /* Confirm dialog */
   .yolo-confirm-body {
     display: grid;
     gap: var(--space-3);
@@ -230,7 +225,6 @@
     font-size: var(--type-caption);
   }
 
-  /* Contextual danger zone (sheets & detail pages) */
   .yolo-danger-zone {
     margin-top: var(--space-4);
     padding: var(--space-4);
@@ -271,7 +265,6 @@
     align-items: center;
   }
 
-  /* Portal YOLO Workbench */
   .yolo-workbench {
     display: grid;
     gap: var(--space-4);
@@ -314,7 +307,6 @@
     line-height: 1.4;
   }
 
-  /* Inactive activation card */
   .yolo-activation-card {
     display: flex;
     flex-wrap: wrap;
@@ -353,7 +345,6 @@
     display: block;
   }
 
-  /* Segmented mode switch (Table Browser / Utilitas Cepat) */
   .yolo-mode-switch {
     display: inline-flex;
     align-items: center;
@@ -403,7 +394,6 @@
     }
   }
 
-  /* Database selector strip */
   .yolo-db-tabs {
     display: flex;
     flex-wrap: wrap;
@@ -452,7 +442,6 @@
     }
   }
 
-  /* Split workbench layout */
   .yolo-workbench-layout {
     display: grid;
     grid-template-columns: 272px minmax(0, 1fr);
@@ -540,7 +529,6 @@
     flex: none;
   }
 
-  /* Right content pane */
   .yolo-table-pane {
     min-width: 0;
     display: grid;
@@ -593,7 +581,6 @@
     white-space: nowrap;
   }
 
-  /* Data table */
   .yolo-table-scroll {
     overflow: auto;
     max-height: 540px;
@@ -655,7 +642,6 @@
     font-size: 12px;
   }
 
-  /* Pagination footer */
   .yolo-pagination {
     display: flex;
     flex-wrap: wrap;
@@ -670,7 +656,6 @@
     gap: var(--space-2);
   }
 
-  /* Quick utilities */
   .yolo-utilities-pane {
     display: grid;
     gap: var(--space-3);
@@ -712,7 +697,6 @@
     font-size: 12px;
   }
 
-  /* Row editor overlay */
   .yolo-editor-fields {
     display: grid;
     gap: var(--space-3);
@@ -743,7 +727,6 @@
     width: auto;
   }
 
-  /* List checkbox wrapper inside portal/consumables tables */
   .yolo-admin-row-wrap {
     display: flex;
     align-items: center;

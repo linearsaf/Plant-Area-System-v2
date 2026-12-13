@@ -158,7 +158,7 @@ export function AuditPanel({
           </Select>
         </label>
         {activeUser && (
-          <p className="fine muted">
+          <p className="fine">
             Menyaring aktivitas untuk <strong>{activeUser.name}</strong>.
           </p>
         )}

@@ -194,7 +194,7 @@ export function YoloWorkbench({ onToast }: { onToast: (msg: string) => void }) {
         <div className="yolo-wb-head">
           <div>
             <h2>YOLO Workbench</h2>
-            <p className="fine muted" style={{ margin: '4px 0 0' }}>
+            <p className="fine" style={{ margin: '4px 0 0' }}>
               Kelola langsung baris tabel pada 4 database terisolasi serta jalankan utilitas maintenance tanpa
               klien SQL eksternal.
             </p>
@@ -214,7 +214,7 @@ export function YoloWorkbench({ onToast }: { onToast: (msg: string) => void }) {
             </span>
             <div>
               <strong>YOLO-MODE belum diaktifkan pada sesi tab ini</strong>
-              <p className="fine muted">
+              <p className="fine">
                 Aktifkan untuk memunculkan Table Browser, Utilitas Cepat, dan aksi hapus/edit paksa pada sesi
                 tab browser ini.
               </p>
@@ -593,7 +593,7 @@ export function YoloWorkbench({ onToast }: { onToast: (msg: string) => void }) {
                     <strong>{u.label}</strong>
                     {u.destructive && <span className="badge orange">Destruktif</span>}
                   </div>
-                  <p className="fine muted">{u.description}</p>
+                  <p className="fine">{u.description}</p>
                   <div className="yolo-utility-foot">
                     <Button
                       type="button"

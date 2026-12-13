@@ -115,9 +115,8 @@
     min-width: 0;
     padding: 0;
     box-shadow: inset 0 0 0 1px rgba(11, 11, 11, 0.06);
-    /* No transitions (including the shared button ones and the reduced-motion 80ms fade, hence
-       !important): the age filter dims thousands of cells at once, and starting that many
-       transitions cost ~550 ms of presentation delay per click. The detail grid keeps its fade. */
+    /* Disabled (!important beats shared button/reduced-motion fades): age filtering dims thousands
+       of cells at once, costing ~550 ms per click when transitions run. */
     transition: none !important;
   }
   :root[data-theme='dark'] .overview-cell:not([aria-pressed='true']) {
@@ -255,10 +254,7 @@
       max-height: none;
     }
   }
-  /*
-   * The padding reserves room for the focus ring and selection check badge;
-   * without it they clip against the scroller. The negative margin keeps grid alignment.
-   */
+  /* Padding keeps focus rings and check badges from clipping in the scroller; negative margin preserves alignment. */
   .bag-grid-scroll {
     overflow: auto;
     padding: 8px;
@@ -870,7 +866,6 @@
     }
   }
 
-  /* One canvas keeps the two physical sides aligned, even on a narrow workspace. */
   .cancel-record-action {
     color: var(--danger-text);
     margin: var(--space-1) 0 var(--space-1) calc(-1 * var(--space-3));
@@ -1121,11 +1116,8 @@
     }
   }
 
-  /*
-   * Forced Colors Mode (Windows High Contrast) repaints button backgrounds and drops box-shadow.
-   * The cell colour is the bag-age data itself, so the cells keep their own colours; every state
-   * that was only a shadow also gets a system-colour outline.
-   */
+  /* Forced Colors Mode repaints buttons and drops box-shadow; cells keep bag-age colors,
+     and shadow-only states get system-color outlines. */
   @media (forced-colors: active) {
     .bag-cell,
     .overview-cell {

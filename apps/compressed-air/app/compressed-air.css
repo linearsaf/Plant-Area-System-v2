@@ -1,4 +1,4 @@
-/* Compressed Air Supply — tata letak form dan daftar. Hanya token @plant/ui; tanpa palet atau tema baru. */
+/* Compressed Air Supply: tata letak form dan daftar. Hanya token @plant/ui; tanpa palet atau tema baru. */
 @layer components {
   .cas-board,
   .cas-form,
@@ -116,7 +116,7 @@
     line-height: var(--leading-footnote);
     font-weight: var(--weight-medium);
   }
-  /* Pilihan radio sebagai chip satu ketukan (audit F-01); terpilih = cincin ink (lime di tema gelap). */
+  /* Pilihan radio sebagai chip satu ketukan; terpilih = cincin ink (lime di tema gelap). */
   .cas-choice label {
     display: inline-flex;
     /* base.css stacks labels in a column; a radio option reads left to right. */
@@ -238,7 +238,6 @@
     padding-top: var(--space-4);
     border-top: 1px solid var(--divider);
   }
-  /* ---------- Visibility (Dashboard, detail, Watchlist, History) ---------- */
   /* .stats bawaan 3 kolom; KPI CAS selalu 4 (2×2 di ponsel). */
   .stats.cas-kpis {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -328,11 +327,9 @@
       min-height: 40px;
     }
   }
-  /* Form admin di halaman aset dibuka lewat tombol, bukan selalu terbuka (audit E-04). */
   .cas-admin-actions {
     margin-top: var(--space-4);
   }
-  /* Temuan yang sudah dipantau: penanda + tautan ke item (audit W-02). */
   .cas-watched {
     display: inline-flex;
     flex-wrap: wrap;
@@ -349,7 +346,6 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  /* Daftar kerja Daily Inspection (audit I-01): satu baris = satu area, seluruh baris bisa diketuk. */
   .cas-progress {
     display: grid;
     gap: var(--space-2);
@@ -406,7 +402,6 @@
     width: 16px;
     height: 16px;
   }
-  /* Setelah kirim: lanjut ke area berikutnya (audit F-06). */
   .cas-next {
     display: flex;
     flex-wrap: wrap;
@@ -429,7 +424,7 @@
   .cas-form > .panel > .section-title {
     margin: 0 0 var(--space-3);
   }
-  /* Target sentuh minimal 44 px untuk kontrol di tabel dan sesi (audit X-07). */
+  /* Tinggi kontrol sentuh 40 px mengikuti standar mobile platform. */
   @media (pointer: coarse) {
     .cas-row-open,
     .cas-table button.small,
@@ -440,7 +435,7 @@
       min-height: 40px;
     }
   }
-  /* Nilai di atas batas (audit X-02): teks oranye plus kata "batas" sebagai penanda selain warna. */
+  /* Nilai di atas batas: teks oranye plus kata "batas" sebagai penanda selain warna. */
   .cas-over {
     color: var(--warningText);
     font-weight: var(--weight-medium);
@@ -451,7 +446,6 @@
   .cas-field-alert {
     font-weight: var(--weight-medium);
   }
-  /* Filter ponsel (audit X-06): satu tombol + ringkasan filter aktif; isi filter di sheet. */
   .cas-filter-bar {
     display: flex;
     flex-wrap: wrap;
@@ -479,7 +473,6 @@
     display: grid;
     gap: var(--space-1);
   }
-  /* Tawaran memulihkan isian lokal (D-03). */
   .cas-restore {
     display: flex;
     flex-wrap: wrap;
@@ -490,7 +483,6 @@
   .cas-restore p {
     margin: 0;
   }
-  /* Impor data: aksi batch di kanan judul. */
   .cas-head-actions {
     display: flex;
     flex-wrap: wrap;
@@ -510,7 +502,6 @@
     background: var(--warning-bg);
     color: var(--warning-text);
   }
-  /* ---------- Dashboard plant exception-first (docs/design/CAS-DASHBOARD-MANAGER-AUDIT.md) ---------- */
   /* Status unit: lime = tersedia (Load pekat, Standby muda), abu = Unload/No Load, oranye + hatch = Breakdown,
      placeholder = Unknown (tanpa data). Pasangan gelap dipilih sendiri dan divalidasi pada surface gelap. */
   .cas-dashboard {

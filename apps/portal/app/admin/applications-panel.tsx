@@ -120,7 +120,7 @@ export function ApplicationsPanel({
                         <span className="badge neutral">Rencana</span>
                       )}
                     </div>
-                    {catalogEntry && <p className="fine muted">{catalogEntry.description}</p>}
+                    {catalogEntry && <p className="fine">{catalogEntry.description}</p>}
                     {isReleased && (
                       <small className="muted">
                         {grantCount} pengguna aktif punya akses
@@ -147,7 +147,7 @@ export function ApplicationsPanel({
                       {app.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}
                     </Button>
                   ) : (
-                    <span className="fine muted">Belum dirilis</span>
+                    <span className="fine">Belum dirilis</span>
                   )}
                 </div>
               </div>

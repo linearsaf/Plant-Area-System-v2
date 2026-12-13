@@ -481,7 +481,7 @@ export function AdminConsole({
                         ))}
                       </span>
                     ) : (
-                      <span className="fine muted">Belum ada akses</span>
+                      <span className="fine">Belum ada akses</span>
                     )}
                   </span>
 

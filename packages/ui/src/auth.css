@@ -1,6 +1,4 @@
 @layer components {
-  /* auth: consolidated platform rules; component refinements follow. */
-
   .narrow .panel {
     margin: var(--space-6) 0;
   }
@@ -13,9 +11,6 @@
     flex-direction: column;
     justify-content: space-between;
     overflow: hidden;
-  }
-  .auth-story .brand small {
-    color: var(--inverse-muted);
   }
   .auth-story > div {
     position: relative;
@@ -54,31 +49,10 @@
     margin-top: var(--space-6);
   }
   @media (max-width: 767px) {
-    .auth-layout {
-      display: block;
-    }
-    .auth-story {
-      padding: var(--space-6);
-    }
-    .auth-story > div {
-      padding: var(--space-6) 0 0;
-    }
-    .auth-story h1 {
-      font-size: var(--type-large);
-    }
     .auth-story p:not(.eyebrow),
     .auth-story > small,
     .auth-lines {
       display: none;
-    }
-    .auth-form {
-      padding: var(--space-8) var(--space-6);
-    }
-    .auth-form h2 {
-      font-size: var(--type-title);
-    }
-    .narrow {
-      margin: var(--space-6) auto;
     }
   }
 
