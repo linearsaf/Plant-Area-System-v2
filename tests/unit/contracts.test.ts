@@ -15,7 +15,10 @@ import {
   wibInput,
   wibToIso,
   wibWeekStarts,
+  formatCompactWib,
+  formatPersonName,
   formatRelativeWib,
+  formatTimeWib,
   safeReturnTo,
   hasPermission,
   replacementSchema,
@@ -295,4 +298,19 @@ test('formatRelativeWib handles WIB calendar days, time intervals, and labels', 
   // Previous year (e.g. 2025-11-09)
   const prevYear = Date.parse('2025-11-09T05:00:00Z');
   assert.equal(formatRelativeWib(prevYear, baseNow), '9 Nov 2025');
+});
+
+test('formatTimeWib, formatCompactWib, and formatPersonName format notification metadata', () => {
+  const iso = '2026-12-10T11:36:00.000Z'; // 10 Des 2026, 18.36 WIB
+  assert.equal(formatTimeWib(iso), '18.36');
+  assert.equal(formatCompactWib(iso), '10 Des · 18.36');
+
+  assert.equal(formatPersonName('bagus ef'), 'Bagus Ef');
+  assert.equal(formatPersonName('virgi'), 'Virgi');
+  assert.equal(formatPersonName('ponco'), 'Ponco');
+  assert.equal(formatPersonName('BUDI SANTOSO'), 'Budi Santoso');
+  assert.equal(formatPersonName('Bagus Dwi'), 'Bagus Dwi');
+  assert.equal(formatPersonName('McDonald'), 'McDonald');
+  assert.equal(formatPersonName('  m.   arif  '), 'M. Arif');
+  assert.equal(formatPersonName(''), '');
 });

@@ -7,6 +7,7 @@ import {
   casAreaScope,
   casAuditGroups,
   formatPercent,
+  formatPersonName,
   wibDayRange,
   wibDate,
   wibWeekStarts,
@@ -120,25 +121,35 @@ const activityTitles: Record<string, string> = {
 };
 
 /** Feed aktivitas shell: kejadian inspeksi dan breakdown terbaru dalam scope area. */
-export async function compressedAirActivity(actor: Identity) {
+export async function compressedAirActivity(actor: Identity, cursorValue: string | null = null) {
   requireCas(actor);
+  const cursor = decodeCursor(cursorValue);
+  const limit = 12;
   const rows = await db()
     .select()
     .from(audit)
     .where(
-      and(inArray(audit.areaId, casAreaScope(actor)), inArray(audit.action, Object.keys(activityTitles))),
+      and(
+        inArray(audit.areaId, casAreaScope(actor)),
+        inArray(audit.action, Object.keys(activityTitles)),
+        cursor
+          ? or(lt(audit.createdAt, cursor.at), and(eq(audit.createdAt, cursor.at), lt(audit.id, cursor.id)))
+          : undefined,
+      ),
     )
     .orderBy(desc(audit.createdAt), desc(audit.id))
-    .limit(12);
+    .limit(limit + 1);
+  const last = rows[limit - 1];
   return {
-    items: rows.map((r) => {
+    nextCursor: rows.length > limit ? encodeCursor(last.createdAt, last.id) : null,
+    items: rows.slice(0, limit).map((r) => {
       const d = JSON.parse(r.details) as { sec?: string; date?: string; note?: string; reason?: string };
       const area = casArea(r.areaId ?? '')?.label ?? '';
       const subject = d.sec ? `${d.sec} · ${area}` : `${area}${d.date ? ' · ' + d.date : ''}`;
       return {
         id: r.id,
         title: activityTitles[r.action] ?? r.action,
-        body: `${subject} — ${r.actorName}`,
+        body: [subject, formatPersonName(r.actorName)].filter(Boolean).join(' · '),
         href:
           r.targetType === 'breakdown'
             ? `/compressed-air/breakdowns?id=${r.targetId}`

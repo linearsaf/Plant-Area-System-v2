@@ -2,6 +2,15 @@
 import { Input, Button } from '@plant/ui';
 import { useState } from 'react';
 import { safeReturnTo } from '@plant/contracts';
+
+async function checkAuthResponse(response: Response, fallback: string) {
+  const result = await response.json().catch(() => null);
+  if (response.ok && result?.ok === true) return;
+  throw new Error(
+    !response.ok && typeof result?.error === 'string' && result.error ? result.error : fallback,
+  );
+}
+
 export function LoginForm({ returnTo }: { returnTo: string }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -14,17 +23,19 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
         setBusy(true);
         setError('');
         const data = Object.fromEntries(new FormData(e.currentTarget));
+        const fallback = 'Belum dapat masuk. Coba lagi.';
         try {
           const response = await fetch('/auth/api/sign-in/email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
+          }).catch(() => {
+            throw new Error(fallback);
           });
-          const result = await response.json();
-          if (!response.ok) throw Error(result.error || 'Gagal masuk.');
+          await checkAuthResponse(response, fallback);
           window.location.assign(safeReturnTo(returnTo));
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Gagal masuk.');
+          setError(err instanceof Error ? err.message : fallback);
           setBusy(false);
         }
       }}
@@ -79,17 +90,20 @@ export function PasswordForm({ temporary }: { temporary: boolean }) {
           setBusy(false);
           return;
         }
+        const fallback =
+          'Perubahan password belum dapat dikonfirmasi. Periksa dengan masuk memakai password baru.';
         try {
           const response = await fetch('/auth/manage/password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ currentPassword: data.currentPassword, newPassword: data.newPassword }),
+          }).catch(() => {
+            throw new Error(fallback);
           });
-          const result = await response.json();
-          if (!response.ok) throw Error(result.error);
+          await checkAuthResponse(response, fallback);
           window.location.assign('/auth/login?changed=1');
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Gagal mengubah password.');
+          setError(err instanceof Error ? err.message : fallback);
           setBusy(false);
         }
       }}

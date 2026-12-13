@@ -13,7 +13,7 @@ const inter = localFont({
 
 export const metadata: Metadata = {
   title: 'Compressed Air Supply | TQ-CMMS',
-  description: 'TQ-CMMS — Maintenance Tuban',
+  description: 'TQ-CMMS · Maintenance Tuban',
   robots: { index: false, follow: false },
   icons: { icon: brandIcon('/compressed-air') },
 };

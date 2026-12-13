@@ -5,7 +5,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument } from '@cantoo/pdf-lib';
+import { eq } from 'drizzle-orm';
 import {
+  actionableNotifications,
   checkRevision,
   closeDrawingsDb,
   createDrawing,
@@ -16,15 +18,19 @@ import {
   drafterDecision,
   drawingDetail,
   drawingsDiscovery,
+  drawingsSchema,
+  getDrawingsDb,
   hacSuggestions,
   listDrawings,
   listMasters,
   listTasks,
+  markNotificationsRead,
   requestDetail,
   reviewRequest,
   revisionFile,
   stageUpload,
   submitRevision,
+  updateApprovalPlan,
   updateDrawing,
   voidDrawing,
   type DirectoryPerson,
@@ -445,6 +451,102 @@ test('a drawing used on several equipment is found through each HAC/SAC', async 
   assert.deepEqual((await drawingDetail(u.viewer, legacyId)).otherHacs, [third]);
 });
 
+test('actionable notifications follow the current approval step and keep per-recipient read state', async () => {
+  const first = person('approver', 'first-checker');
+  const substitute = person('approver', 'substitute-checker');
+  const final = person('head', 'final-approver');
+  const owner = person('drafter', 'notification-owner');
+  const directoryPeople = [
+    ...people,
+    { ...first, role: 'approver' },
+    { ...substitute, role: 'approver' },
+    { ...final, role: 'head' },
+  ] satisfies DirectoryPerson[];
+  const candidates = async () => directoryPeople;
+  const d = await draft(owner);
+  const review = `/drawings/library/${d.id}/review`;
+  const items = async (actor: Identity) =>
+    (await actionableNotifications(actor, directoryPeople, false)).items!;
+  assert.deepEqual(await items(owner), []);
+  await submitRevision(owner, d.revisionId, { expectedVersion: await v(d.id) }, key());
+  await checkRevision(
+    u.leader,
+    d.revisionId,
+    {
+      expectedVersion: await v(d.id),
+      decision: 'approve',
+      approverL1Id: first.id,
+      approverL2Id: final.id,
+    },
+    key(),
+    candidates,
+  );
+
+  const [note] = await items(first);
+  assert.equal(note.href, review);
+  assert.equal(note.read, false);
+  assert.deepEqual(await items(final), []);
+  const summary = await actionableNotifications(first, directoryPeople, true);
+  assert.deepEqual(summary, { unread: 1, taskCount: 1 });
+
+  // Rows written before this release used the revision, cycle, approval level and recipient.
+  await getDrawingsDb()
+    .update(drawingsSchema.notifications)
+    .set({ sourceKey: `revision:${d.revisionId}:c1:l1:assigned:${first.id}` })
+    .where(eq(drawingsSchema.notifications.id, note.id));
+  assert.equal((await items(first))[0].id, note.id);
+  assert.deepEqual(await markNotificationsRead(substitute, { ids: [note.id] }), { updated: 0 });
+  assert.deepEqual(await markNotificationsRead(first, { ids: [note.id] }), { updated: 1 });
+  assert.deepEqual(await markNotificationsRead(first, { ids: [note.id] }), { updated: 0 });
+  assert.equal((await items(first))[0].read, true);
+  assert.deepEqual(await actionableNotifications(first, directoryPeople, true), { unread: 0, taskCount: 1 });
+
+  for (const assignee of [first, substitute, first]) {
+    await updateApprovalPlan(
+      u.leader,
+      d.revisionId,
+      {
+        expectedVersion: await v(d.id),
+        approverL1Id: assignee.id,
+      },
+      candidates,
+    );
+    if (assignee === substitute) assert.deepEqual(await items(first), []);
+    else assert.deepEqual(await items(substitute), []);
+    if (assignee === first && (await items(first))[0].id === note.id)
+      assert.equal((await items(first))[0].read, true);
+  }
+  const reassigned = await items(first);
+  assert.equal(reassigned.length, 1);
+  assert.notEqual(reassigned[0].id, note.id);
+  assert.equal(reassigned[0].read, false);
+  await assert.rejects(
+    actionableNotifications({ ...first, grants: [] }, directoryPeople, false),
+    rejects(403),
+  );
+
+  await decideApproval(
+    first,
+    1,
+    d.revisionId,
+    { expectedVersion: await v(d.id), decision: 'approve' },
+    key(),
+  );
+  assert.deepEqual(await items(first), []);
+  assert.equal((await items(final))[0].href, review);
+  await decideApproval(
+    final,
+    2,
+    d.revisionId,
+    { expectedVersion: await v(d.id), decision: 'reject', note: 'Perbaiki dimensi' },
+    key(),
+  );
+  assert.deepEqual(await items(final), []);
+  assert.equal((await items(owner))[0].kind, 'revision.rejected');
+  await submitRevision(owner, d.revisionId, { expectedVersion: await v(d.id) }, key());
+  assert.deepEqual(await items(owner), []);
+});
+
 test('drawing request lifecycle closes on release and on void', async () => {
   const r = (await createRequest(u.viewer, { hac: 'h', description: 'd', purpose: 'p' }, key())).body as {
     id: string;
@@ -458,9 +560,15 @@ test('drawing request lifecycle closes on release and on void', async () => {
     directory,
   );
   await assert.rejects(requestDetail(u.drafter2, r.id), rejects(404));
+  const activeRequest = async () =>
+    (await actionableNotifications(u.drafter, people, false)).items!.find(
+      (item) => item.href === `/drawings/requests/${r.id}`,
+    );
+  assert.equal((await activeRequest())?.kind, 'request.assigned');
   const accepted = (
     await drafterDecision(u.drafter, r.id, { expectedVersion: await rv(), decision: 'accept' }, key())
   ).body as { drawingId: string };
+  assert.equal(await activeRequest(), undefined);
   const d = await drawingDetail(u.drafter, accepted.drawingId);
   assert.equal(d.number, null);
   await assert.rejects(

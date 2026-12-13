@@ -148,7 +148,7 @@ export function costCenterLabel(code: string | null | undefined): string {
   const v = (code || '').trim();
   if (!v) return '';
   const found = R22_COST_CENTERS.find((item) => item.code === v);
-  return found ? `${found.code} — ${found.description}` : v;
+  return found ? `${found.code} · ${found.description}` : v;
 }
 export const HEC_PATTERN = /^[A-Z0-9]{3}-[A-Z0-9]{3}$/;
 export function normalizeHec(value: string) {

@@ -175,6 +175,15 @@ export type AppSummaryState = {
   error?: string;
 };
 
+function summaryCoverage(apps: readonly PortalCatalogApp[], states: Record<string, AppSummaryState>) {
+  const ready = apps.filter((app) => states[app.id]?.status === 'ready' && states[app.id].summary).length;
+  return {
+    ready,
+    partial: ready > 0 && ready < apps.length,
+    loading: apps.some((app) => !states[app.id] || states[app.id].status === 'loading'),
+  };
+}
+
 export function PortalActivityChart({
   activeApps,
   states,
@@ -270,7 +279,19 @@ export function PortalActivityChart({
   const prevTotal = visibleSlots.slice(0, -1).reduce((sum, s) => sum + s.total, 0);
   const prevAvg = Math.round(prevTotal / prevWeeksCount);
 
-  const hasFailedApp = activeApps.some((app) => states[app.id]?.status === 'error');
+  const coverage = summaryCoverage(activeApps, states);
+  if (!coverage.ready) {
+    return (
+      <div className="chart-panel">
+        <div className="section-head">
+          <p className="eyebrow">Catatan pekerjaan</p>
+        </div>
+        <p className="muted" role="status">
+          {coverage.loading ? 'Memuat catatan pekerjaan…' : 'Catatan pekerjaan belum dapat dimuat.'}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="chart-panel">
@@ -281,7 +302,10 @@ export function PortalActivityChart({
             <AnimatedNumber value={totalCatatan} />
             <small> catatan</small>
           </strong>
-          <p className="muted">{weekCount} minggu terakhir · Senin–Minggu (WIB)</p>
+          <p className="muted">
+            {weekCount} minggu terakhir · Senin–Minggu (WIB)
+            {coverage.partial && ' · Data sebagian'}
+          </p>
         </div>
       </div>
 
@@ -316,7 +340,7 @@ export function PortalActivityChart({
                 type="button"
                 key={slot.start}
                 className={`bar-slot${isActive ? ' is-active' : ''}`}
-                aria-label={`Minggu ${slot.dateRangeLabel}: ${slot.total} catatan`}
+                aria-label={`Minggu ${slot.dateRangeLabel}: ${slot.total} catatan${coverage.partial ? ' dari data sebagian' : ''}`}
                 aria-pressed={isActive}
                 onPointerEnter={() => setActiveSlot(i)}
                 onFocus={() => setActiveSlot(i)}
@@ -363,22 +387,24 @@ export function PortalActivityChart({
         <span>
           Minggu {activeSlotData?.dateRangeLabel} ·{' '}
           <b>
-            {activeSlotData?.total.toLocaleString('id-ID')} catatan{hasFailedApp ? ' (sebagian)' : ''}
+            {activeSlotData?.total.toLocaleString('id-ID')} catatan{coverage.partial && ' (sebagian)'}
           </b>
           {activeApps.map((app) => {
             const state = states[app.id];
-            if (state?.status === 'error') {
+            if (!state?.summary) {
               return (
                 <Fragment key={app.id}>
                   {' · '}
-                  <span>{app.name} belum termuat</span>
+                  <span>
+                    {app.name} {state?.status === 'error' ? 'gagal dimuat' : 'sedang dimuat'}
+                  </span>
                 </Fragment>
               );
             }
-            const summary = state?.summary;
+            const summary = state.summary;
             const weekTotal =
-              summary?.activity.weeks.find((x) => x.start === activeSlotData?.start)?.count ?? 0;
-            const unit = summary?.activity.unitSingular ?? 'catatan';
+              summary.activity.weeks.find((x) => x.start === activeSlotData?.start)?.count ?? 0;
+            const unit = summary.activity.unitSingular;
             return (
               <Fragment key={app.id}>
                 {' · '}
@@ -405,11 +431,9 @@ export function PortalActivityChart({
 export function PortalKpiRail({
   activeApps,
   states,
-  anyLoading,
 }: {
   activeApps: readonly PortalCatalogApp[];
   states: Record<string, AppSummaryState>;
-  anyLoading: boolean;
 }) {
   const [showOverlay, setShowOverlay] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -499,6 +523,7 @@ export function PortalKpiRail({
 
   const top3 = groups.slice(0, 3);
   const showMore = groups.length > 3 || groups.some((g) => g.items.length > 1);
+  const coverage = summaryCoverage(activeApps, states);
 
   return (
     <div className="kpi-rail">
@@ -509,7 +534,8 @@ export function PortalKpiRail({
         </h2>
       </div>
 
-      {anyLoading && groups.length === 0 ? (
+      {coverage.partial && <small className="muted">Ringkasan sebagian</small>}
+      {!coverage.ready && coverage.loading ? (
         [0, 1, 2].map((i) => (
           <article className="metric-block" key={i}>
             <span className="skeleton portal-kpi-label-skeleton" />
@@ -519,9 +545,18 @@ export function PortalKpiRail({
         ))
       ) : groups.length === 0 ? (
         <article className="metric-block is-calm">
-          <span>Perlu perhatian</span>
-          <strong className="display-lg">0</strong>
-          <small>Tidak ada yang perlu ditindaklanjuti</small>
+          {coverage.ready ? (
+            <>
+              {!coverage.partial && <strong className="display-lg">0</strong>}
+              <small>
+                {coverage.partial
+                  ? 'Belum ada tindak lanjut dari aplikasi yang sudah dimuat.'
+                  : 'Tidak ada yang perlu ditindaklanjuti'}
+              </small>
+            </>
+          ) : (
+            <small role="status">Ringkasan tindak lanjut belum dapat dimuat.</small>
+          )}
         </article>
       ) : (
         top3.map((grp) => {
@@ -671,11 +706,9 @@ export function PortalQuickActions({
 export function PortalActivityFeed({
   activeApps,
   states,
-  anyLoading,
 }: {
   activeApps: readonly PortalCatalogApp[];
   states: Record<string, AppSummaryState>;
-  anyLoading: boolean;
 }) {
   const [feedFilter, setFeedFilter] = useState<string>('all');
   const filtersRef = useRef<HTMLDivElement>(null);
@@ -738,10 +771,12 @@ export function PortalActivityFeed({
     return list.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
   }, [activeApps, states]);
 
+  const selectedApp = activeApps.find((app) => app.id === feedFilter);
+  const coverage = summaryCoverage(selectedApp ? [selectedApp] : activeApps, states);
   const filteredRecent = useMemo(() => {
-    const list = feedFilter === 'all' ? allRecent : allRecent.filter((item) => item.appId === feedFilter);
+    const list = selectedApp ? allRecent.filter((item) => item.appId === selectedApp.id) : allRecent;
     return list.slice(0, 15);
-  }, [feedFilter, allRecent]);
+  }, [selectedApp, allRecent]);
 
   return (
     <section className="panel recent-card" aria-label="Aktivitas terbaru">
@@ -782,8 +817,9 @@ export function PortalActivityFeed({
         </div>
       )}
 
+      {coverage.partial && <p className="muted">Aktivitas dari aplikasi yang sudah dimuat</p>}
       <div className="activity-scroll">
-        {anyLoading && allRecent.length === 0 ? (
+        {!coverage.ready && coverage.loading ? (
           <div className="portal-feed-skeleton" role="status" aria-label="Memuat aktivitas">
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="skeleton portal-feed-skeleton-row" />
@@ -816,7 +852,15 @@ export function PortalActivityFeed({
         ) : (
           <div className="empty">
             <Icon name="clock" />
-            <p>Belum ada aktivitas dalam cakupan Anda.</p>
+            <p role="status">
+              {!coverage.ready
+                ? selectedApp
+                  ? `Aktivitas ${selectedApp.name} belum dapat dimuat.`
+                  : 'Aktivitas belum dapat dimuat.'
+                : coverage.partial
+                  ? 'Belum ada aktivitas dari aplikasi yang sudah dimuat.'
+                  : 'Belum ada aktivitas dalam cakupan Anda.'}
+            </p>
           </div>
         )}
       </div>
@@ -945,7 +989,7 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
           {activeApps.length > 0 && (
             <section className="panel hero-chart-card" aria-label="Catatan pekerjaan dan perhatian">
               <PortalActivityChart activeApps={activeApps} states={states} />
-              <PortalKpiRail activeApps={activeApps} states={states} anyLoading={anyLoading} />
+              <PortalKpiRail activeApps={activeApps} states={states} />
             </section>
           )}
 
@@ -985,7 +1029,7 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
               canHaveActions={canHaveQuickActions}
               anyLoading={anyLoading}
             />
-            <PortalActivityFeed activeApps={activeApps} states={states} anyLoading={anyLoading} />
+            <PortalActivityFeed activeApps={activeApps} states={states} />
           </aside>
         )}
       </div>

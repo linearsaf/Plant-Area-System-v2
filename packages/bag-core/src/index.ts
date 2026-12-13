@@ -13,6 +13,7 @@ import {
   type Position,
 } from '@plant/contracts';
 import { getBagDb, dateString } from './database';
+import { decodeCursor as cursor, encodeCursor } from './cursor';
 import {
   equipmentTable,
   coordinates,
@@ -25,7 +26,8 @@ import { cancellationMetadata, type CancellationColumns } from './cancellation';
 export { cancelReplacement } from './cancellation';
 export { getBagDb, getBagPool, closeBagDb } from './database';
 export * as bagSchema from './postgres-schema';
-export { dashboard, activity, portalSummary } from './insights';
+export { dashboard, activity, activityPage, portalSummary } from './insights';
+export { encodeCursor } from './cursor';
 export * from './yolo';
 
 export function canonicalReplacement(input: unknown) {
@@ -211,27 +213,6 @@ export async function snapshot(code: string, now = Date.now()) {
       previousTotal: Number(counts?.previousTotal || 0),
     },
   };
-}
-type Cursor = { at: string; id: string };
-export function encodeCursor(at: string, id: string) {
-  return Buffer.from(JSON.stringify({ at, id })).toString('base64url');
-}
-function cursor(value: string | null): Cursor | null {
-  if (!value) return null;
-  try {
-    if (value.length > 256) throw Error();
-    const p = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
-    if (
-      typeof p.at !== 'string' ||
-      !Number.isFinite(Date.parse(p.at)) ||
-      typeof p.id !== 'string' ||
-      !/^[A-Za-z0-9-]{1,64}$/.test(p.id)
-    )
-      throw Error();
-    return p;
-  } catch {
-    throw AppError.technical(400, 'Cursor tidak valid.');
-  }
 }
 const likeText = (value: string) => `%${value.replace(/[\\%_]/g, '\\$&')}%`;
 export async function batchHistory(code: string, query = '', after: string | null = null) {

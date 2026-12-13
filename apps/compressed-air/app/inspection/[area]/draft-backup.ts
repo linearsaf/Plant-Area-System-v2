@@ -9,15 +9,25 @@ const KEEP_MS = 14 * 86_400_000;
 export type Backup = { values: CasValues; savedAt: number };
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 
+export function draftBackupStore(): Store | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /** Satu salinan per pengguna, area dan tanggal: tablet bersama tidak menawarkan isian orang lain. */
 export const backupKey = (userId: string, areaId: string, date: string) =>
   `${PREFIX}${userId}:${areaId}:${date}`;
 
-export function writeBackup(store: Store, key: string, values: CasValues, now = Date.now()) {
+export function writeBackup(store: Store | null, key: string, values: CasValues, now = Date.now()): boolean {
+  if (!store) return false;
   try {
     store.setItem(key, JSON.stringify({ values, savedAt: now } satisfies Backup));
+    return true;
   } catch {
-    // Penyimpanan penuh atau diblokir (mode privat): salinan lokal hanya pengaman tambahan.
+    return false;
   }
 }
 
@@ -31,9 +41,9 @@ export function readBackup(store: Store, key: string): Backup | null {
   }
 }
 
-export const clearBackup = (store: Store, key: string) => {
+export const clearBackup = (store: Store | null, key: string) => {
   try {
-    store.removeItem(key);
+    store?.removeItem(key);
   } catch {
     // Lihat writeBackup.
   }
@@ -44,14 +54,20 @@ export const clearBackup = (store: Store, key: string) => {
  * berbeda; salinan lama dari 14 hari dihapus dari penyimpanan.
  */
 export function pendingBackup(
-  store: Store,
+  store: Store | null,
   key: string,
   server: { values: CasValues | null; updatedAt: string | null },
   now = Date.now(),
 ): Backup | null {
-  for (let i = store.length - 1; i >= 0; i--) {
-    const k = store.key(i);
-    if (k?.startsWith(PREFIX) && (readBackup(store, k)?.savedAt ?? 0) < now - KEEP_MS) clearBackup(store, k);
+  if (!store) return null;
+  try {
+    for (let i = store.length - 1; i >= 0; i--) {
+      const k = store.key(i);
+      if (k?.startsWith(PREFIX) && (readBackup(store, k)?.savedAt ?? 0) < now - KEEP_MS)
+        clearBackup(store, k);
+    }
+  } catch {
+    // Penyimpanan browser dapat menolak pembacaan.
   }
   const backup = readBackup(store, key);
   if (!backup) return null;

@@ -9,6 +9,7 @@ import {
   auditHistory,
   dashboard,
   activity,
+  activityPage,
   portalSummary,
   yoloPreviewDeleteBatches,
   yoloDeleteBatches,
@@ -56,7 +57,7 @@ export async function GET(request: Request, context: Context) {
           : new Date(now + 7 * 3600000).getUTCFullYear();
         return json(await dashboard(codes, year, now));
       }
-      if (path[0] === 'activity') return json({ items: await activity(codes) });
+      if (path[0] === 'activity') return json(await activityPage(codes, params.get('cursor')));
       return json({
         equipment: equipment.filter(
           (e) =>

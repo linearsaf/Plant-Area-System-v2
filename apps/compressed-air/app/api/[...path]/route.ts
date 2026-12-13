@@ -69,7 +69,7 @@ export async function GET(request: Request, context: Context) {
         navigation: casNavigation(actor),
       });
     if (path === 'portal-summary') return json(await compressedAirPortalSummary(actor));
-    if (path === 'activity') return json(await compressedAirActivity(actor));
+    if (path === 'activity') return json(await compressedAirActivity(actor, params.get('cursor')));
     if (path === 'discovery') return json(await compressedAirDiscovery(actor, params.get('q') || ''));
     if (path === 'audit')
       return json(

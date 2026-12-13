@@ -309,7 +309,7 @@ export function UserDetailSheet({
     } else if (user.portalAdmin !== portalAdminState) {
       const ok = await confirm(
         portalAdminState
-          ? `Berikan hak Admin sistem kepada ${user.name}? Pengguna akan dapat mengelola seluruh akun dan status aplikasi, dan sesi saat ini akan direset.`
+          ? `Berikan hak Admin sistem kepada ${user.name}? Pengguna dapat mengelola akun dan hak akses aplikasi. Seluruh sesinya akan diakhiri.`
           : `Cabut hak Admin sistem dari ${user.name}? Seluruh sesi pengguna akan dicabut.`,
         {
           title: portalAdminState ? 'Berikan hak Admin sistem?' : 'Cabut hak Admin sistem?',
@@ -482,15 +482,15 @@ export function UserDetailSheet({
 
                   {appStatusMap['bag-filter'] === 'disabled' && (
                     <p className="admin-app-disabled-note">
-                      Aplikasi Bag Filter sedang dinonaktifkan secara global. Grant tetap tersimpan.
+                      Aplikasi Bag Filter sedang dinonaktifkan secara global. Hak akses tetap tersimpan.
                     </p>
                   )}
 
                   <label>
-                    Role Bag Filter
+                    Peran Bag Filter
                     <Select
                       searchable={false}
-                      aria-label="Role Bag Filter"
+                      aria-label="Peran Bag Filter"
                       value={draft.bagRole}
                       onChange={(e) => {
                         const nextRole = e.target.value as BagRole | '';
@@ -571,7 +571,7 @@ export function UserDetailSheet({
                       )}
                     </div>
                   ) : (
-                    <p className="fine muted">Pilih role untuk menetapkan cakupan equipment.</p>
+                    <p className="fine muted">Pilih peran untuk menetapkan cakupan equipment.</p>
                   )}
 
                   {grantErrors['bag-filter'] && (
@@ -608,15 +608,15 @@ export function UserDetailSheet({
 
                   {appStatusMap.consumables === 'disabled' && (
                     <p className="admin-app-disabled-note">
-                      Aplikasi Consumable Room sedang dinonaktifkan secara global. Grant tetap tersimpan.
+                      Aplikasi Consumable Room sedang dinonaktifkan secara global. Hak akses tetap tersimpan.
                     </p>
                   )}
 
                   <label>
-                    Role Consumable Room
+                    Peran Consumable Room
                     <Select
                       searchable={false}
-                      aria-label="Role Consumable Room"
+                      aria-label="Peran Consumable Room"
                       value={draft.consumablesRole}
                       onChange={(e) => {
                         setDraft((prev) => ({
@@ -673,15 +673,15 @@ export function UserDetailSheet({
 
                   {appStatusMap.drawings === 'disabled' && (
                     <p className="admin-app-disabled-note">
-                      Aplikasi Drawing Control sedang dinonaktifkan secara global. Grant tetap tersimpan.
+                      Aplikasi Drawing Control sedang dinonaktifkan secara global. Hak akses tetap tersimpan.
                     </p>
                   )}
 
                   <label>
-                    Role Drawing Control
+                    Peran Drawing Control
                     <Select
                       searchable={false}
-                      aria-label="Role Drawing Control"
+                      aria-label="Peran Drawing Control"
                       value={draft.drawingsRole}
                       onChange={(e) => {
                         setDraft((prev) => ({
@@ -740,16 +740,16 @@ export function UserDetailSheet({
 
                   {appStatusMap['compressed-air'] === 'disabled' && (
                     <p className="admin-app-disabled-note">
-                      Aplikasi Compressed Air Supply sedang dinonaktifkan secara global. Grant tetap
+                      Aplikasi Compressed Air Supply sedang dinonaktifkan secara global. Hak akses tetap
                       tersimpan.
                     </p>
                   )}
 
                   <label>
-                    Role Compressed Air Supply
+                    Peran Compressed Air Supply
                     <Select
                       searchable={false}
-                      aria-label="Role Compressed Air Supply"
+                      aria-label="Peran Compressed Air Supply"
                       value={draft.casRole}
                       onChange={(e) => {
                         setDraft((prev) => ({ ...prev, casRole: e.target.value as CasRole | '' }));
@@ -932,7 +932,7 @@ export function UserDetailSheet({
                   />
                   <span>
                     <strong>Akun aktif</strong>
-                    <small>Izinkan pengguna masuk dan mengakses aplikasi yang diberi grant.</small>
+                    <small>Izinkan pengguna masuk dan mengakses aplikasi sesuai hak aksesnya.</small>
                   </span>
                 </label>
                 <label className="admin-toggle-row">
@@ -945,7 +945,7 @@ export function UserDetailSheet({
                   />
                   <span>
                     <strong>Admin sistem</strong>
-                    <small>Dapat mengelola pengguna, hak akses aplikasi, dan status aplikasi.</small>
+                    <small>Dapat mengelola pengguna dan hak akses aplikasi.</small>
                   </span>
                 </label>
 

@@ -533,7 +533,7 @@ export async function createDocument(
       }
       if (!retryableStockError(e)) throw e;
     }
-  throw new AppError(503, 'Transaksi sibuk. Coba kembali dengan key yang sama.');
+  throw new AppError(503, 'Transaksi sedang sibuk. Coba kirim ulang dengan data yang sama.');
 }
 export async function documentDetail(actor: Identity, id: string) {
   const [item] = await rows<StockDocument>(

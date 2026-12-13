@@ -435,7 +435,7 @@ export function generateTemporaryPassword(length = 16): string {
 
 export function buildCredentialCopyText(name: string, email: string, password: string): string {
   return [
-    `Akun TQ-CMMS — ${name}`,
+    `Akun TQ-CMMS · ${name}`,
     `Email: ${email}`,
     `Password sementara: ${password}`,
     'Wajib mengganti password saat login pertama.',
@@ -478,11 +478,12 @@ export function formatAuditTarget(
   return event.targetId;
 }
 
-function roleLabelForApp(appId: string, role: string): string {
+export function roleLabelForApp(appId: string, role: string): string {
   if (appId === 'bag-filter' && role in BAG_ROLE_LABELS) return BAG_ROLE_LABELS[role as BagRole];
   if (appId === 'consumables' && role in CONSUMABLES_ROLE_LABELS)
     return CONSUMABLES_ROLE_LABELS[role as ConsumablesRole];
   if (appId === 'drawings' && role in drawingsRoleLabels) return drawingsRoleLabels[role as DrawingsRole];
+  if (appId === 'compressed-air' && role in casRoleLabels) return casRoleLabels[role as CasRole];
   return role;
 }
 

@@ -38,7 +38,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       ) : (
         <p className="notice error" role="alert">
           {drawing?.workflow.available.makerBlocked
-            ? 'Anda owner, pembuat atau pengirim revisi ini, sehingga tidak dapat memutus (maker-checker).'
+            ? 'Revisi ini perlu ditinjau oleh orang lain karena Anda adalah pemilik, pembuat, atau pengirimnya.'
             : 'Tidak ada keputusan yang menunggu Anda pada drawing ini.'}
         </p>
       )}

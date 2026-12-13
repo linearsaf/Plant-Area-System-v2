@@ -22,16 +22,17 @@ import {
   type RequestListItem,
   type RequestScope,
   type RequestStatus,
-  type TaskItem,
 } from '@plant/contracts';
 import { drawings, files, requests, revisions, sequences } from './postgres-schema';
-import { notify } from './notifications';
+import { notify, type TaskEntry } from './notifications';
 import { before, db, decodeCursor, encodeCursor, idempotent, parse, writeAudit, type Tx } from './support';
 import type { DirectoryPerson } from './drawings';
 
 type RequestRow = typeof requests.$inferSelect;
 const isId = (v: string) => /^[0-9a-f-]{36}$/.test(v);
 const link = (r: { id: string }) => `/drawings/requests/${r.id}`;
+const requestAssignmentKey = (id: string, drafterId: string, version: number) =>
+  `request:${id}:assigned:${drafterId}:v${version}`;
 
 /** Nomor berikutnya per jenis dan tahun; baris sekuens dikunci di dalam transaksi pemanggil. */
 async function nextSequence(tx: Tx, kind: string, year: number) {
@@ -216,7 +217,7 @@ export async function reviewRequest(
         title: `${r.number} ditugaskan kepada Anda`,
         body: r.description.slice(0, 200),
         href: link(r),
-        sourceKey: `request:${r.id}:assigned:${drafter!.id}:v${version}`,
+        sourceKey: requestAssignmentKey(r.id, drafter!.id, version),
       },
       now,
     );
@@ -452,11 +453,14 @@ export async function requestDetail(actor: Identity, id: string): Promise<Reques
 }
 
 /** Tugas request: antrean review untuk leader/admin dan assignment untuk Drafter. */
-export async function requestTasks(actor: Identity): Promise<TaskItem[]> {
+export async function requestTaskEntries(
+  actor: Identity,
+  executor: Tx | ReturnType<typeof db>,
+): Promise<TaskEntry[]> {
   const review = canDraw(actor, 'request.review');
   const role = drawingsRole(actor);
   if (!review && role !== 'drafter') return [];
-  const rows = await db()
+  const rows = await executor
     .select()
     .from(requests)
     .where(
@@ -469,22 +473,28 @@ export async function requestTasks(actor: Identity): Promise<TaskItem[]> {
     )
     .orderBy(desc(requests.updatedAt))
     .limit(200);
-  return rows.map((r) => ({
-    kind: r.status === 'waiting_drafter_acceptance' ? 'request_assignment' : 'request_review',
-    key: `request-${r.id}`,
-    drawingId: null,
-    revisionId: null,
-    requestId: r.id,
-    number: r.number,
-    title: r.description.slice(0, 120),
-    revisionNo: null,
-    status: r.status,
-    statusLabel: requestStatusLabels[r.status as RequestStatus],
-    tone: requestStatusTone(r.status as RequestStatus),
-    owner: r.requesterName,
-    updatedAt: r.updatedAt.toISOString(),
-    href: link(r),
-  }));
+  return rows.map((r) => {
+    const assigned = r.status === 'waiting_drafter_acceptance';
+    return {
+      task: {
+        kind: assigned ? 'request_assignment' : 'request_review',
+        key: `request-${r.id}`,
+        drawingId: null,
+        revisionId: null,
+        requestId: r.id,
+        number: r.number,
+        title: r.description.slice(0, 120),
+        revisionNo: null,
+        status: r.status,
+        statusLabel: requestStatusLabels[r.status as RequestStatus],
+        tone: requestStatusTone(r.status as RequestStatus),
+        owner: r.requesterName,
+        updatedAt: r.updatedAt.toISOString(),
+        href: link(r),
+      },
+      notificationKeys: assigned ? [requestAssignmentKey(r.id, actor.id, r.version)] : undefined,
+    };
+  });
 }
 
 /** Gambar referensi request; izin mengikuti request induk. */

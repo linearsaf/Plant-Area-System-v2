@@ -169,7 +169,7 @@ export function PressureSummary({ pressure, date }: { pressure: Pressure | null;
 }
 
 /** Tombol export XLSX; pesan galat server (rentang/baris terlalu besar) tampil sebagai toast. */
-export function ExportButton({ path, label = 'Export XLSX' }: { path: string; label?: string }) {
+export function ExportButton({ path, label = 'Ekspor XLSX' }: { path: string; label?: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   return (
@@ -226,10 +226,10 @@ export function ExportMenu({ items }: { items: { label: string; path: string }[]
         onClick={() => setOpen(true)}
       >
         <Icon name="download" />
-        {busy ? 'Mengunduh…' : 'Export'}
+        {busy ? 'Mengunduh…' : 'Ekspor'}
         <Icon name="chevron" />
       </button>
-      <Overlay open={open} onClose={() => setOpen(false)} title="Export XLSX" kind="menu" anchor={trigger}>
+      <Overlay open={open} onClose={() => setOpen(false)} title="Ekspor XLSX" kind="menu" anchor={trigger}>
         {items.map((item) => (
           <button key={item.path} type="button" className="menu-item" onClick={() => void run(item.path)}>
             {item.label}

@@ -254,7 +254,7 @@ export function StockHistory({ identity }: { identity: Identity }) {
                       {d.hec || (d.type === 'picklist' && d.costCenter ? d.costCenter : 'R22')}
                     </span>
                     <small>
-                      WO <span className="code-text">{d.wo || '—'}</span>
+                      WO <span className="code-text">{d.wo || 'Tanpa WO'}</span>
                       {d.reservationNo ? ' · Reservasi ' + d.reservationNo : ''}
                     </small>
                   </span>
@@ -342,11 +342,11 @@ export function StockHistory({ identity }: { identity: Identity }) {
             <h2 className="code-text">{detail.document.number}</h2>
             <dl className="stock-detail-grid">
               {[
-                ['HAC/SAC', detail.document.hec || '—', true],
-                ['WO', detail.document.wo || '—', true],
-                ['Keterangan', detail.document.note || '—', false],
+                ['HAC/SAC', detail.document.hec || 'Belum tercatat', true],
+                ['WO', detail.document.wo || 'Tanpa WO', true],
+                ['Keterangan', detail.document.note || 'Belum tercatat', false],
                 ['Peminta', detail.document.requesterName, false],
-                ['NIK', detail.document.requesterNik || '—', true],
+                ['NIK', detail.document.requesterNik || 'Belum tercatat', true],
                 ['Pencatat', detail.document.actorName, false],
                 ['Waktu WIB', formatDate(detail.document.createdAt), false],
                 ...(detail.document.costCenter
@@ -387,7 +387,7 @@ export function StockHistory({ identity }: { identity: Identity }) {
             ))}
             <div className="form-actions">
               <a className="button primary" href={`/consumables/documents/${detail.document.id}`}>
-                Lihat / Cetak bukti
+                Buka bukti transaksi
               </a>
               {yolo.active && (
                 <Button

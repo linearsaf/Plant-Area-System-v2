@@ -8,6 +8,7 @@ import {
   notificationReadSchema,
   type Identity,
   type NotificationItem,
+  type TaskItem,
 } from '@plant/contracts';
 import { notifications } from './postgres-schema';
 import { before, db, decodeCursor, encodeCursor, parse, type Tx } from './support';
@@ -47,12 +48,32 @@ const toItem = (r: typeof notifications.$inferSelect): NotificationItem => ({
   read: !!r.readAt,
   createdAt: r.createdAt.toISOString(),
 });
-export async function listNotifications(actor: Identity, params: URLSearchParams) {
+
+export type TaskEntry = { task: TaskItem; notificationKeys?: string[] };
+
+export async function taskNotifications(tx: Tx, actor: Identity, tasks: TaskEntry[]) {
+  const keys = tasks.flatMap(({ notificationKeys }) => notificationKeys ?? []);
+  if (!keys.length) return [];
+  const rows = await tx
+    .select()
+    .from(notifications)
+    .where(and(eq(notifications.recipientId, actor.id), inArray(notifications.sourceKey, keys)));
+  const byKey = new Map(rows.map((row) => [row.sourceKey, row]));
+  return tasks.flatMap(({ notificationKeys }) => {
+    for (const key of notificationKeys ?? []) {
+      const row = byKey.get(key);
+      if (row) return [toItem(row)];
+    }
+    return [];
+  });
+}
+
+export async function notificationPage(actor: Identity, params: URLSearchParams, defaultLimit = 50) {
   if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const filter = params.get('filter') || 'all';
   if (filter !== 'all' && filter !== 'unread') throw AppError.technical(400, 'Filter tidak dikenal.');
   const cursor = decodeCursor(params.get('cursor'));
-  const limit = Math.min(50, Math.max(1, Number(params.get('limit')) || 50));
+  const limit = Math.min(50, Math.max(1, Math.trunc(Number(params.get('limit'))) || defaultLimit));
   const rows = await db()
     .select()
     .from(notifications)
@@ -67,15 +88,19 @@ export async function listNotifications(actor: Identity, params: URLSearchParams
     .limit(limit + 1);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
+  return {
+    items: page.map(toItem),
+    nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, last.id) : null,
+  };
+}
+
+export async function listNotifications(actor: Identity, params: URLSearchParams) {
+  const page = await notificationPage(actor, params);
   const [unread] = await db()
     .select({ n: sql<number>`COUNT(*)` })
     .from(notifications)
     .where(and(eq(notifications.recipientId, actor.id), isNull(notifications.readAt)));
-  return {
-    items: page.map(toItem),
-    unread: Number(unread.n),
-    nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, last.id) : null,
-  };
+  return { ...page, unread: Number(unread.n) };
 }
 /** Menandai notifikasi milik actor sebagai dibaca (ID tertentu atau semuanya). */
 export async function markNotificationsRead(actor: Identity, input: unknown) {

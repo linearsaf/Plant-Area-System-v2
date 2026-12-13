@@ -38,7 +38,7 @@ export function ApplicationsPanel({
 
     if (nextStatus === 'disabled') {
       const ok = await confirm(
-        `Nonaktifkan ${app.name}? Akses seluruh pengguna (${grantCount} pengguna ber-grant) akan ditutup sementara. Grant tetap tersimpan.`,
+        `Nonaktifkan ${app.name}? ${grantCount} pengguna aktif punya akses ke aplikasi ini. Jika aplikasi dinonaktifkan, hak akses mereka tetap tersimpan.`,
         {
           title: `Nonaktifkan ${app.name}?`,
           confirmLabel: 'Nonaktifkan aplikasi',
@@ -68,8 +68,8 @@ export function ApplicationsPanel({
           <h2>Katalog aplikasi</h2>
           <small>
             {canManageApplications
-              ? 'Menonaktifkan aplikasi menutup akses seluruh pengguna. Grant tetap tersimpan.'
-              : 'Perubahan status aktif/nonaktif aplikasi dibatasi hanya untuk pengelola sistem tertentu.'}
+              ? 'Menonaktifkan aplikasi menutup akses seluruh pengguna. Hak akses tetap tersimpan.'
+              : 'Perubahan status aplikasi memerlukan izin tambahan.'}
           </small>
         </div>
       </div>
@@ -123,7 +123,7 @@ export function ApplicationsPanel({
                     {catalogEntry && <p className="fine muted">{catalogEntry.description}</p>}
                     {isReleased && (
                       <small className="muted">
-                        {grantCount} pengguna aktif ber-grant
+                        {grantCount} pengguna aktif punya akses
                         {totalGrantCount > grantCount ? ` (${totalGrantCount} total)` : ''}
                       </small>
                     )}
@@ -137,7 +137,7 @@ export function ApplicationsPanel({
                       aria-label={`${app.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'} ${app.name}`}
                       title={
                         !canManageApplications
-                          ? 'Perubahan status aplikasi dibatasi untuk pengelola sistem tertentu.'
+                          ? 'Perubahan status aplikasi memerlukan izin tambahan.'
                           : undefined
                       }
                       busy={savingAppId === app.id}

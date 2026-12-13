@@ -519,7 +519,7 @@ for (const [width, theme] of [
     await expect(page.locator('.pdfViewer .page canvas').first()).toBeVisible({ timeout: 30000 });
     // Desktop (fine pointer) keeps PDF.js at every width; the tile viewer is for touch phones only.
     await expect(page.locator('[data-viewer-mode="tile"]')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Download' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Unduh PDF' })).toBeVisible();
     // Open in new tab sits in the main toolbar row, not behind an overflow menu.
     await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Aksi file lain' })).toHaveCount(0);

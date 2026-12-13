@@ -1122,7 +1122,9 @@ function StockTransactionForm({
   const delta =
     after !== null && kind === 'adjustment' ? decimalUnits(after) - decimalUnits(item.quantity) : null;
   const deltaText =
-    delta !== null ? `${delta > 0n ? '+' : ''}${formatQuantity(decimalString(delta))} ${item.unit}` : '—';
+    delta !== null
+      ? `${delta > 0n ? '+' : ''}${formatQuantity(decimalString(delta))} ${item.unit}`
+      : 'Belum diisi';
 
   return (
     <form
@@ -1174,7 +1176,8 @@ function StockTransactionForm({
           onSaved(`${countLabels[kind]} tersimpan. ID ${result.movement.id}.`);
         } catch (err) {
           setError(
-            (err as Error).message + ' Jika koneksi terputus, key permintaan yang sama tetap digunakan.',
+            (err as Error).message +
+              ' Jika koneksi terputus, coba simpan lagi dari form ini dengan data yang sama.',
           );
         } finally {
           setBusy(false);
@@ -1264,7 +1267,7 @@ function StockTransactionForm({
             </div>
             <div>
               <span>Target fisik</span>
-              <strong>{after !== null ? `${formatQuantity(after)} ${item.unit}` : '—'}</strong>
+              <strong>{after !== null ? `${formatQuantity(after)} ${item.unit}` : 'Belum diisi'}</strong>
             </div>
             <div>
               <span>Selisih</span>
@@ -1284,7 +1287,7 @@ function StockTransactionForm({
         ) : (
           <>
             <span>Saldo sesuai hitung fisik</span>
-            <strong>{after !== null ? `${formatQuantity(after)} ${item.unit}` : '—'}</strong>
+            <strong>{after !== null ? `${formatQuantity(after)} ${item.unit}` : 'Belum diisi'}</strong>
           </>
         )}
         <small>Saldo dan versi diperiksa kembali oleh server.</small>
@@ -2116,7 +2119,7 @@ function MasterEditorSheet({
           <small>
             {material?.unitLocked
               ? yoloUnlock
-                ? 'Terkunci pada mode normal — YOLO-MODE aktif: dapat diubah lewat Simpan paksa.'
+                ? 'Gunakan Simpan paksa untuk mengubah satuan R22 saat YOLO-MODE aktif.'
                 : 'Terkunci setelah transaksi pertama.'
               : 'Satuan ecer saat dipakai di Consume / Return Order.'}
           </small>

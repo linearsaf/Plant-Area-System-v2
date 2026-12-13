@@ -122,7 +122,7 @@ Perluasan Consumable Room menjadi v1.1: satu stok R22 tanpa fitur lokasi, rak op
 
 ## Penyempurnaan equipment Bag Filter — 4 November 2026
 
-Alur halaman: lihat kondisi, pilih posisi, lalu catat penggantian. KPI **Umur bag aktif** menampilkan umur termuda–tertua dari pemasangan terkini seluruh posisi equipment, tanpa pembatasan umur. Umur yang sama ditampilkan sekali; tanpa pemasangan tampil **—**. Jumlah bag ≥1.260 hari memberi konteks perhatian dan penanda sudut bag tua mengikuti ambang yang sama. Perhitungan diperbarui setiap 60 detik dan tidak mengikuti filter legenda/kompartemen; skala warna memakai tujuh kategori berinterval 210 hari sampai 1260+ hari.
+Alur halaman: lihat kondisi, pilih posisi, lalu catat penggantian. KPI **Umur bag aktif** menampilkan umur termuda–tertua dari pemasangan terkini seluruh posisi equipment, tanpa pembatasan umur. Umur yang sama ditampilkan sekali; tanpa pemasangan tampil **Belum tercatat**. Jumlah bag ≥1.260 hari memberi konteks perhatian dan penanda sudut bag tua mengikuti ambang yang sama. Perhitungan diperbarui setiap 60 detik dan tidak mengikuti filter legenda/kompartemen; skala warna memakai tujuh kategori berinterval 210 hari sampai 1260+ hari.
 
 KPI **Kompartemen** juga memperlihatkan total bag dan bag per kompartemen, tanpa catatan rincian sisi. KPI kanan **Penggantian bag {tahun berjalan}** menghitung jumlah bag pada pencatatan pemasangan/penggantian equipment yang masih sah menurut tanggal pemasangan WIB, mengikuti grafik, dengan jumlah Januari–Desember tahun sebelumnya sebagai konteks. Catatan tanggal/WIB tidak ditampilkan pada kartu. Posisi yang diganti lebih dari sekali dihitung pada setiap kejadian; retry batch tidak menggandakan jumlah. Tahun berasal dari waktu server, tidak mengikuti filter legenda atau kompartemen. Cakupan posisi aktif tetap tersedia pada data snapshot dan dashboard. Header equipment menampilkan tanggal pencatatan/pembatalan terakhir secara ringkas, misalnya **Diperbarui 4 Nov 2026**, berdasarkan waktu simpan server, bukan tanggal pemasangan. Tanpa pencatatan tampil **Belum ada pembaruan**.
 
@@ -130,7 +130,7 @@ Kompartemen yang dibuka mempunyai bingkai dan penanda judul berbeda dari garis s
 
 Pada layar sentuh, tap bag memilih/membatalkan posisi tanpa membuka tooltip dan memperbarui panel **Riwayat koordinat** existing, tanpa menggulir halaman otomatis. Tidak ada ringkasan atau sheet info tambahan. Viewer memakai panel yang sama tanpa kontrol pencatatan. Hover mouse dan fokus keyboard tetap menampilkan tooltip, mengikuti jenis input dan bukan lebar viewport. Swipe peta tidak memilih bag; pilihan dan draft tetap dipertahankan.
 
-Satu CTA **Catat penggantian** pada bilah bawah hanya muncul setelah ada pilihan dan disembunyikan selama sheet terbuka. Pilih banyak adalah aksi sekunder; Undo dan Bersihkan semua adalah aksi ringan. Pilihan/draft tetap tersimpan saat sheet ditutup. Hak viewer, batas 500, transaksi dan idempotensi tetap berlaku. Penghapusan tampilan sesi/sidebar logout tidak mengubah sesi absolut delapan jam atau pencabutannya.
+Satu CTA **Catat penggantian** pada bilah bawah hanya muncul setelah ada pilihan dan disembunyikan selama sheet terbuka. Pilih banyak adalah aksi sekunder. Urungkan pilihan terakhir dan Hapus semua pilihan adalah aksi ringan. Pilihan/draft tetap tersimpan saat sheet ditutup. Hak viewer, batas 500, transaksi dan idempotensi tetap berlaku. Penghapusan tampilan sesi/sidebar logout tidak mengubah sesi absolut delapan jam atau pencabutannya.
 
 # Perluasan rilis: Drawing Database v1
 

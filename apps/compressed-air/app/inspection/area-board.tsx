@@ -179,7 +179,7 @@ export function AreaBoard({ initialDate, canInspect }: { initialDate: string; ca
           )}
         </>
       )}
-      {!canInspect && <p className="fine">Role Anda hanya dapat melihat inspeksi.</p>}
+      {!canInspect && <p className="fine">Anda dapat melihat inspeksi.</p>}
     </section>
   );
 }

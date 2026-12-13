@@ -232,9 +232,9 @@ test('R22 Cost Center master list contains 43 unique codes and formats labels cl
     assert.ok(cc.code.length >= 1 && cc.code.length <= 40);
     assert.ok(cc.description.length > 0);
   }
-  assert.equal(costCenterLabel('40420'), '40420 — TQ2-Clinker Production');
-  assert.equal(costCenterLabel(' 10410 '), '10410 — TQ-RME Limestone');
-  assert.equal(costCenterLabel('10451'), '10451 — TQ-Dolomite for Sale');
+  assert.equal(costCenterLabel('40420'), '40420 · TQ2-Clinker Production');
+  assert.equal(costCenterLabel(' 10410 '), '10410 · TQ-RME Limestone');
+  assert.equal(costCenterLabel('10451'), '10451 · TQ-Dolomite for Sale');
   assert.equal(costCenterLabel('LEGACY-CC'), 'LEGACY-CC');
   assert.equal(costCenterLabel(''), '');
   assert.equal(costCenterLabel(null), '');

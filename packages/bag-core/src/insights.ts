@@ -19,6 +19,7 @@ import {
   type Position,
 } from '@plant/contracts';
 import { getBagDb, dateString } from './database';
+import { decodeCursor, encodeCursor, type Cursor } from './cursor';
 
 const allowed = (codes: EquipmentCode[]) => equipment.filter((e) => codes.includes(e.code));
 const scope = (codes: string[]) =>
@@ -26,7 +27,7 @@ const scope = (codes: string[]) =>
     codes.map((code) => sql`${code}`),
     sql`, `,
   );
-export async function activity(codes: EquipmentCode[], query = '', limit = 12) {
+export async function activity(codes: EquipmentCode[], query = '', limit = 12, cursor: Cursor | null = null) {
   if (query.length > 200) throw new AppError(400, 'Pencarian maksimal 200 karakter.');
   const catalog = allowed(codes);
   if (!catalog.length) return [];
@@ -34,6 +35,7 @@ export async function activity(codes: EquipmentCode[], query = '', limit = 12) {
   const filter = query.trim()
     ? sql`AND (wo LIKE ${q} OR reason LIKE ${q} OR brand LIKE ${q} OR lower(equipment_code) LIKE lower(${q}) OR id=${query.trim()})`
     : sql``;
+  const boundary = cursor ? sql`AND (b.created_at, b.id) < (${new Date(cursor.at)}, ${cursor.id})` : sql``;
   const { rows } = await getBagDb().execute<{
     id: string;
     equipmentCode: EquipmentCode;
@@ -48,13 +50,24 @@ export async function activity(codes: EquipmentCode[], query = '', limit = 12) {
       actor_name AS "actorName",installed_at AS "installedAt",created_at AS "createdAt"
     FROM replacement_batches b WHERE equipment_code IN (${scope(catalog.map((e) => e.code))})
       AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id)
-    ${filter} ORDER BY created_at DESC,id DESC LIMIT ${Math.min(50, Math.max(1, limit))}`);
+    ${filter} ${boundary} ORDER BY created_at DESC,id DESC LIMIT ${Math.min(50, Math.max(1, limit))}`);
   return rows.map((row) => ({
     ...row,
     installedAt: dateString(row.installedAt),
     createdAt: dateString(row.createdAt),
   }));
 }
+
+export async function activityPage(codes: EquipmentCode[], cursor: string | null) {
+  const limit = 12;
+  const rows = await activity(codes, '', limit + 1, decodeCursor(cursor));
+  const last = rows[limit - 1];
+  return {
+    items: rows.slice(0, limit),
+    nextCursor: rows.length > limit ? encodeCursor(last.createdAt, last.id) : null,
+  };
+}
+
 export async function dashboard(codes: EquipmentCode[], year: number, now = Date.now()) {
   const currentYear = new Date(now + 7 * 3600000).getUTCFullYear();
   if (!Number.isInteger(year) || year < 2000 || year > currentYear)

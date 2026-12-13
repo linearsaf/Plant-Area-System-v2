@@ -216,7 +216,7 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
     await expect(page.getByRole('dialog', { name: 'Pencatatan penggantian', exact: true })).toBeHidden();
     await page
       .locator('.selection-bar')
-      .getByRole('button', { name: 'Bersihkan semua', exact: true })
+      .getByRole('button', { name: 'Hapus semua pilihan', exact: true })
       .click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: `test-results/${code}-desktop.png`, fullPage: true });

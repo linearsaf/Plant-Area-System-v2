@@ -38,9 +38,9 @@ export function AddToOrder({
   if (!item.active || !item.inventoryActive) {
     disabledReason = 'Material atau daftar stok sedang nonaktif.';
   } else if (!item.initialized) {
-    disabledReason = 'Saldo awal belum dikonfirmasi admin — hubungi admin sebelum digunakan.';
+    disabledReason = 'Saldo awal belum dikonfirmasi. Hubungi admin.';
   } else if (zeroStock && canIssue) {
-    disabledReason = 'Stok R22 nol — tidak dapat ditambahkan ke Consume Order.';
+    disabledReason = 'Stok R22 nol. Pilih material lain untuk Consume Order.';
   }
 
   const targetKey = item.id;

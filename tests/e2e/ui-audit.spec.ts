@@ -363,9 +363,16 @@ test('portal renders 0, 1, 2, 3 and 5 active apps from catalog, isolates errors 
       const rcaCard = page.locator('[data-app-id="rca"]');
       await expect(rcaCard.locator('.portal-card-error')).toContainText('Layanan RCA sedang pemeliharaan.');
       await expect(page.locator('[data-app-id="part-cost"] .app-card-metric')).toHaveCount(2);
+      await expect(page.locator('.chart-panel').getByText('Data sebagian')).toBeVisible();
+      await expect(page.locator('.kpi-rail').getByText('Ringkasan sebagian')).toBeVisible();
+      const feed = page.getByRole('region', { name: 'Aktivitas terbaru' });
+      await feed.getByRole('button', { name: 'Root Cause Analysis' }).click();
+      await expect(feed.getByText('Aktivitas Root Cause Analysis belum dapat dimuat.')).toBeVisible();
       rcaShouldFail = false;
       await rcaCard.getByRole('button', { name: 'Coba lagi' }).click();
       await expect(rcaCard.locator('.app-card-metric')).toHaveCount(2);
+      await expect(page.locator('.chart-panel').getByText('Data sebagian')).toHaveCount(0);
+      await expect(page.locator('.kpi-rail').getByText('Ringkasan sebagian')).toHaveCount(0);
     }
   }
 
@@ -586,9 +593,9 @@ test('menu exit preserves focus, anchored origin and a visible intermediate pres
 }) => {
   await start(page, 'no-preference');
   await page.goto('/');
-  const trigger = page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true });
+  const trigger = page.getByRole('button', { name: 'Notifikasi', exact: true });
   await trigger.click();
-  const menu = page.getByRole('dialog', { name: 'Aktivitas aplikasi', exact: true });
+  const menu = page.getByRole('dialog', { name: 'Notifikasi', exact: true });
   await expect(menu).toBeVisible();
   await expect(menu).toHaveCSS('opacity', '1');
   expect(await menu.evaluate((el) => el.style.getPropertyValue('--anchor-origin'))).toMatch(
@@ -746,8 +753,8 @@ test('large browser text and accessibility media retain usable Portal, tables an
     ],
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true }).click();
-  const menu = page.getByRole('dialog', { name: 'Aktivitas aplikasi', exact: true });
+  await page.getByRole('button', { name: 'Notifikasi', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: 'Notifikasi', exact: true });
   await expect(menu).toHaveCSS('backdrop-filter', 'none');
   expect(await menu.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toContain('rgba');
   const borderContrast = await menu.evaluate((el) => {

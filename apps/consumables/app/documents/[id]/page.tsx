@@ -51,9 +51,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         </header>
         <dl className="stock-detail-grid">
           {[
-            ['HAC/SAC / Lokasi fungsional', d.hec || d.functionalLocation || '—', true],
-            ['Nomor WO', d.wo || '—', true],
-            ['Keterangan', d.note || '—', false],
+            ['HAC/SAC / Lokasi fungsional', d.hec || d.functionalLocation || 'Belum tercatat', true],
+            ['Nomor WO', d.wo || 'Tanpa WO', true],
+            ['Keterangan', d.note || 'Belum tercatat', false],
             ['Peminta', d.requesterName + (d.requesterNik ? ' · ' + d.requesterNik : ''), false],
             ['Pencatat', d.actorName, false],
             ['Kanal', d.channel === 'cashier' ? 'R22 Cashier' : 'Mandiri', false],
@@ -62,9 +62,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               ? ([
                   ...(d.reservationNo ? ([['Nomor reservasi', d.reservationNo, true]] as const) : []),
                   ...(d.equipmentNo ? ([['Nomor equipment', d.equipmentNo, true]] as const) : []),
-                  ['Cost Center', costCenterLabel(d.costCenter) || '—', false],
-                  ['Lokasi fungsional SAP', d.functionalLocation || '—', true],
-                  ['Tanggal kebutuhan', d.requiredDate || '—', false],
+                  ['Cost Center', costCenterLabel(d.costCenter) || 'Belum tercatat', false],
+                  ['Lokasi fungsional SAP', d.functionalLocation || 'Belum tercatat', true],
+                  ['Tanggal kebutuhan', d.requiredDate || 'Belum tercatat', false],
                 ] as const)
               : []),
           ].map(([label, value, code]) => (
@@ -124,7 +124,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             Peminta<span>{d.requesterName}</span>
           </div>
           <div>
-            R22 Cashier / Pencatat<span>{d.actorName}</span>
+            Dicatat oleh<span>{d.actorName}</span>
           </div>
         </div>
       </article>

@@ -412,7 +412,7 @@ function Headroom({ data }: { data: PlantDashboard }) {
     <section className="panel progress-card cas-headroom">
       <h2>Jarak ke batas</h2>
       <p className="fine">
-        Bacaan {formatDay(data.date)} dibanding threshold suhu dan PDP yang berlaku, terdekat dulu.
+        Bacaan {formatDay(data.date)} diurutkan dari yang paling dekat ke batas suhu atau PDP.
       </p>
       <div className="age-load-legend" aria-hidden="true">
         <span>
@@ -451,7 +451,7 @@ function Headroom({ data }: { data: PlantDashboard }) {
           </p>
         </>
       ) : (
-        <p className="muted">Belum ada bacaan terkirim yang punya threshold pada {formatDay(data.date)}.</p>
+        <p className="muted">Belum ada bacaan terkirim yang punya batas pada {formatDay(data.date)}.</p>
       )}
     </section>
   );
@@ -583,6 +583,15 @@ export function DashboardView({ initialDate }: { initialDate: string }) {
   const low = data.areas.filter(pressureLow);
   const vessels = data.areas.filter((a) => a.pressure).length;
   const fresh = data.areas.filter((a) => a.pressure?.reading?.current).length;
+  const assessed = data.areas.filter(
+    (a) => a.pressure?.reading?.current && a.pressure.reading.low !== null,
+  ).length;
+  const pressureCoverage = [
+    vessels > fresh && `${vessels - fresh} area belum punya bacaan`,
+    fresh > assessed && `${fresh - assessed} bacaan belum punya batas minimum`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const oldest = actions.find((a) => a.kind === 'breakdown');
   const pct = t.availability.percent;
   const prev = before?.date === previousDay(data.date) ? before.totals.availability : null;
@@ -677,23 +686,27 @@ export function DashboardView({ initialDate }: { initialDate: string }) {
                 >
                   <span>PV di bawah minimum</span>
                   <strong className="warning-text">
-                    {low.length} <small>/ {vessels} area</small>
+                    {low.length} <small>/ {assessed} area dinilai</small>
                   </strong>
                   <small>
                     {low.map((a) => `${a.label} ${signed(a.pressure!.reading!.margin ?? 0)} bar`).join(', ')}
                   </small>
+                  {pressureCoverage && <small>{pressureCoverage}</small>}
                 </a>
               ) : (
                 <article className="metric-block">
                   <span>PV di bawah minimum</span>
-                  <strong>
-                    0 <small>/ {vessels} area</small>
-                  </strong>
+                  {assessed > 0 && (
+                    <strong>
+                      0 <small>/ {assessed} area dinilai</small>
+                    </strong>
+                  )}
                   <small>
-                    {fresh
-                      ? `${fresh} bacaan ${formatDay(data.date)}, semua di atas minimum`
-                      : `Belum ada bacaan PV ${formatDay(data.date)}`}
+                    {assessed
+                      ? 'Semua bacaan yang dinilai memenuhi minimum.'
+                      : 'Belum ada bacaan PV yang bisa dinilai.'}
                   </small>
+                  {pressureCoverage && <small>{pressureCoverage}</small>}
                 </article>
               )}
               <a className="metric-block metric-block-link" href="/compressed-air/breakdowns?status=active">

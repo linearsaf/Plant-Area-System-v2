@@ -145,7 +145,7 @@ export function WatchlistView({
               <span className="badge">{data.findings.length}</span>
             </div>
             <p className="fine">
-              Dihitung dari inspeksi terkirim tanggal ini dan threshold yang berlaku. Temuan tidak disimpan
+              Dihitung dari inspeksi terkirim tanggal ini dan batas yang berlaku. Temuan tidak disimpan
               otomatis; catat ke Watchlist bila perlu dipantau.
             </p>
             {data.findings.length ? (

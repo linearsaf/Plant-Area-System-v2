@@ -10,12 +10,12 @@ import {
   wibYear,
   type DrawingsDashboard,
   type Identity,
-  type NotificationItem,
   type PortalSummary,
 } from '@plant/contracts';
-import { drawings, notifications, requests, revisions } from './postgres-schema';
+import { drawings, requests, revisions } from './postgres-schema';
 import { db, likeEscape } from './support';
 import { listTasks } from './approval';
+import { notificationPage } from './notifications';
 import { drawingLike, type DirectoryPerson } from './drawings';
 
 const WIB = 7 * 3_600_000;
@@ -224,11 +224,13 @@ export async function drawingsPortalSummary(
       value: c.final,
       total: total || c.final,
       unit: 'drawing',
-      caption: c.final
-        ? c.inProgress
-          ? `${c.inProgress.toLocaleString('id-ID')} drawing lain sedang diproses`
-          : 'Semua drawing aktif sudah terbit'
-        : 'Belum ada Released Drawing',
+      caption: c.inProgress
+        ? `${c.inProgress.toLocaleString('id-ID')} drawing sedang diproses dalam cakupan Anda`
+        : !c.final
+          ? 'Belum ada Released Drawing'
+          : c.inProgress === null
+            ? `${c.final.toLocaleString('id-ID')} Released Drawing berlaku`
+            : 'Tidak ada drawing dalam proses di cakupan Anda',
       href: '/drawings/library',
     },
     metrics: metrics.slice(0, 2),
@@ -245,26 +247,11 @@ export async function drawingsPortalSummary(
   };
 }
 
-/** Lonceng aktivitas shell: notifikasi terbaru milik actor. */
-export async function drawingsActivity(actor: Identity): Promise<{ items: NotificationItem[] }> {
-  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
-  const rows = await db()
-    .select()
-    .from(notifications)
-    .where(eq(notifications.recipientId, actor.id))
-    .orderBy(desc(notifications.createdAt), desc(notifications.id))
-    .limit(12);
-  return {
-    items: rows.map((r) => ({
-      id: r.id,
-      kind: r.kind,
-      title: r.title,
-      body: r.body,
-      href: r.href,
-      read: !!r.readAt,
-      createdAt: r.createdAt.toISOString(),
-    })),
-  };
+/** Riwayat shell menampilkan kejadian milik penerima, termasuk pekerjaan yang sudah selesai. */
+export function drawingsActivity(actor: Identity, cursor: string | null = null) {
+  const params = new URLSearchParams();
+  if (cursor) params.set('cursor', cursor);
+  return notificationPage(actor, params, 12);
 }
 
 /** Pencarian cepat shell (Ctrl/Cmd+K): drawing yang boleh dilihat dan request dalam cakupan. */

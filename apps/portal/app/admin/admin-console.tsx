@@ -231,7 +231,7 @@ export function AdminConsole({
           ) : (
             <span className="skeleton admin-kpi-skeleton" aria-hidden="true" />
           )}
-          <small>Akun aktif tanpa grant aplikasi</small>
+          <small>Akun aktif tanpa hak akses aplikasi</small>
         </button>
 
         <button
@@ -345,7 +345,7 @@ export function AdminConsole({
               Cari pengguna
               <Input
                 type="search"
-                placeholder="Nama, email, jabatan, atau role…"
+                placeholder="Nama, email, jabatan, atau peran…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />

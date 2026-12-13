@@ -187,7 +187,7 @@ test('single R22 stock: opening, persistent Consume/Return carts, print, correct
   await confirmDialog.getByRole('button', { name: 'Finalisasi Pemakaian', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Consume Order tersimpan');
   await expect(page.locator('.r22-success')).toContainText('HAC/SAC 452-BU1');
-  await page.getByRole('link', { name: 'Lihat / Cetak bukti' }).click();
+  await page.getByRole('link', { name: 'Buka bukti transaksi' }).click();
   // The receipt is a full page load; React may briefly keep a hidden streamed copy, so target the visible one.
   const receipt = page.locator('.r22-receipt').visible();
   await expect(receipt).toContainText('452-BU1');
@@ -300,7 +300,7 @@ test('20-line SAP picklist, retry and K3 auto enrollment use the single room', a
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await costCenter.click();
   await page.getByRole('textbox', { name: 'Cari opsi' }).fill('40420');
-  await page.getByRole('option', { name: /40420 — TQ2-Clinker Production/ }).click();
+  await page.getByRole('option', { name: /40420 · TQ2-Clinker Production/ }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: /Terima Picklist/ }).click();
   await page.getByRole('button', { name: 'Terima ke Stok R22', exact: true }).click();

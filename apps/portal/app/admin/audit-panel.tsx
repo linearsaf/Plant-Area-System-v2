@@ -113,7 +113,7 @@ export function AuditPanel({
           <h2>Aktivitas administrasi</h2>
           <small>
             {scope === 'admin'
-              ? 'Menampilkan perubahan akun, grant aplikasi, reset password, dan status aplikasi.'
+              ? 'Menampilkan perubahan akun, hak akses aplikasi, reset password, dan status aplikasi.'
               : scope === 'login'
                 ? 'Menampilkan riwayat masuk ke TQ-CMMS.'
                 : 'Menampilkan seluruh aktivitas administrasi dan login.'}
@@ -202,7 +202,9 @@ export function AuditPanel({
                     <small className="muted admin-audit-code code-text">{event.action}</small>
                   </td>
                   <td>{formatAuditTarget(event, users, applications)}</td>
-                  <td className="admin-audit-details">{formatAuditDetails(event, applications) || '—'}</td>
+                  <td className="admin-audit-details">
+                    {formatAuditDetails(event, applications) || 'Tidak ada rincian'}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -2,9 +2,9 @@
 
 [![Platform checks](https://github.com/linearsaf/Plant-Area-System-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/linearsaf/Plant-Area-System-v2/actions/workflows/ci.yml)
 
-Platform web untuk operasi area pabrik: satu portal dengan single sign-on dan empat aplikasi kerja, yaitu pencatatan Bag Filter, stok Consumable Room R22, Drawing Control, dan Compressed Air Supply.
+Platform web untuk operasi area pabrik: Portal, layanan Auth untuk single sign-on, dan empat aplikasi kerja, yaitu pencatatan Bag Filter, stok Consumable Room R22, Drawing Control, dan Compressed Air Supply.
 
-Dibangun dengan Node.js 26, Next.js 16, React 19, Better Auth, MySQL 8.4, Drizzle ORM, dan Nginx, lalu dijalankan sebagai layanan terpisah lewat Docker Compose.
+Dibangun dengan Node.js 26, Next.js 16, React 19, Better Auth, PostgreSQL 18, Drizzle ORM, dan Nginx, lalu dijalankan sebagai layanan terpisah lewat Docker Compose.
 
 ## Daftar isi
 
@@ -44,8 +44,8 @@ Acuan visual ada di [brief UI](docs/design/UI-REFRESH.md) dan [tema UI](docs/UI-
 ## Arsitektur
 
 - **Gateway:** Nginx menerima HTTPS dan meneruskan tiap prefix path ke aplikasinya.
-- **Aplikasi:** lima aplikasi Next.js yang dibangun dan dijalankan sebagai container terpisah.
-- **Database:** satu server PostgreSQL 18 dengan database terpisah per domain (Auth, Bag Filter, Consumables, Drawings). Skema dan migrasi dikelola Drizzle.
+- **Aplikasi:** enam layanan Next.js yang dibangun dan dijalankan sebagai container terpisah.
+- **Database:** satu server PostgreSQL 18 dengan database terpisah per domain (Auth, Bag Filter, Consumable Room R22, Drawing Control, Compressed Air Supply). Skema dan migrasi dikelola Drizzle.
 - **File drawing:** object storage lewat driver `fs` (volume `drawings-files`, bawaan) atau `s3` (S3-compatible).
 - **Backup:** layanan `backup` di Compose; prosedurnya ada di [panduan operasional](docs/OPERATIONS.md).
 
@@ -58,7 +58,7 @@ apps/        Aplikasi Next.js: portal, auth, bag-filter, consumables, drawings,
              compressed-air
 packages/    Package bersama: contracts, auth-core, bag-core, consumables-core,
              drawings-core, compressed-air-core, server, ui
-infra/       Dockerfile, konfigurasi Nginx dan MySQL, override deployment
+infra/       Dockerfile, konfigurasi Nginx, PostgreSQL, dan MySQL untuk migrasi lama, override deployment
 scripts/     Migrasi, bootstrap, runtime development, impor, dan tes operasi
 tests/       Tes unit, integrasi, dan E2E (Playwright)
 docs/        PRD, kontrak API, operasi, runbook deployment, dan brief desain
@@ -107,7 +107,7 @@ Aktivasi hanya mengubah PATH terminal tersebut dan mendahulukan runtime project.
 
 ### Uji kandidat PostgreSQL
 
-Runtime Auth, Bag Filter, R22, dan Drawing Control masing-masing membaca DSN PostgreSQL dari `AUTH_DATABASE_URL`, `BAG_DATABASE_URL`, `CONSUMABLES_DATABASE_URL`, dan `DRAWINGS_DATABASE_URL`. Portal meminta identitas melalui `AUTH_INTERNAL_URL`. Compose menyediakan PostgreSQL pada jaringan privat dan menunggu migrasi sebelum aplikasi dimulai. Uji transfer memakai data sintetis pada Docker Engine lokal. [Panduan Compose, backup, dan restore PostgreSQL](docs/deployment/POSTGRESQL-OPERATIONS.md)
+Runtime Auth, Bag Filter, R22, Drawing Control, dan Compressed Air Supply membaca DSN PostgreSQL dari `AUTH_DATABASE_URL`, `BAG_DATABASE_URL`, `CONSUMABLES_DATABASE_URL`, `DRAWINGS_DATABASE_URL`, dan `COMPRESSED_AIR_DATABASE_URL` sesuai layanan. Portal meminta identitas melalui `AUTH_INTERNAL_URL`. Compose menyediakan PostgreSQL pada jaringan privat dan menunggu migrasi sebelum aplikasi dimulai. Uji transfer memakai data sintetis pada Docker Engine lokal. [Panduan Compose, backup, dan restore PostgreSQL](docs/deployment/POSTGRESQL-OPERATIONS.md)
 
 ```sh
 pnpm db:postgres:test
@@ -151,7 +151,7 @@ Buka **https://localhost:9443**. Sertifikat localhost bersifat self-signed dan b
 
 Source `apps/*/app` dan `packages/*/src` mendukung hot reload.
 
-`pnpm dev` menjalankan kelima aplikasi langsung tanpa Compose. Lingkungan itu harus memasok env tiap layanan dan gateway HTTPS yang meneruskan prefix/host dengan konfigurasi setara; Compose adalah cara menjalankan SSO lengkap yang telah diuji. Script Node tidak memuat `.env` otomatis; gunakan `node --env-file=... --import tsx ...`.
+`pnpm dev` menjalankan enam layanan Next.js langsung tanpa Compose. Lingkungan itu harus memasok env tiap layanan dan gateway HTTPS yang meneruskan prefix/host dengan konfigurasi setara; Compose adalah cara menjalankan SSO lengkap yang telah diuji. Script Node tidak memuat `.env` otomatis; gunakan `node --env-file=... --import tsx ...`.
 
 Untuk MacBook, setup dapat diserahkan kepada Claude Code memakai [prompt development MacBook](docs/deployment/CLAUDE-CODE-MACBOOK.md), termasuk environment lokal, SSO HTTPS, hot reload, dan verifikasi.
 
@@ -350,12 +350,12 @@ Role Viewer, Inspector, dan Admin beserta pilihan area diberikan lewat **Kelola 
 
 ### Compressed Air Supply v1 (PR3: impor data lama dan hardening)
 
-- **Impor data** (`/compressed-air/imports`, admin semua area): unggah CSV export Google Sheets lama, tinjau preview (rekonsiliasi per tanggal, karantina beserta alasan, event breakdown), lalu commit atau buang. Batch yang sudah di-commit bisa di-rollback selama belum dipakai data live. Langkah go-live ada di [OPERATIONS](docs/OPERATIONS.md#impor-data-google-sheets-lama-go-live).
+- **Impor data** (`/compressed-air/imports`, admin semua area): unggah CSV export Google Sheets lama, tinjau rekonsiliasi per tanggal, karantina beserta alasan, dan event breakdown, lalu pilih **Impor data** atau **Buang**. Aksi **Batalkan hasil impor** tersedia selama data operasional belum bergantung pada batch itu. Langkah go-live ada di [OPERATIONS](docs/OPERATIONS.md#impor-data-google-sheets-lama-go-live).
 - Breakdown hasil impor diberi label "dari impor legacy"; waktu selesainya bertanda perkiraan.
 - Mutasi yang ditolak (403/404) tercatat di Audit sebagai "Mutasi ditolak".
 - `scripts/cas-load-test.ts`: uji beban 5 tahun data pada PostgreSQL sekali pakai.
 
-Persyaratan ada di [PRD Compressed Air Supply](docs/COMPRESSED-AIR-PRD.md) dan kontrak di [API](docs/API.md#compressed-air-supply-v1-pr1). Isi `COMPRESSED_AIR_DB_PASSWORD` di `.env` sebelum menjalankan PostgreSQL. Job `migrate` membuat baseline dan seed master pada instalasi kosong. Migrasi dari MySQL mengikuti [prosedur transfer PostgreSQL](docs/deployment/POSTGRESQL-OPERATIONS.md#inisialisasi-dan-transfer).
+Persyaratan ada di [PRD Compressed Air Supply](docs/COMPRESSED-AIR-PRD.md) dan kontrak di [API](docs/API.md#compressed-air-supply-v1-pr1). Isi `COMPRESSED_AIR_DB_PASSWORD` di `.env` sebelum menjalankan PostgreSQL. Job `migrate` membuat baseline dan seed master pada instalasi kosong. Migrasi dari MySQL mengikuti [prosedur transfer PostgreSQL](docs/deployment/POSTGRESQL-OPERATIONS.md#instalasi-dan-migrasi-skema).
 
 ## Dokumentasi
 

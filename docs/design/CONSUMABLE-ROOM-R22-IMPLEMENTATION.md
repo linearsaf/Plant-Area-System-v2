@@ -9,10 +9,6 @@ Acuan kebutuhan: [brief revisi R22](../CONSUMABLE-ROOM-R22-REVISION-PROMPT.md), 
 
 Pengguna mengoreksi typo HEC menjadi **HAC/SAC**. Form Consume/Return, konfirmasi, ringkasan, riwayat, pesan validasi dan bukti cetak memakai istilah baru. Nama internal `hec`, normalisasi, payload, endpoint saran dan database dipertahankan; tidak memerlukan migrasi. Penyebutan HEC pada audit/rencana awal di bawah adalah istilah historis yang digantikan koreksi ini.
 
-## Revisi 5 November 2026: istilah HAC/SAC
-
-Pengguna mengoreksi typo HEC menjadi **HAC/SAC**. Form Consume/Return, konfirmasi, ringkasan, riwayat, pesan validasi dan bukti cetak memakai istilah baru. Nama internal `hec`, normalisasi, payload, endpoint saran dan database dipertahankan; tidak memerlukan migrasi. Penyebutan HEC pada audit/rencana awal di bawah adalah istilah historis yang digantikan koreksi ini.
-
 ## Revisi 5 November 2026: Cost Center wajib
 
 Penerimaan Picklist mewajibkan Cost Center di formulir dan API, 1–40 karakter setelah trim. Input kosong atau hanya spasi ditolak sebelum konfirmasi dan penyimpanan. Dokumen lama tetap terbaca; tidak memerlukan migrasi atau pengisian data historis. Ketentuan ini menggantikan status opsional Cost Center pada brief awal.

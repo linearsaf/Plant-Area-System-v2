@@ -25,6 +25,7 @@ import {
   nextRevisionNo,
   nextStatus,
   submitSchema,
+  type ActionableNotifications,
   type ApprovalActionView,
   type ApprovalStep,
   type DrawingDetail,
@@ -54,8 +55,8 @@ import { pdfCompressionEnabled } from './config';
 import { optimizePdfWithQpdf } from './pdf-compress';
 import { storageKey, withStorage } from './storage';
 import { requestQrMatrix, warmRendererPreview } from './renderer';
-import { notify } from './notifications';
-import { closeRequestForDrawing, requestTasks } from './requests';
+import { notify, taskNotifications, type TaskEntry } from './notifications';
+import { closeRequestForDrawing, requestTaskEntries } from './requests';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -130,7 +131,7 @@ async function upsertStep(
   await tx
     .delete(approvalSteps)
     .where(and(eq(approvalSteps.revisionId, revisionId), eq(approvalSteps.level, level)));
-  await tx.insert(approvalSteps).values({
+  const step = {
     id: randomUUID(),
     revisionId,
     level,
@@ -139,7 +140,9 @@ async function upsertStep(
     assignedById: actor.id,
     assignedByName: actor.name,
     assignedAt: at,
-  });
+  };
+  await tx.insert(approvalSteps).values(step);
+  return step;
 }
 /** Menautkan gambar staged milik actor sebagai lampiran keputusan (maks. 10, JPEG/PNG/WebP). */
 async function attachImages(tx: Tx, actor: Identity, ids: string[], actionId: string, at: Date) {
@@ -176,27 +179,31 @@ async function bump(tx: Tx, d: DrawingRow, set: Partial<DrawingRow>, at: Date) {
 const done = <T extends object>(d: DrawingRow, body: T, status = 200) => ({ status, body, targetId: d.id });
 
 const drawingLabel = (d: DrawingRow, rev: RevisionRow) => `${d.number ?? 'Drawing'} Rev ${rev.revisionNo}`;
-/** Notifikasi penugasan approver (PRD §4.8); satu per siklus, level dan assignee. */
+const approvalAssignmentKey = (stepId: string, cycle: number) => `step:${stepId}:c${cycle}:assigned`;
+const revisionRejectionKey = (rev: RevisionRow, level: number) =>
+  `revision:${rev.id}:c${rev.cycle}:l${level}:rejected`;
+
+/** Notifikasi penugasan approver (PRD §4.8); satu per penugasan per siklus. */
 async function notifyAssignee(
   tx: Tx,
   actor: Identity,
   d: DrawingRow,
   rev: RevisionRow,
-  level: 1 | 2,
-  assigneeId: string,
+  step: Pick<typeof approvalSteps.$inferSelect, 'id' | 'level' | 'assigneeId'>,
   label: string,
   at: Date,
 ) {
+  const level = step.level as 1 | 2;
   await notify(
     tx,
     actor,
     {
-      recipientId: assigneeId,
+      recipientId: step.assigneeId,
       kind: 'approval.assigned',
       title: `${approvalLevels[level]}: ${label}`,
       body: `Anda ditugaskan memutus ${approvalLevels[level]} untuk ${d.title ?? 'drawing ini'}.`,
       href: `/drawings/library/${d.id}/review`,
-      sourceKey: `revision:${rev.id}:c${rev.cycle}:l${level}:assigned:${assigneeId}`,
+      sourceKey: approvalAssignmentKey(step.id, rev.cycle),
     },
     at,
   );
@@ -221,7 +228,7 @@ async function notifyRejected(
       title: `${approvalLevels[level]} ditolak: ${label}`,
       body: note,
       href: `/drawings/library/${d.id}`,
-      sourceKey: `revision:${rev.id}:c${rev.cycle}:l${level}:rejected`,
+      sourceKey: revisionRejectionKey(rev, level),
     },
     at,
   );
@@ -359,8 +366,7 @@ export async function checkRevision(
       );
       const label = drawingLabel(d, rev);
       if (approve) {
-        for (const s of await steps(tx, rev.id))
-          await notifyAssignee(tx, actor, d, rev, s.level as 1 | 2, s.assigneeId, label, now);
+        for (const step of await steps(tx, rev.id)) await notifyAssignee(tx, actor, d, rev, step, label, now);
       } else await notifyRejected(tx, actor, d, rev, 0, data.note, label, now);
       return done(d, { id: rev.id, status: to, version });
     },
@@ -721,9 +727,12 @@ export async function updateApprovalPlan(
           'INVALID_TRANSITION',
         );
       const person = await requireCandidate(directory, 1, data.approverL1Id, maker);
-      changes.l1 = { from: plan.find((s) => s.level === 1)?.assigneeName ?? null, to: person.name };
-      await upsertStep(tx, actor, rev.id, 1, person, now);
-      await notifyAssignee(tx, actor, d, rev, 1, person.id, drawingLabel(d, rev), now);
+      const previous = plan.find((s) => s.level === 1);
+      changes.l1 = { from: previous?.assigneeName ?? null, to: person.name };
+      if (previous?.assigneeId !== person.id) {
+        const step = await upsertStep(tx, actor, rev.id, 1, person, now);
+        await notifyAssignee(tx, actor, d, rev, step, drawingLabel(d, rev), now);
+      }
     }
     if (data.approverL2Id !== undefined) {
       if (data.approverL2Id === null) {
@@ -739,9 +748,12 @@ export async function updateApprovalPlan(
           .where(and(eq(approvalSteps.revisionId, rev.id), eq(approvalSteps.level, 2)));
       } else {
         const person = await requireCandidate(directory, 2, data.approverL2Id, maker);
-        changes.l2 = { from: plan.find((s) => s.level === 2)?.assigneeName ?? null, to: person.name };
-        await upsertStep(tx, actor, rev.id, 2, person, now);
-        await notifyAssignee(tx, actor, d, rev, 2, person.id, drawingLabel(d, rev), now);
+        const previous = plan.find((s) => s.level === 2);
+        changes.l2 = { from: previous?.assigneeName ?? null, to: person.name };
+        if (previous?.assigneeId !== person.id) {
+          const step = await upsertStep(tx, actor, rev.id, 2, person, now);
+          await notifyAssignee(tx, actor, d, rev, step, drawingLabel(d, rev), now);
+        }
       }
     }
     const version = await bump(tx, d, {}, now);
@@ -984,15 +996,19 @@ const taskOrder: Record<TaskKind, number> = {
   approval_l2: 6,
   inactive_approver: 7,
 };
-const rejectedOrder: Partial<Record<RevisionStatus, number>> = {
-  approval_2_rejected: 0,
+const rejectionLevel: Partial<Record<RevisionStatus, number>> = {
+  check_rejected: 0,
   approval_1_rejected: 1,
-  check_rejected: 2,
+  approval_2_rejected: 2,
 };
-/** Tugas saya dihitung dari keadaan data saat dibuka, sehingga tidak pernah basi (PRD §4.8). */
-export async function listTasks(actor: Identity, people: DirectoryPerson[] | null): Promise<TaskItem[]> {
+
+async function collectTaskEntries(
+  actor: Identity,
+  people: DirectoryPerson[] | null,
+  executor: Tx | ReturnType<typeof db>,
+): Promise<TaskEntry[]> {
   if (!canDraw(actor, 'tasks')) return [];
-  const rows = await db()
+  const rows = await executor
     .select({ d: drawings, r: revisions })
     .from(drawings)
     .innerJoin(revisions, eq(revisions.id, drawings.currentRevisionId))
@@ -1004,7 +1020,7 @@ export async function listTasks(actor: Identity, people: DirectoryPerson[] | nul
     );
   const ids = rows.map((x) => x.r.id);
   const plan = ids.length
-    ? await db().select().from(approvalSteps).where(inArray(approvalSteps.revisionId, ids))
+    ? await executor.select().from(approvalSteps).where(inArray(approvalSteps.revisionId, ids))
     : [];
   const byRevision = new Map<string, typeof plan>();
   for (const step of plan) {
@@ -1012,33 +1028,42 @@ export async function listTasks(actor: Identity, people: DirectoryPerson[] | nul
     if (steps) steps.push(step);
     else byRevision.set(step.revisionId, [step]);
   }
-  const tasks: TaskItem[] = [];
-  const push = (kind: TaskKind, d: DrawingRow, r: RevisionRow) =>
+  const tasks: TaskEntry[] = [];
+  const push = (kind: TaskKind, d: DrawingRow, r: RevisionRow, notificationKeys?: string[]) =>
     tasks.push({
-      kind,
-      key: `${kind}-${r.id}`,
-      drawingId: d.id,
-      revisionId: r.id,
-      requestId: null,
-      number: d.number,
-      title: d.title,
-      revisionNo: r.revisionNo,
-      status: r.status,
-      statusLabel: revisionStatusLabels[r.status as RevisionStatus],
-      tone: revisionStatusTone(r.status as RevisionStatus),
-      owner: d.ownerName,
-      updatedAt: r.updatedAt.toISOString(),
-      href:
-        kind === 'rejected' || kind === 'draft' || kind === 'inactive_approver'
-          ? `/drawings/library/${d.id}`
-          : `/drawings/library/${d.id}/review`,
+      task: {
+        kind,
+        key: `${kind}-${r.id}`,
+        drawingId: d.id,
+        revisionId: r.id,
+        requestId: null,
+        number: d.number,
+        title: d.title,
+        revisionNo: r.revisionNo,
+        status: r.status,
+        statusLabel: revisionStatusLabels[r.status as RevisionStatus],
+        tone: revisionStatusTone(r.status as RevisionStatus),
+        owner: d.ownerName,
+        updatedAt: r.updatedAt.toISOString(),
+        href:
+          kind === 'rejected' || kind === 'draft' || kind === 'inactive_approver'
+            ? `/drawings/library/${d.id}`
+            : `/drawings/library/${d.id}/review`,
+      },
+      notificationKeys,
     });
   const edit = drawingsPermission(actor, 'drawing.edit_submit');
   for (const { d, r } of rows) {
     const status = r.status as RevisionStatus;
     const own = edit === true ? d.ownerId === actor.id : edit === 'own' && d.ownerId === actor.id;
+    const rejected = rejectionLevel[status];
     if (own && editableRevisionStatuses.includes(status))
-      push(status === 'draft' ? 'draft' : 'rejected', d, r);
+      push(
+        status === 'draft' ? 'draft' : 'rejected',
+        d,
+        r,
+        rejected === undefined ? undefined : [revisionRejectionKey(r, rejected)],
+      );
     const maker = makerIds(d, r).has(actor.id);
     if (status === 'waiting_check' && canDraw(actor, 'revision.check') && !maker) push('waiting_check', d, r);
     const revisionPlan = byRevision.get(r.id) ?? [];
@@ -1050,7 +1075,11 @@ export async function listTasks(actor: Identity, people: DirectoryPerson[] | nul
       !maker &&
       canDraw(actor, level === 1 ? 'revision.approve_l1' : 'revision.approve_l2')
     )
-      push(level === 1 ? 'approval_l1' : 'approval_l2', d, r);
+      push(level === 1 ? 'approval_l1' : 'approval_l2', d, r, [
+        approvalAssignmentKey(step.id, r.cycle),
+        // Approval yang sudah berjalan memakai kunci lama per penerima, bukan per penugasan.
+        `revision:${r.id}:c${r.cycle}:l${level}:assigned:${actor.id}`,
+      ]);
     if (
       level &&
       canDraw(actor, 'revision.reassign_approver') &&
@@ -1058,12 +1087,42 @@ export async function listTasks(actor: Identity, people: DirectoryPerson[] | nul
     )
       push('inactive_approver', d, r);
   }
-  tasks.push(...(await requestTasks(actor)));
+  tasks.push(...(await requestTaskEntries(actor, executor)));
+  return tasks;
+}
+
+function sortTaskEntries(tasks: TaskEntry[]) {
   return tasks.sort(
-    (a, b) =>
+    ({ task: a }, { task: b }) =>
       taskOrder[a.kind] - taskOrder[b.kind] ||
-      (rejectedOrder[a.status as RevisionStatus] ?? 9) - (rejectedOrder[b.status as RevisionStatus] ?? 9) ||
+      (rejectionLevel[b.status as RevisionStatus] ?? -1) -
+        (rejectionLevel[a.status as RevisionStatus] ?? -1) ||
       b.updatedAt.localeCompare(a.updatedAt),
+  );
+}
+
+/** Tugas saya dihitung dari keadaan data saat dibuka, sehingga tidak pernah basi (PRD §4.8). */
+export async function listTasks(actor: Identity, people: DirectoryPerson[] | null): Promise<TaskItem[]> {
+  if (!canDraw(actor, 'tasks')) return [];
+  return sortTaskEntries(await collectTaskEntries(actor, people, db())).map(({ task }) => task);
+}
+
+/** Badge dan panel menggunakan tugas aktif serta status baca dari snapshot yang sama. */
+export async function actionableNotifications(
+  actor: Identity,
+  people: DirectoryPerson[] | null,
+  summary: boolean,
+): Promise<ActionableNotifications> {
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
+  if (!canDraw(actor, 'tasks')) return { unread: 0, taskCount: 0, ...(summary ? {} : { items: [] }) };
+  return db().transaction(
+    async (tx) => {
+      const tasks = await collectTaskEntries(actor, people, tx);
+      const items = await taskNotifications(tx, actor, summary ? tasks : sortTaskEntries(tasks));
+      const unread = items.filter((item) => !item.read).length;
+      return { unread, taskCount: tasks.length, ...(summary ? {} : { items }) };
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
   );
 }
 

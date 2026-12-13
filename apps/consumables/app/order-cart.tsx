@@ -420,7 +420,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
         </p>
         <div className="form-actions">
           <a className="button primary" href={`/consumables/documents/${success.document.id}`}>
-            Lihat / Cetak bukti
+            Buka bukti transaksi
           </a>
           <Button
             className="secondary"
@@ -806,7 +806,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
             <dl className="r22-confirm-meta">
               <div>
                 <dt>Nomor WO</dt>
-                <dd>{pendingConfirm.wo || '—'}</dd>
+                <dd>{pendingConfirm.wo || 'Tanpa WO'}</dd>
               </div>
               <div>
                 <dt>Peminta</dt>
@@ -853,8 +853,9 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
               </ul>
             </div>
             <p className="fine">
-              Order langsung final dan {type === 'consume' ? 'mengurangi' : 'menambahkan'} stok R22 secara
-              permanen.
+              {type === 'consume'
+                ? 'Consume Order langsung final. Jumlah di atas akan mengurangi stok R22.'
+                : 'Return Order langsung final. Jumlah di atas akan menambah stok R22.'}
             </p>
             <div className="form-actions r22-confirm-actions">
               <Button

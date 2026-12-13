@@ -22,25 +22,25 @@ export function ThresholdPanel({ area }: { area: { id: string; label: string; ha
   return (
     <section className="panel cas-board cas-threshold" aria-busy={busy}>
       <div className="section-head">
-        <h2>Threshold</h2>
+        <h2>Batas parameter</h2>
         <Button type="button" className="secondary small" onClick={() => setAdding(true)}>
           Tambah versi
         </Button>
       </div>
       <p className="fine">
-        Suhu dan PDP memakai batas maksimum, tekanan PV memakai minimum. Tanpa threshold, nilai tidak
-        diklasifikasikan. Threshold per aset mengalahkan threshold area.
+        Suhu dan PDP memakai batas maksimum. Tekanan PV memakai batas minimum. Sistem menilai bacaan yang
+        memiliki batas. Batas khusus aset diutamakan.
       </p>
       <ErrorNotice error={error} retry={reload} />
       {!data ? (
         !error && <TableSkeleton rows={4} />
       ) : !items.length ? (
         <EmptyState
-          title="Belum ada threshold"
+          title="Belum ada batas parameter"
           description="Tambah versi pertama untuk area atau aset ini."
         />
       ) : (
-        <div className="scroll-table" tabIndex={0} role="region" aria-label="Versi threshold">
+        <div className="scroll-table" tabIndex={0} role="region" aria-label="Versi batas">
           <table className="audit-table cas-table cas-stack">
             <thead>
               <tr>
@@ -79,7 +79,7 @@ export function ThresholdPanel({ area }: { area: { id: string; label: string; ha
         onClose={() => setAdding(false)}
         onSaved={() => {
           setAdding(false);
-          setToast('Versi threshold disimpan.');
+          setToast('Versi batas disimpan.');
           reload();
         }}
       />
@@ -145,7 +145,7 @@ function AddThreshold({
     }
   };
   return (
-    <Overlay open={open} onClose={onClose} title={`Threshold baru · ${area?.label ?? ''}`} kind="sheet">
+    <Overlay open={open} onClose={onClose} title={`Batas baru · ${area?.label ?? ''}`} kind="sheet">
       <form className="form-stack" onSubmit={submit}>
         <label>
           Berlaku untuk

@@ -58,7 +58,7 @@ export function TaskList() {
         <EmptyState
           icon="drawing"
           title="Tidak ada tugas"
-          description="Semua drawing yang menunggu tindakan Anda sudah selesai."
+          description="Revisi dan permintaan yang membutuhkan tindakan Anda akan muncul di sini."
         />
       </section>
     );

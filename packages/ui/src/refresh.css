@@ -823,8 +823,9 @@
       max-height: min(540px, calc(100dvh - 16px));
     }
     .overlay-menu-activity {
-      width: min(380px, calc(100vw - 16px));
-      max-height: min(480px, calc(100dvh - var(--anchor-top, 96px) - 16px));
+      width: min(29rem, calc(100vw - var(--space-4)));
+      height: min(32rem, calc(100dvh - var(--anchor-top, 96px) - var(--space-4)));
+      max-height: min(36rem, calc(100dvh - var(--anchor-top, 96px) - var(--space-4)));
     }
   }
   /* One scroller at every width: the heading and grab handle stay put while the list scrolls. */
@@ -834,15 +835,352 @@
   .overlay-menu-activity > .overlay-content {
     display: flex;
     flex-direction: column;
+    height: 100%;
     max-height: inherit;
     overflow: hidden;
   }
+  .overlay-menu-activity > .overlay-content > :not(.activity-scroll) {
+    flex: none;
+  }
   .overlay-menu-activity .activity-scroll {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
     min-height: 0;
     max-height: none;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  .notification-controls {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--divider);
+  }
+  .notification-tabs {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-input);
+    background: var(--surfaceSunken);
+    box-shadow: inset 0 1px 2px rgba(11, 11, 11, 0.04);
+  }
+  .notification-tabs::before {
+    content: '';
+    position: absolute;
+    top: var(--space-1);
+    bottom: var(--space-1);
+    left: var(--space-1);
+    width: calc(50% - var(--space-1) - var(--space-half));
+    border: 1px solid var(--borderStrong);
+    border-radius: var(--radius-menuItem);
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgba(11, 11, 11, 0.06);
+    pointer-events: none;
+    transition: transform var(--duration-base) var(--ease-enter);
+  }
+  .notification-tabs[data-tab='activity']::before {
+    transform: translateX(calc(100% + var(--space-1)));
+  }
+  .notification-tabs button {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-width: 0;
+    min-height: calc(var(--space-10) + var(--space-1));
+    padding: var(--space-2);
+    border: 1px solid transparent;
+    border-radius: var(--radius-menuItem);
+    background: transparent;
+    color: var(--textSecondary);
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-medium);
+    transition: color var(--duration-fast) var(--ease-standard);
+  }
+  .notification-tabs button:hover {
+    color: var(--textPrimary);
+  }
+  .notification-tabs button[aria-selected='true'] {
+    color: var(--textPrimary);
+    font-weight: var(--weight-semibold);
+  }
+  .notification-tab-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: var(--space-5);
+    height: var(--space-5);
+    padding-inline: calc(var(--space-1) + var(--space-half));
+    border-radius: var(--radius-pill);
+    background: var(--surfaceMuted);
+    color: var(--textSecondary);
+    border: 1px solid var(--border);
+    font-size: var(--type-caption);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .notification-tab-count[data-unread] {
+    background: var(--buttonPrimaryBg);
+    color: var(--buttonPrimaryText);
+    border-color: transparent;
+  }
+  .notification-filters {
+    --fade-left: 0px;
+    --fade-right: 0px;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding-block: var(--space-half);
+  }
+  .notification-filters::-webkit-scrollbar {
+    display: none;
+  }
+  .notification-filters[data-fade-left] {
+    --fade-left: 28px;
+  }
+  .notification-filters[data-fade-right] {
+    --fade-right: 36px;
+  }
+  .notification-filters[data-fade-left],
+  .notification-filters[data-fade-right] {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      black var(--fade-left),
+      black calc(100% - var(--fade-right)),
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      black var(--fade-left),
+      black calc(100% - var(--fade-right)),
+      transparent 100%
+    );
+  }
+  .notification-filter-chip {
+    flex: none;
+    min-height: 32px;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    background: var(--surfaceMuted);
+    color: var(--textSecondary);
+    font-size: var(--type-caption);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+  @media (pointer: coarse) {
+    .notification-filter-chip {
+      min-height: 40px;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .notification-filter-chip:hover:not([aria-pressed='true']) {
+      background: var(--surfaceSunken);
+      color: var(--textPrimary);
+      border-color: var(--borderStrong);
+    }
+  }
+  .notification-filter-chip[aria-pressed='true'] {
+    background: var(--buttonPrimaryBg);
+    color: var(--buttonPrimaryText);
+    border-color: var(--buttonPrimaryBg);
+  }
+  .notification-list {
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+    padding: var(--space-1) var(--space-2);
+  }
+  .notification-list[hidden] {
+    display: none;
+  }
+  .notification-list[data-pane='actions']:not([hidden]) {
+    animation: notification-pane-left var(--duration-base) var(--ease-enter);
+  }
+  .notification-list[data-pane='activity']:not([hidden]) {
+    animation: notification-pane-right var(--duration-base) var(--ease-enter);
+  }
+  .notification-list .empty {
+    margin: auto 0;
+    padding: var(--space-8) var(--space-4);
+    text-align: center;
+  }
+  .notification-groups {
+    display: grid;
+    gap: var(--space-3);
+    animation: notification-fade-in var(--duration-fast) var(--ease-enter);
+  }
+  @keyframes notification-pane-left {
+    from {
+      opacity: 0;
+      transform: translateX(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes notification-pane-right {
+    from {
+      opacity: 0;
+      transform: translateX(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes notification-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .notification-date-group {
+    display: grid;
+    gap: var(--space-half);
+  }
+  .notification-date-heading {
+    margin: 0;
+    padding: var(--space-2) var(--space-2) var(--space-1);
+    color: var(--textMuted);
+    font-size: var(--type-caption);
+    line-height: var(--leading-caption);
+    font-weight: var(--weight-semibold);
+  }
+  .notification-row-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .notification-row-head small {
+    margin-top: 0;
+    min-width: 0;
+  }
+  .notification-time {
+    flex: none;
+    white-space: nowrap;
+    color: var(--textMuted);
+    font-size: var(--type-caption);
+    line-height: var(--leading-caption);
+    font-variant-numeric: tabular-nums;
+  }
+  .notification-rows {
+    display: grid;
+    gap: var(--space-1);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .notification-rows > li + li {
+    border-top: 1px solid var(--divider);
+  }
+  .notification-list .activity-row,
+  .notification-task {
+    overflow-wrap: anywhere;
+  }
+  .notification-list .activity-row {
+    padding-inline: var(--space-2);
+  }
+  .notification-list .activity-row strong {
+    margin-top: var(--space-half);
+  }
+  .notification-task {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-2);
+    align-items: start;
+    padding: var(--space-3) var(--space-2);
+  }
+  .notification-task[data-unread] {
+    background: var(--surfaceMuted);
+    border-radius: var(--radius-input);
+  }
+  .notification-task .app-icon {
+    margin: 0;
+  }
+  .notification-task-body {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    font-size: var(--type-footnote);
+    line-height: var(--leading-footnote);
+  }
+  .notification-task-body > p,
+  .notification-source-error p {
+    margin: 0;
+  }
+  .notification-task-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-2);
+  }
+  .notification-task-meta-end {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .notification-task-meta small {
+    color: var(--textSecondary);
+    font-size: var(--type-caption);
+    line-height: var(--leading-caption);
+  }
+  .notification-task-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
+  }
+  .notification-task-actions a,
+  .notification-task-actions button,
+  .notification-more {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: calc(var(--space-10) + var(--space-1));
+    padding: var(--space-2);
+    border-radius: var(--radius-control);
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-medium);
+  }
+  .notification-task-actions a:hover {
+    background: var(--surfaceMuted);
+  }
+  .notification-task-actions svg {
+    width: var(--space-4);
+    height: var(--space-4);
+    flex: none;
+  }
+  .notification-source-error {
+    margin-block: var(--space-1) var(--space-2);
+  }
+  .notification-source-error button {
+    margin-top: var(--space-1);
+  }
+  .notification-more {
+    margin-block: var(--space-1);
+    width: 100%;
+    justify-content: center;
+  }
+  .notification-list [aria-disabled='true'] {
+    opacity: 0.65;
+    cursor: wait;
   }
   .overlay-menu::backdrop {
     background: transparent;
@@ -1455,6 +1793,9 @@
     .overlay-menu .overlay-content {
       padding: var(--space-4);
     }
+    .overlay-menu-activity {
+      height: min(80dvh, 42rem);
+    }
     .overlay-sheet {
       height: auto;
       min-height: 50dvh;
@@ -1881,6 +2222,14 @@
     .overlay-drawer {
       opacity: 0;
     }
+    .notification-tabs::before,
+    .notification-tabs button {
+      transition-duration: var(--duration-instant);
+    }
+    .notification-list[data-pane]:not([hidden]),
+    .notification-groups {
+      animation: none;
+    }
   }
   :is(
       .pressable,
@@ -2020,6 +2369,9 @@
       .chart-tooltip,
       .app-icon,
       .activity-row,
+      .notification-tabs,
+      .notification-tabs::before,
+      .notification-task,
       .menu-item,
       .nav-item,
       .nav-tree-row,
@@ -2082,11 +2434,13 @@
     .r22-filter-chip,
     .r22-unit-chip,
     .portal-filter-chip,
+    .notification-filter-chip,
+    .notification-tab-count,
     .r22-onbehalf input,
     .r22-onbehalf input::after,
     .sidebar-handle,
     .avatar,
-    .notification-dot,
+    .notification-badge,
     .live-dot,
     .admin-dirty-dot,
     .button-spinner,

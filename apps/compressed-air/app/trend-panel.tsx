@@ -89,12 +89,12 @@ export function TrendPanel({
   return (
     <section className="panel cas-trend" aria-busy={busy}>
       <div className="section-head">
-        <h2>Trend</h2>
+        <h2>Tren</h2>
         {shown && !shown.notApplicable && <ExportButton path={`export/trend?${q}`} />}
       </div>
       <div className="cas-toolbar cas-filters">
         <label>
-          Metric
+          Parameter
           <Select searchable={false} value={metric} onChange={(e) => setMetric(e.target.value as CasMetric)}>
             {metrics.map((m) => (
               <option key={m} value={m}>
