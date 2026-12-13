@@ -396,7 +396,7 @@ test('bag ranges, drag, keyboard, legend, sheet draft, calendar and contrast', a
   await select(page, 'Brand/Pabrikan', 'Filtras');
   await page.getByLabel('Alasan penggantian / pemasangan awal').fill('Draft UI refresh');
   await page.getByRole('button', { name: 'Buka kalender pemasangan' }).click();
-  await expect(page.getByRole('dialog', { name: 'Tanggal & jam pemasangan (WIB)' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Tanggal & jam pemasangan' })).toBeVisible();
   await page.getByRole('button', { name: 'Sekarang', exact: true }).click();
   await page
     .getByRole('listbox', { name: 'Pilih jam', exact: true })
@@ -406,7 +406,7 @@ test('bag ranges, drag, keyboard, legend, sheet draft, calendar and contrast', a
     .getByRole('listbox', { name: 'Pilih menit', exact: true })
     .getByRole('option', { name: '30', exact: true })
     .click();
-  await expect(page.getByLabel('Jam (WIB)', { exact: true })).toHaveValue('08:30');
+  await expect(page.getByLabel('Jam', { exact: true })).toHaveValue('08:30');
   await page.getByRole('button', { name: 'Selesai', exact: true }).click();
   await page.getByRole('button', { name: 'Tutup Pencatatan penggantian' }).click();
   await choose(page, 'dark');

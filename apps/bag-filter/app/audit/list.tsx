@@ -62,7 +62,7 @@ export default function AuditList() {
         <table className="audit-table">
           <thead>
             <tr>
-              <th>Waktu WIB</th>
+              <th>Waktu</th>
               <th>Equipment</th>
               <th>Pencatat</th>
               <th>Tindakan / alasan</th>

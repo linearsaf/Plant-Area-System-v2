@@ -64,7 +64,7 @@ export function CoordinateHistory({
                 {!item.cancellation && (
                   <strong>{item.endedAt ? 'Pernah terpasang' : 'Terpasang sekarang'}</strong>
                 )}
-                <small>{formatDate(item.installedAt)} WIB</small>
+                <small>{formatDate(item.installedAt)}</small>
                 <small>Brand/Pabrikan: {item.brand || 'Belum tercatat'}</small>
                 {!item.cancellation && (
                   <strong className={!item.endedAt ? 'now' : ''}>
@@ -76,7 +76,7 @@ export function CoordinateHistory({
                   {item.wo || 'Tanpa WO'} · {item.reason}
                 </small>
                 <small>
-                  {item.actorName} · dicatat {formatDate(item.createdAt)} WIB
+                  {item.actorName} · dicatat {formatDate(item.createdAt)}
                 </small>
               </article>
             );

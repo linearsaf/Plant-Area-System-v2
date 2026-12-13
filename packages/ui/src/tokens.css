@@ -1,6 +1,6 @@
 @layer tokens, base, components, app, utilities;
 @layer tokens {
-  /* Generated values from docs/design/ui-brief.jsonc. UI refresh v2. */
+  /* Generated values from docs/design/ui-brief.jsonc. */
   :root {
     --primary-50: #f7fceb;
     --primary-100: #ecf7d2;
@@ -86,7 +86,6 @@
     --surfaceSunken: var(--gray-100);
     --placeholder: var(--gray-150);
     --placeholderCap: var(--gray-100);
-    --border: var(--gray-200);
     --borderStrong: var(--gray-300);
     --divider: var(--gray-150);
     --textPrimary: var(--gray-950);
@@ -294,8 +293,7 @@
     --type-caption: 0.75rem;
     --type-footnote: 0.8125rem;
     --type-body: 0.875rem;
-    /* Isian teks di perangkat sentuh: di bawah 16 px Safari iOS memperbesar halaman saat field difokus.
-       Pengecualian skala tipe yang disetujui (keputusan D-01, docs/design/CAS-PAGES-UX-AUDIT.md). */
+    /* Di bawah 16 px Safari iOS memperbesar halaman saat isian teks difokus. */
     --type-input-touch: 1rem;
     --type-headline: 1rem;
     --type-title: 1.25rem;

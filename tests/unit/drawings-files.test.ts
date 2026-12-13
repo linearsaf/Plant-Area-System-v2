@@ -220,8 +220,8 @@ test('vector badge preserves the source and crop offsets and stays upright for e
 });
 
 test('stamp time is written in WIB regardless of container time zone', () => {
-  assert.equal(formatStampTime(new Date('2026-11-14T17:30:00Z')), '15/11/2026 00:30 WIB');
-  assert.equal(formatStampTime(new Date('2026-12-31T16:59:00Z')), '31/12/2026 23:59 WIB');
+  assert.equal(formatStampTime(new Date('2026-11-14T17:30:00Z')), '15/11/2026 00:30');
+  assert.equal(formatStampTime(new Date('2026-12-31T16:59:00Z')), '31/12/2026 23:59');
 });
 
 test('image detection uses magic bytes and rejects SVG', () => {

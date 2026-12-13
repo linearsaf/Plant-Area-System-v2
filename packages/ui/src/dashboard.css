@@ -1,6 +1,4 @@
 @layer components {
-  /* dashboard: consolidated platform rules; component refinements follow. */
-
   .hero {
     --focus: var(--brand-lime);
     background: var(--brand-green);
@@ -1551,7 +1549,6 @@
     }
   }
 
-  /* Ringkasan Bag Filter: metrik operasional (docs/design/BAG-FILTER-DASHBOARD-POLISH.md). */
   .heading-actions {
     display: flex;
     align-items: center;
@@ -1709,9 +1706,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    /* padding: 2px var(--space-2); */
     border-radius: var(--radius-pill);
-    /* background: color-mix(in srgb, white 78%, transparent); */
     color: var(--gray-950);
     font-weight: 500;
   }

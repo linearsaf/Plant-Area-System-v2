@@ -498,7 +498,6 @@
     word-break: break-all;
   }
 
-  /* Library */
   .library-head {
     display: flex;
     flex-wrap: wrap;
@@ -1154,7 +1153,6 @@
     width: 28px;
     height: 28px;
   }
-  /* Quick view: Header -> Preview (with expand) -> Compact Metadata -> Bottom Action Bar. */
   .overlay-dialog.drawing-quick-dialog {
     width: min(820px, calc(100vw - 32px));
   }
@@ -1477,14 +1475,10 @@
       min-height: 40px;
     }
   }
-  /*
-   * Summary chart: both series are filled greens, so the shared stroke (needed by Consumable Room's
-   * white series) only adds noise. A surface-coloured edge keeps stacked segments apart.
-   */
+  /* Drop the shared stroke (for Consumable Room's white series); a surface edge separates green segments. */
   .hero-chart-card .quarter-stack i {
     box-shadow: none;
   }
-  /* Detail */
   .drawing-detail {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
@@ -2171,10 +2165,7 @@
       display: none;
     }
   }
-  /*
-   * Phone-width viewers: page controls, Rotate, Open in new tab, Print, Download and Fullscreen share
-   * one row (about 320 px of controls inside a ~350 px frame at a 390 px viewport).
-   */
+  /* Phone-width viewers: ~320 px of primary controls fit one row inside a ~350 px frame. */
   @container (max-width: 440px) {
     /* Keep the one-touch document actions in front on a narrow viewer. */
     .pdf-toolbar .pdf-print {
@@ -2191,11 +2182,7 @@
       padding-inline: 2px;
     }
   }
-  /*
-   * Wide viewers: the toolbar floats as a compact bar over the bottom of the canvas, so the full
-   * frame height goes to the drawing. Narrow viewers keep the two-row toolbar above the canvas,
-   * where twelve controls would otherwise cover most of a phone-width sheet.
-   */
+  /* Wide viewers float the toolbar over the canvas; narrow viewers keep it above so controls do not cover the sheet. */
   .pdf-frame {
     position: relative;
   }
@@ -2213,18 +2200,15 @@
       max-width: calc(100% - var(--space-8, 32px));
       min-height: 0;
       padding: var(--space-1);
-      /* Frosted glass over the drawing, with the shared continuous (squircle) corner. */
       border: 0;
       border-radius: var(--radius-overlay);
       background: color-mix(in srgb, var(--surface) 72%, transparent);
       box-shadow: var(--shadow-overlay);
       backdrop-filter: blur(20px) saturate(180%);
-      /* Fades out quickly when a drag starts and returns a little slower once it ends. */
       transition:
         opacity 240ms var(--ease-standard),
         transform 240ms var(--ease-standard);
     }
-    /* Idle mouse viewers: the bar sinks and fades along the path it returns by. */
     @media (hover: hover) and (pointer: fine) {
       .pdf-frame[data-toolbar-idle] .pdf-toolbar {
         opacity: 0;
@@ -2255,7 +2239,6 @@
       pointer-events: none;
       transition-duration: 120ms;
     }
-    /* A faint seam in the text colour: light on the dark glass, dark on the light one. */
     .pdf-toolbar-group + .pdf-toolbar-group {
       padding-left: var(--space-1);
       border-left: 1px solid color-mix(in srgb, var(--textPrimary) 14%, transparent);
@@ -2272,10 +2255,8 @@
     }
     .pdf-toolbar .icon-button {
       width: 40px;
-      /* Let the glass show through; hover and pressed states keep their fills. */
       background: transparent;
     }
-    /* Sized by its longest label instead of a fixed width. */
     .pdf-toolbar .pdf-zoom {
       width: auto;
       min-width: 0;
@@ -2300,10 +2281,7 @@
       padding-bottom: 88px;
     }
   }
-  /*
-   * Phone fullscreen (tile viewer): the toolbar floats as glass over the sheet, and a lone tap on the
-   * sheet hides or shows it. Landscape frames of 700 px or more already float through the rule above.
-   */
+  /* Phone fullscreen tile viewer floats the toolbar over the sheet; landscape >= 700 px uses the rule above. */
   .pdf-frame[data-viewer-mode='tile']:is(.is-fullscreen, .is-pseudo-fullscreen) .pdf-toolbar {
     transition:
       opacity 240ms var(--ease-standard),
@@ -2651,13 +2629,8 @@
   }
 }
 
-/*
- * pdfjs-dist/web/pdf_viewer.css is unlayered and ships global rules that beat every @plant/ui
- * layer: `.sidebar` (position: relative, light-dark() background, shadow, width) and
- * `:root { color-scheme: light dark }`. They broke the shell sidebar (dark on a dark OS, no longer
- * sticky). Roll those elements back to the layered @plant/ui values; the extra `html` raises
- * specificity so the result does not depend on stylesheet order.
- */
+/* pdfjs-dist/web/pdf_viewer.css is unlayered and overrides .sidebar and :root color-scheme.
+   Revert to @plant/ui layers; the extra html boosts specificity regardless of stylesheet order. */
 html .sidebar {
   all: revert-layer;
 }

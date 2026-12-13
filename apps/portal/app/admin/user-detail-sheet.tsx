@@ -571,7 +571,7 @@ export function UserDetailSheet({
                       )}
                     </div>
                   ) : (
-                    <p className="fine muted">Pilih peran untuk menetapkan cakupan equipment.</p>
+                    <p className="fine">Pilih peran untuk menetapkan cakupan equipment.</p>
                   )}
 
                   {grantErrors['bag-filter'] && (
@@ -950,7 +950,7 @@ export function UserDetailSheet({
                 </label>
 
                 {isLastActiveAdmin ? (
-                  <p className="fine muted">
+                  <p className="fine">
                     Admin sistem aktif terakhir tidak dapat dinonaktifkan atau dicabut perannya.
                   </p>
                 ) : isSelf && (!activeState || !portalAdminState) ? (
@@ -959,7 +959,7 @@ export function UserDetailSheet({
                     halaman admin.
                   </p>
                 ) : (
-                  <p className="fine muted">
+                  <p className="fine">
                     Menonaktifkan akun atau mengubah status Admin sistem akan langsung mengakhiri semua sesi
                     pengguna.
                   </p>

@@ -355,7 +355,7 @@ export function StampOverlay({
                   Released
                 </text>
                 <text x="65.28" y="36.8" fontSize="7.68">
-                  Saat rilis (WIB)
+                  Saat rilis
                 </text>
                 <text x="65.28" y="46.72" fontWeight="bold" fontSize="6.272">
                   Status

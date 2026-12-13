@@ -10,7 +10,7 @@ const wibDateFormatter = new Intl.DateTimeFormat('id-ID', {
 });
 export default async function Portal() {
   const identity = await pageIdentity('/');
-  const dateLabel = `${wibDateFormatter.format(new Date())} · WIB`;
+  const dateLabel = wibDateFormatter.format(new Date());
   return (
     <Shell identity={identity} active="portal">
       <PortalHub identity={identity} dateLabel={dateLabel} />

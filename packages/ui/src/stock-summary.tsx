@@ -247,7 +247,7 @@ export function StockSummary({ identity }: { identity?: Identity }) {
                   </Select>
                 </label>
               </div>
-              <p className="muted">Per kuartal berdasarkan waktu pencatatan (WIB).</p>
+              <p className="muted">Per kuartal berdasarkan waktu pencatatan.</p>
               <QuarterlyChart
                 year={data.year}
                 quarters={data.series.map((q) => ({

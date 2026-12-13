@@ -9,8 +9,6 @@
     font-size: 100%;
     font-weight: var(--weight-regular);
     font-variant-numeric: tabular-nums lining-nums;
-    --data-dark: var(--gray-1000);
-    --data-light: var(--gray-0);
   }
   :root[data-theme='dark'] {
     color-scheme: dark;
@@ -191,6 +189,9 @@
     color: var(--textPrimary);
     border-color: transparent;
   }
+  button.ghost.negative-text {
+    color: var(--negativeText);
+  }
   @media (hover: hover) and (pointer: fine) {
     button.ghost:hover:not(:disabled) {
       background: var(--surfaceSunken);
@@ -270,10 +271,7 @@
     outline-offset: 2px;
   }
   .theme-toggle {
-    width: 48px;
-    height: 48px;
     box-shadow: none;
-    color: var(--textPrimary);
   }
   kbd {
     font-family: inherit;
@@ -462,11 +460,8 @@
   .date-field input {
     width: 100%;
     min-width: 0;
-    padding-right: 84px;
-    font-variant-numeric: tabular-nums;
-  }
-  .date-field.date-field-date input {
     padding-right: 42px;
+    font-variant-numeric: tabular-nums;
   }
   .date-field input::-webkit-calendar-picker-indicator {
     display: none;
@@ -509,16 +504,6 @@
   .date-field > .icon-button:disabled {
     background: transparent;
     opacity: 0.4;
-  }
-  .unit-chip {
-    position: absolute;
-    right: 44px;
-    font-size: var(--type-caption);
-    padding: var(--space-half) var(--space-1);
-    border-radius: var(--radius-bar);
-    background: var(--surfaceSunken);
-    color: var(--textSecondary);
-    pointer-events: none;
   }
   .panel,
   .stat,
@@ -578,13 +563,7 @@
   }
   .app-card p,
   .equipment-card p {
-    font-size: var(--type-footnote);
     line-height: var(--leading-footnote);
-    color: var(--textSecondary);
-  }
-  .equipment-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-4);
   }
   .equipment-card .big-number {
     font-size: var(--type-large);
@@ -671,7 +650,6 @@
     background: var(--danger-bg);
     color: var(--danger-text);
     border: 1px solid var(--danger-border);
-    animation: overlay-in var(--duration-base) var(--ease-enter);
   }
   .error-text {
     color: var(--danger-text);
@@ -750,7 +728,6 @@
     box-shadow: var(--shadow-overlay);
     overflow: auto;
     overscroll-behavior: contain;
-    animation: overlay-in var(--duration-base) var(--ease-enter);
   }
   .overlay[data-closing] {
     pointer-events: none;
@@ -1718,21 +1695,9 @@
       gap: var(--space-3);
     }
     .stats {
-      gap: var(--space-3);
-      margin-bottom: var(--space-5);
       overflow: auto;
       grid-template-columns: repeat(3, minmax(140px, 1fr));
       padding-bottom: var(--space-1);
-    }
-    .stat > span {
-      font-size: var(--type-caption);
-      line-height: var(--leading-caption);
-    }
-    .stat strong {
-      font-size: var(--type-large);
-    }
-    .stat > small {
-      font-size: var(--type-caption);
     }
     .auth-layout {
       display: block;
@@ -1933,15 +1898,6 @@
       right: 0;
       top: 50%;
       transform: translateY(-50%);
-    }
-    .date-field .unit-chip {
-      right: 42px;
-    }
-    .date-field input {
-      padding-right: 84px;
-    }
-    .date-field.date-field-date input {
-      padding-right: 42px;
     }
   }
   @media (pointer: coarse) {

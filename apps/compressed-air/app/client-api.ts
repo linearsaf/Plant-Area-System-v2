@@ -75,8 +75,7 @@ const wib = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
-export const formatWib = (value: string | null | undefined) =>
-  value ? `${wib.format(new Date(value))} WIB` : '–';
+export const formatWib = (value: string | null | undefined) => (value ? wib.format(new Date(value)) : '–');
 /** Nilai `datetime-local` (jam dinding WIB) dari ISO, dan sebaliknya; isian tidak valid menjadi null. */
 export const toWibInput = (value: string | null | undefined) =>
   value && Number.isFinite(new Date(value).getTime()) ? wibInput(new Date(value).getTime()) : '';

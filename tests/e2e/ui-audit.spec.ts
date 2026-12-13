@@ -133,7 +133,8 @@ test('portal uses symmetric summaries, a contextual badge and no full dashboard'
   await expect(page.locator('.portal-hub .bar-chart')).toHaveCount(1);
   await expect(page.locator('.portal-hub .quarter-chart')).toHaveCount(0);
   await expect(page.locator('.portal-heading .eyebrow')).toHaveText('TQ-CMMS / Beranda');
-  await expect(page.locator('.portal-date-slot')).toContainText('WIB');
+  await expect(page.locator('.portal-date-slot')).toContainText(/\d{4}/);
+  await expect(page.locator('.portal-date-slot')).not.toContainText('WIB');
   await expect(page.getByText('Hanya lihat', { exact: true })).toBeVisible();
   await expect(page.locator('.portal-quick-actions')).toContainText('Consume Order');
   expect(dashboardRequests).toHaveLength(0);

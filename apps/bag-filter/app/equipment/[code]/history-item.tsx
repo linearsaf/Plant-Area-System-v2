@@ -65,11 +65,11 @@ export const HistoryItem = memo(function HistoryItem({
         <strong>{batch.wo || batch.reason}</strong>
         <small>
           {batch.wo ? `${batch.reason} · ` : 'Tanpa WO · '}
-          {batch.positionCount} bag · dipasang {formatDate(batch.installedAt)} WIB
+          {batch.positionCount} bag · dipasang {formatDate(batch.installedAt)}
         </small>
         <small>Brand/Pabrikan: {batch.brand || 'Belum tercatat'}</small>
         <small>
-          {batch.actorName} · dicatat {formatDate(batch.createdAt)} WIB
+          {batch.actorName} · dicatat {formatDate(batch.createdAt)}
         </small>
         {batch.cancellation && <CancellationNotice cancellation={batch.cancellation} />}
         <div className="yolo-cell-actions">

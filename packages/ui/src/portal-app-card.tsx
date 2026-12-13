@@ -303,7 +303,7 @@ export function PortalActivityChart({
             <small> catatan</small>
           </strong>
           <p className="muted">
-            {weekCount} minggu terakhir · Senin–Minggu (WIB)
+            {weekCount} minggu terakhir · Senin–Minggu
             {coverage.partial && ' · Data sebagian'}
           </p>
         </div>
@@ -831,7 +831,7 @@ export function PortalActivityFeed({
               key={`${item.appId}-${item.id}`}
               className="activity-row"
               href={item.href}
-              title={`${formatDate(item.at)} WIB`}
+              title={formatDate(item.at)}
             >
               <span className="app-icon">
                 <Icon name={item.appIcon} />

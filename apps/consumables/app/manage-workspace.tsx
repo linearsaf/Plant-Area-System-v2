@@ -416,7 +416,7 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
         <div className="section-title r22-manage-toolbar">
           <div>
             <h2>{tab === 'inventory' ? 'Daftar stok R22' : 'Katalog master material'}</h2>
-            <small>{checked ? `Diperbarui ${formatDate(checked)} WIB` : ''}</small>
+            <small>{checked ? `Diperbarui ${formatDate(checked)}` : ''}</small>
           </div>
           <div className="r22-manage-actions">
             <Button

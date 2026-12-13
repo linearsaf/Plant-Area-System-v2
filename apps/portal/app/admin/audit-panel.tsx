@@ -158,7 +158,7 @@ export function AuditPanel({
           </Select>
         </label>
         {activeUser && (
-          <p className="fine muted">
+          <p className="fine">
             Menyaring aktivitas untuk <strong>{activeUser.name}</strong>.
           </p>
         )}
@@ -185,7 +185,7 @@ export function AuditPanel({
           <table className="audit-table">
             <thead>
               <tr>
-                <th scope="col">Waktu WIB</th>
+                <th scope="col">Waktu</th>
                 <th scope="col">Pelaku</th>
                 <th scope="col">Aktivitas</th>
                 <th scope="col">Target</th>

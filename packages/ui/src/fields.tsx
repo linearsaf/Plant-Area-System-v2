@@ -589,7 +589,7 @@ export function DateField({
 
 export function DateTimeField({
   calendarLabel = 'Buka kalender pemasangan',
-  calendarTitle = 'Tanggal & jam pemasangan (WIB)',
+  calendarTitle = 'Tanggal & jam pemasangan',
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { calendarLabel?: string; calendarTitle?: string }) {
   const [open, setOpen] = useState(false),
@@ -613,7 +613,6 @@ export function DateTimeField({
   return (
     <span className="date-field">
       <input {...props} ref={ref} type="datetime-local" />
-      <span className="unit-chip">WIB</span>
       <button
         ref={button}
         type="button"
@@ -683,7 +682,7 @@ export function DateTimeField({
           })}
         </div>
         <label className="calendar-time">
-          Jam (WIB)
+          Jam
           <input
             type="time"
             value={value.slice(11)}

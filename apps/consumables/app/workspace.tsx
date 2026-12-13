@@ -183,11 +183,11 @@ export function ConsumablesWorkspace({
         </Select>
       </label>
       <label>
-        Dari tanggal (WIB)
+        Dari tanggal
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
       </label>
       <label>
-        Sampai tanggal (WIB)
+        Sampai tanggal
         <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
       </label>
     </div>
@@ -236,7 +236,7 @@ export function ConsumablesWorkspace({
         <div className="section-title">
           <div>
             <h2>{view === 'audit' ? 'Audit aplikasi' : 'Pergerakan stok'}</h2>
-            <small>{checked ? `Diperbarui ${formatDate(checked)} WIB` : ''}</small>
+            <small>{checked ? `Diperbarui ${formatDate(checked)}` : ''}</small>
           </div>
           <Button
             type="button"
@@ -279,7 +279,7 @@ export function ConsumablesWorkspace({
                     )[v.action] || v.action}
                   </strong>
                   <small>
-                    {formatDate(v.createdAt)} WIB · {v.actorName}
+                    {formatDate(v.createdAt)} · {v.actorName}
                   </small>
                 </div>
                 <details>
@@ -361,7 +361,7 @@ export function ConsumablesWorkspace({
                 ['WO', movement.wo || 'Tanpa WO'],
                 ['Alasan', movement.reason || 'Belum tercatat'],
                 ['Pencatat', movement.actorName],
-                ['Waktu WIB', formatDate(movement.createdAt)],
+                ['Waktu', formatDate(movement.createdAt)],
                 ['ID transaksi', movement.id],
               ].map(([k, v]) => (
                 <div key={k}>

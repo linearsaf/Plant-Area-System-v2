@@ -130,7 +130,7 @@ export function CreateSheet({
           <Input value={form.pic} maxLength={100} required onChange={set('pic')} />
         </label>
         <label>
-          Mulai dipantau (WIB, kosong = sekarang)
+          Mulai dipantau (kosong = sekarang)
           <DateTimeField
             type="datetime-local"
             calendarLabel="Buka kalender mulai dipantau"

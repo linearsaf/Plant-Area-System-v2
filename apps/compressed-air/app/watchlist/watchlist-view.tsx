@@ -67,7 +67,7 @@ export function WatchlistView({
         }
       >
         <label>
-          Tanggal (WIB)
+          Tanggal
           <Input
             type="date"
             required

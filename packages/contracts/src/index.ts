@@ -236,7 +236,7 @@ export function pickPriority(units: readonly BagAgeLoad[]): BagPriority {
 export const hasWorkOrder = (wo: string | null | undefined) => /[\p{L}\p{N}]/u.test(wo ?? '');
 export const wibInput = (now = Date.now()) => new Date(now + 7 * 3_600_000).toISOString().slice(0, 16);
 export function wibToIso(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) throw new Error('Tanggal WIB tidak valid.');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) throw new Error('Tanggal tidak valid.');
   return new Date(`${value}:00+07:00`).toISOString();
 }
 

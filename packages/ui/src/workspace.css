@@ -1,6 +1,4 @@
 @layer components {
-  /* workspace: consolidated platform rules; component refinements follow. */
-
   .skip-link {
     position: fixed;
     left: var(--space-4);
@@ -75,7 +73,6 @@
     font-size: var(--type-caption);
   }
   .topbar {
-    border-bottom: 1px solid var(--border);
     font-size: var(--type-caption);
     letter-spacing: 0;
     color: var(--text-muted);
@@ -100,7 +97,6 @@
     display: flex;
     gap: var(--space-2);
     color: var(--text-muted);
-    margin-top: var(--space-6);
     flex-wrap: wrap;
   }
   .breadcrumbs a:hover {
@@ -127,9 +123,6 @@
     }
   }
   @media (max-width: 767px) {
-    .shell {
-      display: block;
-    }
     .sidebar {
       position: relative;
       height: auto;
@@ -154,32 +147,14 @@
     .sidebar-bottom {
       display: none;
     }
-    .workspace {
-      padding: 0 var(--space-4);
-    }
     .topbar {
-      min-height: 56px;
       font-size: var(--type-caption);
     }
     .topbar span:last-child {
       font-size: var(--type-caption);
     }
     .heading {
-      padding: var(--space-6) 0 var(--space-4);
       align-items: flex-start;
-    }
-    .heading h1 {
-      font-size: var(--type-large);
-    }
-    .heading .muted {
-      font-size: var(--type-caption);
-    }
-    .heading > .badge {
-      font-size: var(--type-caption);
-    }
-    .footer {
-      font-size: var(--type-caption);
-      letter-spacing: 0.005em;
     }
     .user-chip {
       border: 0;
@@ -195,9 +170,6 @@
     color: var(--danger-text);
   }
   @media (max-width: 767px) {
-    .topbar-actions {
-      gap: var(--space-3);
-    }
     .workspace-status {
       display: none;
     }
@@ -227,8 +199,6 @@
     z-index: 30;
   }
   .sidebar .brand {
-    gap: var(--space-3);
-    min-height: 36px;
     color: var(--textPrimary);
     margin-bottom: var(--space-3);
     white-space: nowrap;
@@ -340,9 +310,6 @@
     font-size: var(--type-title) !important;
   }
   .sidebar-label {
-    transition:
-      opacity var(--duration-fast) var(--ease-standard),
-      transform var(--duration-fast) var(--ease-standard);
     opacity: 1;
   }
   .nav-count {
@@ -376,7 +343,6 @@
     background: var(--sidebar-divider);
   }
   .sidebar-bottom {
-    margin-top: auto;
     display: grid;
     gap: var(--space-3);
   }

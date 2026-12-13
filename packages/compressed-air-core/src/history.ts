@@ -112,7 +112,7 @@ const text = (v: string | null | undefined): Cell => (v ? { type: String, value:
 const num = (v: string | number | null | undefined): Cell =>
   v === null || v === undefined || v === '' ? null : { type: Number, value: Number(v) };
 const WIB = 7 * 3_600_000;
-/** Excel tidak menyimpan zona waktu: nilai digeser ke jam dinding WIB dan header diberi "(WIB)". */
+/** Excel tidak menyimpan zona waktu: nilai digeser ke jam dinding Asia/Jakarta. */
 const time = (d: Date | null | undefined): Cell =>
   d ? { type: Date, value: new Date(d.getTime() + WIB), format: 'yyyy-mm-dd hh:mm' } : null;
 const day = (date: string): Cell => ({
@@ -129,7 +129,7 @@ function inspectionsSheet(rows: VerifiedReading[], units: Map<string, Unit>): Sh
   return {
     headers: [
       'Tanggal',
-      'Waktu ukur (WIB)',
+      'Waktu ukur',
       'Area',
       'Aset',
       'Jenis',
@@ -198,8 +198,8 @@ async function breakdownsSheet(filter: Filter): Promise<Sheet> {
       'Area',
       'Aset',
       'Jenis',
-      'Mulai (WIB)',
-      'Selesai (WIB)',
+      'Mulai',
+      'Selesai',
       'Durasi (jam)',
       'Status',
       'Alasan',
@@ -254,12 +254,12 @@ async function watchlistSheet(filter: Filter): Promise<Sheet> {
       'Aset',
       'Parameter',
       'Temuan',
-      'Mulai (WIB)',
+      'Mulai',
       'PIC',
       'Rekomendasi',
       'Kondisi terkini',
       'Status',
-      'Ditutup (WIB)',
+      'Ditutup',
       'Alasan tutup',
       'Ditutup oleh',
       'Dicatat oleh',
@@ -366,9 +366,9 @@ export async function exportWorkbook(actor: Identity, kindInput: string, params:
     ['Rentang tanggal', text(`${filter.from} s.d. ${filter.to}`)],
     ['Filter', text(filters.length ? filters.join(', ') : 'Semua area dalam akses Anda')],
     ['Jumlah baris', num(sheet.rows.length)],
-    ['Dibuat (WIB)', time(now)],
+    ['Dibuat', time(now)],
     ['Dibuat oleh', text(actor.name)],
-    ['Zona waktu', text('Semua kolom waktu dalam WIB (UTC+7).')],
+    ['Zona waktu', text('Semua kolom waktu dalam UTC+7.')],
     [
       'Sumber',
       text(

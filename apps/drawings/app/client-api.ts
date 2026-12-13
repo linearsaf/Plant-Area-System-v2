@@ -55,5 +55,4 @@ const wib = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
-export const formatWib = (value: string | null | undefined) =>
-  value ? `${wib.format(new Date(value))} WIB` : '–';
+export const formatWib = (value: string | null | undefined) => (value ? wib.format(new Date(value)) : '–');
