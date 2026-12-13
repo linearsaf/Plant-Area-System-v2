@@ -144,6 +144,11 @@ export type NotificationItem = {
   read: boolean;
   createdAt: string;
 };
+export type ActionableNotifications = {
+  taskCount: number;
+  unread: number;
+  items?: NotificationItem[];
+};
 export type DrawingsDashboard = {
   year: number;
   currentYear: number;

@@ -193,11 +193,11 @@ for (const width of [1024, 1280, 1536])
         });
       }
 
-      // 1. Activity menu (bottom-end)
+      // 1. Notification panel (bottom-end)
       const activityBox = await measureMenu(
         page,
-        page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true }),
-        page.getByRole('dialog', { name: 'Aktivitas aplikasi', exact: true }),
+        page.getByRole('button', { name: 'Notifikasi', exact: true }),
+        page.getByRole('dialog', { name: 'Notifikasi', exact: true }),
         'bottom-end',
       );
 

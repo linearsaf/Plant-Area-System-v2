@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T11:40:17.871146+00:00",
+  "generated_at": "2026-12-13T12:22:18.188065+00:00",
   "nodes": {
     "agents_skills_tq_cmms_ops_scripts_postgres_backup_select_backup": {
       "code_fingerprint": "e53c6871a776b1f98ab2f9733cad89357f281c1d4784effd64724723dbd5ab22",
@@ -12,7 +12,7 @@
           "q": "Bagaimana kandidat memeriksa paket dan bukti readback offsite PostgreSQL?"
         }
       ],
-      "score": 0.954082227,
+      "score": 0.931662827,
       "source_file": ".agents/skills/tq-cmms-ops/scripts/postgres-backup.py",
       "status": "tentative",
       "uses": 1
@@ -28,7 +28,7 @@
           "q": "Bagaimana kandidat memeriksa paket dan bukti readback offsite PostgreSQL?"
         }
       ],
-      "score": 0.954082227,
+      "score": 0.931662827,
       "source_file": ".agents/skills/tq-cmms-ops/scripts/postgres-backup.py",
       "status": "tentative",
       "uses": 1
@@ -44,7 +44,7 @@
           "q": "Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
         }
       ],
-      "score": 0.953739399,
+      "score": 0.931328055,
       "source_file": "infra/postgres/backup.sh",
       "status": "tentative",
       "uses": 1
@@ -60,7 +60,7 @@
           "q": "Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
         }
       ],
-      "score": 0.953739399,
+      "score": 0.931328055,
       "source_file": "infra/postgres/backup.sh",
       "status": "tentative",
       "uses": 1
@@ -76,7 +76,7 @@
           "q": "Bagaimana port CAS terhubung ke transfer, readiness, backup dan route?"
         }
       ],
-      "score": 0.958316281,
+      "score": 0.935797387,
       "source_file": "packages/compressed-air-core/src/database.ts",
       "status": "tentative",
       "uses": 1
@@ -92,13 +92,61 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.446847487,
+      "score": 0.436347289,
       "source_file": "packages/contracts/src/index.ts",
       "status": "tentative",
       "uses": 1
     },
+    "packages_drawings_core_src_approval_listtasks": {
+      "code_fingerprint": "4ea84458e34709ba3d03b4f74e056098e435930a1e3c1dda1ddb718a3de2ccc6",
+      "label": "listTasks()",
+      "last": "2026-12-13T12:22:17.939634+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-13T12:22:17.939634+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
+        }
+      ],
+      "score": 0.999999934,
+      "source_file": "packages/drawings-core/src/approval.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_drawings_core_src_notifications_listnotifications": {
+      "code_fingerprint": "b02320eb6a52251b2cc544e5f45a425f033cd91c61369cca3752324187ade557",
+      "label": "listNotifications()",
+      "last": "2026-12-13T12:22:17.939634+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-13T12:22:17.939634+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
+        }
+      ],
+      "score": 0.999999934,
+      "source_file": "packages/drawings-core/src/notifications.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_drawings_core_src_notifications_marknotificationsread": {
+      "code_fingerprint": "b02320eb6a52251b2cc544e5f45a425f033cd91c61369cca3752324187ade557",
+      "label": "markNotificationsRead()",
+      "last": "2026-12-13T12:22:17.939634+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-13T12:22:17.939634+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
+        }
+      ],
+      "score": 0.999999934,
+      "source_file": "packages/drawings-core/src/notifications.ts",
+      "status": "tentative",
+      "uses": 1
+    },
     "packages_drawings_core_src_requests_nextsequence": {
-      "code_fingerprint": "c527e530b571b0ad80f16205bd6045e6c69641d398d8746c32fbeadc697595fb",
+      "code_fingerprint": "a1a58f82bf9ab9099c78c8da2c96ccac55d9961fcc589c3d1a592e32730291da",
       "label": "nextSequence()",
       "last": "2026-12-10T10:01:27.867622+00:00",
       "provenance": [
@@ -108,8 +156,24 @@
           "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
         }
       ],
-      "score": 0.953328626,
+      "score": 0.930926935,
       "source_file": "packages/drawings-core/src/requests.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_drawings_core_src_summary_drawingsactivity": {
+      "code_fingerprint": "8e677e7d70e19dd12ff31cdc7082fc512a9355eac17b0f45e0b4d88255f21269",
+      "label": "drawingsActivity()",
+      "last": "2026-12-13T12:22:17.939634+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-13T12:22:17.939634+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
+        }
+      ],
+      "score": 0.999999934,
+      "source_file": "packages/drawings-core/src/summary.ts",
       "status": "tentative",
       "uses": 1
     },
@@ -124,7 +188,7 @@
           "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
         }
       ],
-      "score": 0.953328626,
+      "score": 0.930926935,
       "source_file": "packages/drawings-core/src/support.ts",
       "status": "tentative",
       "uses": 1
@@ -140,8 +204,24 @@
           "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
         }
       ],
-      "score": 0.953328626,
+      "score": 0.930926935,
       "source_file": "packages/server/src/postgres.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_ui_src_portal_app_card_portalactivityfeed": {
+      "code_fingerprint": "5cea13f5c128afcb4a1f89eec9ba2884bb3f4e5637b6d5f61b24b7eedfbdb0fe",
+      "label": "PortalActivityFeed()",
+      "last": "2026-12-13T12:22:17.939634+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-13T12:22:17.939634+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
+        }
+      ],
+      "score": 0.999999934,
+      "source_file": "packages/ui/src/portal-app-card.tsx",
       "status": "tentative",
       "uses": 1
     },
@@ -156,13 +236,13 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.446847487,
+      "score": 0.436347289,
       "source_file": "packages/ui/src/styles.css",
       "status": "tentative",
       "uses": 1
     },
     "packages_ui_src_tokens": {
-      "code_fingerprint": "f060494557fd438f51a128bce1c2b31d3891c02f61c58cbb6894785730bfb95c",
+      "code_fingerprint": "c9ea14d89f95d188f828af56b59d3915a9d01e08e16609efc2ac096cd9690586",
       "label": "tokens.css",
       "last": "2026-11-07T14:55:36.516014+00:00",
       "provenance": [
@@ -172,8 +252,40 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.446847487,
+      "score": 0.436347289,
       "source_file": "packages/ui/src/tokens.css",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_ui_src_workspace_activity": {
+      "code_fingerprint": "db087205d36150e17a087ef76317b1dce4aa87f3e74973d0232bb62704770e33",
+      "label": "Activity",
+      "last": "2026-12-13T12:22:17.939634+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-13T12:22:17.939634+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
+        }
+      ],
+      "score": 0.999999934,
+      "source_file": "packages/ui/src/workspace.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_ui_src_workspace_shellactive": {
+      "code_fingerprint": "db087205d36150e17a087ef76317b1dce4aa87f3e74973d0232bb62704770e33",
+      "label": "ShellActive",
+      "last": "2026-12-13T12:22:17.939634+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-13T12:22:17.939634+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
+        }
+      ],
+      "score": 0.999999934,
+      "source_file": "packages/ui/src/workspace.tsx",
       "status": "tentative",
       "uses": 1
     },
@@ -188,7 +300,7 @@
           "q": "Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
         }
       ],
-      "score": 0.953739399,
+      "score": 0.931328055,
       "source_file": "scripts/postgres-baseline.ts",
       "status": "tentative",
       "uses": 1

@@ -593,9 +593,9 @@ test('menu exit preserves focus, anchored origin and a visible intermediate pres
 }) => {
   await start(page, 'no-preference');
   await page.goto('/');
-  const trigger = page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true });
+  const trigger = page.getByRole('button', { name: 'Notifikasi', exact: true });
   await trigger.click();
-  const menu = page.getByRole('dialog', { name: 'Aktivitas aplikasi', exact: true });
+  const menu = page.getByRole('dialog', { name: 'Notifikasi', exact: true });
   await expect(menu).toBeVisible();
   await expect(menu).toHaveCSS('opacity', '1');
   expect(await menu.evaluate((el) => el.style.getPropertyValue('--anchor-origin'))).toMatch(
@@ -753,8 +753,8 @@ test('large browser text and accessibility media retain usable Portal, tables an
     ],
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true }).click();
-  const menu = page.getByRole('dialog', { name: 'Aktivitas aplikasi', exact: true });
+  await page.getByRole('button', { name: 'Notifikasi', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: 'Notifikasi', exact: true });
   await expect(menu).toHaveCSS('backdrop-filter', 'none');
   expect(await menu.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toContain('rgba');
   const borderContrast = await menu.evaluate((el) => {

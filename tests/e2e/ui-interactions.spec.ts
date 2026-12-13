@@ -29,6 +29,7 @@ test.beforeAll(async () => {
   userId = (await createUser(actor, { email, password: temporary, name: actor.name })).id;
   await setGrant(actor, userId, { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] });
   await setAppGrant(actor, userId, 'consumables', { appId: 'consumables', role: 'admin' });
+  await setAppGrant(actor, userId, 'drawings', { appId: 'drawings', role: 'approver' });
   await changePassword({ ...actor, id: userId }, temporary, password);
   client = await request.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
   const result = await client.post('/auth/api/sign-in/email', {
@@ -58,6 +59,135 @@ async function start(page: Page, theme = 'light') {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript((value) => localStorage.setItem('plant-ui-theme', value), theme);
 }
+
+test('notification center keeps active work, app history and read status independent', async ({ page }) => {
+  await start(page, 'dark');
+  await page.setViewportSize({ width: 375, height: 812 });
+  const createdAt = '2026-12-10T11:36:00.000Z';
+  const earlierDay = '2026-12-03T08:59:00.000Z';
+  const notices = [1, 2].map((index) => ({
+    id: randomUUID(),
+    kind: 'approval.assigned',
+    title: `Review Drawing ${index}`,
+    body: 'Technical Check',
+    href: '/drawings/tasks',
+    read: false,
+    createdAt,
+  }));
+  const writes: unknown[] = [];
+  const sources: string[] = [];
+  let failNextActionable = false;
+  await page.route('**/drawings/api/notifications/actionable*', (route) => {
+    const summary = new URL(route.request().url()).searchParams.get('summary');
+    if (failNextActionable && !summary) {
+      failNextActionable = false;
+      return route.fulfill({ status: 503 });
+    }
+    return route.fulfill({
+      json: {
+        taskCount: 2,
+        unread: notices.filter((n) => !n.read).length,
+        ...(summary ? {} : { items: notices }),
+      },
+    });
+  });
+  await page.route('**/drawings/api/notifications/read', (route) => {
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    if (writes.length === 1) return route.fulfill({ status: 503 });
+    notices[0].read = true;
+    return route.fulfill({ json: { updated: 1 } });
+  });
+  let consumablesAttempts = 0;
+  await page.route('**/*/api/activity*', (route) => {
+    const url = new URL(route.request().url());
+    const source = url.pathname.split('/')[1];
+    sources.push(source);
+    if (source === 'consumables' && consumablesAttempts++ === 0) return route.fulfill({ status: 503 });
+    const cursor = url.searchParams.get('cursor');
+    const items =
+      source === 'bag-filter'
+        ? [
+            {
+              id: cursor ? 'previous' : 'latest',
+              wo: cursor ? 'WO-LAMA' : 'WO-BARU',
+              equipmentCode: 'L61-BF1',
+              positionCount: 1,
+              actorName: cursor ? 'bagus ef' : 'Bagus Dwi',
+              createdAt: cursor ? earlierDay : createdAt,
+            },
+          ]
+        : [];
+    return route.fulfill({
+      json: { items, nextCursor: source === 'bag-filter' && !cursor ? 'older' : null },
+    });
+  });
+
+  await page.goto('/bag-filter');
+  const bell = page.getByRole('button', { name: 'Notifikasi', exact: true });
+  const badge = bell.locator('.notification-badge');
+  await expect(badge).toHaveText('2');
+  await bell.click();
+  const panel = page.getByRole('dialog', { name: 'Notifikasi', exact: true });
+  const filters = panel.getByRole('group', { name: 'Filter aplikasi' });
+  const chip = (name: string) => filters.getByRole('button', { name, exact: true });
+  const actions = panel.getByRole('tab', { name: 'Perlu tindakan' });
+  const history = panel.getByRole('tab', { name: 'Aktivitas', exact: true });
+  await expect(actions).toHaveAttribute('aria-selected', 'true');
+  await expect(actions.locator('.notification-tab-count')).toHaveText('2');
+  await expect(chip('Semua')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByText('Review Drawing 1')).toBeVisible();
+  await chip('Consumable').click();
+  await expect(chip('Consumable')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByText('Tidak ada tindak lanjut di aplikasi ini.')).toBeVisible();
+  expect(sources).toEqual([]);
+  expect(writes).toEqual([]);
+
+  await actions.press('ArrowRight');
+  await expect(history).toBeFocused();
+  await expect(actions.locator('.notification-tab-count')).toHaveText('2');
+  await expect(chip('Bag Filter')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('.notification-date-heading')).toHaveText(['10 Des 2026']);
+  await expect(panel.getByText(/WO-BARU/)).toBeVisible();
+  expect(new Set(sources)).toEqual(new Set(['bag-filter']));
+  await chip('Semua').click();
+  await expect(panel.getByRole('alert')).toContainText('Consumable Room R22 belum dapat dimuat');
+  await expect(panel.getByText(/WO-BARU/)).toBeVisible();
+  await panel.getByRole('button', { name: 'Coba lagi' }).click();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Muat aktivitas sebelumnya' }).click();
+  await expect(panel.locator('.notification-date-heading')).toHaveText(['10 Des 2026', '3 Des 2026']);
+  await expect(panel.getByText(/WO-LAMA/)).toBeVisible();
+  await expect(panel.getByText(/Bagus Ef/)).toBeVisible();
+  await expect(badge).toHaveText('2');
+  expect(writes).toEqual([]);
+
+  await actions.click();
+  await expect(chip('Consumable')).toHaveAttribute('aria-pressed', 'true');
+  await chip('Semua').click();
+  const first = panel.getByRole('listitem').filter({ hasText: 'Review Drawing 1' });
+  await first.getByRole('button', { name: 'Tandai dibaca' }).click();
+  await expect(first.getByRole('alert')).toBeVisible();
+  await expect(badge).toHaveText('2');
+  await first.getByRole('button', { name: 'Tandai dibaca' }).click();
+  await expect(badge).toHaveText('1');
+  await expect(actions.locator('.notification-tab-count')).toHaveText('1');
+  await expect(first.getByRole('link', { name: 'Tinjau revisi' })).toBeFocused();
+  await expect(first).not.toContainText('Belum dibaca');
+  expect(writes).toEqual([{ ids: [notices[0].id] }, { ids: [notices[0].id] }]);
+  await page.keyboard.press('Escape');
+  await expect(bell).toBeFocused();
+  failNextActionable = true;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await bell.click();
+  await expect(actions).toHaveAttribute('aria-selected', 'true');
+  await expect(chip('Semua')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByRole('alert')).toContainText('Menampilkan hasil dari');
+  await expect(panel.getByText('Review Drawing 1')).toBeVisible();
+  await panel.getByRole('button', { name: 'Coba lagi' }).click();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
 
 test('account-menu logout revokes access from Portal, Bag Filter and Consumables without sidebar session UI', async ({
   page,
@@ -349,9 +479,9 @@ test('outside pointer click on the theme toggle closes the Bag Filter year menu 
     await theme.click();
     await expect(html).toHaveAttribute('data-theme', mode);
     await expect(theme).toBeFocused();
-    const notification = page.getByRole('button', { name: 'Notifikasi aktivitas', exact: true });
+    const notification = page.getByRole('button', { name: 'Notifikasi', exact: true });
     await notification.click();
-    const activity = page.getByRole('dialog', { name: 'Aktivitas aplikasi', exact: true });
+    const activity = page.getByRole('dialog', { name: 'Notifikasi', exact: true });
     await outside(page, activity);
     await expect(activity).not.toBeVisible();
     await expect(notification).toBeFocused();

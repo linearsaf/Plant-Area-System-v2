@@ -1,20 +1,19 @@
 'use client';
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { flushSync } from 'react-dom';
 import {
   equipment,
-  formatDate,
   canConsume,
   casNavigation,
   drawingsNavigation,
-  formatQuantity,
-  type Movement,
   type StockDocument,
   stockDocumentLabels,
   type Identity,
 } from '@plant/contracts';
 import { Icon, type IconName } from './icon';
 import { Overlay } from './overlay';
+import { NotificationCenter } from './notification-center';
+import type { NotificationSource } from './notification-activity';
 import { ThemeToggle } from './theme';
 import { LogoutButton } from './logout';
 import { SidebarNavigation } from './sidebar-navigation';
@@ -29,16 +28,9 @@ type Activity = {
   equipmentCode: string;
   wo: string;
   reason: string;
-  brand: string | null;
   positionCount: number | string;
   appId?: string;
-  /** Drawing Control dan Compressed Air Supply: tautan dan judul notifikasi. */
-  href?: string;
-  title?: string;
   unit?: string;
-  actorName: string;
-  installedAt: string;
-  createdAt: string;
 };
 type LinkItem = {
   label: string;
@@ -49,11 +41,9 @@ type LinkItem = {
   countLabel?: string;
 };
 const batchLink = (item: Activity) =>
-  item.href
-    ? item.href
-    : item.appId === 'consumables'
-      ? `/consumables/history?document=${encodeURIComponent(item.id)}`
-      : `/bag-filter/equipment/${item.equipmentCode.toLowerCase()}?batch=${encodeURIComponent(item.id)}`;
+  item.appId === 'consumables'
+    ? `/consumables/history?document=${encodeURIComponent(item.id)}`
+    : `/bag-filter/equipment/${item.equipmentCode.toLowerCase()}?batch=${encodeURIComponent(item.id)}`;
 export function Workspace(props: {
   identity: Identity;
   active: ShellActive;
@@ -109,19 +99,15 @@ function WorkspaceInner({
     [searchError, setSearchError] = useState(''),
     [cursor, setCursor] = useState(0),
     [recent, setRecent] = useState<LinkItem[]>([]);
-  const [notifications, setNotifications] = useState(false),
-    [items, setItems] = useState<Activity[]>([]),
-    [noticeError, setNoticeError] = useState(''),
-    [unread, setUnread] = useState(false);
   const [account, setAccount] = useState(false);
   const sidebar = useRef<HTMLElement>(null),
     mobileMenuButton = useRef<HTMLButtonElement>(null),
-    notificationButton = useRef<HTMLButtonElement>(null),
     accountButton = useRef<HTMLButtonElement>(null),
     commandInput = useRef<HTMLInputElement>(null),
     list = useRef<HTMLDivElement>(null),
     topbar = useRef<HTMLElement>(null);
   const grant = identity.grants.find((g) => g.appId === 'bag-filter');
+  const bagGrant = !!grant;
   const stockGrant = canConsume(identity, 'read');
   const [cartCounts, setCartCounts] = useState<Record<string, number>>({});
   useEffect(() => {
@@ -159,17 +145,6 @@ function WorkspaceInner({
   const drawingNavigation = drawingsNavigation(identity);
   const hasDrawingTasks = drawingNavigation.some((n) => n.key === 'tasks');
   const [drawingTasks, setDrawingTasks] = useState(0);
-  useEffect(() => {
-    if (!hasDrawingTasks) return;
-    const load = () =>
-      fetch('/drawings/api/tasks/count', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => typeof d?.count === 'number' && setDrawingTasks(d.count))
-        .catch(() => undefined);
-    void load();
-    const timer = setInterval(() => !document.hidden && void load(), 60000);
-    return () => clearInterval(timer);
-  }, [hasDrawingTasks]);
   const drawingLinks: LinkItem[] = drawingNavigation.map(({ key, label, href }) => ({
     label,
     href,
@@ -185,41 +160,24 @@ function WorkspaceInner({
     group: 'Compressed Air Supply',
   }));
   const casGrant = casLinks.length > 0;
-  const sourceIds = [
-    ...(grant ? ['bag-filter'] : []),
-    ...(stockGrant ? ['consumables'] : []),
-    ...(drawingsGrant ? ['drawings'] : []),
-    ...(casGrant ? ['compressed-air'] : []),
-  ];
+  const sourceIds = useMemo<NotificationSource[]>(
+    () => [
+      ...(bagGrant ? (['bag-filter'] as const) : []),
+      ...(stockGrant ? (['consumables'] as const) : []),
+      ...(drawingsGrant ? (['drawings'] as const) : []),
+      ...(casGrant ? (['compressed-air'] as const) : []),
+    ],
+    [bagGrant, stockGrant, drawingsGrant, casGrant],
+  );
   const normalizeStock = (m: StockDocument): Activity => ({
     id: m.id,
     equipmentCode: m.hec || 'R22',
     wo: m.number,
     reason: stockDocumentLabels[m.type] + ' · ' + m.requesterName,
-    brand: 'R22',
     positionCount: m.lineCount,
     unit: 'item',
-    actorName: m.actorName,
-    installedAt: m.createdAt,
-    createdAt: m.createdAt,
     appId: 'consumables',
   });
-  const normalizeNotice =
-    (appId: string) =>
-    (n: { id: string; title: string; body: string; href: string; createdAt: string }): Activity => ({
-      id: n.id,
-      equipmentCode: '',
-      wo: '',
-      reason: n.body,
-      brand: null,
-      positionCount: '',
-      actorName: '',
-      installedAt: n.createdAt,
-      createdAt: n.createdAt,
-      appId,
-      href: n.href,
-      title: n.title,
-    });
   const [materialResults, setMaterialResults] = useState<LinkItem[]>([]);
   const links: LinkItem[] = [
     { label: 'Beranda', href: '/', icon: 'home', group: 'Halaman' },
@@ -383,54 +341,8 @@ function WorkspaceInner({
       document.removeEventListener('touchend', touchEnd);
     };
   }, [identity.id, toggleSidebar]);
-  const loadActivity = useCallback(async () => {
-    const sources = sourceIds;
-    const results = await Promise.allSettled(
-      sources.map(async (source) => {
-        const r = await fetch('/' + source + '/api/activity', { cache: 'no-store' });
-        if (!r.ok) throw Error(source + ': aktivitas belum dapat dimuat.');
-        const d = await r.json();
-        return {
-          source,
-          items:
-            source === 'consumables'
-              ? d.items.map(normalizeStock)
-              : source === 'drawings' || source === 'compressed-air'
-                ? d.items.map(normalizeNotice(source))
-                : (d.items.map((i: Activity) => ({ ...i, appId: source })) as Activity[]),
-        };
-      }),
-    );
-    const all: Activity[] = [];
-    let unseen = false;
-    const errors: string[] = [];
-    for (const result of results) {
-      if (result.status === 'rejected') {
-        errors.push(String(result.reason?.message || 'Aktivitas tidak tersedia.'));
-        continue;
-      }
-      const { source, items: loaded } = result.value;
-      all.push(...loaded);
-      let seen = '';
-      try {
-        seen = localStorage.getItem('plant-activity-seen-' + identity.id + '-' + source) || '';
-      } catch {}
-      if (loaded.some((i: Activity) => i.createdAt > seen)) unseen = true;
-    }
-    all.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-    setItems(all.slice(0, 24));
-    setUnread(unseen);
-    setNoticeError(errors.join(' '));
-  }, [!!grant, stockGrant, drawingsGrant, casGrant, identity.id]);
   useEffect(() => {
-    void loadActivity();
-    const timer = setInterval(() => {
-      if (!document.hidden) void loadActivity();
-    }, 60000);
-    return () => clearInterval(timer);
-  }, [loadActivity]);
-  useEffect(() => {
-    if (!command || (!grant && !stockGrant && !drawingsGrant && !casGrant)) {
+    if (!command || !sourceIds.length) {
       setResults([]);
       setMaterialResults([]);
       return;
@@ -516,7 +428,7 @@ function WorkspaceInner({
       clearTimeout(timer);
       abort.abort();
     };
-  }, [command, query, !!grant, stockGrant, drawingsGrant, casGrant]);
+  }, [command, query, sourceIds]);
   const remember = (link: LinkItem) => {
     try {
       localStorage.setItem(
@@ -648,36 +560,14 @@ function WorkspaceInner({
           </button>
           <div className="topbar-actions">
             <ThemeToggle />
-            {(grant || stockGrant || drawingsGrant || casGrant) && (
-              <button
-                ref={notificationButton}
-                type="button"
-                className="icon-button notification-trigger"
-                aria-label="Notifikasi aktivitas"
-                aria-expanded={notifications}
-                onClick={() => {
-                  setNotifications(true);
-                  void loadActivity();
-                  setUnread(false);
-                  // Drawing Database keeps read state on the server (PRD §4.8).
-                  if (drawingsGrant)
-                    void fetch('/drawings/api/notifications/read', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ all: true }),
-                    }).catch(() => undefined);
-                  try {
-                    for (const source of sourceIds)
-                      localStorage.setItem(
-                        'plant-activity-seen-' + identity.id + '-' + source,
-                        new Date().toISOString(),
-                      );
-                  } catch {}
-                }}
-              >
-                <Icon name="bell" />
-                {unread && <i className="notification-dot" />}
-              </button>
+            {!!sourceIds.length && (
+              <NotificationCenter
+                key={identity.id}
+                activeApp={active}
+                sources={sourceIds}
+                drawingTasks={hasDrawingTasks}
+                onTaskCount={setDrawingTasks}
+              />
             )}
             <button
               ref={accountButton}
@@ -833,72 +723,6 @@ function WorkspaceInner({
           ↑↓ Navigasi <span>↵ Buka</span>
           <span>Esc Tutup</span>
         </div>
-      </Overlay>
-      <Overlay
-        open={notifications}
-        onClose={() => setNotifications(false)}
-        title="Aktivitas aplikasi"
-        kind="menu"
-        placement="bottom-end"
-        anchor={notificationButton}
-        className="overlay-menu-activity"
-      >
-        {noticeError && (
-          <div className="notice error" role="alert">
-            {noticeError}
-            <button type="button" className="ghost" onClick={() => void loadActivity()}>
-              Coba lagi
-            </button>
-          </div>
-        )}
-        {!items.length ? (
-          <p className="empty">Belum ada aktivitas aplikasi dalam cakupan Anda.</p>
-        ) : (
-          <div className="activity-scroll scroll-fade">
-            {items.map((item) =>
-              item.appId === 'drawings' || item.appId === 'compressed-air' ? (
-                <a href={batchLink(item)} key={`${item.appId}-${item.id}`} className="activity-row">
-                  <span className="app-icon">
-                    <Icon name={item.appId === 'drawings' ? 'drawing' : 'air'} />
-                  </span>
-                  <span>
-                    <strong>{item.title}</strong>
-                    {item.reason && <small>{item.reason}</small>}
-                    <small>
-                      {item.appId === 'drawings' ? 'Drawing Control' : 'Compressed Air Supply'} ·{' '}
-                      {formatDate(item.createdAt)} WIB
-                    </small>
-                  </span>
-                </a>
-              ) : (
-                <a
-                  href={batchLink(item)}
-                  key={`${item.appId || 'bag-filter'}-${item.id}`}
-                  className="activity-row"
-                >
-                  <span className="app-icon">
-                    <Icon name="grid" />
-                  </span>
-                  <span>
-                    <strong className="code-text">
-                      {item.wo || 'Tanpa WO'} · {item.equipmentCode}
-                    </strong>
-                    <small>
-                      {item.appId === 'consumables' ? 'Consumable Room' : 'Bag Filter'} · {item.reason}
-                    </small>
-                    <small>
-                      {item.brand || 'Belum tercatat'} · {item.actorName} · {formatDate(item.createdAt)} WIB
-                    </small>
-                  </span>
-                  <strong>
-                    {item.positionCount}
-                    <small>{item.unit || 'bag'}</small>
-                  </strong>
-                </a>
-              ),
-            )}
-          </div>
-        )}
       </Overlay>
       <Overlay
         open={account}

@@ -159,6 +159,34 @@ export const formatDate = (value: string) =>
 const wibDay = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium' });
 /** Tanggal WIB tanpa jam, mis. `9 Mei 2022`. */
 export const formatDateWib = (value: string) => wibDay.format(new Date(value));
+const wibTime = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+/** Jam WIB tanpa tanggal, mis. `18.36`. */
+export const formatTimeWib = (value: string) => wibTime.format(new Date(value));
+const wibShortDay = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  day: 'numeric',
+  month: 'short',
+});
+/** Tanggal dan jam ringkas WIB tanpa tahun, mis. `10 Des · 18.36`. */
+export const formatCompactWib = (value: string) => {
+  const date = new Date(value);
+  return `${wibShortDay.format(date)} · ${wibTime.format(date)}`;
+};
+/** Menyeragamkan nama pelaku yang serba huruf kecil/besar ke Title Case tanpa mengubah nama campuran. */
+export function formatPersonName(value: string | null | undefined): string {
+  const cleaned = (value ?? '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  return cleaned.replace(/[\p{L}]+/gu, (word) => {
+    const uniform = word === word.toLowerCase() || word === word.toUpperCase();
+    if (!uniform) return word;
+    return word[0].toLocaleUpperCase('id-ID') + word.slice(1).toLocaleLowerCase('id-ID');
+  });
+}
 const percentFormatters = new Map<number, Intl.NumberFormat>();
 /** Persen gaya id-ID dengan koma desimal, mis. `94,0%`. `value` sudah dalam skala 0–100. */
 export function formatPercent(value: number, digits = 1) {

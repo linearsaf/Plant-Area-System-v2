@@ -51,6 +51,7 @@ import {
   createRevision,
   cancelRevision,
   listTasks,
+  actionableNotifications,
   attachmentFile,
   approverCandidates,
   listNotifications,
@@ -134,7 +135,7 @@ export async function GET(request: Request, context: Context) {
           await peopleOrNull(),
         ),
       );
-    if (path === 'activity') return json(await drawingsActivity(actor));
+    if (path === 'activity') return json(await drawingsActivity(actor, params.get('cursor')));
     if (
       segments.length === 3 &&
       segments[2] === 'stamp-slot' &&
@@ -155,6 +156,14 @@ export async function GET(request: Request, context: Context) {
       );
     }
     if (path === 'discovery') return json(await drawingsDiscovery(actor, params.get('q') || ''));
+    if (path === 'notifications/actionable')
+      return json(
+        await actionableNotifications(
+          actor,
+          canDraw(actor, 'tasks') ? await peopleOrNull() : null,
+          params.get('summary') === '1',
+        ),
+      );
     if (path === 'notifications') return json(await listNotifications(actor, params));
     if (path === 'requests') return json(await listRequests(actor, params));
     if (segments.length === 2 && segments[0] === 'requests')

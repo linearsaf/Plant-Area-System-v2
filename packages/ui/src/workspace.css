@@ -570,15 +570,23 @@
   .notification-trigger {
     position: relative;
   }
-  .notification-dot {
+  .notification-badge {
     position: absolute;
-    right: 12px;
-    top: 12px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--secondary-500);
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    display: grid;
+    place-items: center;
+    min-width: var(--space-5);
+    height: var(--space-5);
+    padding-inline: var(--space-1);
+    border-radius: var(--radius-pill);
+    background: var(--buttonPrimaryBg);
+    color: var(--buttonPrimaryText);
     box-shadow: 0 0 0 2px var(--surface);
+    font-size: var(--type-caption);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
   }
   .mobile-menu,
   .mobile-brand {
@@ -741,10 +749,6 @@
       height: 30px;
       font-size: var(--type-caption);
       border: 1px solid var(--border);
-    }
-    .topbar .notification-dot {
-      right: 7px;
-      top: 7px;
     }
     .heading {
       padding: var(--space-2) 0 var(--space-5);

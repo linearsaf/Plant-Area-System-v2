@@ -95,7 +95,12 @@ export async function GET(request: Request, context: Context) {
     if (s === 'portal-summary') return json(await stockPortalSummary(a));
     if (s === 'dashboard')
       return json(await stockDashboard(a, p.has('year') ? Number(p.get('year')) : undefined));
-    if (s === 'activity') return json(await listDocuments(a, new URLSearchParams({ limit: '12' })));
+    if (s === 'activity') {
+      const params = new URLSearchParams({ limit: '12' });
+      const cursor = p.get('cursor');
+      if (cursor) params.set('cursor', cursor);
+      return json(await listDocuments(a, params));
+    }
     if (s === 'discovery') return json(await discovery(a, p.get('q') || ''));
     throw new AppError(404, 'Endpoint tidak ditemukan.');
   } catch (e) {
