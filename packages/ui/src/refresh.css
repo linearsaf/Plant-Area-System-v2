@@ -2286,9 +2286,14 @@
     margin-bottom: var(--space-8);
     border-radius: var(--radius-control);
   }
+  .shell-skeleton .brand-logo {
+    align-self: center;
+    width: 150px;
+  }
   @media (min-width: 768px) and (max-width: 1279px) {
     .shell-skeleton > .sidebar {
-      width: 76px;
+      width: var(--sidebar-rail-width);
+      padding-inline: 10px 9px;
       position: sticky;
     }
     .shell-skeleton .brand-logo {

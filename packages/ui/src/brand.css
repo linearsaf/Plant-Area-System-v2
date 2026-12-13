@@ -14,18 +14,16 @@
     fill: var(--logo-accent, var(--primary-400));
   }
   .brand-logo-compact {
-    width: 44px;
-    height: 44px;
+    width: 36px;
+    height: 36px;
   }
-  .sidebar .brand {
-    min-height: 44px;
-    width: 100%;
-    padding: 0;
-    gap: 0;
-    border-radius: var(--radius-control);
+  .sidebar-brand-row .brand-logo[data-brand='full'] {
+    width: 150px;
   }
-  .sidebar .brand-logo[data-brand='full'] {
-    width: 160px;
+  @media (max-width: 767px) {
+    .sidebar-brand-row .brand-logo[data-brand='full'] {
+      width: 140px;
+    }
   }
   .auth-form-header {
     display: flex;

@@ -1,4 +1,8 @@
 @layer components {
+  :root {
+    --sidebar-rail-width: 64px;
+  }
+
   .skip-link {
     position: fixed;
     left: var(--space-4);
@@ -180,7 +184,7 @@
     min-height: 100dvh;
   }
   .shell.is-collapsed {
-    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-rail-width) minmax(0, 1fr);
   }
   .sidebar {
     position: sticky;
@@ -206,6 +210,7 @@
   .sidebar-brand-row {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: var(--space-3);
     flex-shrink: 0;
     min-width: 0;
@@ -213,6 +218,10 @@
   .sidebar-brand-row .brand {
     flex: 1;
     min-width: 0;
+    min-height: 40px;
+    justify-content: center;
+    gap: 0;
+    border-radius: var(--radius-control);
   }
   .brand-monogram {
     display: grid;
@@ -394,10 +403,12 @@
     opacity: 1;
   }
 
-  .is-collapsed .sidebar {
-    width: 76px;
-    padding-left: var(--space-4);
-    padding-right: var(--space-4);
+  .is-collapsed > .sidebar {
+    width: var(--sidebar-rail-width);
+    padding-inline: 10px 9px;
+  }
+  .is-collapsed > .sidebar .brand {
+    flex: 0 0 40px;
   }
   .is-collapsed .sidebar-label {
     opacity: 0;
@@ -587,7 +598,7 @@
   @media (min-width: 768px) and (max-width: 1279px) {
     .shell,
     .shell.is-collapsed {
-      grid-template-columns: 76px minmax(0, 1fr);
+      grid-template-columns: var(--sidebar-rail-width) minmax(0, 1fr);
     }
     .shell:not(.is-collapsed) > .sidebar {
       position: fixed;
@@ -767,6 +778,7 @@
       overflow: auto;
     }
     .overlay-drawer .sidebar-brand-row .brand {
+      justify-content: flex-start;
       margin-bottom: 0;
     }
     .overlay-drawer .sidebar-close {
@@ -852,6 +864,10 @@
     overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: var(--borderStrong) transparent;
+  }
+  .is-collapsed > .sidebar .sidebar-navigation {
+    /* Leave room for the thin scrollbar beside the 44px controls. */
+    margin-inline-end: -9px;
   }
   .sidebar .sidebar-navigation[data-fade-top='true'] {
     -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px);

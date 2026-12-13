@@ -1518,7 +1518,7 @@
   }
   @media (min-width: 768px) and (max-width: 1023px) {
     .r22-cart-summary {
-      left: calc(76px + var(--space-4));
+      left: calc(var(--sidebar-rail-width) + var(--space-4));
     }
   }
   @media (prefers-reduced-motion: reduce) {
