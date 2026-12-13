@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { AppError, canDraw } from '@plant/contracts';
@@ -5,6 +6,9 @@ import { Shell, Heading, Icon } from '@plant/ui';
 import { requestDetail } from '@plant/drawings-core';
 import { RequestView } from '../../requests-ui';
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  title: 'Detail Drawing Request',
+};
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

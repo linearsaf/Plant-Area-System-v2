@@ -544,7 +544,7 @@ function WorkspaceInner({
   const side = (
     <aside ref={sidebar} className="sidebar" aria-label="Sidebar">
       <div className="sidebar-brand-row">
-        <a href="/" className="brand" aria-label="TQ-CMMS — Kembali ke Beranda">
+        <a href="/" className="brand" aria-label="TQ-CMMS · Kembali ke Beranda">
           <BrandLogo compact={collapsed && !mobile} />
         </a>
         {mobile && (
@@ -599,6 +599,9 @@ function WorkspaceInner({
       className={`shell${collapsed ? ' is-collapsed' : ''}`}
       data-sidebar={collapsed ? 'collapsed' : 'expanded'}
     >
+      <a href="#main-content" className="skip-link">
+        Lewati ke konten utama
+      </a>
       {!mobile ? (
         side
       ) : (
@@ -719,7 +722,7 @@ function WorkspaceInner({
           <div className="yolo-banner" role="status">
             <span className="yolo-banner-text">
               <span className="yolo-badge-pill">
-                <Icon name="bolt" />
+                <Icon name="shield" />
                 YOLO AKTIF
               </span>
               <span>Hapus permanen dan edit paksa aktif pada sesi tab ini.</span>
@@ -742,12 +745,14 @@ function WorkspaceInner({
           <div className="yolo-bypass-notice" role="status">
             <Icon name="shield" />
             <span>
-              Aplikasi ini sedang nonaktif atau di luar grant reguler — diakses melalui bypass{' '}
+              Aplikasi ini sedang nonaktif atau di luar grant reguler, diakses melalui bypass{' '}
               <span className="code-text">YOLO_ADMIN_EMAILS</span>.
             </span>
           </div>
         )}
-        <main className="page-content">{children}</main>
+        <main id="main-content" tabIndex={-1} className="page-content">
+          {children}
+        </main>
         <footer className="footer">
           <span>TQ-CMMS</span>
           <span>

@@ -63,6 +63,13 @@
     outline: 3px solid var(--focus);
     outline-offset: 3px;
   }
+  select,
+  summary,
+  label[for],
+  input[type='checkbox'],
+  input[type='radio'] {
+    cursor: pointer;
+  }
   input[type='checkbox'] {
     width: 17px;
     height: 17px;
@@ -281,10 +288,12 @@
     border-radius: var(--radius-control);
     background: var(--surface);
   }
-  .theme-toggle:hover:not(:disabled) {
-    background: var(--surface-muted);
-    color: var(--text);
-    border-color: var(--control-border);
+  @media (hover: hover) and (pointer: fine) {
+    .theme-toggle:hover:not(:disabled) {
+      background: var(--surface-muted);
+      color: var(--text);
+      border-color: var(--control-border);
+    }
   }
   .theme-icon {
     width: 18px;
@@ -305,8 +314,8 @@
   }
   @media (max-width: 767px) {
     .theme-toggle {
-      width: 38px;
-      height: 38px;
+      width: 40px;
+      height: 40px;
     }
   }
   .panel {

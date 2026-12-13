@@ -69,7 +69,7 @@ export function Heatmap({
 
   return (
     <div className="heatmap" style={{ '--heatmap-days': n } as CSSProperties}>
-      <div className="chart-legend" aria-label={`Skala ${label}`}>
+      <div className="chart-legend" role="group" aria-label={`Skala ${label}`}>
         {legend.map((l) => (
           <span key={l.label}>
             <i

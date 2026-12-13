@@ -32,8 +32,12 @@ export function Select({
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState(''),
     [index, setIndex] = useState(0),
-    [internal, setInternal] = useState(String(props.defaultValue ?? ''));
+    [internal, setInternal] = useState(String(props.defaultValue ?? '')),
+    [invalid, setInvalid] = useState(false);
   const value = String(props.value ?? internal);
+  useEffect(() => {
+    if (value) setInvalid(false);
+  }, [value]);
   const options = Children.toArray(children)
     .filter(isValidElement)
     .map((child) => {
@@ -51,6 +55,7 @@ export function Select({
     if (!ref.current) return;
     ref.current.value = v;
     ref.current.dispatchEvent(new Event('change', { bubbles: true }));
+    if (v) setInvalid(false);
     setOpen(false);
     setQuery('');
   };
@@ -110,6 +115,7 @@ export function Select({
         }}
         onInvalid={(e) => {
           e.preventDefault();
+          setInvalid(true);
           setOpen(true);
         }}
       >
@@ -123,8 +129,11 @@ export function Select({
         className="select-trigger"
         aria-label={props['aria-label']}
         aria-labelledby={props['aria-labelledby']}
-        aria-invalid={props['aria-invalid']}
-        aria-describedby={props['aria-describedby']}
+        aria-invalid={invalid || props['aria-invalid'] || undefined}
+        aria-describedby={
+          [props['aria-describedby'], invalid ? `${id}-error` : undefined].filter(Boolean).join(' ') ||
+          undefined
+        }
         aria-expanded={open}
         aria-controls={id}
         disabled={props.disabled}
@@ -141,6 +150,20 @@ export function Select({
             ),
           );
         }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            opening.current = true;
+            setOpen(true);
+            setQuery('');
+            setIndex(
+              Math.max(
+                0,
+                filtered.findIndex((o) => o.value === value),
+              ),
+            );
+          }
+        }}
         onBlur={(e) => {
           if (opening.current || open) {
             opening.current = false;
@@ -152,6 +175,11 @@ export function Select({
         <span>{options.find((o) => o.value === value)?.label || 'Pilih'}</span>
         <Icon name="chevron" className={open ? 'chevron open' : 'chevron'} />
       </button>
+      {invalid && (
+        <small id={`${id}-error`} role="alert" className="error-text">
+          Pilih salah satu opsi terlebih dahulu.
+        </small>
+      )}
       <Overlay
         open={open}
         onClose={() => {
@@ -174,6 +202,8 @@ export function Select({
             <Icon name="search" />
             <input
               autoFocus
+              aria-controls={id}
+              aria-activedescendant={filtered[index] ? `${id}-opt-${index}` : undefined}
               aria-label="Cari opsi"
               autoCorrect="off"
               autoCapitalize="none"
@@ -213,6 +243,7 @@ export function Select({
             <button
               type="button"
               key={o.value}
+              id={`${id}-opt-${i}`}
               role="option"
               aria-selected={o.value === value}
               className="menu-item"
@@ -337,9 +368,9 @@ export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <span className="textarea-wrap">
       <textarea
+        rows={3}
         {...props}
         ref={ref}
-        rows={3}
         onChange={(e) => {
           setCount(e.target.value.length);
           fitTextarea(e.target);

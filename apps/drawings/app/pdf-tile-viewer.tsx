@@ -3,6 +3,7 @@
 // WebP previews, with sharp 512 px tiles from the drawings-renderer sidecar laid over the visible area
 // once the user zooms. Only a few bitmaps live at once, so large CAD sheets do not exhaust phone memory.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '@plant/ui';
 import { PdfToolbar, useViewerFullscreen } from './pdf-toolbar';
 import { StampOverlay } from './stamp-overlay';
 import type { PdfViewerProps } from './pdf-viewer-core';
@@ -26,6 +27,7 @@ export type PdfTileViewerProps = Omit<PdfViewerProps, 'tileBaseUrl'> & {
 const MIN_SCALE = 1,
   MAX_SCALE = 6,
   DOUBLE_TAP_SCALE = 2.75,
+  ZOOM_STEPS = [1, 1.5, 2, 2.75, 4, 6],
   /** A second tap within this window is a double-tap; a lone tap is only known once it passes. */
   DOUBLE_TAP_MS = 320,
   PAD = 8,
@@ -67,6 +69,8 @@ export default function PdfTileViewer({
   printUrl,
   height,
   stampOverlay,
+  hideFullscreen = false,
+  centerCanvas = false,
   tileBaseUrl,
   onFallback,
 }: PdfTileViewerProps) {
@@ -140,8 +144,20 @@ export default function PdfTileViewer({
       top += box.height + GAP;
       return box;
     });
-    return { boxes, width: width + 2 * PAD, height: top - GAP + PAD };
-  }, [meta, baseWidth, scale, rotation]);
+    const contentHeight = top - GAP + PAD;
+    const extraTop =
+      centerCanvas && viewportHeight > contentHeight
+        ? Math.max(0, Math.floor((viewportHeight - contentHeight - 72) / 2))
+        : 0;
+    if (extraTop > 0) {
+      for (const box of boxes) box.top += extraTop;
+    }
+    return {
+      boxes,
+      width: width + 2 * PAD,
+      height: Math.max(contentHeight + extraTop, centerCanvas ? viewportHeight : contentHeight),
+    };
+  }, [meta, baseWidth, scale, rotation, centerCanvas, viewportHeight]);
 
   const updateTiles = useCallback(() => {
     const element = scroller.current;
@@ -254,6 +270,28 @@ export default function PdfTileViewer({
     };
     setScale(next);
   }, []);
+  const stepZoom = useCallback(
+    (direction: -1 | 1) => {
+      const element = scroller.current;
+      if (!element) return;
+      const rect = element.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const cur = scaleRef.current;
+      const next =
+        direction > 0
+          ? (ZOOM_STEPS.find((s) => s > cur + 0.05) ?? MAX_SCALE)
+          : ([...ZOOM_STEPS].reverse().find((s) => s < cur - 0.05) ?? MIN_SCALE);
+      zoomTo(next, cx, cy);
+    },
+    [zoomTo],
+  );
+  const resetZoom = useCallback(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    zoomTo(1, rect.left + rect.width / 2, rect.top + rect.height / 2);
+  }, [zoomTo]);
 
   // One-finger pan and fling stay native (touch-action: pan-x pan-y); two-finger pinch and double-tap
   // zoom are handled here. touchmove is non-passive only while two fingers are down.
@@ -388,6 +426,41 @@ export default function PdfTileViewer({
         printUrl={printUrl}
         fullscreen={fullscreen}
         onToggleFullscreen={toggleFullscreen}
+        hideFullscreen={hideFullscreen}
+        zoomControls={
+          <div className="tile-zoom-group" role="group" aria-label="Kontrol zoom">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Perkecil tampilan"
+              title="Perkecil"
+              disabled={!ready || scale <= MIN_SCALE + 0.01}
+              onClick={() => stepZoom(-1)}
+            >
+              <Icon name="minus" />
+            </button>
+            <button
+              type="button"
+              className="tile-zoom-readout"
+              aria-label={`Zoom ${Math.round(scale * 100)} persen, ketuk untuk reset ke 100 persen`}
+              title="Reset ke 100%"
+              disabled={!ready || scale <= MIN_SCALE + 0.01}
+              onClick={resetZoom}
+            >
+              {Math.round(scale * 100)}%
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Perbesar tampilan"
+              title="Perbesar"
+              disabled={!ready || scale >= MAX_SCALE - 0.01}
+              onClick={() => stepZoom(1)}
+            >
+              <Icon name="plus" />
+            </button>
+          </div>
+        }
       />
       {stampOverlay && (
         <StampOverlay
@@ -403,6 +476,7 @@ export default function PdfTileViewer({
         <div
           ref={scroller}
           className="tile-stage-scroll"
+          role="region"
           tabIndex={0}
           aria-label={`Dokumen ${title}`}
           onScroll={onScroll}
@@ -444,6 +518,8 @@ export default function PdfTileViewer({
                           className="tile-preview"
                           src={`${tileBaseUrl}/pages/${info.page}/preview?v=${meta.sha256.slice(0, 16)}`}
                           alt=""
+                          width={Math.max(1, Math.round(innerWidth))}
+                          height={Math.max(1, Math.round(innerHeight))}
                           decoding="async"
                           draggable={false}
                           // A preview that still cannot load (renderer down, session ended) hands over to PDF.js.
@@ -456,6 +532,8 @@ export default function PdfTileViewer({
                           className="tile-cell"
                           src={`${tileBaseUrl}/pages/${info.page}/tile?z=${overlay.z}&x=${t.x}&y=${t.y}&v=${meta.sha256.slice(0, 16)}`}
                           alt=""
+                          width={256}
+                          height={256}
                           decoding="async"
                           draggable={false}
                           onError={(e) => retryImage(e.currentTarget)}

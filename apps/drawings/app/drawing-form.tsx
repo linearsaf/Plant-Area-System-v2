@@ -78,11 +78,14 @@ export function DrawingForm({
       .catch(() => undefined);
     return () => abort.abort();
   }, [hacQuery, showMetadata]);
+  const [peopleLoading, setPeopleLoading] = useState(false);
   useEffect(() => {
     if (mode !== 'legacy') return;
+    setPeopleLoading(true);
     getJson<{ people: Person[] }>('people?for=legacy-owner')
       .then((d) => setPeople(d.people))
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setPeopleLoading(false));
   }, [mode]);
   const disciplineOptions = useMemo(
     () => options(masters.disciplines, drawing?.disciplineId),
@@ -204,7 +207,7 @@ export function DrawingForm({
             </datalist>
           </label>
           <label>
-            Discipline{mode === 'legacy' ? '' : ' (wajib saat kirim)'}
+            Discipline
             <Select required={mode === 'legacy'} value={values.disciplineId} onChange={set('disciplineId')}>
               <option value="">Pilih Discipline</option>
               {disciplineOptions.map((d) => (
@@ -279,7 +282,7 @@ export function DrawingForm({
       <section className="panel viewer-panel drawing-editor-sheet" aria-label="File PDF drawing">
         {showExistingViewer && revision ? (
           <>
-            <div className="upload-meta" aria-label="Detail file">
+            <div className="upload-meta" role="group" aria-label="Detail file">
               <div className="upload-meta-info">
                 <strong>{revision.fileName ?? 'File PDF'}</strong>
                 <span>File saat ini</span>
@@ -293,7 +296,7 @@ export function DrawingForm({
               tileBaseUrl={'/drawings/api/revisions/' + revision.id}
               title={revision.fileName ?? 'File PDF'}
               watermark="DRAFT"
-              height="calc(100vh - 280px)"
+              height="calc(100dvh - 280px)"
               stampOverlay={{
                 target: 'revisions/' + revision.id,
                 revisionNo: values.revisionNo,
@@ -305,7 +308,7 @@ export function DrawingForm({
         ) : (
           <>
             {replacingFile && revision?.hasFile && !file && (
-              <div className="upload-meta" aria-label="Ganti file">
+              <div className="upload-meta" role="group" aria-label="Ganti file">
                 <div className="upload-meta-info">
                   <span>Mengganti file:</span>
                   <strong>{revision.fileName}</strong>
@@ -318,7 +321,7 @@ export function DrawingForm({
             <PdfUpload
               maxMb={maxMb}
               label={mode === 'edit' && revision?.hasFile ? 'Ganti file PDF' : 'File PDF'}
-              viewerHeight="calc(100vh - 280px)"
+              viewerHeight="calc(100dvh - 280px)"
               stampOverlay={
                 mode !== 'legacy'
                   ? {
@@ -365,13 +368,20 @@ export function DrawingForm({
                     </label>
                     <label>
                       Drawn by
-                      <Select required value={values.ownerId} onChange={set('ownerId')}>
-                        <option value={actor.id}>{actor.name} (saya)</option>
+                      <Select
+                        required
+                        disabled={peopleLoading}
+                        value={values.ownerId}
+                        onChange={set('ownerId')}
+                      >
+                        <option value={actor.id}>
+                          {peopleLoading ? 'Memuat daftar Drafter…' : `${actor.name} (saya)`}
+                        </option>
                         {people
                           .filter((p) => p.id !== actor.id)
                           .map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.name + (p.position ? ` — ${p.position}` : '')}
+                              {p.name + (p.position ? ` · ${p.position}` : '')}
                             </option>
                           ))}
                       </Select>

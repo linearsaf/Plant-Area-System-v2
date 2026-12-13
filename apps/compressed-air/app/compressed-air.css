@@ -325,7 +325,7 @@
   }
   @media (pointer: coarse) {
     .heading-actions > a.secondary {
-      min-height: 38px;
+      min-height: 40px;
     }
   }
   /* Form admin di halaman aset dibuka lewat tombol, bukan selalu terbuka (audit E-04). */
@@ -437,7 +437,7 @@
     .cas-next a.secondary {
       display: inline-flex;
       align-items: center;
-      min-height: 38px;
+      min-height: 40px;
     }
   }
   /* Nilai di atas batas (audit X-02): teks oranye plus kata "batas" sebagai penanda selain warna. */
@@ -882,7 +882,7 @@
       order: -1;
     }
     .cas-action-more {
-      min-height: 38px;
+      min-height: 40px;
     }
     /* Matriks menjadi daftar ringkas dua baris per area. */
     .cas-matrix-wrap {
@@ -1007,7 +1007,7 @@
     }
     .cas-choice label,
     .cas-filter-bar > button {
-      min-height: 38px;
+      min-height: 40px;
     }
   }
 }

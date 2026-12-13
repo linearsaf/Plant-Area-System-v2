@@ -1,4 +1,4 @@
-/* Drawing Database — viewer PDF dan unggah. Memakai token @plant/ui; tanpa palet baru. */
+/* Drawing Database: viewer PDF dan unggah. Memakai token @plant/ui; tanpa palet baru. */
 @layer components {
   .pdf-frame:has(.stamp-overlay-controls) {
     grid-template-rows: auto auto 1fr;
@@ -8,6 +8,8 @@
   }
   .stamp-overlay-controls {
     grid-row: 2;
+    position: relative;
+    z-index: 3;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -42,10 +44,96 @@
     white-space: nowrap;
     color: var(--textSecondary);
   }
-  @media (pointer: coarse) {
+  .stamp-overlay-help {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .stamp-overlay-help .stamp-help-trigger {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    color: var(--textSecondary);
+    background: var(--surface);
+  }
+  .stamp-overlay-help .stamp-help-trigger svg {
+    width: 18px;
+    height: 18px;
+  }
+  .stamp-help-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    left: auto;
+    z-index: 20;
+    width: min(290px, calc(100vw - 32px));
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--borderStrong);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--textPrimary);
+    font-size: var(--type-caption);
+    line-height: 1.45;
+    box-shadow: var(--shadow-overlay);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-4px);
+    transition:
+      opacity var(--duration-fast) var(--ease-standard),
+      transform var(--duration-fast) var(--ease-standard);
+  }
+  .stamp-help-popover[data-open='true'],
+  .stamp-overlay-help:focus-within .stamp-help-popover {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .stamp-overlay-help:hover .stamp-help-popover {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+  }
+  @media (pointer: coarse), (max-width: 767px) {
     .stamp-overlay-controls .select-trigger {
-      height: 38px;
-      min-height: 38px;
+      height: 40px;
+      min-height: 40px;
+    }
+    .stamp-overlay-help .stamp-help-trigger {
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
+    }
+  }
+  @media (max-width: 767px) {
+    .stamp-overlay-controls {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto;
+      align-items: end;
+      gap: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+    }
+    .stamp-overlay-controls label {
+      display: grid;
+      gap: 4px;
+      min-width: 0;
+      font-size: var(--type-caption);
+    }
+    .stamp-overlay-controls .select-control,
+    .stamp-overlay-controls .select-trigger {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .stamp-overlay-controls > [role='status'],
+    .stamp-overlay-controls > [role='alert'] {
+      grid-column: 1 / -1;
+    }
+    .stamp-help-popover {
+      left: auto;
+      right: 0;
     }
   }
   .stamp-overlay-host,
@@ -90,10 +178,14 @@
     font-family: Helvetica, Arial, sans-serif;
   }
 
-  .verify-shell {
+  .verify-page {
     max-width: 50rem;
     margin-inline: auto;
     padding: clamp(1rem, 4vw, 2.5rem);
+    display: grid;
+    gap: var(--space-4);
+  }
+  .verify-shell {
     display: grid;
     gap: var(--space-4);
   }
@@ -102,6 +194,16 @@
     justify-content: space-between;
     align-items: center;
     gap: var(--space-2);
+  }
+  .verify-footer {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--divider);
+    color: var(--textSecondary);
+    font-size: var(--type-caption);
   }
   .verify-banner,
   .verify-card {
@@ -171,7 +273,7 @@
   }
 
   .pdf-frame {
-    --pdf-height: min(76vh, 900px);
+    --pdf-height: min(76dvh, 900px);
     display: grid;
     grid-template-rows: auto 1fr;
     /* Grid items default to min-width:auto and would grow to the toolbar's content width. */
@@ -298,8 +400,8 @@
     font-weight: var(--weight-semibold);
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--textPrimary);
-    opacity: 0.12;
+    color: #141414;
+    opacity: 0.16;
     white-space: nowrap;
   }
   .pdf-state {
@@ -432,9 +534,9 @@
     width: 18px;
     height: 18px;
   }
-  @media (pointer: coarse) {
+  @media (pointer: coarse), (max-width: 767px) {
     .view-toggle button {
-      min-width: 38px;
+      min-width: 40px;
     }
   }
   .segmented button.is-active {
@@ -442,10 +544,16 @@
     color: var(--textPrimary);
     box-shadow: var(--shadow-panel);
   }
-  @media (pointer: coarse) {
+  @media (pointer: coarse), (max-width: 767px) {
     .segmented button {
-      min-height: 38px;
+      min-height: 40px;
     }
+  }
+  .library-head:empty {
+    display: none;
+  }
+  .library-filter-grid {
+    margin-bottom: var(--space-4);
   }
   .library-filters {
     display: grid;
@@ -526,9 +634,9 @@
   }
   .stack-table td[data-cell='desc'] {
     white-space: normal;
-    min-width: 20rem;
+    min-width: 13rem;
   }
-  .stack-table td[data-cell='num'] .legacy-dot {
+  .stack-table td[data-cell='rev'] .legacy-mark {
     margin-left: var(--space-2);
   }
   /* Quick view sits above the row-wide link overlay; compact so rows keep their height. */
@@ -561,20 +669,31 @@
     font-weight: var(--weight-medium);
     vertical-align: 0.1em;
   }
-  .legacy-dot {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    border: 1px solid var(--borderStrong);
+  .legacy-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
     border-radius: var(--radius-pill);
-    background: var(--surfaceSunken);
-    vertical-align: -1px;
+    background: var(--success-bg);
+    color: var(--primary-800);
+    vertical-align: middle;
+    flex: none;
+  }
+  :root[data-theme='dark'] .legacy-mark {
+    color: var(--primary-300);
+  }
+  .legacy-mark svg {
+    width: 12px;
+    height: 12px;
+    stroke-width: 1.9;
   }
   .legacy-legend {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    margin: var(--space-3) 0 0;
+    margin: var(--space-3) 0 var(--space-1);
     color: var(--textSecondary);
     font-size: var(--type-caption);
   }
@@ -681,12 +800,16 @@
     }
     /* One record = three lines: identity + flags, name, then a single metadata line. */
     .stack-table tbody tr {
+      position: relative;
       display: flex;
       flex-wrap: wrap;
-      align-items: baseline;
+      align-items: center;
       gap: var(--space-1) var(--space-2);
       padding: var(--space-3) var(--space-1);
       border-bottom: 1px solid var(--divider);
+    }
+    .stack-table tbody tr:has(> td[data-cell='view']) {
+      padding-right: calc(40px + var(--space-3));
     }
     .stack-table td {
       order: 10;
@@ -706,15 +829,27 @@
       font-size: var(--type-body);
       white-space: nowrap;
     }
+    .drawing-library-catalog .stack-table td[data-cell='num'],
+    .drawing-library-catalog .stack-table td[data-cell='num'] .code-text {
+      color: var(--textSecondary);
+      font-size: var(--type-caption);
+      font-weight: var(--weight-medium);
+      line-height: 1.35;
+    }
     .stack-table td[data-cell='rev'] {
       order: 2;
       flex: none;
-      color: var(--textPrimary);
-      font-weight: var(--weight-medium);
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      margin-left: var(--space-1);
     }
-    .stack-table td[data-cell='rev']::before {
-      content: '· Rev ';
-      font-weight: var(--weight-regular);
+    .stack-table td[data-cell='rev'] .legacy-mark {
+      margin-left: 0;
+    }
+    .drawing-library-catalog .legacy-legend {
+      margin: 0;
+      padding: var(--space-3) var(--space-1) var(--space-3);
     }
     .stack-table td[data-cell='status'] {
       order: 3;
@@ -735,14 +870,42 @@
       color: var(--textPrimary);
       font-size: var(--type-body);
     }
+    .drawing-library-catalog .stack-table td[data-cell='title'] {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      font-weight: var(--weight-semibold);
+      line-height: 1.35;
+    }
     .stack-table td[data-cell='meta'] {
       order: 7;
       flex: none;
       font-size: var(--type-footnote);
     }
-    /* Rows open the record (with the tile viewer); quick view is for wide tables only. */
     .stack-table td[data-cell='view'] {
-      display: none;
+      position: absolute;
+      right: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 2;
+      flex: none;
+      width: auto;
+      padding: 0;
+    }
+    .stack-table td[data-cell='view'] .icon-button {
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
+      background: var(--surfaceSunken);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      color: var(--textSecondary);
+    }
+    .stack-table td[data-cell='view'] .icon-button:active {
+      background: var(--surfaceMuted);
+      color: var(--textPrimary);
     }
     /* One metadata line: HAC/SAC · Drawn by · date. */
     .stack-table td[data-cell='meta']:not(.meta-first)::before {
@@ -776,7 +939,7 @@
     height: 14px;
   }
   .badge.muted {
-    opacity: 0.75;
+    color: var(--textSecondary);
   }
   .drawing-cards {
     display: grid;
@@ -787,12 +950,174 @@
     display: grid;
     align-content: start;
     gap: var(--space-1);
+    min-width: 0;
     padding: var(--space-4);
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     background: var(--surface);
     color: var(--textPrimary);
     text-decoration: none;
+  }
+  .stack-table td[data-cell='num'] .code-text,
+  .drawing-card-number {
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: -0.02em;
+  }
+  .drawing-rev-chip {
+    flex: none;
+    font-size: var(--type-caption);
+    line-height: 1.25;
+    padding: 2px 7px;
+    font-variant-numeric: tabular-nums;
+  }
+  .library-sticky-sentinel {
+    height: 1px;
+    margin-bottom: -1px;
+    pointer-events: none;
+  }
+  .mobile-view-toggle {
+    display: none;
+  }
+  .drawing-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .drawing-card-number {
+    color: var(--textSecondary);
+    font-size: var(--type-caption);
+    font-weight: var(--weight-medium);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .drawing-card-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    color: var(--textPrimary);
+    font-size: var(--type-body);
+    font-weight: var(--weight-semibold);
+    line-height: 1.35;
+  }
+  .drawing-card-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+  }
+  .drawing-card-hac {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    font-size: var(--type-caption);
+    overflow-wrap: anywhere;
+  }
+  .drawing-card-hac .count-pill {
+    margin-left: 0;
+  }
+  @media (max-width: 767px) {
+    .view-toggle {
+      display: none;
+    }
+    .drawing-library-catalog .mobile-view-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      width: 40px;
+      min-width: 40px;
+      height: 40px;
+      min-height: 40px;
+      padding: 0;
+    }
+    .drawing-library-catalog .mobile-view-toggle svg {
+      width: 18px;
+      height: 18px;
+      flex: none;
+    }
+    .drawing-library-catalog .filter-toggle {
+      width: 40px;
+      min-width: 40px;
+      height: 40px;
+      min-height: 40px;
+      padding: 0;
+      justify-content: center;
+    }
+    .panel.drawing-library-catalog {
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    .drawing-library-catalog .segmented {
+      background: color-mix(in srgb, var(--textPrimary) 6%, var(--canvas));
+      border: 1px solid var(--border);
+    }
+    .drawing-library-catalog .library-filters {
+      position: sticky;
+      top: 56px;
+      z-index: 5;
+      margin-inline: calc(-1 * var(--space-4));
+      margin-bottom: var(--space-3);
+      padding: var(--space-2) var(--space-4);
+      background: color-mix(in srgb, var(--canvas) 92%, transparent);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition:
+        top var(--duration-base) var(--ease-standard),
+        box-shadow var(--duration-fast) var(--ease-standard);
+    }
+    .drawing-library-catalog .library-filters[data-stuck='true'] {
+      box-shadow:
+        0 6px 18px -10px rgba(11, 11, 11, 0.22),
+        0 1px 0 var(--divider);
+    }
+    :root[data-theme='dark'] .drawing-library-catalog .library-filters[data-stuck='true'] {
+      box-shadow:
+        0 8px 20px -8px rgba(0, 0, 0, 0.65),
+        0 1px 0 var(--border);
+    }
+    .workspace:has(.topbar[data-hidden]) .drawing-library-catalog .library-filters {
+      top: 0;
+    }
+    .drawing-library-catalog .library-search input,
+    .drawing-library-catalog .filter-toggle,
+    .drawing-library-catalog .mobile-view-toggle {
+      background: var(--surface);
+    }
+    .drawing-library-catalog .library-filter-grid {
+      margin-bottom: 0;
+      padding: var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      background: var(--surface);
+    }
+    .drawing-library-catalog .table-scroll {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 0 var(--space-3);
+    }
+    .drawing-cards {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-3);
+    }
+    .drawing-card {
+      padding: var(--space-4);
+      font-size: var(--type-body);
+      line-height: var(--leading-body);
+    }
+    .drawing-card-thumb {
+      margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--space-2);
+    }
   }
   .drawing-card:hover {
     background: var(--surfaceMuted);
@@ -829,58 +1154,327 @@
     width: 28px;
     height: 28px;
   }
-  /* Centered quick view: drawing on the left, metadata column on the right; stacked when narrow. */
+  /* Quick view: Header -> Preview (with expand) -> Compact Metadata -> Bottom Action Bar. */
   .overlay-dialog.drawing-quick-dialog {
-    width: min(1040px, calc(100vw - 32px));
+    width: min(820px, calc(100vw - 32px));
+  }
+  .overlay-dialog.drawing-quick-dialog.is-zoomed {
+    width: min(1280px, calc(100vw - 32px));
+    height: min(880px, calc(100dvh - 32px));
+    max-height: calc(100dvh - 32px);
   }
   .drawing-quick-dialog .overlay-content {
-    padding: var(--space-4);
+    padding: var(--space-4) var(--space-5) var(--space-5);
+  }
+  .drawing-quick-dialog.is-zoomed .overlay-content {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+  }
+  .drawing-quick-dialog .overlay-heading {
+    margin-bottom: var(--space-2);
+    gap: var(--space-2);
+  }
+  .drawing-quick-dialog.is-zoomed .overlay-heading {
+    margin-bottom: 0;
+    padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex: none;
+  }
+  .drawing-quick-dialog .overlay-heading h2 {
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .drawing-quick {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 240px;
-    gap: var(--space-4);
-    align-items: start;
+    gap: var(--space-3);
   }
-  .drawing-quick-meta {
-    display: grid;
+  .drawing-quick-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-2);
-    overflow-wrap: anywhere;
   }
-  .drawing-quick p {
-    margin: 0;
+  .drawing-quick-stage {
+    position: relative;
+    touch-action: pan-y;
+    border-radius: var(--radius-control);
+    overflow: hidden;
+    cursor: zoom-in;
+  }
+  .drawing-quick.is-zoomed {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .drawing-quick-viewer {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+  }
+  .drawing-quick-viewer .pdf-frame {
+    height: 100%;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--surfaceSunken);
+  }
+  .drawing-quick-viewer .pdf-stage {
+    grid-row: 1 / -1;
+    height: auto;
+    min-height: 0;
+    background: var(--surfaceSunken);
+  }
+  .drawing-quick-viewer .tile-stage-scroll {
+    background: var(--surfaceSunken);
+    padding-bottom: 84px;
+  }
+  .drawing-quick-viewer .tile-page {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    box-shadow: var(--shadow-panel);
+  }
+  .tile-zoom-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+  }
+  .tile-zoom-readout {
+    min-width: 44px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-input);
+    background: transparent;
+    color: var(--textPrimary);
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .tile-zoom-readout:disabled {
+    background: transparent;
+    color: var(--textSecondary);
+    opacity: 1;
+    cursor: default;
+  }
+  /* Floating bottom CAD bar inside Quick View zoom mode across all viewport widths (thumb zone on phones). */
+  .drawing-quick-viewer .pdf-frame .pdf-toolbar {
+    position: absolute;
+    z-index: 4;
+    bottom: max(var(--space-3), env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    flex-wrap: nowrap;
+    justify-content: center;
+    gap: var(--space-1);
+    width: max-content;
+    max-width: calc(100% - var(--space-4));
+    min-height: 0;
+    padding: var(--space-1);
+    border: 1px solid var(--borderStrong);
+    border-radius: var(--radius-overlay);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    box-shadow: var(--shadow-overlay);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    overflow-x: auto;
+  }
+  .drawing-quick-viewer .pdf-frame .pdf-toolbar-group,
+  .drawing-quick-viewer .pdf-frame[data-viewer-mode='tile'] .pdf-tools,
+  .drawing-quick-viewer .pdf-frame[data-viewer-mode='tile'] .pdf-actions {
+    flex: none;
+    flex-basis: auto;
+    order: 0;
+    gap: 0;
+    margin-left: 0;
+  }
+  .drawing-quick-viewer .pdf-frame .pdf-toolbar-group + .pdf-toolbar-group {
+    padding-left: var(--space-1);
+    border-left: 1px solid color-mix(in srgb, var(--textPrimary) 14%, transparent);
+  }
+  .drawing-quick-viewer .pdf-frame .pdf-toolbar .icon-button {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    background: transparent;
+    border-radius: calc(var(--radius-overlay) - var(--space-1));
+  }
+  .drawing-quick-viewer .pdf-frame .pdf-toolbar .icon-button:disabled {
+    background: transparent;
+    opacity: 0.35;
   }
   .drawing-quick .page-preview {
     aspect-ratio: 1.414;
     height: auto;
-    max-height: calc(92dvh - 120px);
+    max-height: min(56dvh, 520px);
     border: 1px solid var(--border);
     border-radius: var(--radius-control);
     background: var(--surfaceSunken);
   }
-  .drawing-quick-actions {
+  .drawing-quick-stage .drawing-quick-expand {
+    position: absolute;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    display: inline-grid;
+    place-items: center;
+    border: 1px solid var(--borderStrong);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    color: var(--textPrimary);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: var(--shadow-hover);
+  }
+  .drawing-quick-stage .drawing-quick-expand svg {
+    width: 18px;
+    height: 18px;
+  }
+  .drawing-quick-info {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .drawing-quick-title {
+    color: var(--textPrimary);
+    font-size: var(--type-body);
+    font-weight: var(--weight-semibold);
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .drawing-quick-sub {
+    margin: 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
-    margin-bottom: var(--space-2);
+    font-size: var(--type-footnote);
+    line-height: var(--leading-footnote);
   }
-  .drawing-quick-actions .button {
-    margin-right: auto;
+  .drawing-quick-hac {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
   }
-  /* Global button:disabled paints a sunken fill; at the list ends the arrow should just fade. */
-  .drawing-quick-actions .icon-button:disabled {
+  .drawing-quick-hac .count-pill {
+    margin-left: 0;
+  }
+  .drawing-quick-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--divider);
+  }
+  .drawing-quick-pager {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .drawing-quick-pager .drawing-quick-prev,
+  .drawing-quick-pager .drawing-quick-next {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--textPrimary);
+  }
+  .drawing-quick-pager .drawing-quick-prev svg,
+  .drawing-quick-pager .drawing-quick-next svg {
+    width: 18px;
+    height: 18px;
+  }
+  .drawing-quick-pager .icon-button:disabled {
     background: transparent;
+    border-color: var(--border);
     opacity: 0.35;
   }
-  .drawing-quick-actions .quick-up svg {
-    transform: rotate(-90deg);
+  .drawing-quick-prev svg {
+    transform: rotate(180deg);
   }
-  .drawing-quick-actions .quick-down svg {
-    transform: rotate(90deg);
+  .drawing-quick-count {
+    color: var(--textSecondary);
+    font-size: var(--type-footnote);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
-  @media (max-width: 720px) {
-    .drawing-quick {
-      grid-template-columns: minmax(0, 1fr);
+  .drawing-quick-open {
+    flex: none;
+    white-space: nowrap;
+  }
+  @media (max-width: 767px) {
+    .overlay-sheet.drawing-quick-dialog {
+      position: fixed;
+      inset: auto 0 0 0;
+      width: 100%;
+      max-width: 100vw;
+      height: auto;
+      min-height: 0;
+      max-height: 92dvh;
+      margin: 0;
+      border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+      animation: bottom-in var(--duration-moderate) var(--ease-drawer);
+    }
+    .overlay-sheet.drawing-quick-dialog .overlay-content {
+      padding: var(--space-2) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+    }
+    .overlay-sheet.drawing-quick-dialog .sheet-grab {
+      display: grid;
+      place-items: center;
+      height: 22px;
+      margin-bottom: var(--space-1);
+      touch-action: none;
+    }
+    .overlay-sheet.drawing-quick-dialog .sheet-grab span {
+      width: 36px;
+      height: 4px;
+      border-radius: var(--radius-pill);
+      background: var(--borderStrong);
+    }
+    .overlay-sheet.drawing-quick-dialog.is-zoomed {
+      inset: 0;
+      width: 100vw;
+      max-width: 100vw;
+      height: 100dvh;
+      max-height: 100dvh;
+      border-radius: 0;
+      animation: none;
+    }
+    .overlay-sheet.drawing-quick-dialog.is-zoomed .sheet-grab {
+      display: none;
+    }
+    .overlay-sheet.drawing-quick-dialog.is-zoomed .overlay-content {
+      padding: 0;
+    }
+    .overlay-sheet.drawing-quick-dialog.is-zoomed .overlay-heading {
+      padding: calc(var(--space-1) + env(safe-area-inset-top)) var(--space-2) var(--space-1) var(--space-4);
+    }
+    .drawing-quick-stage .drawing-quick-expand {
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
     }
   }
   /*
@@ -900,9 +1494,12 @@
   .drawing-detail > * {
     min-width: 0;
   }
+  /* Grid gap alone sets the card rhythm; beat .panel + .panel (0,2,0) regardless of CSS bundle order. */
   .drawing-detail > .panel + .panel,
+  .detail-side > .panel + .panel,
   .review-room > .panel + .panel,
-  .drawing-editor > .panel + .panel {
+  .drawing-editor > .panel + .panel,
+  .masters-grid > .panel + .panel {
     margin-top: 0;
   }
   .request-form-panel {
@@ -910,7 +1507,7 @@
   }
   .drawing-editor {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 380px);
     gap: var(--space-4);
     align-items: start;
   }
@@ -922,6 +1519,9 @@
   }
   .drawing-editor-sheet .upload-drop-zone {
     padding: var(--space-6);
+    min-height: 260px;
+    display: grid;
+    align-content: center;
   }
   .drawing-editor-sheet .upload-meta {
     padding: var(--space-3) var(--space-4);
@@ -1013,6 +1613,9 @@
   .panel > .detail-actions {
     margin-top: var(--space-4);
   }
+  .panel > h2 + .detail-actions {
+    margin-top: 0;
+  }
   /* Link styled as a button (shared CSS styles button elements and .secondary only). */
   a.button {
     display: inline-flex;
@@ -1022,13 +1625,15 @@
     padding: var(--space-2) var(--space-4);
     border: 1px solid transparent;
     border-radius: var(--radius-control);
+    font-size: var(--type-body);
+    line-height: var(--leading-body);
     font-weight: var(--weight-medium);
     text-decoration: none;
   }
   a.button.small {
     min-height: 32px;
     padding: var(--space-1) var(--space-3);
-    font-size: var(--type-small);
+    font-size: var(--type-footnote);
   }
   a.button.primary {
     background: var(--buttonPrimaryBg);
@@ -1108,9 +1713,9 @@
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
-  @media (pointer: coarse) {
+  @media (pointer: coarse), (max-width: 767px) {
     .clamp-text > button {
-      min-height: 38px;
+      min-height: 40px;
     }
   }
   .revision-notice {
@@ -1152,24 +1757,28 @@
   .drawing-title {
     text-wrap: balance;
   }
-  /* Header actions keep their label on one line; the heading text wraps instead. */
+  /* Header actions align vertically with the heading title instead of floating beside the eyebrow. */
+  .heading:has(> a.button) {
+    align-items: center;
+  }
   .heading > a.button {
     flex: none;
     white-space: nowrap;
+  }
+  @media (max-width: 767px) {
+    .heading:has(+ .drawing-library-catalog) {
+      padding-bottom: var(--space-3);
+      align-items: flex-end;
+    }
+    .heading:has(+ .drawing-library-catalog) .muted {
+      display: none;
+    }
   }
   @media (max-width: 639px) {
     .heading:has(> .request-create) {
       flex-direction: column;
       align-items: flex-start;
       gap: var(--space-2);
-    }
-    /* On a phone the Library's purpose line costs three lines before the first drawing. */
-    .heading:has(+ .drawing-library) .muted {
-      display: none;
-    }
-    /* Field users open the Library to find drawings; Create Drawing stays in the navigation menu. */
-    .heading > .library-create-drawing {
-      display: none;
     }
   }
   @media (max-width: 767px) {
@@ -1232,11 +1841,11 @@
     width: 18px;
     height: 18px;
   }
-  @media (pointer: coarse) {
+  @media (pointer: coarse), (max-width: 767px) {
     .drawing-number .copy-number {
-      width: 38px;
-      height: 38px;
-      min-height: 38px;
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
     }
   }
   .field-hint {
@@ -1277,6 +1886,11 @@
     padding: 2px var(--space-2);
     font-size: var(--type-footnote);
   }
+  @media (pointer: coarse), (max-width: 767px) {
+    .attachment-list .attachment-remove {
+      min-height: 40px;
+    }
+  }
   .attachment-list {
     display: flex;
     flex-wrap: wrap;
@@ -1306,8 +1920,8 @@
   .review-room > * {
     min-width: 0;
   }
-  .drawing-next-action {
-    margin-block: 0 var(--space-4);
+  .drawing-next-action .detail-actions {
+    gap: var(--space-2);
   }
   .request-release-link {
     margin-inline-start: var(--space-2);
@@ -1381,13 +1995,13 @@
   .decision-choice .decision-segmented button[data-choice='reject'][aria-pressed='true'] {
     color: var(--negativeText);
   }
-  @media (pointer: coarse) {
+  @media (pointer: coarse), (max-width: 767px) {
     .decision-choice .decision-segmented button {
-      height: 38px;
-      min-height: 38px;
+      height: 40px;
+      min-height: 40px;
     }
   }
-  @media (max-width: 1100px) {
+  @media (max-width: 959px) {
     .review-jump.button {
       display: inline-flex;
       margin-bottom: var(--space-3);
@@ -1395,7 +2009,7 @@
     .review-jump:not(.button) {
       display: inline-flex;
       align-items: center;
-      min-height: 44px;
+      min-height: 40px;
       text-decoration: underline;
     }
   }
@@ -1413,23 +2027,42 @@
   }
   .task-list {
     display: grid;
-    gap: var(--space-2);
     margin: 0;
     padding: 0;
     list-style: none;
   }
+  .task-list li {
+    border-bottom: 1px solid var(--divider);
+  }
+  .task-list li:last-child {
+    border-bottom: 0;
+  }
   .task-list a {
-    display: grid;
-    gap: var(--space-1);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-2);
+    margin-inline: calc(-1 * var(--space-2));
+    border-radius: var(--radius-input);
     color: var(--textPrimary);
     text-decoration: none;
+    transition: background var(--duration-fast) var(--ease-standard);
   }
   .task-list a:hover {
     background: var(--surfaceMuted);
+  }
+  .task-list-main {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: var(--space-1);
+  }
+  .task-list a > svg {
+    width: 16px;
+    height: 16px;
+    color: var(--textSecondary);
+    flex: none;
   }
   .drawings-loading-hero {
     min-height: 380px;
@@ -1500,9 +2133,9 @@
         display: none;
       }
       .pdf-toolbar .icon-button {
-        width: 44px;
-        height: 44px;
-        min-height: 44px;
+        width: 40px;
+        height: 40px;
+        min-height: 40px;
       }
     }
     /* A mouse on a narrow window keeps zoom; it takes its own row under the page controls. */
@@ -1521,13 +2154,21 @@
         margin-left: auto;
       }
     }
+    .pdf-frame[data-viewer-mode='tile'] .pdf-toolbar {
+      flex-wrap: nowrap;
+    }
     .pdf-frame[data-viewer-mode='tile'] .pdf-tools {
       order: 0;
       flex-basis: auto;
-      margin-left: auto;
+      margin-left: 0;
     }
     .pdf-frame[data-viewer-mode='tile'] .pdf-actions {
-      margin-left: 0;
+      margin-left: auto;
+    }
+  }
+  @media (max-width: 767px) {
+    .pdf-toolbar .pdf-nav {
+      display: none;
     }
   }
   /*
@@ -1540,13 +2181,13 @@
       display: none;
     }
     .pdf-toolbar .icon-button {
-      width: 44px;
-      height: 44px;
-      min-height: 44px;
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
     }
     .pdf-toolbar .pdf-page input {
-      width: 44px;
-      min-height: 44px;
+      width: 40px;
+      min-height: 40px;
       padding-inline: 2px;
     }
   }
@@ -1619,18 +2260,18 @@
       padding-left: var(--space-1);
       border-left: 1px solid color-mix(in srgb, var(--textPrimary) 14%, transparent);
     }
-    /* One height for every control, and concentric corners: inner radius = bar radius − bar padding. */
+    /* One height for every control, and concentric corners: inner radius = bar radius - bar padding. */
     .pdf-toolbar .icon-button,
     .pdf-toolbar .pdf-page input,
     .pdf-toolbar .pdf-zoom {
       box-sizing: border-box;
-      height: 38px;
-      min-height: 38px;
+      height: 40px;
+      min-height: 40px;
       padding-block: 0;
       border-radius: calc(var(--radius-overlay) - var(--space-1));
     }
     .pdf-toolbar .icon-button {
-      width: 38px;
+      width: 40px;
       /* Let the glass show through; hover and pressed states keep their fills. */
       background: transparent;
     }
@@ -1644,11 +2285,11 @@
       .pdf-toolbar .icon-button,
       .pdf-toolbar .pdf-page input,
       .pdf-toolbar .pdf-zoom {
-        height: 38px;
-        min-height: 38px;
+        height: 40px;
+        min-height: 40px;
       }
       .pdf-toolbar .icon-button {
-        width: 38px;
+        width: 40px;
       }
       .pdf-toolbar .pdf-page input {
         width: 3.5em;
@@ -1746,24 +2387,31 @@
     }
   }
   @media (max-width: 767px) {
+    .drawing-detail,
+    .detail-side,
+    .review-room,
+    .drawing-editor,
+    .masters-grid {
+      gap: var(--space-3);
+    }
     .pdf-frame {
-      --pdf-height: 70vh;
+      --pdf-height: 70dvh;
     }
     .drawing-detail > .panel:first-child:not(.viewer-panel) {
       padding: var(--space-2);
     }
     .pdf-toolbar .icon-button,
     .panel-head .icon-button {
-      width: 38px;
-      height: 38px;
-      min-height: 38px;
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
     }
     .pdf-page input,
     .pdf-zoom,
     .library-filters summary,
     .filter-toggle,
     .back-link {
-      min-height: 38px;
+      min-height: 40px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -1970,6 +2618,9 @@
     .drawings-summary .dashboard-rail {
       grid-template-rows: auto minmax(0, 1fr);
       align-content: stretch;
+    }
+    .drawings-summary .kpi-rail.is-compact {
+      align-self: start;
     }
   }
   @media (max-width: 767px) {

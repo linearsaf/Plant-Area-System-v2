@@ -156,7 +156,10 @@
     min-width: 0;
   }
   /* The grid gap alone sets the card rhythm; drop the generic .panel + .panel margin. */
-  .dashboard-main > .panel {
+  .dashboard-main > .panel,
+  .dashboard-main > .panel + .panel,
+  .dashboard-rail > .panel,
+  .dashboard-rail > .panel + .panel {
     margin: 0;
   }
   .hero-chart-card {
@@ -192,10 +195,10 @@
     padding: var(--space-1) var(--space-2);
     font-size: var(--type-footnote);
   }
-  /* Compact on desktop; touch/mobile uses the 38 px control height across the platform. */
+  /* Compact on desktop; touch/mobile uses the 40 px control height across the platform. */
   @media (pointer: coarse), (max-width: 767px) {
     .chart-panel .select-trigger {
-      min-height: 38px;
+      min-height: 40px;
     }
   }
   .chart-panel .sr-label {
@@ -1488,10 +1491,10 @@
     flex: none;
     white-space: nowrap;
   }
-  /* Compact on desktop; touch uses the 38 px mobile control height across the platform. */
+  /* Compact on desktop; touch uses the 40 px mobile control height across the platform. */
   @media (pointer: coarse) {
     .portal-filter-chip {
-      min-height: 38px;
+      min-height: 40px;
     }
   }
   .portal-filter-chip.is-active {
@@ -1544,7 +1547,7 @@
       padding: var(--space-5);
     }
     .summary-open {
-      min-height: 38px;
+      min-height: 40px;
     }
   }
 

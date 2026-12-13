@@ -31,18 +31,21 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
     [l1, setL1] = useState(''),
     [l2, setL2] = useState(''),
     [people, setPeople] = useState<{ l1: Person[]; l2: Person[] }>({ l1: [], l2: [] }),
+    [peopleLoading, setPeopleLoading] = useState(level === 0),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [key, setKey] = useState(newKey());
   const onAttachments = useCallback((ids: string[]) => setAttachments(ids), []);
   useEffect(() => {
     if (level !== 0) return;
+    setPeopleLoading(true);
     Promise.all([
       getJson<{ people: Person[] }>(`people?for=approver-l1&revision=${rev.id}`),
       getJson<{ people: Person[] }>(`people?for=approver-l2&revision=${rev.id}`),
     ])
       .then(([a, b]) => setPeople({ l1: a.people, l2: b.people }))
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setPeopleLoading(false));
   }, [level, rev.id]);
   const [stampPlacement, setStampPlacement] = useState(rev.stampPlacement);
   const changeStampPlacement = (position: StampPlacement) => {
@@ -94,6 +97,10 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
       setKey(newKey());
       setter(v);
     };
+  const previewApprover =
+    level === 0
+      ? (people.l2.find((p) => p.id === l2)?.name ?? people.l1.find((p) => p.id === l1)?.name)
+      : steps.find((step) => step.level === (steps.some((s) => s.level === 2) ? 2 : 1))?.assignee.name;
   return (
     <>
       <a className="button secondary review-jump" href="#review-decision">
@@ -117,15 +124,13 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
                     revisionNo: rev.revisionNo,
                     placement: stampPlacement,
                     locked: level > 0,
-                    approvedBy: steps.find(
-                      (step) => step.level === (steps.some((s) => s.level === 2) ? 2 : 1),
-                    )?.assignee.name,
+                    approvedBy: previewApprover,
                     ...(level === 0 ? { onPlacementChange: changeStampPlacement } : {}),
                   }
                 : undefined
             }
             watermark="NOT FOR USE"
-            height="calc(100vh - 240px)"
+            height="calc(100dvh - 240px)"
           />
         </section>
         <section className="panel" id="review-decision" tabIndex={-1} aria-labelledby="review-decision-title">
@@ -209,23 +214,34 @@ export function ReviewPanel({ drawing }: { drawing: DrawingDetail }) {
             {level === 0 && decision === 'approve' && (
               <>
                 <label>
-                  Engineer (Checker) — wajib
-                  <Select required value={l1} onChange={(e) => change(setL1)(e.target.value)}>
-                    <option value="">Pilih Engineer (Checker)</option>
+                  Engineer (Checker) (wajib)
+                  <Select
+                    required
+                    disabled={peopleLoading}
+                    value={l1}
+                    onChange={(e) => change(setL1)(e.target.value)}
+                  >
+                    <option value="">
+                      {peopleLoading
+                        ? 'Memuat daftar Engineer…'
+                        : people.l1.length
+                          ? 'Pilih Engineer (Checker)'
+                          : 'Belum ada Engineer (Checker) tersedia'}
+                    </option>
                     {people.l1.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name + (p.position ? ` — ${p.position}` : '')}
+                        {p.name + (p.position ? ` · ${p.position}` : '')}
                       </option>
                     ))}
                   </Select>
                 </label>
                 <label>
                   Approver (opsional)
-                  <Select value={l2} onChange={(e) => change(setL2)(e.target.value)}>
-                    <option value="">Tanpa Approver</option>
+                  <Select disabled={peopleLoading} value={l2} onChange={(e) => change(setL2)(e.target.value)}>
+                    <option value="">{peopleLoading ? 'Memuat daftar Approver…' : 'Tanpa Approver'}</option>
                     {people.l2.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name + (p.position ? ` — ${p.position}` : '')}
+                        {p.name + (p.position ? ` · ${p.position}` : '')}
                       </option>
                     ))}
                   </Select>

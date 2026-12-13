@@ -136,12 +136,12 @@ export function SidebarNavigation({
       >
         <span>{item.label}</span>
         {!!item.count && (
-          <span
-            className="r22-nav-count"
-            aria-label={item.countLabel ?? `${item.count} item dalam keranjang`}
-          >
-            {item.count}
-          </span>
+          <>
+            <span className="r22-nav-count" aria-hidden="true">
+              {item.count}
+            </span>
+            <span className="sr-only"> ({item.countLabel ?? `${item.count} item dalam keranjang`})</span>
+          </>
         )}
       </a>
     </li>
@@ -203,7 +203,10 @@ export function SidebarNavigation({
                     <span className="nav-icon">
                       <Icon name={app.icon} />
                       {pendingCount > 0 && (
-                        <span className="nav-count" aria-label={`${pendingCount} item perlu perhatian`} />
+                        <>
+                          <span className="nav-count" aria-hidden="true" />
+                          <span className="sr-only"> ({pendingCount} item perlu perhatian)</span>
+                        </>
                       )}
                     </span>
                   </button>
@@ -216,7 +219,10 @@ export function SidebarNavigation({
                     <span className="nav-icon">
                       <Icon name={app.icon} />
                       {!expanded && pendingCount > 0 && (
-                        <span className="nav-count" aria-label={`${pendingCount} item perlu perhatian`} />
+                        <>
+                          <span className="nav-count" aria-hidden="true" />
+                          <span className="sr-only"> ({pendingCount} item perlu perhatian)</span>
+                        </>
                       )}
                     </span>
                     <span className="sidebar-label">{app.label}</span>
@@ -309,12 +315,12 @@ export function SidebarNavigation({
           >
             <span>{item.label}</span>
             {!!item.count && (
-              <span
-                className="r22-nav-count"
-                aria-label={item.countLabel ?? `${item.count} item dalam keranjang`}
-              >
-                {item.count}
-              </span>
+              <>
+                <span className="r22-nav-count" aria-hidden="true">
+                  {item.count}
+                </span>
+                <span className="sr-only"> ({item.countLabel ?? `${item.count} item dalam keranjang`})</span>
+              </>
             )}
           </a>
         ))}

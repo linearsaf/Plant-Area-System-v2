@@ -1,7 +1,11 @@
 /** Nama aksi audit dalam bahasa pengguna; kode mentah tetap tampil sebagai cadangan. */
 export const actionLabels: Record<string, string> = {
+  'request.created': 'Membuat Drawing Request',
   'request.accepted': 'Menerima request dan membuat draft',
   'request.assigned': 'Menugaskan request ke Drafter',
+  'request.rejected': 'Menolak Drawing Request',
+  'request.drafter_rejected': 'Drafter menolak penugasan request',
+  'request.cancelled': 'Membatalkan Drawing Request',
   'request.closed': 'Menutup request setelah drawing terbit',
   'request.closed_void': 'Menutup request setelah drawing dibatalkan',
   'drawing.created': 'Membuat drawing',
@@ -10,8 +14,11 @@ export const actionLabels: Record<string, string> = {
   'drawing.corrected': 'Mengoreksi metadata',
   'drawing.voided': 'Menarik drawing (Void)',
   'drawing.owner_transferred': 'Mengalihkan owner',
+  'file.staged': 'Mengunggah file sementara',
   'file.downloaded': 'Mengunduh Released Drawing',
   'file.printed': 'Mencetak Released Drawing',
+  'discipline.created': 'Menambah master Discipline',
+  'discipline.toggled': 'Mengubah status master Discipline',
   'revision.submitted': 'Kirim ke Draft Review',
   'revision.check_approved': 'Draft Review disetujui',
   'revision.check_rejected': 'Draft Review ditolak',

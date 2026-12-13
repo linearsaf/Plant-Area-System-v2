@@ -21,6 +21,7 @@ export function Overlay({
   onNavigate,
   onBackdropClick,
   positionKey,
+  headerActions,
 }: {
   open: boolean;
   onClose: () => void;
@@ -38,6 +39,7 @@ export function Overlay({
   onNavigate?: (direction: -1 | 1) => void;
   onBackdropClick?: (e: React.MouseEvent<HTMLDialogElement>) => boolean | void;
   positionKey?: string;
+  headerActions?: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     last = useRef<HTMLElement | null>(null),
@@ -93,10 +95,13 @@ export function Overlay({
     dialog.removeAttribute('data-closing');
     dialog.style.removeProperty('transform');
     position.current = 0;
-    (last.current?.isConnected
-      ? last.current
-      : document.querySelector<HTMLElement>('[data-sheet-trigger]')
-    )?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    if (!active || active === document.body || dialog.contains(active)) {
+      (last.current?.isConnected
+        ? last.current
+        : document.querySelector<HTMLElement>('[data-sheet-trigger]')
+      )?.focus({ preventScroll: true });
+    }
   };
   useEffect(() => {
     const trigger = anchor?.current;
@@ -355,11 +360,11 @@ export function Overlay({
         if (
           (kind === 'sheet' || kind === 'dialog') &&
           onNavigate &&
-          ['ArrowUp', 'ArrowDown'].includes(e.key)
+          ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
         ) {
           e.preventDefault();
           e.stopPropagation();
-          onNavigate(e.key === 'ArrowUp' ? -1 : 1);
+          onNavigate(e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
           return;
         }
         if (kind !== 'menu' || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
@@ -441,16 +446,19 @@ export function Overlay({
             )}
           </h2>
           {!hideTitle && (
-            <button
-              type="button"
-              className="icon-button ghost"
-              aria-label={`Tutup ${activeTitle}`}
-              onClick={() => {
-                if (openRef.current) onClose();
-              }}
-            >
-              <Icon name="x" />
-            </button>
+            <div className="overlay-heading-actions">
+              {headerActions}
+              <button
+                type="button"
+                className="icon-button ghost"
+                aria-label={activeTitle.endsWith('?') ? 'Tutup dialog' : `Tutup ${activeTitle}`}
+                onClick={() => {
+                  if (openRef.current) onClose();
+                }}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
           )}
         </div>
         <Fragment key={generation.current}>{open ? children : present ? retained.current : null}</Fragment>

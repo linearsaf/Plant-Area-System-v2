@@ -146,7 +146,7 @@ export function LineChart({
   return (
     <div className="line-chart">
       {series.length + (reference ? 1 : 0) > 1 && (
-        <div className="chart-legend" aria-label={`Seri ${label}`}>
+        <div className="chart-legend" role="group" aria-label={`Seri ${label}`}>
           {series.map((s) => {
             const key = (
               <i className="line-key" style={{ '--key': s.color } as CSSProperties} aria-hidden="true" />

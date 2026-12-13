@@ -16,6 +16,8 @@ export type PdfToolbarProps = {
   printUrl?: string;
   fullscreen: boolean;
   onToggleFullscreen: () => void;
+  /** Sembunyikan tombol layar penuh saat viewer sudah tertanam dalam modal layar penuh. */
+  hideFullscreen?: boolean;
   /** PDF.js-only controls around Rotate (zoom before it, pan mode after it). */
   zoomControls?: ReactNode;
   panControl?: ReactNode;
@@ -36,6 +38,7 @@ export function PdfToolbar({
   printUrl,
   fullscreen,
   onToggleFullscreen,
+  hideFullscreen = false,
   zoomControls,
   panControl,
 }: PdfToolbarProps) {
@@ -77,46 +80,48 @@ export function PdfToolbar({
   }, [ready]);
   return (
     <div ref={bar} className="pdf-toolbar" role="toolbar" aria-label={`Kontrol viewer ${title}`}>
-      <div className="pdf-toolbar-group pdf-nav">
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Halaman sebelumnya"
-          title="Halaman sebelumnya (PageUp)"
-          disabled={!ready || page <= 1}
-          onClick={() => onGoTo(page - 1)}
-        >
-          <Icon name="chevron" style={{ transform: 'rotate(-90deg)' }} />
-        </button>
-        <label className="pdf-page">
-          <span className="sr-only">Nomor halaman</span>
-          <input
-            inputMode="numeric"
-            aria-label="Nomor halaman"
-            value={pageInput}
-            disabled={!ready}
-            onChange={(e) => setPageInput(e.target.value.replace(/\D/g, ''))}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                onGoTo(Number(pageInput) || page);
-              }
-            }}
-            onBlur={() => setPageInput(String(page))}
-          />
-          <span aria-live="polite">/ {pages || '–'}</span>
-        </label>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Halaman berikutnya"
-          title="Halaman berikutnya (PageDown)"
-          disabled={!ready || page >= pages}
-          onClick={() => onGoTo(page + 1)}
-        >
-          <Icon name="chevron" style={{ transform: 'rotate(90deg)' }} />
-        </button>
-      </div>
+      {pages > 1 && (
+        <div className="pdf-toolbar-group pdf-nav">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Halaman sebelumnya"
+            title="Halaman sebelumnya (PageUp)"
+            disabled={!ready || page <= 1}
+            onClick={() => onGoTo(page - 1)}
+          >
+            <Icon name="chevron" style={{ transform: 'rotate(-90deg)' }} />
+          </button>
+          <label className="pdf-page">
+            <span className="sr-only">Nomor halaman</span>
+            <input
+              inputMode="numeric"
+              aria-label="Nomor halaman"
+              value={pageInput}
+              disabled={!ready}
+              onChange={(e) => setPageInput(e.target.value.replace(/\D/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onGoTo(Number(pageInput) || page);
+                }
+              }}
+              onBlur={() => setPageInput(String(page))}
+            />
+            <span aria-live="polite">/ {pages || '–'}</span>
+          </label>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Halaman berikutnya"
+            title="Halaman berikutnya (PageDown)"
+            disabled={!ready || page >= pages}
+            onClick={() => onGoTo(page + 1)}
+          >
+            <Icon name="chevron" style={{ transform: 'rotate(90deg)' }} />
+          </button>
+        </div>
+      )}
       <div className="pdf-toolbar-group pdf-tools">
         {zoomControls}
         <button
@@ -132,16 +137,9 @@ export function PdfToolbar({
         {panControl}
       </div>
       <div className="pdf-toolbar-group pdf-actions">
-        {url && (
-          <a
-            className="icon-button"
-            href={url}
-            target="_blank"
-            rel="noopener"
-            aria-label="Buka di tab baru"
-            title="Buka di tab baru"
-          >
-            <Icon name="external" />
+        {downloadUrl && (
+          <a className="icon-button" href={downloadUrl} aria-label="Download" title="Download">
+            <Icon name="download" />
           </a>
         )}
         {printUrl && (
@@ -156,20 +154,29 @@ export function PdfToolbar({
             <Icon name="print" />
           </a>
         )}
-        {downloadUrl && (
-          <a className="icon-button" href={downloadUrl} aria-label="Download" title="Download">
-            <Icon name="download" />
+        {url && (
+          <a
+            className="icon-button"
+            href={url}
+            target="_blank"
+            rel="noopener"
+            aria-label="Buka di tab baru"
+            title="Buka di tab baru"
+          >
+            <Icon name="external" />
           </a>
         )}
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
-          title={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
-          onClick={onToggleFullscreen}
-        >
-          <Icon name={fullscreen ? 'shrink' : 'expand'} />
-        </button>
+        {!hideFullscreen && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
+            title={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
+            onClick={onToggleFullscreen}
+          >
+            <Icon name={fullscreen ? 'shrink' : 'expand'} />
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,12 +1,16 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { fetchDirectory, pageIdentity } from '@plant/server';
 import { AppError, canDraw } from '@plant/contracts';
-import { Shell } from '@plant/ui';
+import { Heading, Shell } from '@plant/ui';
 import { drawingDetail } from '@plant/drawings-core';
 import { DrawingTitle } from '../../drawing-title';
 import { DrawingView } from '../../drawing-view';
 import { DrawingStatusBadge, LegacyBadge } from '../../status-badge';
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  title: 'Detail Drawing',
+};
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -14,6 +18,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!canDraw(identity, 'read'))
     return (
       <Shell identity={identity} active="drawings" activePath="/drawings/library">
+        <Heading
+          eyebrow="Drawing Control"
+          title="Akses dibatasi"
+          description="Anda belum memiliki izin untuk membuka halaman ini."
+        />
         <p className="notice error" role="alert">
           Akses aplikasi belum diberikan.
         </p>

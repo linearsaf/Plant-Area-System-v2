@@ -1,7 +1,7 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Select } from '@plant/ui';
+import { Icon, Select } from '@plant/ui';
 import {
   clampStampPlacement,
   computeStampDimensions,
@@ -24,6 +24,8 @@ export type StampOverlayConfig = {
 type PlacementMode = 'auto' | 'top-left' | 'top-right' | 'bottom-left' | 'manual';
 
 const scaleNames = { sm: 'Kecil', md: 'Sedang', lg: 'Besar' };
+const MANUAL_HINT =
+  'Geser kotak QR langsung pada gambar, atau fokus kotak dan tekan tombol panah (tahan Shift untuk langkah lebih besar).';
 const anchors: Record<Exclude<PlacementMode, 'auto' | 'manual'>, { label: string; x: number; y: number }> = {
   'top-left': { label: 'Kiri Atas', x: 0, y: 0 },
   'top-right': { label: 'Kanan Atas', x: 1, y: 0 },
@@ -92,6 +94,9 @@ export function StampOverlay({
   const [placementMode, setPlacementMode] = useState<PlacementMode>(() =>
     config.placement ? 'manual' : 'auto',
   );
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpRef = useRef<HTMLDivElement>(null);
+  const helpId = useId();
   const hadInitialPlacement = useRef(!!config.placement);
   const modeTouched = useRef(false);
   const current = useRef(config);
@@ -150,6 +155,24 @@ export function StampOverlay({
   }, [config.placement, pageSize]);
 
   const canDrag = editable && placementMode === 'manual';
+  useEffect(() => {
+    if (!canDrag) setHelpOpen(false);
+  }, [canDrag]);
+  useEffect(() => {
+    if (!helpOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!helpRef.current?.contains(e.target as Node)) setHelpOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHelpOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [helpOpen]);
   const position = clampStampPlacement(config.placement ?? suggestion ?? { x: 0, y: 1, scale: 'md' }, w, h);
   const { widthPt, heightPt } = computeStampDimensions(w, h, position.scale);
   const change = (value: StampPlacement) => {
@@ -166,11 +189,11 @@ export function StampOverlay({
   return (
     <>
       {showControls && (
-        <div className="stamp-overlay-controls" aria-label="Penempatan QR stamp">
+        <div className="stamp-overlay-controls" role="group" aria-label="Penempatan QR stamp">
           {editable && (
             <>
               <label>
-                Ukuran QR stamp{' '}
+                <span>Ukuran QR</span>
                 <Select
                   aria-label="Ukuran QR stamp"
                   searchable={false}
@@ -197,7 +220,7 @@ export function StampOverlay({
                 </Select>
               </label>
               <label>
-                Posisi{' '}
+                <span>Posisi</span>
                 <Select
                   aria-label="Posisi QR stamp"
                   value={placementMode}
@@ -225,10 +248,36 @@ export function StampOverlay({
                   <option value="manual">Atur Manual</option>
                 </Select>
               </label>
+              {canDrag && (
+                <div ref={helpRef} className="stamp-overlay-help">
+                  <button
+                    type="button"
+                    className="icon-button ghost stamp-help-trigger"
+                    aria-label="Panduan penempatan QR stamp"
+                    aria-expanded={helpOpen}
+                    aria-describedby={helpId}
+                    onClick={() => setHelpOpen((v) => !v)}
+                  >
+                    <Icon name="info" />
+                  </button>
+                  <div
+                    id={helpId}
+                    role="tooltip"
+                    className="stamp-help-popover"
+                    data-open={helpOpen ? 'true' : undefined}
+                  >
+                    {MANUAL_HINT}
+                  </div>
+                </div>
+              )}
             </>
           )}
           {pending && <span role="status">Memuat posisi QR stamp…</span>}
-          {error && <span role="status">{error}</span>}
+          {error && (
+            <span role="alert" className="error-text">
+              {error}
+            </span>
+          )}
         </div>
       )}
       {page &&

@@ -80,10 +80,16 @@ export function ImageUpload({
           {items.map((i) => (
             <li key={i.fileId}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/drawings/api/uploads/${i.fileId}/file?variant=thumb`} alt={i.name} />
+              <img
+                src={`/drawings/api/uploads/${i.fileId}/file?variant=thumb`}
+                alt={i.name}
+                width={72}
+                height={72}
+              />
               <Button
                 type="button"
                 className="small secondary attachment-remove"
+                aria-label={`Hapus ${i.name}`}
                 onClick={() => setItems((v) => v.filter((x) => x.fileId !== i.fileId))}
               >
                 Hapus

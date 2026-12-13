@@ -12,8 +12,11 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'Drawing Control | TQ-CMMS',
-  description: 'TQ-CMMS — Maintenance Tuban',
+  title: {
+    default: 'Drawing Control | TQ-CMMS',
+    template: '%s | Drawing Control · TQ-CMMS',
+  },
+  description: 'TQ-CMMS · Maintenance Tuban',
   robots: { index: false, follow: false },
   icons: { icon: brandIcon('/drawings') },
 };

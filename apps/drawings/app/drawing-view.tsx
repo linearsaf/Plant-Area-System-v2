@@ -44,13 +44,15 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
   const yolo = useYoloMode();
   const primary = shown(drawing);
   const [selected, setSelected] = useState<RevisionSummary | null>(primary),
-    [timeline, setTimeline] = useState<TimelineEntry[]>([]),
+    [timeline, setTimeline] = useState<TimelineEntry[] | null>(null),
+    [timelineError, setTimelineError] = useState(''),
     [toast, setToast] = useState(''),
     [error, setError] = useState(''),
     [sheet, setSheet] = useState<'void' | 'owner' | 'yolo-edit' | null>(null),
     [reason, setReason] = useState(''),
     [owner, setOwner] = useState(''),
     [people, setPeople] = useState<Person[]>([]),
+    [peopleLoading, setPeopleLoading] = useState(false),
     [busy, setBusy] = useState(false),
     [key, setKey] = useState(newKey());
 
@@ -81,6 +83,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
   const [menu, setMenu] = useState(false);
   // Phone layout only: viewer and data share one column, so tabs switch between them.
   const [pane, setPane] = useState<'drawing' | 'info'>('drawing');
+  const [isCompactPane, setIsCompactPane] = useState(false);
   const paneTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const panes = [
     { id: 'drawing', label: 'Gambar' },
@@ -90,21 +93,42 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
     setPane(id);
     paneTabs.current[id === 'drawing' ? 0 : 1]?.focus();
   };
+  useEffect(() => {
+    const mq = matchMedia('(max-width: 959px)');
+    const sync = () => setIsCompactPane(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
   const menuButton = useRef<HTMLButtonElement>(null);
   const hasActions = p.edit || p.correct || p.transferOwner || p.void;
+  const openActionSheet = (next: 'void' | 'owner') => {
+    setMenu(false);
+    setError('');
+    setReason('');
+    setOwner('');
+    setKey(newKey());
+    setSheet(next);
+  };
   useEffect(() => {
     if (!p.timeline) return;
-    getJson<{ items: TimelineEntry[] }>(`drawings/${drawing.id}/timeline`)
+    const abort = new AbortController();
+    setTimeline(null);
+    setTimelineError('');
+    getJson<{ items: TimelineEntry[] }>(`drawings/${drawing.id}/timeline`, abort.signal)
       .then((d) => setTimeline(d.items))
-      .catch(() => undefined);
+      .catch((e) => !abort.signal.aborted && setTimelineError((e as Error).message));
+    return () => abort.abort();
   }, [drawing.id, p.timeline]);
   useEffect(() => {
     if (sheet !== 'owner' && sheet !== 'yolo-edit') return;
+    setPeopleLoading(true);
     getJson<{ people: Person[] }>('people?for=owner')
       .then((d) =>
         setPeople(sheet === 'owner' ? d.people.filter((x) => x.id !== drawing.owner.id) : d.people),
       )
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setPeopleLoading(false));
     if (sheet === 'yolo-edit' && !masters) {
       getJson<DrawingsMasters>('masters')
         .then((m) => setMasters(m))
@@ -152,56 +176,6 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
   const [submitError, setSubmitError] = useState('');
   return (
     <>
-      {drawing.workflow.available.submit && current && selected?.id !== current.id && (
-        <div className="drawing-next-action">
-          <Button
-            className="secondary"
-            onClick={() => {
-              setSelected(current);
-              choosePane('drawing');
-            }}
-          >
-            Tampilkan revisi kerja Rev {current.revisionNo}
-          </Button>
-        </div>
-      )}
-      {drawing.workflow.available.submit && current && selected?.id === current.id && (
-        <div className="drawing-next-action">
-          <Button
-            className="primary"
-            busy={busy}
-            onClick={async () => {
-              if (
-                !(await confirm(
-                  'Kirim Rev ' +
-                    current.revisionNo +
-                    ' ke Draft Review? Revisi tidak dapat diedit selama ditinjau.',
-                  {
-                    confirmLabel: 'Kirim ke Draft Review',
-                    variant: 'primary',
-                  },
-                ))
-              )
-                return;
-              setSubmitError('');
-              await run(
-                'revisions/' + current.id + '/submit',
-                {},
-                'Revisi dikirim ke Draft Review.',
-                submitKey.current,
-                setSubmitError,
-              );
-            }}
-          >
-            Kirim Rev {current.revisionNo} ke Draft Review
-          </Button>
-          {submitError && (
-            <p className="notice error" role="alert">
-              {submitError}
-            </p>
-          )}
-        </div>
-      )}
       <div role="tablist" aria-label="Bagian drawing" className="segmented detail-tabs">
         {panes.map((t, i) => (
           <button
@@ -233,9 +207,14 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
           {drawing.voided.reason}
         </p>
       )}
-      {drawing.revising && <p className="notice">Revisi berikutnya sedang diproses.</p>}
+      {drawing.revising && <p className="notice info">Revisi berikutnya sedang diproses.</p>}
       {selected && primary && selected.id !== primary.id && (
-        <div className="notice revision-notice" role="status">
+        <div
+          className={
+            selected.status === 'obsolete' ? 'notice warning revision-notice' : 'notice info revision-notice'
+          }
+          role="status"
+        >
           <span>
             Anda melihat Rev {selected.revisionNo} ({revisionStatusLabels[selected.status]}).{' '}
             {drawing.released
@@ -257,8 +236,8 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
         <section
           className="panel viewer-panel"
           id="pane-drawing"
-          role="tabpanel"
-          aria-labelledby="pane-tab-drawing"
+          role={isCompactPane ? 'tabpanel' : undefined}
+          aria-labelledby={isCompactPane ? 'pane-tab-drawing' : undefined}
         >
           {selected ? (
             <PdfViewer
@@ -284,7 +263,80 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
             <p className="muted">Belum ada revisi yang dapat ditampilkan.</p>
           )}
         </section>
-        <div className="detail-side" id="pane-info" role="tabpanel" aria-labelledby="pane-tab-info">
+        <div
+          className="detail-side"
+          id="pane-info"
+          role={isCompactPane ? 'tabpanel' : undefined}
+          aria-labelledby={isCompactPane ? 'pane-tab-info' : undefined}
+        >
+          {current &&
+            ((drawing.workflow.available.submit && selected?.id !== current.id) ||
+              ((drawing.workflow.available.submit || p.edit) && selected?.id === current.id)) && (
+              <section className="panel drawing-next-action">
+                <h2>{selected?.id === current.id ? 'Tindakan Draft' : 'Revisi Kerja'}</h2>
+                {submitError && (
+                  <p className="notice error" role="alert">
+                    {submitError}
+                  </p>
+                )}
+                <div className="detail-actions">
+                  {drawing.workflow.available.submit && selected?.id !== current.id && (
+                    <Button
+                      className="secondary"
+                      onClick={() => {
+                        setSelected(current);
+                        choosePane('drawing');
+                      }}
+                    >
+                      Tampilkan revisi kerja Rev {current.revisionNo}
+                    </Button>
+                  )}
+                  {selected?.id === current.id && p.edit && current.status.endsWith('_rejected') && (
+                    <a className="button primary" href={`/drawings/library/${drawing.id}/edit`}>
+                      Edit draft
+                    </a>
+                  )}
+                  {selected?.id === current.id && drawing.workflow.available.submit && (
+                    <Button
+                      className={current.status.endsWith('_rejected') && p.edit ? 'secondary' : 'primary'}
+                      busy={busy}
+                      onClick={async () => {
+                        if (
+                          !(await confirm(
+                            'Kirim Rev ' +
+                              current.revisionNo +
+                              ' ke Draft Review? Revisi tidak dapat diedit selama ditinjau.',
+                            {
+                              confirmLabel: 'Kirim ke Draft Review',
+                              variant: 'primary',
+                            },
+                          ))
+                        )
+                          return;
+                        setSubmitError('');
+                        await run(
+                          'revisions/' + current.id + '/submit',
+                          {},
+                          'Revisi dikirim ke Draft Review.',
+                          submitKey.current,
+                          setSubmitError,
+                        );
+                      }}
+                    >
+                      Kirim Rev {current.revisionNo} ke Draft Review
+                    </Button>
+                  )}
+                  {selected?.id === current.id && p.edit && !current.status.endsWith('_rejected') && (
+                    <a
+                      className={drawing.workflow.available.submit ? 'button secondary' : 'button primary'}
+                      href={`/drawings/library/${drawing.id}/edit`}
+                    >
+                      Edit draft
+                    </a>
+                  )}
+                </div>
+              </section>
+            )}
           <section className="panel">
             <div className="panel-head">
               <h2>Identitas Drawing</h2>
@@ -337,7 +389,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
                           type="button"
                           className="menu-item"
                           role="menuitem"
-                          onClick={() => (setMenu(false), setKey(newKey()), setSheet('owner'))}
+                          onClick={() => openActionSheet('owner')}
                         >
                           <Icon name="user" />
                           <span>Alihkan owner</span>
@@ -348,7 +400,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
                           type="button"
                           className="menu-item is-danger"
                           role="menuitem"
-                          onClick={() => (setMenu(false), setKey(newKey()), setSheet('void'))}
+                          onClick={() => openActionSheet('void')}
                         >
                           <Icon name="x" />
                           <span>Batalkan drawing</span>
@@ -485,7 +537,7 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
               <div className="yolo-danger-zone-head">
                 <strong>YOLO-MODE Drawing</strong>
                 <span className="yolo-badge-pill">
-                  <Icon name="bolt" />
+                  <Icon name="shield" />
                   YOLO
                 </span>
               </div>
@@ -548,7 +600,15 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
           {p.timeline && (
             <section className="panel">
               <h2>Jejak aktivitas</h2>
-              {!timeline.length ? (
+              {timelineError ? (
+                <p className="notice error" role="alert">
+                  {timelineError}
+                </p>
+              ) : timeline === null ? (
+                <p className="muted" role="status">
+                  Memuat jejak aktivitas…
+                </p>
+              ) : !timeline.length ? (
                 <p className="muted">Belum ada aktivitas.</p>
               ) : (
                 <ul className="timeline-list">
@@ -622,11 +682,22 @@ export function DrawingView({ drawing }: { drawing: DrawingDetail }) {
           </p>
           <label>
             Owner baru (Drawn by)
-            <Select required value={owner} onChange={(e) => setOwner(e.target.value)}>
-              <option value="">Pilih pengguna</option>
+            <Select
+              required
+              disabled={peopleLoading}
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+            >
+              <option value="">
+                {peopleLoading
+                  ? 'Memuat daftar pengguna…'
+                  : people.length
+                    ? 'Pilih pengguna'
+                    : 'Tidak ada kandidat owner lain'}
+              </option>
               {people.map((x) => (
                 <option key={x.id} value={x.id}>
-                  {x.name + (x.position ? ` — ${x.position}` : '')}
+                  {x.name + (x.position ? ` · ${x.position}` : '')}
                 </option>
               ))}
             </Select>
