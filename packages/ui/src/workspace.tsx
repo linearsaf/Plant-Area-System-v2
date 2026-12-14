@@ -56,7 +56,7 @@ export function Workspace(props: {
     const timers = new WeakMap<Element, number>();
     const onScroll = (e: Event) => {
       const el = e.target;
-      if (!(el instanceof Element) || !el.matches('.activity-scroll, .portal-feed-filters')) return;
+      if (!(el instanceof Element) || !el.matches('.activity-scroll')) return;
       el.setAttribute('data-scrolling', '');
       clearTimeout(timers.get(el));
       timers.set(
@@ -241,33 +241,53 @@ function WorkspaceInner({
     },
     [flipSidebar],
   );
-  // Phones: the top bar slides away while reading down and returns on any upward scroll, as in Safari.
+  // Phones: the top bar follows scroll direction once the viewport has settled.
   useEffect(() => {
     const bar = topbar.current;
     if (!mobile || !bar) return;
+    const viewport = window.visualViewport;
     let last = scrollY,
       travel = 0,
-      frame = 0;
+      frame = 0,
+      layoutHeight = innerHeight,
+      visualHeight = viewport?.height ?? layoutHeight,
+      ignoreScrollUntil = 0;
     const setHidden = (hidden: boolean) => bar.toggleAttribute('data-hidden', hidden);
-    const update = () => {
+    const update = (time: number) => {
       frame = 0;
+      const height = innerHeight,
+        visibleHeight = viewport?.height ?? height;
       // Clamp so iOS rubber-band overscroll at either end never reads as a direction change.
-      const y = Math.min(Math.max(scrollY, 0), document.documentElement.scrollHeight - innerHeight),
+      const y = Math.min(Math.max(scrollY, 0), Math.max(0, document.documentElement.scrollHeight - height)),
         dy = y - last;
       last = y;
+      if (height !== layoutHeight || visibleHeight !== visualHeight) {
+        layoutHeight = height;
+        visualHeight = visibleHeight;
+        travel = 0;
+        // Browser chrome can correct scrollY a few frames after reporting its new height.
+        ignoreScrollUntil = time + 100;
+      }
+      const keepVisible = y <= bar.offsetHeight || bar.querySelector(':focus-visible');
+      if (keepVisible) setHidden(false);
+      if (time < ignoreScrollUntil || dy === 0) return;
       travel = Math.sign(dy) === Math.sign(travel) ? travel + dy : dy;
-      if (y <= bar.offsetHeight || bar.querySelector(':focus-visible')) setHidden(false);
-      else if (travel > 24) setHidden(true);
+      if (keepVisible) return;
+      if (travel > 24) setHidden(true);
       else if (travel < -8) setHidden(false);
     };
-    const onScroll = () => {
+    const scheduleUpdate = () => {
       frame ||= requestAnimationFrame(update);
     };
     const show = () => setHidden(false);
-    addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('scroll', scheduleUpdate, { passive: true });
+    addEventListener('resize', scheduleUpdate);
+    viewport?.addEventListener('resize', scheduleUpdate);
     bar.addEventListener('focusin', show);
     return () => {
-      removeEventListener('scroll', onScroll);
+      removeEventListener('scroll', scheduleUpdate);
+      removeEventListener('resize', scheduleUpdate);
+      viewport?.removeEventListener('resize', scheduleUpdate);
       bar.removeEventListener('focusin', show);
       cancelAnimationFrame(frame);
       setHidden(false);
@@ -496,14 +516,6 @@ function WorkspaceInner({
           <kbd className="sidebar-label">{modifier} B</kbd>
         </button>
       </div>
-      {/* <button
-        type="button"
-        className="sidebar-handle"
-        aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-        onClick={toggleSidebar}
-      >
-        <Icon name="chevron" style={!collapsed ? { transform: 'rotate(180deg)' } : undefined} />
-      </button> */}
     </aside>
   );
   return (
@@ -583,29 +595,6 @@ function WorkspaceInner({
               </span>
               <Icon name="chevron" />
             </button>
-            {/* <a
-              className="header-action"
-              href={
-                active === 'consumables'
-                  ? '/consumables'
-                  : grant
-                    ? '/bag-filter'
-                    : stockGrant
-                      ? '/consumables'
-                      : '/profile'
-              }
-            >
-              <Icon name={grant ? 'grid' : 'user'} />
-              <span>
-                {active === 'consumables'
-                  ? 'Consumable Room'
-                  : grant
-                    ? 'Bag Filter'
-                    : stockGrant
-                      ? 'Consumable Room'
-                      : 'Profil saya'}
-              </span>
-            </a> */}
           </div>
         </header>
         {yolo.active && (

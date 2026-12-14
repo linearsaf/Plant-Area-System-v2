@@ -800,24 +800,51 @@
       max-height: min(540px, calc(100dvh - 16px));
     }
     .overlay-menu-activity {
+      bottom: auto;
       width: min(29rem, calc(100vw - var(--space-4)));
-      height: min(32rem, calc(100dvh - var(--anchor-top, 96px) - var(--space-4)));
-      max-height: min(36rem, calc(100dvh - var(--anchor-top, 96px) - var(--space-4)));
+      height: auto;
+      min-height: 200px;
+      max-height: min(420px, calc(100dvh - var(--anchor-top, 96px) - var(--space-4)));
+    }
+    .overlay-menu-activity .notification-body[data-height-ready] {
+      transition: height 220ms cubic-bezier(0.16, 1, 0.3, 1);
     }
   }
   /* One scroller at every width: the heading and grab handle stay put while the list scrolls. */
   .overlay-menu-activity {
+    --notification-inset: var(--space-4);
+    background: var(--surface);
+    backdrop-filter: none;
     overflow: hidden;
   }
-  .overlay-menu-activity > .overlay-content {
+  :root[data-theme='dark'] .overlay-menu-activity {
+    background: var(--surface);
+    border-color: color-mix(in srgb, var(--charcoal-500) 70%, var(--charcoal-600));
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.08),
+      0 14px 34px -6px rgba(0, 0, 0, 0.72),
+      0 28px 64px -12px rgba(0, 0, 0, 0.88);
+  }
+  .overlay-menu.overlay-menu-activity > .overlay-content {
     display: flex;
     flex-direction: column;
     height: 100%;
     max-height: inherit;
     overflow: hidden;
+    padding: 0;
   }
-  .overlay-menu-activity > .overlay-content > :not(.activity-scroll) {
+  .overlay-menu-activity .overlay-content > .overlay-heading {
+    padding: var(--space-1) var(--notification-inset);
+  }
+  .overlay-menu-activity > .overlay-content > :not(.notification-body) {
     flex: none;
+  }
+  .notification-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
   }
   .overlay-menu-activity .activity-scroll {
     flex: 1 1 0%;
@@ -826,64 +853,72 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  .notification-pane-inner {
+    display: flex;
+    flex-direction: column;
+  }
   .notification-controls {
     display: grid;
     gap: var(--space-2);
-    padding: var(--space-1) var(--space-2) var(--space-3);
+    padding: 0 var(--notification-inset) var(--space-2);
     border-bottom: 1px solid var(--divider);
   }
   .notification-tabs {
-    position: relative;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-1);
-    padding: var(--space-1);
+    gap: 3px;
+    padding: 2px;
     border: 1px solid var(--border);
-    border-radius: var(--radius-input);
+    border-radius: var(--radius-control);
     background: var(--surfaceSunken);
-    box-shadow: inset 0 1px 2px rgba(11, 11, 11, 0.04);
-  }
-  .notification-tabs::before {
-    content: '';
-    position: absolute;
-    top: var(--space-1);
-    bottom: var(--space-1);
-    left: var(--space-1);
-    width: calc(50% - var(--space-1) - var(--space-half));
-    border: 1px solid var(--borderStrong);
-    border-radius: var(--radius-menuItem);
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgba(11, 11, 11, 0.06);
-    pointer-events: none;
-    transition: transform var(--duration-base) var(--ease-enter);
-  }
-  .notification-tabs[data-tab='activity']::before {
-    transform: translateX(calc(100% + var(--space-1)));
   }
   .notification-tabs button {
-    position: relative;
-    z-index: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: var(--space-1);
     min-width: 0;
-    min-height: calc(var(--space-10) + var(--space-1));
-    padding: var(--space-2);
+    min-height: var(--space-10);
+    padding: var(--space-1) var(--space-2);
     border: 1px solid transparent;
-    border-radius: var(--radius-menuItem);
+    border-radius: calc(var(--radius-control) - 2px);
     background: transparent;
     color: var(--textSecondary);
     font-size: var(--type-footnote);
     font-weight: var(--weight-medium);
-    transition: color var(--duration-fast) var(--ease-standard);
+    transition:
+      color var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard),
+      box-shadow var(--duration-fast) var(--ease-standard);
   }
   .notification-tabs button:hover {
     color: var(--textPrimary);
   }
   .notification-tabs button[aria-selected='true'] {
+    background: var(--surface);
     color: var(--textPrimary);
+    border-color: transparent;
+    box-shadow:
+      0 1px 2px rgba(11, 11, 11, 0.08),
+      0 1px 1px rgba(11, 11, 11, 0.04);
     font-weight: var(--weight-semibold);
+  }
+  :root[data-theme='dark'] .notification-tabs {
+    background: var(--surfaceSunken);
+    border-color: var(--charcoal-650);
+  }
+  :root[data-theme='dark'] .notification-tabs button {
+    color: var(--textMuted);
+  }
+  :root[data-theme='dark'] .notification-tabs button:hover {
+    color: var(--textSecondary);
+  }
+  :root[data-theme='dark'] .notification-tabs button[aria-selected='true'] {
+    background: var(--charcoal-650);
+    color: var(--textPrimary);
+    border-color: var(--charcoal-600);
+    box-shadow: none;
   }
   .notification-tab-count {
     display: inline-grid;
@@ -900,33 +935,52 @@
     font-variant-numeric: tabular-nums;
     line-height: 1;
   }
+  :root[data-theme='dark'] .notification-tab-count {
+    background: var(--charcoal-600);
+    color: var(--textPrimary);
+    border-color: transparent;
+  }
   .notification-tab-count[data-unread] {
     background: var(--buttonPrimaryBg);
     color: var(--buttonPrimaryText);
     border-color: transparent;
   }
-  .notification-filters {
+  .filter-chip-row {
     --fade-left: 0px;
     --fade-right: 0px;
+    flex: none;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y pinch-zoom;
+    scrollbar-width: none;
+    margin-inline: calc(-1 * var(--filter-chip-inset, 0px));
+    padding-inline: var(--filter-chip-inset, 0px);
+    scroll-padding-left: max(var(--filter-chip-inset, 0px), var(--fade-left));
+    scroll-padding-right: max(var(--filter-chip-inset, 0px), var(--fade-right));
+  }
+  .filter-chip-row-items {
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
+    width: max-content;
     padding-block: var(--space-half);
   }
-  .notification-filters::-webkit-scrollbar {
+  .filter-chip-row-items > button:focus-visible {
+    outline-offset: -2px;
+  }
+  .filter-chip-row::-webkit-scrollbar {
     display: none;
   }
-  .notification-filters[data-fade-left] {
-    --fade-left: 28px;
+  .filter-chip-row[data-fade-left] {
+    --fade-left: var(--filter-chip-inset, 28px);
   }
-  .notification-filters[data-fade-right] {
-    --fade-right: 36px;
+  .filter-chip-row[data-fade-right] {
+    --fade-right: var(--filter-chip-end-fade, 36px);
   }
-  .notification-filters[data-fade-left],
-  .notification-filters[data-fade-right] {
+  .filter-chip-row[data-fade-left],
+  .filter-chip-row[data-fade-right] {
     mask-image: linear-gradient(
       to right,
       transparent 0,
@@ -967,24 +1021,39 @@
     }
   }
   .notification-filter-chip[aria-pressed='true'] {
-    background: var(--buttonPrimaryBg);
-    color: var(--buttonPrimaryText);
-    border-color: var(--buttonPrimaryBg);
+    background: color-mix(in srgb, var(--surfaceSunken) 70%, var(--borderStrong));
+    color: var(--textPrimary);
+    border-color: var(--borderStrong);
+    font-weight: var(--weight-semibold);
+  }
+  :root[data-theme='dark'] .notification-filter-chip {
+    background: transparent;
+    border-color: var(--charcoal-650);
+    color: var(--textMuted);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-theme='dark'] .notification-filter-chip:hover:not([aria-pressed='true']) {
+      background: var(--surfaceMuted);
+      border-color: var(--charcoal-600);
+      color: var(--textSecondary);
+    }
+  }
+  :root[data-theme='dark'] .notification-filter-chip[aria-pressed='true'] {
+    background: var(--surfaceMuted);
+    border-color: var(--charcoal-600);
+    color: var(--textPrimary);
   }
   .notification-list {
     display: flex;
     flex-direction: column;
     overflow-x: hidden;
-    padding: var(--space-1) var(--space-2);
+    padding: var(--space-1) var(--notification-inset);
   }
   .notification-list[hidden] {
     display: none;
   }
-  .notification-list[data-pane='actions']:not([hidden]) {
-    animation: notification-pane-left var(--duration-base) var(--ease-enter);
-  }
-  .notification-list[data-pane='activity']:not([hidden]) {
-    animation: notification-pane-right var(--duration-base) var(--ease-enter);
+  .notification-list[data-pane]:not([hidden]) {
+    animation: notification-pane-fade var(--duration-fast) var(--ease-enter);
   }
   .notification-list .empty {
     margin: auto 0;
@@ -996,24 +1065,12 @@
     gap: var(--space-3);
     animation: notification-fade-in var(--duration-fast) var(--ease-enter);
   }
-  @keyframes notification-pane-left {
+  @keyframes notification-pane-fade {
     from {
       opacity: 0;
-      transform: translateX(-8px);
     }
     to {
       opacity: 1;
-      transform: none;
-    }
-  }
-  @keyframes notification-pane-right {
-    from {
-      opacity: 0;
-      transform: translateX(8px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
     }
   }
   @keyframes notification-fade-in {
@@ -1032,7 +1089,7 @@
   }
   .notification-date-heading {
     margin: 0;
-    padding: var(--space-2) var(--space-2) var(--space-1);
+    padding: var(--space-2) 0 var(--space-1);
     color: var(--textMuted);
     font-size: var(--type-caption);
     line-height: var(--leading-caption);
@@ -1047,6 +1104,9 @@
   .notification-row-head small {
     margin-top: 0;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .notification-time {
     flex: none;
@@ -1068,6 +1128,7 @@
   }
   .notification-list .activity-row,
   .notification-task {
+    margin-inline: calc(-1 * var(--space-2));
     overflow-wrap: anywhere;
   }
   .notification-list .activity-row {
@@ -1075,6 +1136,37 @@
   }
   .notification-list .activity-row strong {
     margin-top: var(--space-half);
+  }
+  .notification-list .notification-shortcut-row {
+    align-items: center;
+  }
+  .notification-row-chevron {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-left: auto;
+    color: var(--textMuted);
+    transition:
+      color var(--duration-fast) var(--ease-standard),
+      transform var(--duration-fast) var(--ease-standard);
+  }
+  .notification-shortcut-row:hover .notification-row-chevron {
+    color: var(--textPrimary);
+    transform: translateX(2px);
+  }
+  .notification-anomaly {
+    color: var(--warningText);
+    font-weight: var(--weight-medium);
+  }
+  .notification-sparse-note {
+    display: none;
+    margin: var(--space-3) 0 0;
+    padding: var(--space-3) 0 var(--space-2);
+    border-top: 1px solid var(--divider);
+    color: var(--textMuted);
+    font-size: var(--type-caption);
+    line-height: var(--leading-caption);
+    text-align: center;
   }
   .notification-task {
     display: grid;
@@ -1689,6 +1781,10 @@
     .equipment-card {
       padding: var(--space-5);
     }
+    .panel > .filter-chip-row {
+      --filter-chip-inset: var(--space-5);
+      --filter-chip-end-fade: var(--space-6);
+    }
     .app-grid,
     .equipment-grid {
       grid-template-columns: 1fr;
@@ -1759,7 +1855,32 @@
       padding: var(--space-4);
     }
     .overlay-menu-activity {
-      height: min(80dvh, 42rem);
+      height: 72dvh;
+      max-height: 75dvh;
+      width: 100vw;
+      max-width: 100vw;
+      border-inline: 0;
+      border-bottom: 0;
+    }
+    :root[data-theme='dark'] .overlay-menu-activity {
+      box-shadow:
+        0 -1px 0 rgba(255, 255, 255, 0.1),
+        0 -16px 40px rgba(0, 0, 0, 0.72);
+    }
+    .overlay-menu-activity .notification-body {
+      flex: 1 1 0%;
+      height: auto !important;
+      transition: none;
+    }
+    .overlay-menu-activity .notification-sparse-note {
+      display: block;
+    }
+    .overlay-menu-activity .sheet-grab {
+      height: var(--space-5);
+    }
+    .overlay-menu-activity .notification-filters {
+      --filter-chip-inset: var(--notification-inset);
+      --filter-chip-end-fade: var(--space-6);
     }
     .overlay-sheet {
       height: auto;
@@ -2178,9 +2299,12 @@
     .overlay-drawer {
       opacity: 0;
     }
-    .notification-tabs::before,
-    .notification-tabs button {
+    .notification-tabs button,
+    .notification-row-chevron {
       transition-duration: var(--duration-instant);
+    }
+    .overlay-menu-activity .notification-body[data-height-ready] {
+      transition: none;
     }
     .notification-list[data-pane]:not([hidden]),
     .notification-groups {
@@ -2331,7 +2455,6 @@
       .app-icon,
       .activity-row,
       .notification-tabs,
-      .notification-tabs::before,
       .notification-task,
       .menu-item,
       .nav-item,

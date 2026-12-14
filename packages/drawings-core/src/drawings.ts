@@ -135,8 +135,6 @@ async function attachWorkingFile(tx: Tx, actor: Identity, fileId: string, revisi
   return file;
 }
 
-// ───────────────────────── Mutasi ─────────────────────────
-
 export async function createDrawing(actor: Identity, input: unknown, key: string | null) {
   if (!canDraw(actor, 'drawing.create')) throw new AppError(403, 'Anda tidak dapat membuat drawing.');
   const data = parse(drawingCreateSchema, input);
@@ -487,8 +485,6 @@ export async function transferOwner(
     return { status: 200, body: { id: d.id, version: d.version + 1 }, targetId: d.id };
   });
 }
-
-// ───────────────────────── Baca ─────────────────────────
 
 const PAGE = 50;
 type WipScope = 'all' | 'own' | 'none';

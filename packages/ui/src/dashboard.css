@@ -1437,44 +1437,7 @@
   }
 
   .portal-feed-filters {
-    --fade-left: 0px;
-    --fade-right: 0px;
-    display: flex;
-    flex-wrap: nowrap;
-    gap: var(--space-2);
-    padding-bottom: var(--space-1);
-    margin-bottom: var(--space-2);
-    overflow-x: auto;
-    scrollbar-width: thin;
-    --scrollbar-thumb: transparent;
-    scrollbar-color: var(--scrollbar-thumb) transparent;
-  }
-  .portal-feed-filters:hover,
-  .portal-feed-filters[data-scrolling] {
-    --scrollbar-thumb: var(--borderStrong);
-  }
-  .portal-feed-filters[data-fade-left] {
-    --fade-left: 28px;
-  }
-  .portal-feed-filters[data-fade-right] {
-    --fade-right: 36px;
-  }
-  .portal-feed-filters[data-fade-left],
-  .portal-feed-filters[data-fade-right] {
-    mask-image: linear-gradient(
-      to right,
-      transparent 0,
-      black var(--fade-left),
-      black calc(100% - var(--fade-right)),
-      transparent 100%
-    );
-    -webkit-mask-image: linear-gradient(
-      to right,
-      transparent 0,
-      black var(--fade-left),
-      black calc(100% - var(--fade-right)),
-      transparent 100%
-    );
+    margin-block-end: var(--space-2);
   }
   .portal-filter-chip {
     min-height: 32px;
@@ -1495,7 +1458,7 @@
       min-height: 40px;
     }
   }
-  .portal-filter-chip.is-active {
+  .portal-filter-chip[aria-pressed='true'] {
     background: var(--buttonPrimaryBg);
     color: var(--buttonPrimaryText);
     border-color: var(--buttonPrimaryBg);

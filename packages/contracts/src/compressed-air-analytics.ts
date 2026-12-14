@@ -4,7 +4,7 @@ import { casNumber, wibDate, wibDayRange, type CasEquipmentKind } from './compre
 // Compressed Air Supply fase 4 (PRD §9–§11): availability, analitik trend, threshold, temuan Watchlist.
 // Murni dan deterministik: server menghitung, unit test memakai contoh PRD apa adanya.
 
-// ---------- Availability (PRD §9.2) ----------
+// Availability mengikuti PRD §9.2.
 
 export type CasUnitState = 'load' | 'unload' | 'standby' | 'breakdown' | 'unknown';
 export type CasAvailability = { available: number; total: number; percent: number | null };
@@ -38,7 +38,7 @@ export function casPlantAvailability(areas: readonly CasAvailability[]): CasAvai
   return { available, total, percent: total ? (available / total) * 100 : null };
 }
 
-// ---------- Rata-rata dan coverage (PRD §10.2) ----------
+// Rata-rata dan coverage mengikuti PRD §10.2.
 
 export type CasMean = { value: number | null; valid: number; applicable: number };
 /**
@@ -54,7 +54,7 @@ export function meanWithCoverage(values: readonly (number | null | undefined)[])
   };
 }
 
-// ---------- Hour meter (PRD §10.2, CAS-CX-003) ----------
+// Aturan interval hour meter mengikuti PRD §10.2 dan CAS-CX-003.
 
 export type MeterReading = { at: string | Date | number; value: number };
 /** Bukti reset/penggantian/overhaul: meter sesudah menjadi baseline baru; meter sebelum opsional. */
@@ -146,8 +146,6 @@ export function weightedUtilization(
   return hours > 0 ? (ok.reduce((n, i) => n + i.increment, 0) / hours) * 100 : null;
 }
 
-// ---------- Tanggal ----------
-
 const DAY = 86_400_000;
 export function daysBetween(from: string, to: string) {
   return Math.round((wibDayRange(to).start.getTime() - wibDayRange(from).start.getTime()) / DAY);
@@ -160,7 +158,7 @@ export function casDateRange(from: string, to: string): string[] {
 }
 export const CAS_MAX_RANGE_DAYS = 366;
 
-// ---------- Metric trend (PRD §10.1) ----------
+// Metrik trend mengikuti PRD §10.1.
 
 export const casMetrics = {
   running_hours: { label: 'Running hours', unit: 'j/hari', kind: 'compressor', field: 'runningHours' },
@@ -174,7 +172,7 @@ export const casMetricIds = Object.keys(casMetrics) as CasMetric[];
 export const casTrendScopes = ['plant', 'area', 'unit', 'units'] as const;
 export type CasTrendScope = (typeof casTrendScopes)[number];
 
-// ---------- Threshold (PRD §11, CAS-WL-003) ----------
+// Parameter threshold mengikuti PRD §11 dan CAS-WL-003.
 
 export const casThresholdParameters = {
   pv_min_bar: {
@@ -228,7 +226,7 @@ export function exceedsThreshold(parameter: CasThresholdParameter, value: number
     : thousandths(value) > thousandths(limit);
 }
 
-// ---------- Watchlist (PRD §11) ----------
+// Parameter Watchlist mengikuti PRD §11.
 
 export const casWatchParameters = {
   pressure: { label: 'Tekanan PV', kinds: ['vessel'] },
@@ -351,8 +349,6 @@ export function casHeadroom(
     ];
   });
 }
-
-// ---------- Skema input fase 4 ----------
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal harus YYYY-MM-DD.');
 const isoTime = z.string().max(40);

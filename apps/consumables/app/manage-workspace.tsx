@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef, useId } from 'react';
 import {
   Button,
+  FilterChipRow,
   Icon,
   Input,
   Textarea,
@@ -47,11 +48,11 @@ type ToastState = { message: string; action?: { label: string; onClick: () => vo
 const api = '/consumables/api';
 const countLabels = { opening: 'Saldo awal', adjustment: 'Koreksi' } as const;
 const availabilityChips = [
-  ['', 'Semua'],
-  ['uncounted', 'Belum dihitung'],
-  ['available', 'Tersedia'],
-  ['empty', 'Stok nol'],
-  ['critical', 'Kritis stok nol'],
+  { value: '', label: 'Semua' },
+  { value: 'uncounted', label: 'Belum dihitung' },
+  { value: 'available', label: 'Tersedia' },
+  { value: 'empty', label: 'Stok nol' },
+  { value: 'critical', label: 'Kritis stok nol' },
 ] as const;
 
 async function get<T = Record<string, unknown>>(path: string, signal?: AbortSignal): Promise<T> {
@@ -455,19 +456,14 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
         </div>
 
         {tab === 'inventory' && (
-          <div className="r22-manage-chips" role="group" aria-label="Filter kondisi stok">
-            {availabilityChips.map(([value, label]) => (
-              <button
-                key={value || 'all'}
-                type="button"
-                className={`r22-filter-chip${availability === value ? ' active' : ''}`}
-                aria-pressed={availability === value}
-                onClick={() => setAvailability(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <FilterChipRow
+            label="Filter kondisi stok"
+            className="r22-manage-chips"
+            chipClassName="r22-filter-chip"
+            options={availabilityChips}
+            value={availability}
+            onChange={setAvailability}
+          />
         )}
 
         <div

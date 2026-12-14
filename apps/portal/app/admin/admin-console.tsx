@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   EmptyState,
+  FilterChipRow,
   Heading,
   Icon,
   Input,
@@ -169,10 +170,10 @@ export function AdminConsole({
 
   const hasActiveFilter = !!(search.trim() || statusFilter !== 'all' || appFilter !== 'all');
 
-  function toggleKpiFilter(filter: 'no-access' | 'must-change') {
+  function toggleKpiFilter(filter: 'active' | 'no-access' | 'must-change') {
     switchTab('users');
     setAppFilter('all');
-    setStatusFilter((prev) => (prev === filter ? 'all' : filter));
+    setStatusFilter((prev) => (tab === 'users' && prev === filter ? 'all' : filter));
   }
 
   return (
@@ -200,8 +201,13 @@ export function AdminConsole({
         </div>
       </Heading>
 
-      <div className="stats admin-kpis" aria-label="Ringkasan pengguna">
-        <div className="stat">
+      <div className="stats admin-kpis" role="group" aria-label="Ringkasan pengguna">
+        <button
+          type="button"
+          className="stat admin-kpi-button"
+          aria-pressed={tab === 'users' && statusFilter === 'active'}
+          onClick={() => toggleKpiFilter('active')}
+        >
           <span>Pengguna aktif</span>
           {ready ? (
             <strong>
@@ -213,13 +219,11 @@ export function AdminConsole({
           <small>
             {ready ? `${kpis.portalAdmins} admin sistem · ${kpis.inactive} nonaktif` : 'Memuat ringkasan…'}
           </small>
-        </div>
+        </button>
 
         <button
           type="button"
-          className={`stat admin-kpi-button${
-            tab === 'users' && statusFilter === 'no-access' ? ' active' : ''
-          }`}
+          className="stat admin-kpi-button"
           aria-pressed={tab === 'users' && statusFilter === 'no-access'}
           onClick={() => toggleKpiFilter('no-access')}
         >
@@ -236,9 +240,7 @@ export function AdminConsole({
 
         <button
           type="button"
-          className={`stat admin-kpi-button${
-            tab === 'users' && statusFilter === 'must-change' ? ' active' : ''
-          }`}
+          className="stat admin-kpi-button"
           aria-pressed={tab === 'users' && statusFilter === 'must-change'}
           onClick={() => toggleKpiFilter('must-change')}
         >
@@ -326,19 +328,14 @@ export function AdminConsole({
             )}
           </div>
 
-          <div className="admin-chips" role="group" aria-label="Filter status pengguna">
-            {STATUS_CHIPS.map((chip) => (
-              <button
-                key={chip.value}
-                type="button"
-                className="admin-filter-chip"
-                aria-pressed={statusFilter === chip.value}
-                onClick={() => setStatusFilter(chip.value)}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
+          <FilterChipRow
+            label="Filter status pengguna"
+            className="admin-user-filters"
+            chipClassName="admin-filter-chip"
+            options={STATUS_CHIPS}
+            value={statusFilter}
+            onChange={setStatusFilter}
+          />
 
           <div className="admin-toolbar">
             <label>

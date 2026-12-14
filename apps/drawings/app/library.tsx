@@ -572,7 +572,10 @@ export function Library({
                     )}
                     <td data-cell="meta">{d.owner.name}</td>
                     <td data-cell="meta">
-                      <WibDate value={tab === 'released' ? d.releasedAt : d.updatedAt} />
+                      <WibDate
+                        value={tab === 'released' ? d.releasedAt : d.updatedAt}
+                        dateOnly={tab === 'released'}
+                      />
                     </td>
                     <td data-cell="view">
                       <button
@@ -872,11 +875,18 @@ function PagePreview({ item, alt, lazy }: { item: DrawingListItem; alt: string; 
   );
 }
 
-/** Tanggal WIB; jam disembunyikan di layar sempit agar metadata muat satu baris. */
-function WibDate({ value }: { value: string | null }) {
+/** Tanggal WIB; pada kolom Terbit cukup tanggal saja, sedangkan kolom lain menyembunyikan jam di layar sempit. */
+function WibDate({ value, dateOnly = false }: { value: string | null; dateOnly?: boolean }) {
   const text = formatWib(value);
   const cut = text.lastIndexOf(', ');
   if (cut < 0) return <>{text}</>;
+  if (dateOnly) {
+    return (
+      <time dateTime={value ?? undefined} title={text}>
+        {text.slice(0, cut)}
+      </time>
+    );
+  }
   return (
     <>
       {text.slice(0, cut)}

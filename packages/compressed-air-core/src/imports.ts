@@ -156,8 +156,6 @@ async function insertChunks<T>(insert: (chunk: T[]) => Promise<unknown>, values:
   for (let i = 0; i < values.length; i += CHUNK) await insert(values.slice(i, i + CHUNK));
 }
 
-// ---------- Baca ----------
-
 export async function listImports(actor: Identity) {
   requireImporter(actor);
   const { content: _content, ...columns } = getTableColumns(importBatches);
@@ -202,8 +200,6 @@ export async function importDetail(actor: Identity, id: string) {
     rows: rows.map((r) => ({ ...r, issues: JSON.parse(r.issues) as string[] })),
   };
 }
-
-// ---------- Mutasi ----------
 
 const stageSchema = z
   .object({

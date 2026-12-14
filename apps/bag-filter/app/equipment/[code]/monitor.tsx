@@ -740,11 +740,6 @@ export default function BagMonitor({
             </div>
           ))}
         </OverviewMap>
-        {/* {eq.rowDividerAfter !== null && (
-          <p className="fine">
-            Jeda visual antara baris {eq.rowDividerAfter} dan {eq.rowDividerAfter + 1}.
-          </p>
-        )} */}
         <p className="fine">
           Pilih nomor kompartemen untuk membuka detail. Pilihan lintas kompartemen tersimpan dalam satu
           pekerjaan.

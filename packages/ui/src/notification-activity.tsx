@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   formatDate,
   formatDateWib,
@@ -10,6 +10,28 @@ import {
   type StockDocument,
 } from '@plant/contracts';
 import { Icon, type IconName } from './icon';
+
+const anomalyPattern = /\b(bocor|sobek|rusak|breakdown|ditolak|kritis)\b/i;
+
+function formatReasonLabel(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (trimmed === trimmed.toLowerCase()) {
+    return trimmed[0].toLocaleUpperCase('id-ID') + trimmed.slice(1);
+  }
+  return trimmed;
+}
+
+function renderActivityBody(body: string) {
+  const parts = body.split(' · ');
+  if (!parts.some((part) => anomalyPattern.test(part))) return body;
+  return parts.map((part, index) => (
+    <Fragment key={`${index}-${part}`}>
+      {index > 0 && ' · '}
+      {anomalyPattern.test(part) ? <span className="notification-anomaly">{part}</span> : part}
+    </Fragment>
+  ));
+}
 
 export const notificationSources = {
   'bag-filter': { label: 'Bag Filter', shortLabel: 'Bag Filter', icon: 'grid' },
@@ -46,7 +68,12 @@ async function activityPage({ source, cursor }: PageRequest, signal: AbortSignal
       items: page.items.map((item) => ({
         id: item.id,
         title: `Penggantian bag ${item.equipmentCode}`,
-        body: [item.wo, `${item.positionCount} bag`, item.reason, formatPersonName(item.actorName)]
+        body: [
+          item.wo,
+          `${item.positionCount} bag`,
+          formatReasonLabel(item.reason),
+          formatPersonName(item.actorName),
+        ]
           .filter(Boolean)
           .join(' · '),
         createdAt: item.createdAt,
@@ -154,6 +181,8 @@ export function NotificationActivity({
     else groups.push({ date, items: [item] });
   }
   const loading = active && (pending || sources.some((source) => !pages[source]));
+  const sparseActivity =
+    !loading && !failures.length && !more.length && items.length > 0 && items.length <= 2;
 
   return (
     <section
@@ -165,91 +194,96 @@ export function NotificationActivity({
       data-pane="activity"
       className="activity-scroll scroll-fade notification-list"
     >
-      {!!failures.length && (
-        <div className="notice error notification-source-error" role="alert">
-          {failures.map(({ source }) => {
-            const updated = pages[source]?.loadedAt;
-            return (
-              <p key={source}>
-                Aktivitas {notificationSources[source].label} belum dapat dimuat.
-                {updated && <> Menampilkan hasil dari {formatDate(updated)}.</>}
-              </p>
-            );
-          })}
+      <div className="notification-pane-inner">
+        {!!failures.length && (
+          <div className="notice error notification-source-error" role="alert">
+            {failures.map(({ source }) => {
+              const updated = pages[source]?.loadedAt;
+              return (
+                <p key={source}>
+                  Aktivitas {notificationSources[source].label} belum dapat dimuat.
+                  {updated && <> Menampilkan hasil dari {formatDate(updated)}.</>}
+                </p>
+              );
+            })}
+            <button
+              type="button"
+              className="ghost"
+              aria-disabled={loading}
+              onClick={() => !loading && void load(failures)}
+            >
+              Coba lagi
+            </button>
+          </div>
+        )}
+        {!!groups.length && (
+          <div className="notification-groups">
+            {groups.map((group) => (
+              <div key={group.date} className="notification-date-group">
+                <p className="notification-date-heading">{group.date}</p>
+                <ul className="notification-rows">
+                  {group.items.map((item) => {
+                    const app = notificationSources[item.source];
+                    const openDrawing = item.source === 'drawings' && item.read === false;
+                    return (
+                      <li key={item.source + ':' + item.id}>
+                        <a
+                          href={item.href}
+                          className="activity-row"
+                          onClick={openDrawing ? (event) => onOpenDrawing(event, item.id) : undefined}
+                          onAuxClick={openDrawing ? (event) => onOpenDrawing(event, item.id) : undefined}
+                        >
+                          <span className="app-icon">
+                            <Icon name={app.icon} />
+                          </span>
+                          <span>
+                            <span className="notification-row-head">
+                              <small>{app.label}</small>
+                              <time
+                                className="notification-time tabular-nums"
+                                dateTime={item.createdAt}
+                                title={formatDate(item.createdAt)}
+                              >
+                                {formatTimeWib(item.createdAt)}
+                              </time>
+                            </span>
+                            <strong>{item.title}</strong>
+                            {item.body && <small>{renderActivityBody(item.body)}</small>}
+                          </span>
+                        </a>
+                        {openDrawing && readErrors.includes(item.id) && (
+                          <p className="notice error notification-source-error" role="alert">
+                            Status baca belum tersimpan. Pilih item lagi untuk membuka detail.
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+        {sparseActivity && (
+          <p className="notification-sparse-note">Tidak ada aktivitas lain yang tercatat.</p>
+        )}
+        {loading && !items.length && (
+          <p className="empty" role="status">
+            Memuat aktivitas…
+          </p>
+        )}
+        {!items.length && !loading && !failures.length && <p className="empty">Belum ada aktivitas.</p>}
+        {!!more.length && (
           <button
             type="button"
-            className="ghost"
+            className="ghost notification-more"
             aria-disabled={loading}
-            onClick={() => !loading && void load(failures)}
+            onClick={() => !loading && void load(more)}
           >
-            Coba lagi
+            {loading ? 'Memuat aktivitas…' : 'Muat aktivitas sebelumnya'}
           </button>
-        </div>
-      )}
-      {!!groups.length && (
-        <div className="notification-groups">
-          {groups.map((group) => (
-            <div key={group.date} className="notification-date-group">
-              <p className="notification-date-heading">{group.date}</p>
-              <ul className="notification-rows">
-                {group.items.map((item) => {
-                  const app = notificationSources[item.source];
-                  const openDrawing = item.source === 'drawings' && item.read === false;
-                  return (
-                    <li key={item.source + ':' + item.id}>
-                      <a
-                        href={item.href}
-                        className="activity-row"
-                        onClick={openDrawing ? (event) => onOpenDrawing(event, item.id) : undefined}
-                        onAuxClick={openDrawing ? (event) => onOpenDrawing(event, item.id) : undefined}
-                      >
-                        <span className="app-icon">
-                          <Icon name={app.icon} />
-                        </span>
-                        <span>
-                          <span className="notification-row-head">
-                            <small>{app.label}</small>
-                            <time
-                              className="notification-time tabular-nums"
-                              dateTime={item.createdAt}
-                              title={formatDate(item.createdAt)}
-                            >
-                              {formatTimeWib(item.createdAt)}
-                            </time>
-                          </span>
-                          <strong>{item.title}</strong>
-                          {item.body && <small>{item.body}</small>}
-                        </span>
-                      </a>
-                      {openDrawing && readErrors.includes(item.id) && (
-                        <p className="notice error notification-source-error" role="alert">
-                          Status baca belum tersimpan. Pilih item lagi untuk membuka detail.
-                        </p>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
-      {loading && !items.length && (
-        <p className="empty" role="status">
-          Memuat aktivitas…
-        </p>
-      )}
-      {!items.length && !loading && !failures.length && <p className="empty">Belum ada aktivitas.</p>}
-      {!!more.length && (
-        <button
-          type="button"
-          className="ghost notification-more"
-          aria-disabled={loading}
-          onClick={() => !loading && void load(more)}
-        >
-          {loading ? 'Memuat aktivitas…' : 'Muat aktivitas sebelumnya'}
-        </button>
-      )}
+        )}
+      </div>
     </section>
   );
 }

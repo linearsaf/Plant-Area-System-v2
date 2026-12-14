@@ -1,13 +1,4 @@
-// Uji end-to-end alur lengkap Drawing Control pada lingkungan plant-v2-dev (https://localhost:9443):
-//   1. Provisioning 5 akun pilot: Requestor (viewer), Drafter, Draft Leader, Approver L1, Final Approver (Head)
-//   2. Requestor membuat Drawing Request baru + mengisi form + unggah foto lapangan
-//   3. Draft Leader meninjau request & menugaskan ke Drafter
-//   4. Drafter menerima assignment, melengkapi form drawing, unggah PDF, simpan draft, dan kirim ke Check
-//   5. Draft Leader meninjau drawing (Check) & menetapkan Approver L1 + Final Approver (Head)
-//   6. Approver L1 menyetujui Approval L1
-//   7. Final Approver (Head) menyetujui Final Approval -> Drawing rilis (Completed) + stamp halaman 1
-//   8. Verifikasi Requestor: request ditutup ("Drawing terbit"), notifikasi masuk, Final Drawing tampil di Library,
-//      file PDF issued bertanda stamp dapat diunduh & valid, 0 CSP/pageerror.
+// Menyiapkan lima akun pilot di plant-v2-dev (https://localhost:9443) untuk uji Drawing Control.
 //
 // Jalankan:
 //   pnpm drawings:test-workflow-dev -- --files-dir "<folder foto & PDF>" --keep-password
@@ -370,7 +361,6 @@ async function main() {
   const stepLog: Array<{ step: string; actor: string; status: string; detail: Record<string, unknown> }> = [];
 
   try {
-    // ── STAGE 1: Requestor membuat Drawing Request + isi form + unggah foto ──
     const requestor = await loginActor(browser, pilots.requestor);
     sessions.push(requestor);
 
@@ -428,7 +418,6 @@ async function main() {
     });
     console.log(`[3/8] Requestor selesai: ${requestNumber} (${reqData.images.length} foto terunggah)`);
 
-    // ── STAGE 2: Draft Leader review request -> teruskan ke Drafter ──
     const leader = await loginActor(browser, pilots.leader);
     sessions.push(leader);
 
@@ -457,7 +446,6 @@ async function main() {
     });
     console.log(`[4/8] Draft Leader selesai: ${requestNumber} ditugaskan ke ${pilots.drafter.name}`);
 
-    // ── STAGE 3: Drafter terima request, lengkapi form, upload PDF, submit ke Check ──
     const drafter = await loginActor(browser, pilots.drafter);
     sessions.push(drafter);
 
@@ -487,7 +475,6 @@ async function main() {
       .getByLabel('Change Note')
       .fill(`Pembuatan drawing baru dari ${requestNumber} (pilot workflow test).`);
 
-    // Upload file PDF drawing
     const pdfInput = drafter.page.locator('input[type="file"]');
     await drafter.page.waitForFunction(() => {
       const el = document.querySelector<HTMLInputElement>('input[type="file"]');
@@ -531,7 +518,6 @@ async function main() {
     });
     console.log(`[5/8] Drafter selesai: ${drawingNumber} diunggah & dikirim ke Check`);
 
-    // ── STAGE 4: Draft Leader review drawing (Check) & set Approval Plan (L1 + Head) ──
     await leader.page.goto('/drawings/tasks');
     const checkGroup = leader.page.locator('section[aria-label="Menunggu Check"]');
     await checkGroup.waitFor({ state: 'visible', timeout: 15_000 });
@@ -580,7 +566,6 @@ async function main() {
       `[6/8] Draft Leader Check OK -> diteruskan ke ${pilots.approver1.name} & ${pilots.head.name}`,
     );
 
-    // ── STAGE 5: Approver Level 1 menyetujui Approval L1 ──
     const approver1 = await loginActor(browser, pilots.approver1);
     sessions.push(approver1);
 
@@ -615,7 +600,6 @@ async function main() {
     });
     console.log(`[7/8] Approver L1 disetujui -> menunggu Final Approval (${pilots.head.name})`);
 
-    // ── STAGE 6: Approver Final (Head) menyetujui Final Approval -> Drawing Rilis ──
     const head = await loginActor(browser, pilots.head);
     sessions.push(head);
 
@@ -642,7 +626,6 @@ async function main() {
     await waitPdfCanvas(head.page);
     await snap(head.page, '07-head-final-approval-released.png');
 
-    // ── STAGE 7: Verifikasi rilis akhir (Requestor, Library, Notifikasi, Stamp PDF, DB) ──
     await requestor.page.goto(`/drawings/requests/${requestId}`);
     await requestor.page
       .locator('.drawing-status[data-status="closed"]')

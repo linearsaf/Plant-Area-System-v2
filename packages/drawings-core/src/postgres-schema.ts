@@ -295,9 +295,8 @@ export const idempotency = pgTable(
 );
 
 /**
- * Metadata file di object storage. Isi file tidak pernah disimpan di database.
- * `status`: `staged` (baru diunggah, belum dirujuk), `attached` (dirujuk data), `orphaned`
- * (staged kedaluwarsa atau diganti sebelum pernah submit; objek storage sudah dibersihkan).
+ * Metadata file di object storage. `staged` belum dirujuk, sedangkan `attached` sudah dirujuk.
+ * File staged kedaluwarsa atau file yang diganti sebelum submit pertama ditandai `orphaned` sebelum objek storage dihapus.
  */
 export const files = pgTable(
   'drawing_files',

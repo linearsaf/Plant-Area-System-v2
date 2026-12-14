@@ -154,8 +154,6 @@ export const casArea = (id: string) => casAreas.find((a) => a.id === id);
 /** Tag SEC dinormalisasi untuk keunikan; tampilan tetap memakai ejaan asli (nol di depan dipertahankan). */
 export const normalizeSec = (value: string) => value.trim().toUpperCase().replace(/\s+/g, '');
 
-// ---------- Role, grant dan izin ----------
-
 export const casRoles = ['viewer', 'inspector', 'admin'] as const;
 export type CasRole = (typeof casRoles)[number];
 export const isCasRole = (value: unknown): value is CasRole =>
@@ -245,8 +243,6 @@ export function casNavigation(identity: Identity): CasNavItem[] {
     .filter((n) => canCas(identity, n.action))
     .map(({ key, label, path }) => ({ key, label, href: '/compressed-air' + path }));
 }
-
-// ---------- Status dan nilai inspeksi ----------
 
 export const casEquipmentKinds = ['compressor', 'dryer', 'vessel'] as const;
 export type CasEquipmentKind = (typeof casEquipmentKinds)[number];
@@ -550,8 +546,6 @@ export function applicableFields(kind: CasEquipmentKind, status: string | null) 
   if (kind === 'dryer') return ['pdpC', 'inletC', 'outletC', 'condensate'] as const;
   return [] as const;
 }
-
-// ---------- Tanggal bisnis WIB ----------
 
 const WIB_MS = 7 * 3_600_000;
 /** Tanggal bisnis WIB `YYYY-MM-DD` dari waktu UTC (PRD CAS-AU-002). */

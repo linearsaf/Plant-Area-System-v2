@@ -16,10 +16,8 @@ export type HistoryActions = {
 const VISIBLE_COORDINATES = 12;
 
 /**
- * One batch in "Riwayat pekerjaan". Memoised so map hover and selection do not rebuild the list,
- * and the coordinates past the first twelve render only once their <details> is opened: a large
- * batch otherwise keeps thousands of hidden buttons in the DOM. The search field above the list
- * still finds batches by coordinate on the server.
+ * Memoisation keeps map hover and selection from rebuilding the history list.
+ * Render coordinates past the first 12 on expand to limit DOM size. Coordinate search runs on the server.
  */
 export const HistoryItem = memo(function HistoryItem({
   batch,

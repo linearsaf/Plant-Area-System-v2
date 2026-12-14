@@ -23,6 +23,7 @@ import {
   hacSuggestions,
   listDrawings,
   listMasters,
+  listNotifications,
   listTasks,
   markNotificationsRead,
   requestDetail,
@@ -486,6 +487,7 @@ test('actionable notifications follow the current approval step and keep per-rec
   assert.equal(note.href, review);
   assert.equal(note.read, false);
   assert.deepEqual(await items(final), []);
+  assert.deepEqual((await listNotifications(final, new URLSearchParams())).items, []);
   const summary = await actionableNotifications(first, directoryPeople, true);
   assert.deepEqual(summary, { unread: 1, taskCount: 1 });
 
@@ -525,15 +527,40 @@ test('actionable notifications follow the current approval step and keep per-rec
     rejects(403),
   );
 
-  await decideApproval(
-    first,
-    1,
-    d.revisionId,
-    { expectedVersion: await v(d.id), decision: 'approve' },
-    key(),
-  );
+  // Older deployments notified Approval before Technical Check finished. Preserve that history
+  // while sending an unread item when the same Approval becomes actionable.
+  const oldApprovalNotice = randomUUID();
+  const steps = await getDrawingsDb()
+    .select()
+    .from(drawingsSchema.approvalSteps)
+    .where(eq(drawingsSchema.approvalSteps.revisionId, d.revisionId));
+  const finalStep = steps.find(({ level }) => level === 2)!;
+  await getDrawingsDb()
+    .insert(drawingsSchema.notifications)
+    .values({
+      id: oldApprovalNotice,
+      recipientId: final.id,
+      kind: 'approval.assigned',
+      title: 'Penugasan Approval sebelumnya',
+      body: '',
+      href: review,
+      sourceKey: `step:${finalStep.id}:c1:assigned`,
+      createdAt: new Date(),
+      readAt: new Date(),
+    });
+  const approval = { expectedVersion: await v(d.id), decision: 'approve' };
+  const approvalKey = key();
+  await decideApproval(first, 1, d.revisionId, approval, approvalKey);
+  await decideApproval(first, 1, d.revisionId, approval, approvalKey);
   assert.deepEqual(await items(first), []);
-  assert.equal((await items(final))[0].href, review);
+  const [ready] = await items(final);
+  assert.equal(ready.href, review);
+  assert.notEqual(ready.id, oldApprovalNotice);
+  assert.equal(ready.read, false);
+  assert.deepEqual(await actionableNotifications(final, directoryPeople, true), { unread: 1, taskCount: 1 });
+  const history = await listNotifications(final, new URLSearchParams());
+  assert.equal(history.items.length, 2);
+  assert.equal(history.items.find(({ id }) => id === oldApprovalNotice)?.read, true);
   await decideApproval(
     final,
     2,

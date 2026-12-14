@@ -10,8 +10,8 @@ const MAX_BYTES = 25 * 1024 * 1024;
 const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /**
- * Unggah maksimal 10 gambar JPEG/PNG/WebP (≤ 25 MB) sebagai lampiran. Gambar dikecilkan ke WebP di
- * browser lebih dulu; server memeriksa magic bytes dan menyimpan WebP ≤ 2560 px beserta thumbnail.
+ * Browser mencoba mengecilkan lampiran sebelum unggah.
+ * Server memeriksa magic bytes dan menyimpan WebP ≤ 2560 px beserta thumbnail.
  */
 export function ImageUpload({
   onChange,

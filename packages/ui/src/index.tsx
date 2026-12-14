@@ -10,10 +10,12 @@ export {
 export { ThemeScript } from './theme-script';
 export { dataTextTone } from './color';
 export { Workspace as Shell } from './workspace';
+export { DRAWING_TASKS_REFRESHED_EVENT } from './notification-center';
 export { Icon } from './icon';
 export { BrandLogo, brandIcon } from './brand';
 export { Button } from './button';
 export { Select, Input, Textarea, DateField, DateTimeField } from './fields';
+export { FilterChipRow } from './filter-chip-row';
 export { Overlay, Toast } from './overlay';
 export { Heading } from './heading';
 
