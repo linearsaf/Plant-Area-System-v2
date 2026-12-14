@@ -65,8 +65,6 @@ import { join } from 'node:path';
 type Directory = () => Promise<DirectoryPerson[]>;
 const isId = (v: string) => /^[0-9a-f-]{36}$/.test(v);
 
-// ───────────────────────── Helpers ─────────────────────────
-
 /** Mengunci drawing (akar agregat) lalu revisi; memastikan revisi adalah revisi kerja yang berlaku. */
 async function lockRevision(tx: Tx, actor: Identity, revisionId: string, expectedVersion: number) {
   if (!isId(revisionId)) throw new AppError(404, 'Revisi tidak ditemukan.');
@@ -180,6 +178,7 @@ const done = <T extends object>(d: DrawingRow, body: T, status = 200) => ({ stat
 
 const drawingLabel = (d: DrawingRow, rev: RevisionRow) => `${d.number ?? 'Drawing'} Rev ${rev.revisionNo}`;
 const approvalAssignmentKey = (stepId: string, cycle: number) => `step:${stepId}:c${cycle}:assigned`;
+const approvalReadyKey = (stepId: string, cycle: number) => `step:${stepId}:c${cycle}:ready`;
 const revisionRejectionKey = (rev: RevisionRow, level: number) =>
   `revision:${rev.id}:c${rev.cycle}:l${level}:rejected`;
 
@@ -201,9 +200,13 @@ async function notifyAssignee(
       recipientId: step.assigneeId,
       kind: 'approval.assigned',
       title: `${approvalLevels[level]}: ${label}`,
-      body: `Anda ditugaskan memutus ${approvalLevels[level]} untuk ${d.title ?? 'drawing ini'}.`,
+      body:
+        level === 2
+          ? `Technical Check selesai. Anda dapat memutus Approval untuk ${d.title ?? 'drawing ini'}.`
+          : `Anda ditugaskan memutus ${approvalLevels[level]} untuk ${d.title ?? 'drawing ini'}.`,
       href: `/drawings/library/${d.id}/review`,
-      sourceKey: approvalAssignmentKey(step.id, rev.cycle),
+      sourceKey:
+        level === 2 ? approvalReadyKey(step.id, rev.cycle) : approvalAssignmentKey(step.id, rev.cycle),
     },
     at,
   );
@@ -233,8 +236,6 @@ async function notifyRejected(
     at,
   );
 }
-
-// ───────────────────────── Submit ─────────────────────────
 
 export async function submitRevision(
   actor: Identity,
@@ -290,7 +291,7 @@ export async function submitRevision(
   });
 }
 
-// ───────────────────────── Check (level 0) ─────────────────────────
+// Riwayat keputusan mencatat Check sebagai level 0.
 
 export async function checkRevision(
   actor: Identity,
@@ -320,8 +321,9 @@ export async function checkRevision(
         const l2 = data.approverL2Id ? await requireCandidate(directory, 2, data.approverL2Id, maker) : null;
         // A fresh plan per cycle: previous assignments are replaced.
         await tx.delete(approvalSteps).where(eq(approvalSteps.revisionId, rev.id));
-        await upsertStep(tx, actor, rev.id, 1, l1, now);
+        const checker = await upsertStep(tx, actor, rev.id, 1, l1, now);
         if (l2) await upsertStep(tx, actor, rev.id, 2, l2, now);
+        await notifyAssignee(tx, actor, d, rev, checker, drawingLabel(d, rev), now);
         plan = { l1: l1.name, l2: l2?.name ?? null };
       }
       await tx.insert(approvalActions).values({
@@ -364,10 +366,7 @@ export async function checkRevision(
         d.id,
         now,
       );
-      const label = drawingLabel(d, rev);
-      if (approve) {
-        for (const step of await steps(tx, rev.id)) await notifyAssignee(tx, actor, d, rev, step, label, now);
-      } else await notifyRejected(tx, actor, d, rev, 0, data.note, label, now);
+      if (!approve) await notifyRejected(tx, actor, d, rev, 0, data.note, drawingLabel(d, rev), now);
       return done(d, { id: rev.id, status: to, version });
     },
     {
@@ -391,8 +390,6 @@ export async function checkRevision(
     },
   );
 }
-
-// ───────────────────────── Approval L1 / Final Approval ─────────────────────────
 
 type Issued = {
   fileId: string;
@@ -566,11 +563,11 @@ export async function decideApproval(
       const { d, rev } = await lockRevision(tx, actor, revisionId, data.expectedVersion);
       const plan = await steps(tx, rev.id, true);
       requireApprover(actor, level, d, rev, plan);
-      const hasL2 = plan.some((s) => s.level === 2);
+      const finalApproval = plan.find((s) => s.level === 2);
       const to = nextStatus(
         rev.status as RevisionStatus,
         approve ? (level === 1 ? 'l1.approve' : 'l2.approve') : level === 1 ? 'l1.reject' : 'l2.reject',
-        hasL2,
+        !!finalApproval,
       );
       const completed = to === 'completed';
       if (completed) {
@@ -667,6 +664,8 @@ export async function decideApproval(
       );
       const label = drawingLabel(d, rev);
       if (!approve) await notifyRejected(tx, actor, d, rev, level, data.note, label, now);
+      if (to === 'waiting_approval_2' && finalApproval)
+        await notifyAssignee(tx, actor, d, rev, finalApproval, label, now);
       if (completed) {
         await notify(
           tx,
@@ -694,8 +693,6 @@ export async function decideApproval(
     },
   );
 }
-
-// ───────────────────────── Ganti approver ─────────────────────────
 
 export async function updateApprovalPlan(
   actor: Identity,
@@ -752,7 +749,8 @@ export async function updateApprovalPlan(
         changes.l2 = { from: previous?.assigneeName ?? null, to: person.name };
         if (previous?.assigneeId !== person.id) {
           const step = await upsertStep(tx, actor, rev.id, 2, person, now);
-          await notifyAssignee(tx, actor, d, rev, step, drawingLabel(d, rev), now);
+          if (status === 'waiting_approval_2')
+            await notifyAssignee(tx, actor, d, rev, step, drawingLabel(d, rev), now);
         }
       }
     }
@@ -761,8 +759,6 @@ export async function updateApprovalPlan(
     return { id: rev.id, version };
   });
 }
-
-// ───────────────────────── Revisi baru dan pembatalan ─────────────────────────
 
 export async function createRevision(actor: Identity, drawingId: string, input: unknown, key: string | null) {
   if (!canDraw(actor, 'revision.create')) throw new AppError(403, 'Anda tidak dapat membuat revisi baru.');
@@ -867,8 +863,6 @@ export async function cancelRevision(
     return done(d, { id: rev.id, status: 'cancelled', version });
   });
 }
-
-// ───────────────────────── Baca: detail, Tugas saya, lampiran ─────────────────────────
 
 const inactiveAssignee = (people: DirectoryPerson[] | null, s: typeof approvalSteps.$inferSelect) =>
   !!people &&
@@ -1076,6 +1070,7 @@ async function collectTaskEntries(
       canDraw(actor, level === 1 ? 'revision.approve_l1' : 'revision.approve_l2')
     )
       push(level === 1 ? 'approval_l1' : 'approval_l2', d, r, [
+        ...(level === 2 ? [approvalReadyKey(step.id, r.cycle)] : []),
         approvalAssignmentKey(step.id, r.cycle),
         // Approval yang sudah berjalan memakai kunci lama per penerima, bukan per penugasan.
         `revision:${r.id}:c${r.cycle}:l${level}:assigned:${actor.id}`,

@@ -77,6 +77,7 @@ test('notification center keeps active work, app history and read status indepen
   const writes: unknown[] = [];
   const sources: string[] = [];
   let failNextActionable = false;
+  let queueOnly = false;
   await page.route('**/drawings/api/notifications/actionable*', (route) => {
     const summary = new URL(route.request().url()).searchParams.get('summary');
     if (failNextActionable && !summary) {
@@ -85,9 +86,9 @@ test('notification center keeps active work, app history and read status indepen
     }
     return route.fulfill({
       json: {
-        taskCount: 2,
-        unread: notices.filter((n) => !n.read).length,
-        ...(summary ? {} : { items: notices }),
+        taskCount: queueOnly ? 1 : 2,
+        unread: queueOnly ? 0 : notices.filter((n) => !n.read).length,
+        ...(summary ? {} : { items: queueOnly ? [] : notices }),
       },
     });
   });
@@ -187,6 +188,43 @@ test('notification center keeps active work, app history and read status indepen
   await panel.getByRole('button', { name: 'Coba lagi' }).click();
   await expect(panel.getByRole('alert')).toHaveCount(0);
   expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  let taskTitle = 'Drawing dalam antrean';
+  await page.route('**/drawings/api/tasks', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            kind: 'approval_l1',
+            key: 'task-checker',
+            number: 'FIXTURE-01',
+            title: taskTitle,
+            owner: 'Drafter',
+            updatedAt: createdAt,
+            href: '/drawings/library',
+          },
+        ],
+      },
+    }),
+  );
+  queueOnly = true;
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await bell.click();
+  const taskLink = panel.getByRole('link', { name: /Buka Tugas Saya/ });
+  await expect(taskLink).toContainText('1 tugas menunggu tindakan');
+  await expect(actions.locator('.notification-tab-count')).toHaveText('1');
+  await expect(badge).toHaveCount(0);
+  await taskLink.click();
+  await expect(page).toHaveURL(/\/drawings\/tasks$/);
+  await expect(page.getByText(taskTitle, { exact: true })).toBeVisible();
+
+  taskTitle = 'Drawing baru dalam antrean';
+  await bell.click();
+  await expect(taskLink).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(page.getByText(taskTitle, { exact: true })).toBeVisible();
 });
 
 test('account-menu logout revokes access from Portal, Bag Filter and Consumables without sidebar session UI', async ({
@@ -413,10 +451,29 @@ test('mobile top bar hides while scrolling down and returns on scroll up, also a
   };
   await scroll(600, 10);
   await expect(bar).toHaveAttribute('data-hidden', '');
+  // Mobile browser chrome can enlarge the viewport and adjust the scroll position in a later frame.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    scrollBy(0, -16);
+  });
+  await page.waitForTimeout(150);
+  await expect(bar).toHaveAttribute('data-hidden', '');
+  // At the bottom, a taller viewport also reduces the maximum scroll position.
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  const bottomBeforeResize = await page.evaluate(() => scrollY);
+  await page.setViewportSize({ width: 390, height: 956 });
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(bottomBeforeResize);
+  await page.waitForTimeout(150);
+  await expect(bar).toHaveAttribute('data-hidden', '');
   // A small jitter upward is ignored; a deliberate upward scroll brings the bar back.
   await scroll(-4, 1);
   await expect(bar).toHaveAttribute('data-hidden', '');
   await scroll(-40, 2);
+  await expect(bar).not.toHaveAttribute('data-hidden');
+  await scroll(100, 2);
+  await expect(bar).toHaveAttribute('data-hidden', '');
+  await page.evaluate(() => scrollTo(0, 0));
   await expect(bar).not.toHaveAttribute('data-hidden');
 });
 

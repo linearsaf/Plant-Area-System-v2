@@ -11,6 +11,7 @@ import {
   type PortalIconName,
 } from '@plant/contracts';
 import { Icon, type IconName } from './icon';
+import { FilterChipRow } from './filter-chip-row';
 import { AnimatedNumber } from './dashboard';
 import { Overlay } from './overlay';
 import { countScale } from './chart-scale';
@@ -207,7 +208,6 @@ export function PortalActivityChart({
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  // Determine series config per app
   const seriesConfig = useMemo(() => {
     return activeApps.map((app, index) => {
       const color = SERIES_COLORS[Math.min(index, SERIES_COLORS.length - 1)];
@@ -215,7 +215,6 @@ export function PortalActivityChart({
     });
   }, [activeApps]);
 
-  // Build slot data for the 12 weeks
   const slots = useMemo(() => {
     return weeks.map((w) => {
       let total = 0;
@@ -236,7 +235,6 @@ export function PortalActivityChart({
         segments.push({ appId: app.id, count, color });
       }
 
-      // Format date range e.g. "3–9 Nov 2026"
       const startDate = new Date(w.startMs + 7 * 3_600_000);
       const endDate = new Date(w.endMs - 1000 + 7 * 3_600_000);
       const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -438,7 +436,6 @@ export function PortalKpiRail({
   const [showOverlay, setShowOverlay] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Group attention items by group.key
   const { groups, allItems } = useMemo(() => {
     const groupMap = new Map<
       string,
@@ -711,34 +708,6 @@ export function PortalActivityFeed({
   states: Record<string, AppSummaryState>;
 }) {
   const [feedFilter, setFeedFilter] = useState<string>('all');
-  const filtersRef = useRef<HTMLDivElement>(null);
-  const [filterFade, setFilterFade] = useState<{ left: boolean; right: boolean }>({
-    left: false,
-    right: false,
-  });
-
-  const updateFilterFade = useCallback(() => {
-    const el = filtersRef.current;
-    if (!el) return;
-    const left = el.scrollLeft > 2;
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
-    setFilterFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
-  }, []);
-
-  useEffect(() => {
-    const el = filtersRef.current;
-    if (!el) return;
-    updateFilterFade();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateFilterFade) : null;
-    ro?.observe(el);
-    return () => ro?.disconnect();
-  }, [activeApps.length, updateFilterFade]);
-
-  const handleSelectFilter = (next: string, btn: HTMLButtonElement) => {
-    setFeedFilter(next);
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    btn.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' });
-  };
 
   const allRecent = useMemo(() => {
     const list: {
@@ -786,35 +755,17 @@ export function PortalActivityFeed({
       </div>
 
       {activeApps.length >= 3 && (
-        <div
-          ref={filtersRef}
+        <FilterChipRow
+          label="Filter aplikasi"
           className="portal-feed-filters"
-          role="group"
-          aria-label="Filter aplikasi"
-          data-fade-left={filterFade.left ? '' : undefined}
-          data-fade-right={filterFade.right ? '' : undefined}
-          onScroll={updateFilterFade}
-        >
-          <button
-            type="button"
-            className={`portal-filter-chip${feedFilter === 'all' ? ' is-active' : ''}`}
-            aria-pressed={feedFilter === 'all'}
-            onClick={(e) => handleSelectFilter('all', e.currentTarget)}
-          >
-            Semua
-          </button>
-          {activeApps.map((app) => (
-            <button
-              key={app.id}
-              type="button"
-              className={`portal-filter-chip${feedFilter === app.id ? ' is-active' : ''}`}
-              aria-pressed={feedFilter === app.id}
-              onClick={(e) => handleSelectFilter(app.id, e.currentTarget)}
-            >
-              {app.name}
-            </button>
-          ))}
-        </div>
+          chipClassName="portal-filter-chip"
+          options={[
+            { value: 'all', label: 'Semua' },
+            ...activeApps.map((app) => ({ value: app.id, label: app.name })),
+          ]}
+          value={feedFilter}
+          onChange={setFeedFilter}
+        />
       )}
 
       {coverage.partial && <p className="muted">Aktivitas dari aplikasi yang sudah dimuat</p>}

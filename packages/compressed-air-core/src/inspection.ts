@@ -131,8 +131,6 @@ const toRoster = (units: Unit[], events: Event[]): CasRosterItem[] => {
   });
 };
 
-// ---------- Baca ----------
-
 /** Ringkasan sepuluh area (dalam scope) untuk satu tanggal: sesi, PV, breakdown aktif, roster. */
 export async function areasOverview(actor: Identity, dateInput: string | null) {
   requireCas(actor);
@@ -430,8 +428,6 @@ export async function inspectionContext(actor: Identity, areaId: string, dateInp
   };
 }
 
-// ---------- Draft ----------
-
 const draftSchema = z
   .object({ expectedVersion: z.number().int().positive().nullable(), values: casValuesSchema })
   .strict();
@@ -527,8 +523,6 @@ export async function discardDraft(actor: Identity, areaId: string, dateInput: s
   return { ok: true };
 }
 
-// ---------- Submit ----------
-
 const submitSchema = z
   .object({ expectedVersion: z.number().int().positive().nullable(), values: casValuesSchema })
   .strict();
@@ -539,7 +533,10 @@ function parseTime(value: string | null | undefined, label: string) {
   if (!Number.isFinite(time.getTime())) throw new AppError(400, `${label} tidak valid.`);
   return time;
 }
-/** Waktu inspeksi: sekarang untuk hari ini; wajib diisi (dalam tanggal itu) untuk tanggal lampau. */
+/**
+ * Jika waktu dikosongkan untuk hari ini, gunakan waktu saat submit. Tanggal lampau wajib diisi.
+ * Waktu yang diisi harus jatuh pada tanggal inspeksi dalam WIB.
+ */
 function measuredAtFor(value: string | null | undefined, date: string, now: Date) {
   const { start, end } = wibDayRange(date);
   if (!value) {
@@ -841,8 +838,6 @@ function lineColumns(area: CasAreaDefinition, values: CasValues) {
     flow: casDecimal(values.line?.flow),
   };
 }
-
-// ---------- Koreksi ----------
 
 const correctionSchema = z
   .object({

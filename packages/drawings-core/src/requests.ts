@@ -82,8 +82,6 @@ const audit = (
   at: Date,
 ) => writeAudit(tx, actor, action, 'request', r.id, { number: r.number, ...details }, r.drawingId, at);
 
-// ───────────────────────── Mutasi ─────────────────────────
-
 export async function createRequest(actor: Identity, input: unknown, key: string | null) {
   if (!canDraw(actor, 'request.create'))
     throw new AppError(403, 'Role Anda tidak dapat membuat Drawing Request.');
@@ -360,8 +358,6 @@ export async function closeRequestForDrawing(
     at,
   );
 }
-
-// ───────────────────────── Baca ─────────────────────────
 
 const toItem = (r: RequestRow): RequestListItem => ({
   id: r.id,

@@ -105,8 +105,6 @@ export async function historyReadings(actor: Identity, params: URLSearchParams) 
   };
 }
 
-// ---------- Export ----------
-
 // Setiap sel bertipe eksplisit: teks selalu String sehingga `=cmd` tidak pernah menjadi formula (UAT-44).
 const text = (v: string | null | undefined): Cell => (v ? { type: String, value: v } : null);
 const num = (v: string | number | null | undefined): Cell =>

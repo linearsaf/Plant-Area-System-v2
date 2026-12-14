@@ -285,7 +285,7 @@ export async function retireEquipment(actor: Identity, id: string, input: unknow
   });
 }
 
-// ---------- Threshold (asumsi A-03/A-10): append-only, versi baru dengan tanggal berlaku ----------
+// Perubahan threshold menambah versi bertanggal berlaku dan mempertahankan versi lama (A-03/A-10).
 
 type Threshold = typeof thresholds.$inferSelect;
 const thresholdView = (t: Threshold, label: string, areaId: string, current: boolean) => ({
@@ -420,7 +420,7 @@ export async function createThreshold(actor: Identity, input: unknown) {
   });
 }
 
-// ---------- Relasi CX ↔ AY (CAS-EM-002, asumsi A-09: tanpa pasangan bawaan) ----------
+// Relasi kompresor dan air dryer ditetapkan admin tanpa pasangan bawaan (CAS-EM-002, A-09).
 
 type Relationship = typeof relationships.$inferSelect;
 const relationshipView = (r: Relationship) => ({
@@ -507,9 +507,7 @@ export async function endRelationship(actor: Identity, id: string, input: unknow
   });
 }
 
-// ---------- Meter event (CAS-CX-003) ----------
-
-/** Bukti reset/penggantian/overhaul hour meter; meter sesudah menjadi baseline interval berikutnya. */
+/** Meter sesudah reset, penggantian atau overhaul menjadi baseline interval berikutnya (CAS-CX-003). */
 export async function createMeterEvent(actor: Identity, equipmentId: string, input: unknown) {
   requireCas(actor, 'manage');
   const body = parse(casMeterEventSchema, input);

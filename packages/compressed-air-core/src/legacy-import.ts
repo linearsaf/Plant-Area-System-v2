@@ -224,8 +224,6 @@ export function readLegacyCsv(text: string) {
   return { rows, unknownColumns };
 }
 
-// ---------- Rencana impor ----------
-
 export type LegacyUnit = {
   id: string;
   sec: string;

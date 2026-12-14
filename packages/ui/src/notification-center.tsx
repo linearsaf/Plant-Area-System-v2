@@ -1,12 +1,18 @@
 'use client';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { formatCompactWib, formatDate, type ActionableNotifications } from '@plant/contracts';
 import { Icon } from './icon';
+import { FilterChipRow } from './filter-chip-row';
 import { NotificationActivity, notificationSources, type NotificationSource } from './notification-activity';
 import { Overlay } from './overlay';
 
+export const DRAWING_TASKS_REFRESHED_EVENT = 'plant-drawing-tasks-refreshed';
+
 const endpoint = '/drawings/api/notifications';
 const tabs = { actions: 'Perlu tindakan', activity: 'Aktivitas' } as const;
+const DESKTOP_MIN_PANEL_HEIGHT = 200;
+const DESKTOP_MAX_PANEL_HEIGHT = 420;
+const DESKTOP_BREAKPOINT = 640;
 const actionLabels: Record<string, string> = {
   'approval.assigned': 'Tinjau revisi',
   'revision.rejected': 'Buka revisi',
@@ -32,14 +38,13 @@ export function NotificationCenter({
   const bell = useRef<HTMLButtonElement>(null);
   const actionTab = useRef<HTMLButtonElement>(null);
   const activityTab = useRef<HTMLButtonElement>(null);
-  const filtersRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
   const writes = useRef(new Map<string, Promise<boolean>>());
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('actions');
   const [actionScope, setActionScope] = useState<Scope>('all');
   const [activityScope, setActivityScope] = useState<Scope>('all');
-  const [filterFade, setFilterFade] = useState({ left: false, right: false });
   const [actions, setActions] = useState(empty);
   const [actionsLoadedAt, setActionsLoadedAt] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -47,6 +52,8 @@ export function NotificationCenter({
   const [refreshIndex, setRefreshIndex] = useState(0);
   const [readErrors, setReadErrors] = useState<string[]>([]);
   const [reading, setReading] = useState<string[]>([]);
+  const [bodyHeight, setBodyHeight] = useState<number | null>(null);
+  const [heightReady, setHeightReady] = useState(false);
   const showActions = drawingTasks && (actionScope === 'all' || actionScope === 'drawings');
   const includeItems = open && tab === 'actions' && showActions;
 
@@ -81,6 +88,7 @@ export function NotificationCenter({
         setActions((prior) => ({ ...data, items: data.items ?? prior.items }));
         if (data.items) setActionsLoadedAt(new Date().toISOString());
         onTaskCount(data.taskCount);
+        if (activeApp === 'drawings') window.dispatchEvent(new Event(DRAWING_TASKS_REFRESHED_EVENT));
         setLoadError(false);
       } catch {
         if (!controller.signal.aborted) setLoadError(true);
@@ -99,7 +107,7 @@ export function NotificationCenter({
       document.removeEventListener('visibilitychange', refreshVisible);
       request.current?.abort();
     };
-  }, [drawingTasks, includeItems, onTaskCount, refreshIndex]);
+  }, [activeApp, drawingTasks, includeItems, onTaskCount, refreshIndex]);
 
   const refresh = () => setRefreshIndex((value) => value + 1);
   function markRead(notificationId: string): Promise<boolean> {
@@ -164,36 +172,75 @@ export function NotificationCenter({
     [activityScope, sources],
   );
   const unread = drawingTasks ? actions.unread : 0;
-  const actionCount = drawingTasks ? (unread > 0 ? unread : (actions.items?.length ?? 0)) : 0;
+  const actionCount = drawingTasks ? unread || actions.taskCount : 0;
   const visibleActions = showActions ? (actions.items ?? []) : [];
   const loading = includeItems && !actions.items && !loadError;
+  const unlistedTasks = showActions && !loading && !loadError ? actions.taskCount - visibleActions.length : 0;
   const scope = tab === 'actions' ? actionScope : activityScope;
-  const updateFilterFade = useCallback(() => {
-    const el = filtersRef.current;
-    if (!el) return;
-    const left = el.scrollLeft > 2;
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
-    setFilterFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
-  }, []);
+  const actionRowCount = visibleActions.length + (unlistedTasks > 0 ? 1 : 0);
+  const sparseActions = !loading && actionRowCount > 0 && actionRowCount <= 2;
 
-  useEffect(() => {
-    if (!open || sources.length <= 1) return;
-    const el = filtersRef.current;
-    if (!el) return;
-    const frame = requestAnimationFrame(updateFilterFade);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateFilterFade) : null;
-    ro?.observe(el);
-    return () => {
-      cancelAnimationFrame(frame);
-      ro?.disconnect();
+  useLayoutEffect(() => {
+    if (!open) {
+      setBodyHeight(null);
+      setHeightReady(false);
+      return;
+    }
+    const body = bodyRef.current;
+    if (!body) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    const measure = () => {
+      if (window.innerWidth < DESKTOP_BREAKPOINT) {
+        setBodyHeight(null);
+        return;
+      }
+      const dialog = body.closest<HTMLDialogElement>('dialog');
+      if (dialog && !dialog.open) return;
+      const pane = body.querySelector<HTMLElement>(`.notification-list[data-pane="${tab}"]`);
+      const inner = pane?.querySelector<HTMLElement>('.notification-pane-inner');
+      if (!pane || !inner) return;
+      const content = body.parentElement;
+      let chromeHeight = 0;
+      if (content) {
+        for (const child of Array.from(content.children)) {
+          if (child !== body) chromeHeight += (child as HTMLElement).getBoundingClientRect().height;
+        }
+      }
+      if (chromeHeight <= 0) return;
+      const anchorTop = parseFloat(dialog?.style.getPropertyValue('--anchor-top') || '') || 64;
+      const maxPanel = Math.min(
+        DESKTOP_MAX_PANEL_HEIGHT,
+        Math.max(DESKTOP_MIN_PANEL_HEIGHT, window.innerHeight - anchorTop - 16),
+      );
+      const minBody = Math.max(76, DESKTOP_MIN_PANEL_HEIGHT - chromeHeight);
+      const maxBody = Math.max(minBody, maxPanel - chromeHeight);
+      const paneStyle = getComputedStyle(pane);
+      const padY = (parseFloat(paneStyle.paddingTop) || 0) + (parseFloat(paneStyle.paddingBottom) || 0);
+      const natural = Math.ceil(inner.getBoundingClientRect().height + padY);
+      const clamped = Math.round(Math.max(minBody, Math.min(natural, maxBody)));
+      setBodyHeight((prev) => (prev === clamped ? prev : clamped));
     };
-  }, [open, sources.length, updateFilterFade]);
 
-  const setScope = (value: Scope, button: HTMLButtonElement) => {
-    (tab === 'actions' ? setActionScope : setActivityScope)(value);
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    button.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' });
-  };
+    measure();
+    raf1 = requestAnimationFrame(() => {
+      measure();
+      raf2 = requestAnimationFrame(() => setHeightReady(true));
+    });
+
+    const pane = body.querySelector<HTMLElement>(`.notification-list[data-pane="${tab}"]`);
+    const inner = pane?.querySelector<HTMLElement>('.notification-pane-inner');
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (inner) observer?.observe(inner);
+    window.addEventListener('resize', measure);
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [open, tab, scope, visibleActions.length, unlistedTasks, loading, loadError]);
 
   return (
     <>
@@ -240,7 +287,6 @@ export function NotificationCenter({
             className="notification-tabs"
             role="tablist"
             aria-label="Tampilan notifikasi"
-            data-tab={tab}
             onKeyDown={(event) => {
               if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
@@ -284,149 +330,161 @@ export function NotificationCenter({
             ))}
           </div>
           {sources.length > 1 && (
-            <div
-              ref={filtersRef}
+            <FilterChipRow<Scope>
+              label="Filter aplikasi"
               className="notification-filters"
-              role="group"
-              aria-label="Filter aplikasi"
-              data-fade-left={filterFade.left ? '' : undefined}
-              data-fade-right={filterFade.right ? '' : undefined}
-              onScroll={updateFilterFade}
-            >
-              <button
-                type="button"
-                className="notification-filter-chip"
-                aria-pressed={scope === 'all'}
-                onClick={(event) => setScope('all', event.currentTarget)}
-              >
-                Semua
-              </button>
-              {sources.map((source) => (
-                <button
-                  key={source}
-                  type="button"
-                  className="notification-filter-chip"
-                  aria-pressed={scope === source}
-                  onClick={(event) => setScope(source, event.currentTarget)}
-                >
-                  {notificationSources[source].shortLabel}
-                </button>
-              ))}
-            </div>
+              chipClassName="notification-filter-chip"
+              options={[
+                { value: 'all', label: 'Semua' },
+                ...sources.map((source) => ({
+                  value: source,
+                  label: notificationSources[source].shortLabel,
+                })),
+              ]}
+              value={scope}
+              onChange={tab === 'actions' ? setActionScope : setActivityScope}
+            />
           )}
         </div>
-        <section
-          role="tabpanel"
-          id={`${id}-actions`}
-          aria-labelledby={`${id}-actions-tab`}
-          aria-busy={loading}
-          hidden={tab !== 'actions'}
-          data-pane="actions"
-          className="activity-scroll scroll-fade notification-list"
+        <div
+          ref={bodyRef}
+          className="notification-body"
+          data-height-ready={heightReady ? '' : undefined}
+          style={bodyHeight !== null ? { height: `${bodyHeight}px` } : undefined}
         >
-          {showActions && loadError && (
-            <div className="notice error notification-source-error" role="alert">
-              <p>
-                Tindak lanjut Drawing Control belum dapat dimuat.
-                {actions.items && actionsLoadedAt && (
-                  <> Menampilkan hasil dari {formatDate(actionsLoadedAt)}.</>
-                )}
-              </p>
-              <button
-                type="button"
-                className="ghost"
-                aria-disabled={pending}
-                onClick={() => !pending && refresh()}
-              >
-                Coba lagi
-              </button>
-            </div>
-          )}
-          {!!visibleActions.length && (
-            <ul className="notification-rows">
-              {visibleActions.map((item) => (
-                <li key={item.id} className="notification-task" data-unread={item.read ? undefined : ''}>
+          <section
+            role="tabpanel"
+            id={`${id}-actions`}
+            aria-labelledby={`${id}-actions-tab`}
+            aria-busy={loading}
+            hidden={tab !== 'actions'}
+            data-pane="actions"
+            className="activity-scroll scroll-fade notification-list"
+          >
+            <div className="notification-pane-inner">
+              {showActions && loadError && (
+                <div className="notice error notification-source-error" role="alert">
+                  <p>
+                    Tindak lanjut Drawing Control belum dapat dimuat.
+                    {actions.items && actionsLoadedAt && (
+                      <> Menampilkan hasil dari {formatDate(actionsLoadedAt)}.</>
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-disabled={pending}
+                    onClick={() => !pending && refresh()}
+                  >
+                    Coba lagi
+                  </button>
+                </div>
+              )}
+              {!!visibleActions.length && (
+                <ul className="notification-rows">
+                  {visibleActions.map((item) => (
+                    <li key={item.id} className="notification-task" data-unread={item.read ? undefined : ''}>
+                      <span className="app-icon">
+                        <Icon name="drawing" />
+                      </span>
+                      <div className="notification-task-body">
+                        <div className="notification-task-meta">
+                          <small>Drawing Control</small>
+                          <div className="notification-task-meta-end">
+                            {!item.read && <span className="badge success">Belum dibaca</span>}
+                            <time
+                              className="notification-time tabular-nums"
+                              dateTime={item.createdAt}
+                              title={formatDate(item.createdAt)}
+                            >
+                              {formatCompactWib(item.createdAt)}
+                            </time>
+                          </div>
+                        </div>
+                        <strong>{item.title}</strong>
+                        {item.body && <p>{item.body}</p>}
+                        <div className="notification-task-actions">
+                          <a
+                            href={item.href}
+                            className="secondary"
+                            onClick={item.read ? undefined : (event) => openDrawing(event, item.id)}
+                            onAuxClick={item.read ? undefined : (event) => openDrawing(event, item.id)}
+                          >
+                            {actionLabels[item.kind] ?? 'Buka detail'} <Icon name="arrow" />
+                          </a>
+                          {!item.read && (
+                            <button
+                              type="button"
+                              className="ghost"
+                              aria-disabled={reading.includes(item.id)}
+                              onClick={(event) => {
+                                const button = event.currentTarget;
+                                const link = button.parentElement?.querySelector('a');
+                                void markRead(item.id).then((saved) => {
+                                  if (
+                                    saved &&
+                                    (document.activeElement === button ||
+                                      document.activeElement === document.body)
+                                  )
+                                    link?.focus();
+                                });
+                              }}
+                            >
+                              {reading.includes(item.id) ? 'Menyimpan…' : 'Tandai dibaca'}
+                            </button>
+                          )}
+                        </div>
+                        {readErrors.includes(item.id) && (
+                          <p className="notice error" role="alert">
+                            Status baca belum tersimpan. Coba lagi.
+                          </p>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {loading && (
+                <p className="empty" role="status">
+                  Memuat tindak lanjut…
+                </p>
+              )}
+              {unlistedTasks > 0 && (
+                <a href="/drawings/tasks" className="activity-row notification-shortcut-row">
                   <span className="app-icon">
                     <Icon name="drawing" />
                   </span>
-                  <div className="notification-task-body">
-                    <div className="notification-task-meta">
-                      <small>Drawing Control</small>
-                      <div className="notification-task-meta-end">
-                        {!item.read && <span className="badge success">Belum dibaca</span>}
-                        <time
-                          className="notification-time tabular-nums"
-                          dateTime={item.createdAt}
-                          title={formatDate(item.createdAt)}
-                        >
-                          {formatCompactWib(item.createdAt)}
-                        </time>
-                      </div>
-                    </div>
-                    <strong>{item.title}</strong>
-                    {item.body && <p>{item.body}</p>}
-                    <div className="notification-task-actions">
-                      <a
-                        href={item.href}
-                        className="secondary"
-                        onClick={item.read ? undefined : (event) => openDrawing(event, item.id)}
-                        onAuxClick={item.read ? undefined : (event) => openDrawing(event, item.id)}
-                      >
-                        {actionLabels[item.kind] ?? 'Buka detail'} <Icon name="arrow" />
-                      </a>
-                      {!item.read && (
-                        <button
-                          type="button"
-                          className="ghost"
-                          aria-disabled={reading.includes(item.id)}
-                          onClick={(event) => {
-                            const button = event.currentTarget;
-                            const link = button.parentElement?.querySelector('a');
-                            void markRead(item.id).then((saved) => {
-                              if (
-                                saved &&
-                                (document.activeElement === button ||
-                                  document.activeElement === document.body)
-                              )
-                                link?.focus();
-                            });
-                          }}
-                        >
-                          {reading.includes(item.id) ? 'Menyimpan…' : 'Tandai dibaca'}
-                        </button>
-                      )}
-                    </div>
-                    {readErrors.includes(item.id) && (
-                      <p className="notice error" role="alert">
-                        Status baca belum tersimpan. Coba lagi.
-                      </p>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          {loading && (
-            <p className="empty" role="status">
-              Memuat tindak lanjut…
-            </p>
-          )}
-          {!visibleActions.length && !loading && (!showActions || !loadError) && (
-            <p className="empty">
-              {scope === 'all'
-                ? 'Tidak ada tindak lanjut untuk Anda.'
-                : 'Tidak ada tindak lanjut di aplikasi ini.'}
-            </p>
-          )}
-        </section>
-        <NotificationActivity
-          id={`${id}-activity`}
-          labelledBy={`${id}-activity-tab`}
-          active={tab === 'activity'}
-          sources={activitySources}
-          readErrors={readErrors}
-          onOpenDrawing={openDrawing}
-        />
+                  <span>
+                    <small>Drawing Control</small>
+                    <strong>Buka Tugas Saya</strong>
+                    <small>
+                      {unlistedTasks} tugas{visibleActions.length > 0 ? ' lain' : ''} menunggu tindakan
+                    </small>
+                  </span>
+                  <Icon name="chevron" className="notification-row-chevron" />
+                </a>
+              )}
+              {sparseActions && (
+                <p className="notification-sparse-note">Tidak ada tugas lain yang menunggu.</p>
+              )}
+              {!visibleActions.length && unlistedTasks <= 0 && !loading && (!showActions || !loadError) && (
+                <p className="empty">
+                  {scope === 'all'
+                    ? 'Tidak ada tindak lanjut untuk Anda.'
+                    : 'Tidak ada tindak lanjut di aplikasi ini.'}
+                </p>
+              )}
+            </div>
+          </section>
+          <NotificationActivity
+            id={`${id}-activity`}
+            labelledBy={`${id}-activity-tab`}
+            active={tab === 'activity'}
+            sources={activitySources}
+            readErrors={readErrors}
+            onOpenDrawing={openDrawing}
+          />
+        </div>
       </Overlay>
     </>
   );

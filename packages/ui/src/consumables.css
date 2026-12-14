@@ -1798,16 +1798,7 @@
     }
   }
   .r22-manage-chips {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: var(--space-2);
-    padding-bottom: var(--space-1);
-    margin: var(--space-4) 0 0;
-    scrollbar-width: none;
-  }
-  .r22-manage-chips::-webkit-scrollbar {
-    display: none;
+    margin-block-start: var(--space-4);
   }
   .r22-filter-chip {
     flex: none;

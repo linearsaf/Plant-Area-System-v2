@@ -176,8 +176,8 @@ Pemohon melihat request miliknya; Drafter melihat request yang ditugaskan kepada
 
 ### 4.8 Tugas dan notifikasi
 
-- **Tugas saya** dihitung dari keadaan data saat dibuka, sehingga tidak pernah basi: draft dan revisi rejected milik Drafter (urutan: Final Approval Rejected, Approval L1 Rejected, Check Rejected, Draft), assignment request Drafter, antrean Waiting Check dan request untuk Draft Leader, approval yang ditugaskan bagi Approver/Head, serta approver tidak aktif bagi Draft Leader/Admin.
-- **Notifikasi** adalah catatan kejadian per penerima: revisi ditolak (ke owner), drawing Completed (ke owner), ditugaskan sebagai approver, request ditugaskan (ke Drafter), request ditolak/diterima/selesai (ke pemohon). Setiap kejadian memiliki `source_key` unik agar retry tidak menggandakan. Status dibaca disimpan di server.
+- **Tugas saya** dihitung dari keadaan data saat dibuka dan dimuat ulang ketika bel memperbarui tindak lanjut. Daftar mencakup draft dan revisi rejected milik Drafter (urutan: Final Approval Rejected, Approval L1 Rejected, Check Rejected, Draft), assignment request Drafter, antrean Waiting Check dan request untuk Draft Leader, approval yang ditugaskan bagi Approver/Head, serta approver tidak aktif bagi Draft Leader/Admin.
+- **Notifikasi** adalah catatan kejadian per penerima: revisi ditolak (ke owner), drawing Completed (ke owner), Technical Check atau Approval siap diputus (ke penerima penugasan), request ditugaskan (ke Drafter), dan request ditolak/diterima/selesai (ke pemohon). Setiap kejadian memiliki `source_key` unik agar retry tidak menggandakan. Status dibaca disimpan di server. Panel **Perlu tindakan** menautkan pekerjaan yang tidak memiliki notifikasi pribadi ke **Tugas saya**.
 - Lonceng aktivitas pada shell memuat `/drawings/api/activity`, sama seperti aplikasi lain. Sidebar menampilkan jumlah tugas pada menu **Tugas saya**.
 
 ## 5. Data dan aturan bisnis

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { EmptyState, Icon, TableSkeleton } from '@plant/ui';
+import { DRAWING_TASKS_REFRESHED_EVENT, EmptyState, Icon, TableSkeleton } from '@plant/ui';
 import type { TaskItem, TaskKind } from '@plant/contracts';
 import { formatWib, getJson } from './client-api';
 import { ToneBadge } from './status-badge';
@@ -36,34 +36,56 @@ const groups: { kind: TaskKind; title: string; hint: string }[] = [
   },
 ];
 
-/** Tugas saya dihitung server dari keadaan data saat dibuka (PRD §4.8). */
 export function TaskList() {
   const [items, setItems] = useState<TaskItem[] | null>(null),
     [error, setError] = useState('');
   useEffect(() => {
-    getJson<{ items: TaskItem[] }>('tasks')
-      .then((d) => setItems(d.items))
-      .catch((e) => setError(e.message));
+    let request: AbortController | undefined;
+    async function load() {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const { items } = await getJson<{ items: TaskItem[] }>('tasks', controller.signal);
+        if (!controller.signal.aborted) {
+          setItems(items);
+          setError('');
+        }
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setError(error instanceof Error ? error.message : 'Daftar tugas belum dapat dimuat.');
+      }
+    }
+    window.addEventListener(DRAWING_TASKS_REFRESHED_EVENT, load);
+    void load();
+    return () => {
+      window.removeEventListener(DRAWING_TASKS_REFRESHED_EVENT, load);
+      request?.abort();
+    };
   }, []);
-  if (error)
-    return (
-      <p className="notice error" role="alert">
-        {error}
-      </p>
-    );
-  if (!items) return <TableSkeleton />;
+  const errorNotice = error ? (
+    <p className="notice error" role="alert">
+      {items && 'Daftar tugas belum dapat diperbarui. '}
+      {error}
+    </p>
+  ) : null;
+  if (!items) return errorNotice ?? <TableSkeleton />;
   if (!items.length)
     return (
-      <section className="panel">
-        <EmptyState
-          icon="drawing"
-          title="Tidak ada tugas"
-          description="Revisi dan permintaan yang membutuhkan tindakan Anda akan muncul di sini."
-        />
-      </section>
+      <>
+        {errorNotice}
+        <section className="panel">
+          <EmptyState
+            icon="drawing"
+            title="Tidak ada tugas"
+            description="Revisi dan permintaan yang membutuhkan tindakan Anda akan muncul di sini."
+          />
+        </section>
+      </>
     );
   return (
     <>
+      {errorNotice}
       {groups.map((g) => {
         const list = items.filter((i) => i.kind === g.kind);
         if (!list.length) return null;

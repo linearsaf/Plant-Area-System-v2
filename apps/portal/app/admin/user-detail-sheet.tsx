@@ -455,7 +455,6 @@ export function UserDetailSheet({
               )}
 
               <div className="admin-grant-stack">
-                {/* Bag Filter */}
                 <section
                   className={`admin-grant-card${
                     accessDiff?.changedApps.includes('bag-filter') ? ' is-dirty' : ''
@@ -581,7 +580,6 @@ export function UserDetailSheet({
                   )}
                 </section>
 
-                {/* Consumable Room */}
                 <section
                   className={`admin-grant-card${
                     accessDiff?.changedApps.includes('consumables') ? ' is-dirty' : ''
@@ -646,7 +644,6 @@ export function UserDetailSheet({
                   )}
                 </section>
 
-                {/* Drawing Database */}
                 <section
                   className={`admin-grant-card${
                     accessDiff?.changedApps.includes('drawings') ? ' is-dirty' : ''
@@ -711,7 +708,6 @@ export function UserDetailSheet({
                   )}
                 </section>
 
-                {/* Compressed Air Supply */}
                 <section
                   className={`admin-grant-card${
                     accessDiff?.changedApps.includes('compressed-air') ? ' is-dirty' : ''
@@ -866,7 +862,6 @@ export function UserDetailSheet({
             </>
           ) : (
             <div className="admin-account-stack">
-              {/* Identitas */}
               <form className="admin-grant-card form-stack" onSubmit={(e) => void handleSaveProfile(e)}>
                 <h3>Identitas pengguna</h3>
                 {profileError && (
@@ -914,7 +909,6 @@ export function UserDetailSheet({
                 </div>
               </form>
 
-              {/* Status akun & Admin Portal */}
               <form className="admin-grant-card form-stack" onSubmit={(e) => void handleSaveAccess(e)}>
                 <h3>Status akun & peran portal</h3>
                 {accessError && (
@@ -977,7 +971,6 @@ export function UserDetailSheet({
                 </div>
               </form>
 
-              {/* Reset password */}
               <form className="admin-danger-box form-stack" onSubmit={(e) => void handleResetPassword(e)}>
                 <h3>Reset password sementara</h3>
                 {isSelf && (

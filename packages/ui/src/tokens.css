@@ -133,7 +133,7 @@
     --sidebar-promoCardBorder: var(--gray-200);
     --sidebar-edgeHandleBg: var(--gray-0);
     --sidebar-edgeHandleBorder: var(--gray-200);
-    --overlay: rgba(255, 255, 255, 0.88);
+    --overlay: var(--gray-0);
     --scrim: rgba(11, 11, 11, 0.32);
     --highlight: #edf25c;
     --lavender: #b9aef2;
