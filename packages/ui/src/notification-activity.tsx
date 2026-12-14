@@ -13,8 +13,8 @@ import { Icon, type IconName } from './icon';
 
 const anomalyPattern = /\b(bocor|sobek|rusak|breakdown|ditolak|kritis)\b/i;
 
-function formatReasonLabel(value: string): string {
-  const trimmed = value.trim();
+function formatReasonLabel(value: string | null | undefined): string {
+  const trimmed = (value ?? '').trim();
   if (!trimmed) return '';
   if (trimmed === trimmed.toLowerCase()) {
     return trimmed[0].toLocaleUpperCase('id-ID') + trimmed.slice(1);
@@ -49,7 +49,7 @@ type ReplacementEntry = {
   wo: string;
   equipmentCode: string;
   positionCount: number;
-  reason: string;
+  reason?: string | null;
   actorName: string;
   createdAt: string;
 };
