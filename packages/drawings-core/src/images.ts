@@ -1,6 +1,6 @@
 // Gambar lampiran: WebP ≤ 2560 px tanpa metadata, plus thumbnail (desain 2026-11-21).
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { AppError } from '@plant/contracts';
 import {
@@ -8,7 +8,9 @@ import {
   IMAGE_MAX_SIDE,
   IMAGE_PASSTHROUGH_MAX_BYTES,
   THUMB_MAX_SIDE,
+  rustMediaEnabled,
 } from './config';
+import { optimizeImageViaRenderer, rendererBaseUrl } from './renderer';
 
 // libvips memakai memori di luar heap V8: tanpa cache operasi dan satu thread per gambar.
 sharp.cache(false);
@@ -155,4 +157,58 @@ const defaultSlots = createImageSlots(2, 30_000);
 /** Membatasi pemrosesan gambar di proses ini menjadi 2 bersamaan. */
 export function withImageSlot<T>(fn: () => Promise<T>): Promise<T> {
   return defaultSlots(fn);
+}
+
+/**
+ * Memproses gambar lewat sidecar Rust bila `DRAWINGS_RUST_MEDIA=on` dan sidecar aktif;
+ * otomatis fallback ke `sharp` bila sidecar tidak tersedia atau gambar melewati batas memori sandbox.
+ */
+export async function processImageOffloaded(
+  input: ProcessedFile,
+  mime: string,
+  options: { env?: Record<string, string | undefined> } = {},
+): Promise<ProcessedImage> {
+  const env = options.env ?? process.env;
+  if (rustMediaEnabled(env) && rendererBaseUrl(env) && env.SERVICE_TOKEN) {
+    const fullPath = input.path + '.webp';
+    const thumbPath = input.path + '.thumb.webp';
+    try {
+      const optimized = await optimizeImageViaRenderer(input.path, input.size, mime, { env });
+      if (optimized.converted) {
+        if (!optimized.main.bytes || !isCleanWebp(optimized.main.bytes)) {
+          throw AppError.technical(503, 'Output WebP sidecar tidak valid.', 'RENDERER_UNAVAILABLE');
+        }
+      } else if (optimized.main.sha256 !== input.sha256 || optimized.main.size !== input.size) {
+        throw AppError.technical(503, 'Metadata passthrough sidecar tidak cocok.', 'RENDERER_UNAVAILABLE');
+      }
+      if (!isCleanWebp(optimized.thumb.bytes)) {
+        throw AppError.technical(503, 'Thumbnail WebP sidecar tidak valid.', 'RENDERER_UNAVAILABLE');
+      }
+
+      let full = input;
+      if (optimized.converted) {
+        await writeFile(fullPath, optimized.main.bytes!);
+        full = { path: fullPath, size: optimized.main.size, sha256: optimized.main.sha256 };
+      }
+      await writeFile(thumbPath, optimized.thumb.bytes);
+      return {
+        full,
+        thumb: { path: thumbPath, size: optimized.thumb.size, sha256: optimized.thumb.sha256 },
+        converted: optimized.converted,
+      };
+    } catch (e) {
+      await Promise.all([rm(fullPath, { force: true }), rm(thumbPath, { force: true })]);
+      if (e instanceof AppError && (e.status === 422 || e.status === 413 || e.code === 'IMAGE_BUSY')) {
+        throw e;
+      }
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          event: 'drawings.rust_image_fallback',
+          code: e instanceof AppError ? e.code : 'UNKNOWN',
+        }),
+      );
+    }
+  }
+  return withImageSlot(() => processImage(input));
 }

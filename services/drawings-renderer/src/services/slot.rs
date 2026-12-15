@@ -1,17 +1,7 @@
-use serde::Serialize;
+use crate::models::drawings::SlotResult;
 
 const HALO: usize = 4;
 const STRIDE: usize = 4;
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SlotResult {
-    x: f64,
-    y: f64,
-    clear: bool,
-    page_width_pt: f32,
-    page_height_pt: f32,
-}
 
 pub fn find_stamp_slot(
     rgba: &[u8],

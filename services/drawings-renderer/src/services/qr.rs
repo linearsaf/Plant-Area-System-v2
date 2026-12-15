@@ -1,11 +1,6 @@
 use qrcode_generator::{QrCodeEcc, to_matrix};
-use serde::Serialize;
 
-#[derive(Debug, Serialize)]
-pub struct QrMatrix {
-    size: usize,
-    rows: Vec<String>,
-}
+use crate::models::drawings::QrMatrix;
 
 pub fn make_matrix(data: &str, ecc: Option<&str>) -> Result<QrMatrix, &'static str> {
     if data.is_empty() || data.len() > 512 {

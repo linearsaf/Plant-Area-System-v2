@@ -49,6 +49,7 @@ import {
   type Db,
   type Tx,
 } from './support';
+import { parseExcelViaWorker, parsedSheetToCsv, plantWorkerBaseUrl } from './worker';
 
 type Q = Db | Tx;
 type Batch = typeof importBatches.$inferSelect;
@@ -212,24 +213,35 @@ const stageSchema = z
   })
   .strict();
 
-/** Unggah CSV: validasi UTF-8 dan ukuran, simpan batch `staged` beserta baris dan preview-nya. */
+const XLSX_MAGIC = Buffer.from('PK\x03\x04', 'latin1');
+const XLS_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+/** Unggah CSV atau Excel (.xlsx/.xls): validasi ukuran & isi, simpan batch `staged` beserta preview-nya. */
 export async function stageImport(actor: Identity, input: unknown) {
   requireImporter(actor);
   const body = parse(stageSchema, input);
   const bytes = Buffer.from(body.content, 'base64');
   if (!bytes.length) throw new AppError(400, 'File kosong.', 'IMPORT_INVALID');
   if (bytes.length > MAX_BYTES) throw new AppError(400, 'Ukuran file maksimal 5 MB.', 'IMPORT_INVALID');
-  if (bytes.subarray(0, 4).toString('latin1') === 'PK\x03\x04')
-    throw new AppError(
-      400,
-      'File XLSX belum didukung. Di Google Sheets pilih File → Download → CSV, lalu unggah file itu.',
-      'IMPORT_INVALID',
-    );
+  const isSpreadsheet =
+    bytes.subarray(0, 4).equals(XLSX_MAGIC) || bytes.subarray(0, 8).equals(XLS_MAGIC);
   let content: string;
-  try {
-    content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    throw new AppError(400, 'File harus CSV dengan encoding UTF-8.', 'IMPORT_INVALID');
+  if (isSpreadsheet) {
+    if (!plantWorkerBaseUrl() || !process.env.SERVICE_TOKEN) {
+      throw new AppError(
+        400,
+        'File Excel (.xlsx/.xls) memerlukan layanan plant-worker. Di Google Sheets pilih File → Download → CSV, lalu unggah file itu.',
+        'IMPORT_INVALID',
+      );
+    }
+    const parsed = await parseExcelViaWorker(bytes, body.filename);
+    content = parsedSheetToCsv(parsed);
+  } else {
+    try {
+      content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      throw new AppError(400, 'File harus CSV UTF-8 atau Excel (.xlsx/.xls).', 'IMPORT_INVALID');
+    }
   }
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const { rows, unknownColumns, plan } = await planFor(db(), content);

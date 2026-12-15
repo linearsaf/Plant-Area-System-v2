@@ -32,6 +32,14 @@ import {
 import { breakdowns, equipment, watchlist } from './schema';
 import { db, isUuid, requireArea, requireCas, writeAudit } from './support';
 import { dateRange, trendSeries } from './trends';
+import {
+  casRustExportEnabled,
+  exportXlsxViaWorker,
+  plantWorkerBaseUrl,
+  type WorkerEnv,
+  type WorkerExportCell,
+  type WorkerExportPayload,
+} from './worker';
 
 const MAX_ROWS = 50_000;
 const PAGE = 500;
@@ -105,25 +113,124 @@ export async function historyReadings(actor: Identity, params: URLSearchParams) 
   };
 }
 
+export type ExportCellValue =
+  | null
+  | { kind: 'string'; value: string }
+  | { kind: 'boldString'; value: string }
+  | { kind: 'number'; value: number }
+  | { kind: 'date'; value: string }
+  | { kind: 'time'; value: Date };
+
 // Setiap sel bertipe eksplisit: teks selalu String sehingga `=cmd` tidak pernah menjadi formula (UAT-44).
-const text = (v: string | null | undefined): Cell => (v ? { type: String, value: v } : null);
-const num = (v: string | number | null | undefined): Cell =>
-  v === null || v === undefined || v === '' ? null : { type: Number, value: Number(v) };
+const text = (v: string | null | undefined): ExportCellValue => (v ? { kind: 'string', value: v } : null);
+const boldText = (v: string): ExportCellValue => ({ kind: 'boldString', value: v });
+const num = (v: string | number | null | undefined): ExportCellValue =>
+  v === null || v === undefined || v === '' ? null : { kind: 'number', value: Number(v) };
 const WIB = 7 * 3_600_000;
-/** Excel tidak menyimpan zona waktu: nilai digeser ke jam dinding Asia/Jakarta. */
-const time = (d: Date | null | undefined): Cell =>
-  d ? { type: Date, value: new Date(d.getTime() + WIB), format: 'yyyy-mm-dd hh:mm' } : null;
-const day = (date: string): Cell => ({
-  type: Date,
-  value: new Date(`${date}T00:00:00Z`),
-  format: 'yyyy-mm-dd',
-});
+const time = (d: Date | null | undefined): ExportCellValue => (d ? { kind: 'time', value: d } : null);
+const day = (date: string): ExportCellValue => ({ kind: 'date', value: date });
 const header = (labels: string[]): Row => labels.map((value) => ({ value, fontWeight: 'bold' as const }));
 const areaLabel = (id: string) => casArea(id)?.label ?? id;
 
-type Sheet = { headers: string[]; rows: Row[]; widths?: number[]; notes?: [string, string][] };
+export type ExportSheetData = {
+  headers: string[];
+  rows: ExportCellValue[][];
+  widths?: number[];
+  notes?: [string, string][];
+};
 
-function inspectionsSheet(rows: VerifiedReading[], units: Map<string, Unit>): Sheet {
+function toLegacyCell(cell: ExportCellValue): Cell {
+  if (!cell) return null;
+  switch (cell.kind) {
+    case 'string':
+      return { type: String, value: cell.value };
+    case 'boldString':
+      return { type: String, value: cell.value, fontWeight: 'bold' as const };
+    case 'number':
+      return { type: Number, value: cell.value };
+    case 'date':
+      return { type: Date, value: new Date(`${cell.value}T00:00:00Z`), format: 'yyyy-mm-dd' };
+    case 'time':
+      /** Excel tidak menyimpan zona waktu: nilai digeser ke jam dinding Asia/Jakarta. */
+      return { type: Date, value: new Date(cell.value.getTime() + WIB), format: 'yyyy-mm-dd hh:mm' };
+  }
+}
+
+function toWorkerCell(cell: ExportCellValue): WorkerExportCell {
+  if (!cell) return { t: 'empty' };
+  switch (cell.kind) {
+    case 'string':
+      return { t: 'string', v: cell.value };
+    case 'boldString':
+      return { t: 'boldString', v: cell.value };
+    case 'number':
+      return { t: 'number', v: cell.value };
+    case 'date':
+      return { t: 'date', v: cell.value };
+    case 'time':
+      return { t: 'dateTimeWib', v: cell.value.toISOString() };
+  }
+}
+
+export async function buildWorkbookBuffer(
+  sheet: ExportSheetData,
+  info: [string, ExportCellValue][],
+  env: WorkerEnv = process.env,
+): Promise<Buffer> {
+  if (casRustExportEnabled(env) && plantWorkerBaseUrl(env) && env.SERVICE_TOKEN) {
+    const payload: WorkerExportPayload = {
+      sheets: [
+        {
+          name: 'Data',
+          headers: sheet.headers,
+          widths: sheet.widths ?? [],
+          stickyRows: 1,
+          rows: sheet.rows.map((row) => row.map(toWorkerCell)),
+        },
+        {
+          name: 'Info',
+          headers: [],
+          widths: [18, 100],
+          stickyRows: 0,
+          rows: info.map(([k, v]) => [toWorkerCell(boldText(k)), toWorkerCell(v)]),
+        },
+      ],
+    };
+    try {
+      return await exportXlsxViaWorker(payload, env);
+    } catch (err) {
+      if (!(err instanceof AppError) || err.status !== 503) throw err;
+      console.warn(
+        JSON.stringify({
+          event: 'cas.export.worker_fallback',
+          code: err.code,
+          reason: err.message,
+        }),
+      );
+    }
+  }
+
+  const sheets = [
+    {
+      sheet: 'Data',
+      data: [header(sheet.headers), ...sheet.rows.map((row) => row.map(toLegacyCell))],
+      columns: (sheet.widths ?? []).map((width) => ({ width })),
+      stickyRowsCount: 1,
+    },
+    ...(info.length
+      ? [
+          {
+            sheet: 'Info',
+            data: info.map(([k, v]) => [{ value: k, fontWeight: 'bold' as const }, toLegacyCell(v)]),
+            columns: [{ width: 18 }, { width: 100 }],
+          },
+        ]
+      : []),
+  ];
+  return writeXlsxFile(sheets).toBuffer();
+}
+
+function inspectionsSheet(rows: VerifiedReading[], units: Map<string, Unit>): ExportSheetData {
   return {
     headers: [
       'Tanggal',
@@ -175,7 +282,7 @@ function inspectionsSheet(rows: VerifiedReading[], units: Map<string, Unit>): Sh
   };
 }
 
-async function breakdownsSheet(filter: Filter): Promise<Sheet> {
+async function breakdownsSheet(filter: Filter): Promise<ExportSheetData> {
   const ids = filter.units.map((u) => u.id);
   const rows = ids.length
     ? await db()
@@ -230,7 +337,7 @@ async function breakdownsSheet(filter: Filter): Promise<Sheet> {
   };
 }
 
-async function watchlistSheet(filter: Filter): Promise<Sheet> {
+async function watchlistSheet(filter: Filter): Promise<ExportSheetData> {
   const ids = filter.units.map((u) => u.id);
   const rows = ids.length
     ? await db()
@@ -281,7 +388,7 @@ async function watchlistSheet(filter: Filter): Promise<Sheet> {
   };
 }
 
-async function trendSheet(actor: Identity, params: URLSearchParams): Promise<Sheet> {
+async function trendSheet(actor: Identity, params: URLSearchParams): Promise<ExportSheetData> {
   const trend = await trendSeries(actor, params);
   const unit = trend.unit;
   const means = trend.series.filter((s) => s.coverage);
@@ -359,7 +466,7 @@ export async function exportWorkbook(actor: Identity, kindInput: string, params:
     filter.equipmentId && filter.units[0]?.displaySec,
     filter.status && kind === 'inspections' && `Status ${casStatusLabels[filter.status as CasStatus]}`,
   ].filter(Boolean);
-  const info: [string, Cell][] = [
+  const info: [string, ExportCellValue][] = [
     ['Jenis export', text(kindTitles[kind])],
     ['Rentang tanggal', text(`${filter.from} s.d. ${filter.to}`)],
     ['Filter', text(filters.length ? filters.join(', ') : 'Semua area dalam akses Anda')],
@@ -373,21 +480,9 @@ export async function exportWorkbook(actor: Identity, kindInput: string, params:
         'TQ-CMMS Compressed Air Supply. Bacaan = revisi terkini dari inspeksi yang sudah dikirim; draft tidak ikut.',
       ),
     ],
-    ...(sheet.notes ?? []).map(([k, v]): [string, Cell] => [k, text(v)]),
+    ...(sheet.notes ?? []).map(([k, v]): [string, ExportCellValue] => [k, text(v)]),
   ];
-  const body = await writeXlsxFile([
-    {
-      sheet: 'Data',
-      data: [header(sheet.headers), ...sheet.rows],
-      columns: (sheet.widths ?? []).map((width) => ({ width })),
-      stickyRowsCount: 1,
-    },
-    {
-      sheet: 'Info',
-      data: info.map(([k, v]) => [{ value: k, fontWeight: 'bold' as const }, v]),
-      columns: [{ width: 18 }, { width: 100 }],
-    },
-  ]).toBuffer();
+  const body = await buildWorkbookBuffer(sheet, info);
   await writeAudit(db(), actor, 'export.created', 'export', randomUUID(), filter.areaId, {
     kind,
     from: filter.from,

@@ -8,7 +8,7 @@ import { files, audit } from './postgres-schema';
 import { IMAGE_MAX_BYTES, STAGED_TTL_MS, maxPdfBytes } from './config';
 import { detectImage } from './pdf';
 import { processPdf } from './pdf-compress';
-import { processImage, webpName, withImageSlot, type ProcessedFile } from './images';
+import { processImageOffloaded, webpName, type ProcessedFile } from './images';
 import { storageKey, thumbKey, withStorage, type ByteRange, type Storage } from './storage';
 import { warmRendererPreview } from './renderer';
 
@@ -130,7 +130,7 @@ export async function stageUpload(
       const image = detectImage(body.head);
       if (!image || image.mime !== declaredType)
         throw new AppError(422, 'Gambar harus JPEG, PNG atau WebP yang valid.', 'FILE_INVALID');
-      const processed = await withImageSlot(() => processImage(body));
+      const processed = await processImageOffloaded(body, declaredType);
       ({ full: stored, thumb, converted } = processed);
       mime = 'image/webp';
       name = webpName(name);

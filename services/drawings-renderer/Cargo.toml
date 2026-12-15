@@ -1,16 +1,25 @@
 [package]
 name = "drawings-renderer"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.86"
-publish = false
-description = "Internal PDF preview and tile renderer for the Drawing Database (axum + pdfium-render)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Internal PDF preview, tile, and QR sidecar for Drawing Control (axum + pdfium-render)."
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "fs", "io-util", "net", "time"] }
-tower-http = { version = "0.6", features = ["limit", "trace"] }
-futures-util = "0.3"
+plant-common = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+tower-http = { workspace = true }
+futures-util = { workspace = true }
+bytes = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+base64 = "0.22"
+fast_image_resize = "5"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+moka = { version = "0.12", features = ["future"] }
 # Default features: thread_safe + image + pdfium_latest (Pdfium API 8125, pinned in the Dockerfile).
 pdfium-render = "0.9"
 qrcode-generator = { version = "5.0.0", default-features = false }
@@ -18,13 +27,8 @@ qrcode-generator = { version = "5.0.0", default-features = false }
 webp = "0.3"
 sha2 = "0.10"
 hex = "0.4"
-subtle = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 
-[profile.release]
-codegen-units = 4
-lto = "thin"
-strip = true
+[dev-dependencies]
+tower = { workspace = true }
+http-body-util = { workspace = true }
+uuid = { workspace = true }

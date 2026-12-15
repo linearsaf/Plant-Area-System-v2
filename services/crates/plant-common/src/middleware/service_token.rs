@@ -1,4 +1,4 @@
-// Service-token guard for /internal/* and input validation (PRD §5.5).
+// Service-token guard for /internal/* and shared input validators.
 use axum::{
     extract::{Request, State},
     middleware::Next,
@@ -6,34 +6,44 @@ use axum::{
 };
 use subtle::ConstantTimeEq;
 
-use crate::routes::{ApiError, AppState};
+use crate::errors::AppError;
 
 pub const TOKEN_HEADER: &str = "x-plant-service-token";
+
+pub trait HasServiceToken {
+    fn service_token(&self) -> &str;
+}
 
 /// Constant-time comparison; a length mismatch is rejected without leaking where bytes differ.
 pub fn token_matches(expected: &[u8], actual: &[u8]) -> bool {
     expected.len() >= 32 && bool::from(expected.ct_eq(actual))
 }
 
-pub async fn require_token(
-    State(state): State<AppState>,
+pub async fn require_token<S>(
+    State(state): State<S>,
     request: Request,
     next: Next,
-) -> Result<Response, ApiError> {
+) -> Result<Response, AppError>
+where
+    S: HasServiceToken + Clone + Send + Sync + 'static,
+{
     let actual = request
         .headers()
         .get(TOKEN_HEADER)
         .map(|v| v.as_bytes())
         .unwrap_or_default();
-    if !token_matches(state.config.service_token.as_bytes(), actual) {
-        return Err(ApiError::Unauthorized);
+    if !token_matches(state.service_token().as_bytes(), actual) {
+        return Err(AppError::Unauthorized);
     }
     Ok(next.run(request).await)
 }
 
 /// Exactly 64 lowercase hex characters; checked before any path is built from the value.
 pub fn valid_sha256(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[cfg(test)]

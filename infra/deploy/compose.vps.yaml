@@ -68,6 +68,11 @@ services:
     mem_limit: 384m
     cpus: 1.0
     logging: *bounded-logging
+  plant-worker:
+    # Stateless Excel export/parse worker; no PDFium or database pool.
+    mem_limit: 256m
+    cpus: 0.75
+    logging: *bounded-logging
   meilisearch:
     mem_limit: 512m
     cpus: 0.5

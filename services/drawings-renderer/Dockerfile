@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# drawings-renderer: Rust (axum + pdfium-render) sidecar. Build context: services/drawings-renderer.
-# CI runs the unit tests with `docker build --target builder services/drawings-renderer`.
+# drawings-renderer: Rust (axum + pdfium-render) sidecar. Build context: services.
+# CI runs the unit tests with `docker build --target builder -f services/drawings-renderer/Dockerfile services`.
 
 # PDFium build matching the pdfium-render `pdfium_latest` API (8125). Bump both together and
 # take the digests from the release assets of https://github.com/bblanchon/pdfium-binaries.
@@ -10,15 +10,22 @@ ARG PDFIUM_SHA256_ARM64=8b8818f2ec57d1b213d952ca6d7f0ffeca9d0110487d0e20ad83ba91
 
 FROM rust:1.86-bookworm AS builder
 WORKDIR /src
-# Dependencies first so source edits reuse the compiled crate cache.
+# Workspace dependencies first so source edits reuse the compiled crate cache.
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir src && echo 'fn main() {}' > src/main.rs \
-    && cargo build --release --locked \
-    && rm -rf src
-COPY src ./src
-RUN touch src/main.rs \
-    && cargo test --release --locked \
-    && cargo build --release --locked
+COPY crates/plant-common/Cargo.toml crates/plant-common/Cargo.toml
+COPY drawings-renderer/Cargo.toml drawings-renderer/Cargo.toml
+COPY plant-worker/Cargo.toml plant-worker/Cargo.toml
+RUN mkdir -p crates/plant-common/src drawings-renderer/src plant-worker/src \
+    && echo '' > crates/plant-common/src/lib.rs \
+    && echo 'fn main() {}' > drawings-renderer/src/main.rs \
+    && echo 'fn main() {}' > plant-worker/src/main.rs \
+    && cargo build --release --locked -p drawings-renderer \
+    && rm -rf crates/plant-common/src drawings-renderer/src
+COPY crates/plant-common/src crates/plant-common/src
+COPY drawings-renderer/src drawings-renderer/src
+RUN touch crates/plant-common/src/lib.rs drawings-renderer/src/main.rs \
+    && cargo test --release --locked -p plant-common -p drawings-renderer \
+    && cargo build --release --locked -p drawings-renderer
 
 FROM debian:bookworm-slim AS pdfium
 ARG TARGETARCH

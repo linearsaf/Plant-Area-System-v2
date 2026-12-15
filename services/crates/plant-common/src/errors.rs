@@ -1,0 +1,185 @@
+use axum::{
+    Json,
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use thiserror::Error;
+
+use crate::middleware::request_id::current_request_id;
+use crate::models::ErrorResponse;
+
+#[derive(Debug, Error)]
+pub enum AppError {
+    #[error("{message}")]
+    BadRequest { message: String, code: &'static str },
+    #[error("Token layanan tidak valid.")]
+    Unauthorized,
+    #[error("{message}")]
+    NotFound { message: String },
+    #[error("{message}")]
+    PayloadTooLarge { message: &'static str },
+    #[error("{message}")]
+    Unprocessable { message: String },
+    #[error("{message}")]
+    ServiceUnavailable {
+        message: &'static str,
+        code: &'static str,
+    },
+    #[error("{message}")]
+    Internal { message: &'static str },
+}
+
+impl AppError {
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self::BadRequest {
+            message: message.into(),
+            code: "BAD_REQUEST",
+        }
+    }
+
+    pub fn bad_request_code(message: impl Into<String>, code: &'static str) -> Self {
+        Self::BadRequest {
+            message: message.into(),
+            code,
+        }
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::NotFound {
+            message: message.into(),
+        }
+    }
+
+    pub fn payload_too_large(message: &'static str) -> Self {
+        Self::PayloadTooLarge { message }
+    }
+
+    pub fn file_invalid(message: impl Into<String>) -> Self {
+        Self::Unprocessable {
+            message: message.into(),
+        }
+    }
+
+    pub fn unavailable(message: &'static str, code: &'static str) -> Self {
+        Self::ServiceUnavailable { message, code }
+    }
+
+    pub fn internal(message: &'static str) -> Self {
+        Self::Internal { message }
+    }
+
+    /// Walks an error's source chain to detect `tower_http::limit::RequestBodyLimitLayer` aborts.
+    pub fn is_body_limit_error(err: &(dyn std::error::Error + 'static)) -> bool {
+        std::iter::successors(Some(err), |e| e.source())
+            .any(|e| e.to_string().contains("length limit"))
+    }
+
+    pub fn status_and_code(&self) -> (StatusCode, &'static str) {
+        match self {
+            AppError::BadRequest { code, .. } => (StatusCode::BAD_REQUEST, code),
+            AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
+            AppError::NotFound { .. } => (StatusCode::NOT_FOUND, "NOT_FOUND"),
+            AppError::PayloadTooLarge { .. } => {
+                (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE")
+            }
+            AppError::Unprocessable { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "FILE_INVALID"),
+            AppError::ServiceUnavailable { code, .. } => (StatusCode::SERVICE_UNAVAILABLE, code),
+            AppError::Internal { .. } => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
+        }
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let (status, code) = self.status_and_code();
+        let request_id = current_request_id();
+        let message = self.to_string();
+
+        if status.is_server_error() {
+            tracing::error!(%status, code, %request_id, error = %message, "request failed");
+        } else {
+            tracing::warn!(%status, code, %request_id, error = %message, "request rejected");
+        }
+
+        let body = ErrorResponse {
+            error: message,
+            code: code.to_string(),
+            request_id,
+        };
+        (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http_body_util::BodyExt;
+
+    async fn parse_error(err: AppError) -> (StatusCode, Option<String>, ErrorResponse) {
+        let response = err.into_response();
+        let status = response.status();
+        let cache_control = response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok())
+            .map(ToOwned::to_owned);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let payload: ErrorResponse = serde_json::from_slice(&bytes).unwrap();
+        (status, cache_control, payload)
+    }
+
+    #[tokio::test]
+    async fn every_variant_maps_status_code_and_structured_json() {
+        let cases = vec![
+            (
+                AppError::bad_request("Bad input"),
+                StatusCode::BAD_REQUEST,
+                "BAD_REQUEST",
+            ),
+            (
+                AppError::bad_request_code("Invalid param", "INVALID_PARAM"),
+                StatusCode::BAD_REQUEST,
+                "INVALID_PARAM",
+            ),
+            (
+                AppError::Unauthorized,
+                StatusCode::UNAUTHORIZED,
+                "UNAUTHORIZED",
+            ),
+            (
+                AppError::not_found("Tidak ditemukan."),
+                StatusCode::NOT_FOUND,
+                "NOT_FOUND",
+            ),
+            (
+                AppError::payload_too_large("Terlalu besar."),
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "PAYLOAD_TOO_LARGE",
+            ),
+            (
+                AppError::file_invalid("File tidak valid."),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "FILE_INVALID",
+            ),
+            (
+                AppError::unavailable("Sibuk.", "WORKER_BUSY"),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "WORKER_BUSY",
+            ),
+            (
+                AppError::internal("Gagal internal."),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR",
+            ),
+        ];
+
+        for (err, expected_status, expected_code) in cases {
+            let (status, cache_control, payload) = parse_error(err).await;
+            assert_eq!(status, expected_status);
+            assert_eq!(cache_control.as_deref(), Some("no-store"));
+            assert_eq!(payload.code, expected_code);
+            assert!(!payload.error.is_empty());
+            assert!(!payload.request_id.is_empty());
+        }
+    }
+}

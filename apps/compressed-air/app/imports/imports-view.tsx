@@ -210,22 +210,22 @@ function UploadPanel({ onStaged }: { onStaged: (id: string) => void }) {
   return (
     <section className="panel cas-board">
       <div className="section-head">
-        <h2>Unggah CSV</h2>
+        <h2>Unggah CSV / Excel</h2>
       </div>
       <p className="fine">
-        Di Google Sheets pilih File → Download → Comma-separated values (.csv), maksimal 5 MB. Satu baris
-        export = satu kompresor pada satu tanggal. Data dryer masuk lewat relasi kompresor → dryer di Master
-        aset; data live tidak pernah ditimpa.
+        Di Google Sheets pilih File → Download → Comma-separated values (.csv) atau Microsoft Excel
+        (.xlsx), maksimal 5 MB. Satu baris export = satu kompresor pada satu tanggal. Data dryer masuk
+        lewat relasi kompresor → dryer di Master aset; data live tidak pernah ditimpa.
       </p>
       <form className="form-stack" onSubmit={submit}>
         <FileDrop
-          label="Pilih atau tarik file CSV"
+          label="Pilih atau tarik file CSV atau Excel (.xlsx)"
           hint={
             file
               ? `${file.name} · ${Math.ceil(file.size / 1024).toLocaleString('id-ID')} KB`
               : 'Belum ada file dipilih · maksimal 5 MB'
           }
-          accept=".csv,text/csv"
+          accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
           disabled={busy}
           onFiles={(files) => setFile(files?.[0] ?? null)}
         />

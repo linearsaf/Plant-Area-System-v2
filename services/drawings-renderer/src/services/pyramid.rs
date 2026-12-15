@@ -1,50 +1,11 @@
-// Preview size and tile pyramid geometry (PRD §5.6). Pure functions; sizes are in display
+// Preview size and tile pyramid geometry. Pure functions; sizes are in display
 // orientation (after the page's intrinsic /Rotate), which is what PDFium's matrix path expects.
-use serde::{Deserialize, Serialize};
+use crate::models::drawings::{Level, PageInfo, TileRect};
 
 pub const PREVIEW_MAX_SIDE: u32 = 1280;
 pub const TILE_SIZE: u32 = 512;
 pub const MAX_VIRTUAL_SIDE: u32 = 24_000;
 pub const LEVEL_DPI: [u32; 4] = [72, 144, 216, 350];
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Level {
-    pub z: u8,
-    pub dpi: u32,
-    pub width_px: u32,
-    pub height_px: u32,
-    pub cols: u32,
-    pub rows: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PageInfo {
-    pub page: u32,
-    pub width_pt: f32,
-    pub height_pt: f32,
-    pub preview_width: u32,
-    pub preview_height: u32,
-    pub levels: Vec<Level>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Pages {
-    pub sha256: String,
-    pub page_count: u32,
-    pub tile_size: u32,
-    pub pages: Vec<PageInfo>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TileRect {
-    pub x_offset: u32,
-    pub y_offset: u32,
-    pub width: u32,
-    pub height: u32,
-}
 
 fn side(value: f32) -> u32 {
     (value.round() as u32).max(1)

@@ -14,7 +14,11 @@ const areaPaths: Record<Area, RegExp[]> = {
   'bag-filter': [/^apps\/bag-filter\//, /^packages\/bag-core\//],
   consumables: [/^apps\/consumables\//, /^packages\/consumables-core\//],
   drawings: [/^apps\/drawings\//, /^packages\/drawings-core\//, /^services\/drawings-renderer\//],
-  'compressed-air': [/^apps\/compressed-air\//, /^packages\/compressed-air-core\//],
+  'compressed-air': [
+    /^apps\/compressed-air\//,
+    /^packages\/compressed-air-core\//,
+    /^services\/plant-worker\//,
+  ],
 };
 
 /** Paths that cannot change what a browser sees. Unit and integration tests still run for them. */

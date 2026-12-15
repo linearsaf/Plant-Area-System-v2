@@ -174,6 +174,7 @@ services:
       DRAWINGS_S3_FORCE_PATH_STYLE: ${DRAWINGS_S3_FORCE_PATH_STYLE:-true}
       DRAWINGS_MAX_PDF_MB: ${DRAWINGS_MAX_PDF_MB:-25}
       DRAWINGS_PDF_COMPRESSION: ${DRAWINGS_PDF_COMPRESSION:-on}
+      DRAWINGS_RUST_MEDIA: ${DRAWINGS_RUST_MEDIA:-on}
       # Mobile tile viewer sidecar; empty disables it and phones fall back to PDF.js.
       DRAWINGS_RENDERER_URL: ${DRAWINGS_RENDERER_URL-http://drawings-renderer:8080}
       MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
@@ -205,8 +206,12 @@ services:
     environment:
       <<: *app-env
       COMPRESSED_AIR_DATABASE_URL: postgresql://plant_compressed_air:${COMPRESSED_AIR_DB_PASSWORD:?Set COMPRESSED_AIR_DB_PASSWORD}@postgres:5432/plant_compressed_air
+      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
+      CAS_RUST_EXPORT: ${CAS_RUST_EXPORT:-on}
     depends_on:
-      { auth: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
+      auth: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      plant-worker: { condition: service_healthy }
     healthcheck:
       test:
         [
@@ -219,10 +224,27 @@ services:
       timeout: 8s
       retries: 3
       start_period: 30s
+  # Stateless Excel export/parse worker (services/plant-worker). Private network only: no DB creds.
+  plant-worker:
+    build: { context: ./services, dockerfile: plant-worker/Dockerfile }
+    image: plant-worker:${RELEASE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    networks: [private]
+    environment:
+      PORT: 8080
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
+      EXCEL_CONCURRENCY: ${EXCEL_CONCURRENCY:-2}
+    healthcheck:
+      test: [CMD, /usr/local/bin/plant-worker, --healthcheck]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 10s
   # PDF preview/tile renderer for the mobile viewer (services/drawings-renderer). Private network only:
   # no host port, no database or S3 credentials; drawings streams PDFs to it after a cache miss.
   drawings-renderer:
-    build: { context: ./services/drawings-renderer, dockerfile: Dockerfile }
+    build: { context: ./services, dockerfile: drawings-renderer/Dockerfile }
     image: plant-drawings-renderer:${RELEASE_TAG:-local}
     restart: unless-stopped
     init: true

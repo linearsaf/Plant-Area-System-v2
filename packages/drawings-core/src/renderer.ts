@@ -1,6 +1,9 @@
 // Gatekeeper for the drawings-renderer sidecar (docs/DRAWING-RUST-TILE-VIEWER-PRD.md §6).
 // The caller checks revisionFile(actor, id, 'view') first; this module only talks to the sidecar.
 // Sidecar outages become 503 RENDERER_UNAVAILABLE so the viewer falls back to PDF.js.
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 import { AppError } from '@plant/contracts';
 import { matchesEtag, type FileRow } from './files';
 import { withStorage, type Storage } from './storage';
@@ -15,7 +18,8 @@ type RendererEnv = Record<string, string | undefined>;
 type RendererOptions = { storage?: Storage; env?: RendererEnv };
 
 const METADATA_TIMEOUT_MS = 15_000,
-  IMAGE_TIMEOUT_MS = 10_000;
+  IMAGE_TIMEOUT_MS = 10_000,
+  IMAGE_OPTIMIZE_TIMEOUT_MS = 30_000;
 const RENDERER_MAX_PAGE = 65_535,
   RENDERER_MAX_ZOOM = 3,
   RENDERER_MAX_TILE_INDEX = 255;
@@ -276,6 +280,128 @@ let warming: Promise<void> = Promise.resolve(),
  * thumbnail. One warm-up at a time, so the single PDFium worker keeps room for real viewers; never
  * throws. The returned promise settles when this warm-up is done (or dropped).
  */
+export type OptimizedImageVariantResult = {
+  width: number;
+  height: number;
+  size: number;
+  sha256: string;
+  bytes: Buffer | null;
+};
+
+export type OptimizedImageResult = {
+  converted: boolean;
+  mime: 'image/webp';
+  main: OptimizedImageVariantResult;
+  thumb: OptimizedImageVariantResult & { bytes: Buffer };
+};
+
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+function decodeOptimizedVariant(
+  raw: unknown,
+  requireBytes: boolean,
+): OptimizedImageVariantResult | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const v = raw as Record<string, unknown>;
+  if (
+    !Number.isInteger(v.width) ||
+    Number(v.width) <= 0 ||
+    !Number.isInteger(v.height) ||
+    Number(v.height) <= 0 ||
+    !Number.isInteger(v.size) ||
+    Number(v.size) <= 0 ||
+    typeof v.sha256 !== 'string' ||
+    !SHA256_RE.test(v.sha256)
+  ) {
+    return null;
+  }
+  const width = Number(v.width),
+    height = Number(v.height),
+    size = Number(v.size),
+    sha256 = v.sha256;
+  if (v.dataBase64 === undefined || v.dataBase64 === null) {
+    return requireBytes ? null : { width, height, size, sha256, bytes: null };
+  }
+  if (typeof v.dataBase64 !== 'string' || !v.dataBase64.length) return null;
+  const bytes = Buffer.from(v.dataBase64, 'base64');
+  if (bytes.length !== size) return null;
+  if (createHash('sha256').update(bytes).digest('hex') !== sha256) return null;
+  return { width, height, size, sha256, bytes };
+}
+
+/**
+ * Mengirim gambar mentah ke sidecar Rust untuk validasi, orientasi EXIF, resize ≤ 2560 px,
+ * dan konversi WebP + thumbnail ≤ 480 px. Kegagalan operasional melempar `503 RENDERER_UNAVAILABLE`
+ * agar pemanggil dapat fallback ke `sharp`.
+ */
+export async function optimizeImageViaRenderer(
+  inputPath: string,
+  size: number,
+  mime: string,
+  { env = process.env }: RendererOptions = {},
+): Promise<OptimizedImageResult> {
+  const { base, token } = sidecar(env);
+  const stream = createReadStream(inputPath);
+  const body = Readable.toWeb(stream) as ReadableStream<Uint8Array>;
+  let response: Response;
+  try {
+    response = await call(
+      `${base}/internal/images/optimize`,
+      {
+        method: 'POST',
+        headers: {
+          'x-plant-service-token': token,
+          'content-type': mime,
+          'content-length': String(size),
+        },
+        body,
+        duplex: 'half',
+      } as RequestInit,
+      IMAGE_OPTIMIZE_TIMEOUT_MS,
+    );
+  } catch (e) {
+    stream.destroy();
+    throw e;
+  }
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as {
+      error?: unknown;
+      code?: unknown;
+    } | null;
+    if (response.status === 422) {
+      throw new AppError(
+        422,
+        typeof errBody?.error === 'string' && errBody.error.trim()
+          ? errBody.error
+          : 'Gambar harus JPEG, PNG atau WebP yang valid.',
+        'FILE_INVALID',
+      );
+    }
+    if (response.status === 413) {
+      throw new AppError(413, 'File terlalu besar.', 'FILE_INVALID');
+    }
+    if (response.status === 503 && errBody?.code === 'IMAGE_BUSY') {
+      throw new AppError(503, 'Server sedang memproses gambar lain. Coba lagi.', 'IMAGE_BUSY');
+    }
+    throw unavailable();
+  }
+  const result = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!result || typeof result.converted !== 'boolean' || result.mime !== 'image/webp') {
+    throw unavailable();
+  }
+  const main = decodeOptimizedVariant(result.main, result.converted);
+  const thumb = decodeOptimizedVariant(result.thumb, true);
+  if (!main || !thumb || !thumb.bytes) {
+    throw unavailable();
+  }
+  return {
+    converted: result.converted,
+    mime: 'image/webp',
+    main,
+    thumb: { ...thumb, bytes: thumb.bytes },
+  };
+}
+
 export function warmRendererPreview(
   file: RendererFile,
   options: { storage?: Storage; env?: RendererEnv } = {},

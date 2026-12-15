@@ -43,6 +43,14 @@ export function pdfCompressionEnabled(env: NodeJS.ProcessEnv = process.env): boo
   throw Error('DRAWINGS_PDF_COMPRESSION harus on atau off.');
 }
 
+/** Kill-switch operasional offload optimasi gambar ke sidecar Rust (`DRAWINGS_RUST_MEDIA=on|off`, default `on`). */
+export function rustMediaEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = env.DRAWINGS_RUST_MEDIA?.trim().toLowerCase();
+  if (!raw || raw === 'on') return true;
+  if (raw === 'off') return false;
+  throw Error('DRAWINGS_RUST_MEDIA harus on atau off.');
+}
+
 export function maxPdfBytes(env: NodeJS.ProcessEnv = process.env) {
   const raw = env.DRAWINGS_MAX_PDF_MB?.trim();
   const mb = raw ? Number(raw) : 25;
