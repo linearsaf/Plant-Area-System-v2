@@ -313,7 +313,7 @@ Aplikasi kelima pada `/drawings`:
 - Check dan approval L1/Final dengan stamp di halaman 1.
 - Revisi baru tanpa mematikan Final Drawing yang berlaku.
 - Drawing Request, Tugas saya, notifikasi in-app, dan ringkasan.
-- PDF viewer in-page (PDF.js).
+- PDF viewer in-page dengan tile Rust untuk revisi mobile dan PDF berat di desktop, serta PDF.js untuk PDF desktop ringan, staged upload, dan fallback.
 
 Role Viewer, Drafter, Draft Leader, Approver L1, Head, dan Admin diberikan lewat **Kelola akses**. Pembuat drawing tidak dapat memutus Check/Approval atas drawing sendiri.
 

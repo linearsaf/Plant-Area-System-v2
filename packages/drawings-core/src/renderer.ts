@@ -1,6 +1,6 @@
 // Gatekeeper for the drawings-renderer sidecar (docs/DRAWING-RUST-TILE-VIEWER-PRD.md §6).
 // The caller checks revisionFile(actor, id, 'view') first; this module only talks to the sidecar.
-// Any sidecar trouble becomes 503 RENDERER_UNAVAILABLE so the mobile viewer falls back to PDF.js.
+// Sidecar outages become 503 RENDERER_UNAVAILABLE so the viewer falls back to PDF.js.
 import { AppError } from '@plant/contracts';
 import { matchesEtag, type FileRow } from './files';
 import { withStorage, type Storage } from './storage';
@@ -16,7 +16,7 @@ type RendererOptions = { storage?: Storage; env?: RendererEnv };
 
 const METADATA_TIMEOUT_MS = 15_000,
   IMAGE_TIMEOUT_MS = 10_000;
-const RENDERER_MAX_PAGE = 500,
+const RENDERER_MAX_PAGE = 65_535,
   RENDERER_MAX_ZOOM = 3,
   RENDERER_MAX_TILE_INDEX = 255;
 
@@ -39,7 +39,7 @@ export function rendererBaseUrl(env: RendererEnv = process.env): string | null {
 /** Path segments after `revisions/:id/pages` plus the query: `[]`, `[page, 'preview']`, `[page, 'tile']`. */
 export function parseRendererTarget(rest: string[], params: URLSearchParams): RendererTarget {
   const int = (value: string | null | undefined, max: number, min = 0) => {
-    if (!value || !/^\d{1,4}$/.test(value)) return null;
+    if (!value || !/^\d{1,5}$/.test(value)) return null;
     const n = Number(value);
     return n >= min && n <= max ? n : null;
   };
@@ -89,7 +89,9 @@ async function discard(response: Response) {
 
 async function call(url: string, init: RequestInit, timeoutMs: number) {
   try {
-    return await fetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    return await fetch(url, { ...init, cache: 'no-store', signal });
   } catch {
     throw unavailable();
   }
@@ -238,12 +240,14 @@ export async function serveRendererResponse(
         : 'private, no-cache, no-transform',
     'X-Content-Type-Options': 'nosniff',
   };
+  if (target.kind === 'pages') headers['X-Drawing-PDF-Bytes'] = String(file.size);
   if (matchesEtag(request.headers.get('if-none-match'), etag))
     return new Response(null, { status: 304, headers });
   const service = sidecar(env);
   const url = service.base + rendererPath(file.sha256, target),
     timeout = target.kind === 'pages' ? METADATA_TIMEOUT_MS : IMAGE_TIMEOUT_MS;
-  const get = () => call(url, { headers: { 'x-plant-service-token': service.token } }, timeout);
+  const get = () =>
+    call(url, { headers: { 'x-plant-service-token': service.token }, signal: request.signal }, timeout);
   let response = await get();
   if (response.status === 404) {
     await discard(response);

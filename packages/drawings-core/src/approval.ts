@@ -2,7 +2,7 @@
 // Final Approval, reject dengan lampiran, siklus, maker-checker, ganti approver, stamp/file issued,
 // obsolete, revisi baru, pembatalan revisi dan Tugas saya.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import {
   AppError,
   approvalDecisionSchema,
@@ -36,8 +36,9 @@ import {
   type WorkflowAvailability,
   revisionStatusLabels,
   revisionStatusTone,
+  wibWeekStarts,
 } from '@plant/contracts';
-import { approvalActions, approvalSteps, drawings, files, revisions } from './postgres-schema';
+import { approvalActions, approvalSteps, audit, drawings, files, revisions } from './postgres-schema';
 import { enqueueDrawingsSearch } from './search';
 import {
   conflictNumber,
@@ -57,7 +58,7 @@ import { optimizePdfWithQpdf } from './pdf-compress';
 import { storageKey, withStorage } from './storage';
 import { requestQrMatrix, warmRendererPreview } from './renderer';
 import { notify, taskNotifications, type TaskEntry } from './notifications';
-import { closeRequestForDrawing, requestTaskEntries } from './requests';
+import { closeRequestForDrawing, requestTaskEntriesWithMeta } from './requests';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -983,14 +984,14 @@ export async function drawingDetail(
 }
 
 const taskOrder: Record<TaskKind, number> = {
-  rejected: 0,
-  draft: 1,
-  request_assignment: 2,
-  waiting_check: 3,
-  request_review: 4,
-  approval_l1: 5,
-  approval_l2: 6,
-  inactive_approver: 7,
+  inactive_approver: 0,
+  rejected: 1,
+  approval_l2: 2,
+  approval_l1: 3,
+  waiting_check: 4,
+  request_review: 5,
+  request_assignment: 6,
+  draft: 7,
 };
 const rejectionLevel: Partial<Record<RevisionStatus, number>> = {
   check_rejected: 0,
@@ -998,12 +999,12 @@ const rejectionLevel: Partial<Record<RevisionStatus, number>> = {
   approval_2_rejected: 2,
 };
 
-async function collectTaskEntries(
+async function collectTaskEntriesWithMeta(
   actor: Identity,
   people: DirectoryPerson[] | null,
   executor: Tx | ReturnType<typeof db>,
-): Promise<TaskEntry[]> {
-  if (!canDraw(actor, 'tasks')) return [];
+): Promise<{ entries: TaskEntry[]; requestsTruncated: boolean }> {
+  if (!canDraw(actor, 'tasks')) return { entries: [], requestsTruncated: false };
   const rows = await executor
     .select({ d: drawings, r: revisions })
     .from(drawings)
@@ -1025,7 +1026,13 @@ async function collectTaskEntries(
     else byRevision.set(step.revisionId, [step]);
   }
   const tasks: TaskEntry[] = [];
-  const push = (kind: TaskKind, d: DrawingRow, r: RevisionRow, notificationKeys?: string[]) =>
+  const push = (
+    kind: TaskKind,
+    d: DrawingRow,
+    r: RevisionRow,
+    notificationKeys?: string[],
+    detail?: string,
+  ) =>
     tasks.push({
       task: {
         kind,
@@ -1040,6 +1047,7 @@ async function collectTaskEntries(
         statusLabel: revisionStatusLabels[r.status as RevisionStatus],
         tone: revisionStatusTone(r.status as RevisionStatus),
         owner: d.ownerName,
+        ...(detail ? { detail } : {}),
         updatedAt: r.updatedAt.toISOString(),
         href:
           kind === 'rejected' || kind === 'draft' || kind === 'inactive_approver'
@@ -1077,15 +1085,33 @@ async function collectTaskEntries(
         // Approval yang sudah berjalan memakai kunci lama per penerima, bukan per penugasan.
         `revision:${r.id}:c${r.cycle}:l${level}:assigned:${actor.id}`,
       ]);
-    if (
-      level &&
-      canDraw(actor, 'revision.reassign_approver') &&
-      revisionPlan.some((s) => s.level >= level && inactiveAssignee(people, s))
-    )
-      push('inactive_approver', d, r);
+    if (level && canDraw(actor, 'revision.reassign_approver')) {
+      const inactiveLevels = revisionPlan
+        .filter((s) => s.level >= level && inactiveAssignee(people, s))
+        .map((s) => s.level)
+        .sort((a, b) => a - b);
+      if (inactiveLevels.length) {
+        const detail =
+          inactiveLevels.includes(1) && inactiveLevels.includes(2)
+            ? 'Approver L1 & L2 tidak aktif'
+            : inactiveLevels.includes(1)
+              ? 'Approver L1 tidak aktif'
+              : 'Approver L2 tidak aktif';
+        push('inactive_approver', d, r, undefined, detail);
+      }
+    }
   }
-  tasks.push(...(await requestTaskEntries(actor, executor)));
-  return tasks;
+  const req = await requestTaskEntriesWithMeta(actor, executor);
+  tasks.push(...req.entries);
+  return { entries: tasks, requestsTruncated: req.truncated };
+}
+
+async function collectTaskEntries(
+  actor: Identity,
+  people: DirectoryPerson[] | null,
+  executor: Tx | ReturnType<typeof db>,
+): Promise<TaskEntry[]> {
+  return (await collectTaskEntriesWithMeta(actor, people, executor)).entries;
 }
 
 function sortTaskEntries(tasks: TaskEntry[]) {
@@ -1102,6 +1128,103 @@ function sortTaskEntries(tasks: TaskEntry[]) {
 export async function listTasks(actor: Identity, people: DirectoryPerson[] | null): Promise<TaskItem[]> {
   if (!canDraw(actor, 'tasks')) return [];
   return sortTaskEntries(await collectTaskEntries(actor, people, db())).map(({ task }) => task);
+}
+
+const completedTaskActions = [
+  'revision.submitted',
+  'revision.check_approved',
+  'revision.check_rejected',
+  'revision.l1_approved',
+  'revision.l1_rejected',
+  'revision.l2_approved',
+  'revision.l2_rejected',
+  'revision.approval_plan_changed',
+  'request.assigned',
+  'request.review_rejected',
+  'request.accepted',
+  'request.drafter_rejected',
+];
+const waitingStatuses = ['waiting_check', 'waiting_approval_1', 'waiting_approval_2'] as const;
+
+/** Batas waktu WIB untuk ringkasan tugas selesai bulan ini dan minggu ini (dijepit pada awal bulan). */
+export function taskOverviewWindows(nowMs = Date.now()) {
+  const wibOffset = 7 * 3_600_000;
+  const wib = new Date(nowMs + wibOffset);
+  const monthStart = new Date(Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), 1) - wibOffset);
+  const weekStart = new Date(wibWeekStarts(nowMs, 1)[0].startMs);
+  const effectiveWeekStart = weekStart < monthStart ? monthStart : weekStart;
+  return { now: new Date(nowMs), monthStart, weekStart, effectiveWeekStart };
+}
+
+export async function drawingsTaskOverview(actor: Identity, people: DirectoryPerson[] | null) {
+  if (!canDraw(actor, 'tasks')) throw new AppError(403, 'Anda tidak memiliki akses untuk halaman ini.');
+  const { now, monthStart, effectiveWeekStart } = taskOverviewWindows();
+  const canTrackWaiting = canDraw(actor, 'drawing.edit_submit');
+
+  return db().transaction(
+    async (tx) => {
+      const { entries, requestsTruncated } = await collectTaskEntriesWithMeta(actor, people, tx);
+      const items = sortTaskEntries(entries).map(({ task }) => task);
+      const waitingWhere = and(
+        eq(drawings.ownerId, actor.id),
+        isNull(drawings.voidedAt),
+        inArray(revisions.status, [...waitingStatuses]),
+      );
+      const [waiting, waitingCountRow] = canTrackWaiting
+        ? await Promise.all([
+            tx
+              .select({
+                id: drawings.id,
+                number: drawings.number,
+                title: drawings.title,
+                revisionNo: revisions.revisionNo,
+                status: revisions.status,
+                updatedAt: revisions.updatedAt,
+              })
+              .from(drawings)
+              .innerJoin(revisions, eq(revisions.id, drawings.currentRevisionId))
+              .where(waitingWhere)
+              .orderBy(desc(revisions.updatedAt), desc(drawings.id))
+              .limit(5),
+            tx
+              .select({ total: sql<number>`COUNT(*)`.mapWith(Number) })
+              .from(drawings)
+              .innerJoin(revisions, eq(revisions.id, drawings.currentRevisionId))
+              .where(waitingWhere)
+              .then((rows) => rows[0]),
+          ])
+        : [[], { total: 0 }];
+      const [completed] = await tx
+        .select({
+          month: sql<number>`COUNT(*) FILTER (WHERE ${gte(audit.createdAt, monthStart)})`.mapWith(Number),
+          week: sql<number>`COUNT(*) FILTER (WHERE ${gte(audit.createdAt, effectiveWeekStart)})`.mapWith(
+            Number,
+          ),
+        })
+        .from(audit)
+        .where(
+          and(
+            eq(audit.actorId, actor.id),
+            inArray(audit.action, completedTaskActions),
+            gte(audit.createdAt, monthStart),
+            lt(audit.createdAt, now),
+          ),
+        );
+      return {
+        items,
+        completed,
+        waiting: waiting.map((row) => ({
+          ...row,
+          status: row.status as (typeof waitingStatuses)[number],
+          updatedAt: row.updatedAt.toISOString(),
+        })),
+        waitingTotal: waitingCountRow?.total ?? 0,
+        directoryUnavailable: canDraw(actor, 'revision.reassign_approver') && people === null,
+        requestsTruncated,
+      };
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
 }
 
 /** Badge dan panel menggunakan tugas aktif serta status baca dari snapshot yang sama. */

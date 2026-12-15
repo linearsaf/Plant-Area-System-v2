@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  computePinchScrollAnchor,
+  MAX_MOUNTED_PAGES,
   rotatedPageSize,
+  scrollForZoomAnchor,
   selectTileLevel,
+  shouldUseTileViewer,
+  tilePageWindow,
   visibleTileRange,
   type TilePageInfo,
 } from '../../apps/drawings/app/tile-viewer-math';
@@ -114,7 +117,7 @@ test('visibleTileRange maps the rotated viewport back to canonical tiles at 90°
   assert.deepEqual(at(270), [[22, 0]]);
 });
 
-test('visibleTileRange caps the tile count per page', () => {
+test('visibleTileRange declines a level that would cover only part of the viewport', () => {
   const tiles = visibleTileRange({
     level: z3,
     rotation: 0,
@@ -127,22 +130,40 @@ test('visibleTileRange caps the tile count per page', () => {
     pageWidth: 11589,
     pageHeight: 8186,
   });
-  assert.equal(tiles.length, 48);
+  assert.deepEqual(tiles, []);
 });
 
-test('computePinchScrollAnchor keeps the focal point still', () => {
-  const before = { scrollLeft: 100, scrollTop: 400, focalX: 220, focalY: 330, stageLeft: 20, stageTop: 30 };
-  const after = computePinchScrollAnchor({ ...before, oldScale: 1, newScale: 2.75 });
-  // Content point under the finger before: (100 + 200, 400 + 300) = (300, 700) at scale 1.
-  assert.equal(after.scrollLeft + 200, 300 * 2.75);
-  assert.equal(after.scrollTop + 300, 700 * 2.75);
-  // Zooming back out never scrolls before the start.
-  const back = computePinchScrollAnchor({
-    ...before,
-    scrollLeft: 0,
-    scrollTop: 0,
-    oldScale: 2.75,
-    newScale: 1,
-  });
-  assert.deepEqual(back, { scrollLeft: 0, scrollTop: 0 });
+test('zoom holds the focal point on a late page with fixed gaps and a change in centering', () => {
+  const small = { left: 158, top: 208_004, width: 600, height: 408 };
+  const large = { left: 8, top: 412_004, width: 1200, height: 816 };
+  const focal = { left: 458, top: 204 };
+  const before = { left: 0, top: small.top };
+  const after = scrollForZoomAnchor(small, large, before, focal);
+  assert.deepEqual(after, { left: 150, top: large.top + 204 });
+  assert.deepEqual(scrollForZoomAnchor(large, small, after, focal), before);
+});
+
+test('windowed scrolling mounts only nearby sheets and still reaches the last page', () => {
+  const boxes = Array.from({ length: 600 }, (_, i) => ({ top: 8 + i * 408, width: 600, height: 400 }));
+  for (const index of [0, 30, 598, 599, 1]) {
+    const range = tilePageWindow(boxes, boxes[index].top - 8, 500, 8);
+    assert.equal(range.active, index);
+    assert.equal(range.visibleStart, index);
+    assert.ok(range.end - range.start <= 4);
+    assert.ok(range.end <= boxes.length);
+  }
+  const compact = boxes.map((box, index) => ({ ...box, top: index * 30, height: 22 }));
+  const compactRange = tilePageWindow(compact, 0, 1000, 0);
+  assert.equal(compactRange.end - compactRange.start, MAX_MOUNTED_PAGES);
+});
+
+test('desktop uses tiles for long PDFs, large sheets and large scans', () => {
+  const small = { ...a0, widthPt: 595, heightPt: 842 };
+  const payload = (pages: TilePageInfo[]) => ({ sha256: 'a', pageCount: pages.length, pages, tileSize: 512 });
+  assert.equal(shouldUseTileViewer(false, payload([small]), 5000), false);
+  assert.equal(shouldUseTileViewer(true, payload([small]), 5000), true);
+  assert.equal(shouldUseTileViewer(false, payload([small, a0]), 5000), true);
+  assert.equal(shouldUseTileViewer(false, payload([small]), 8 * 1024 ** 2), true);
+  assert.equal(shouldUseTileViewer(false, payload(Array(19).fill(small)), 5000), false);
+  assert.equal(shouldUseTileViewer(false, payload(Array(20).fill(small)), 5000), true);
 });

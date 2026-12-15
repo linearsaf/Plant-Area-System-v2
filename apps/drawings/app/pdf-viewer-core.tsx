@@ -162,9 +162,8 @@ export default function PdfViewerCore({
       eventBus.current = bus;
 
       const hasActiveRender = (inst: PDFViewer) => {
-        for (let i = 0; i < inst.pagesCount; i++) {
-          const pageView = inst.getPageView(i) as CachedPageView | undefined;
-          if (!pageView) continue;
+        for (const rawView of inst.getCachedPageViews()) {
+          const pageView = rawView as CachedPageView;
           if (
             pageView.renderingState === RenderingStates.RUNNING ||
             pageView.renderingState === RenderingStates.PAUSED ||
@@ -178,7 +177,7 @@ export default function PdfViewerCore({
       };
 
       const pruneCachedPages = (inst: PDFViewer) => {
-        if (profile.maxCachedNeighbors === null || !container.current) return;
+        if (!container.current) return;
         const viewRect = container.current.getBoundingClientRect();
         if (viewRect.height <= 0) return;
         const current = inst.currentPageNumber || 1;
@@ -214,7 +213,6 @@ export default function PdfViewerCore({
 
       const scheduleIdleCleanup = () => {
         clearIdleTimer();
-        if (profile.idleCleanupMs === null) return;
         idleTimer = setTimeout(runIdleCleanup, profile.idleCleanupMs);
       };
 
@@ -305,6 +303,8 @@ export default function PdfViewerCore({
         withCredentials: true,
         canvasMaxAreaInBytes: profile.canvasMaxAreaInBytes,
         disableAutoFetch: profile.disableAutoFetch,
+        // Streaming must also be disabled for PDF.js to fetch further byte ranges on demand.
+        disableStream: profile.disableAutoFetch,
         enableHWA: false,
         ...(profile.useSystemFonts !== undefined ? { useSystemFonts: profile.useSystemFonts } : {}),
       });

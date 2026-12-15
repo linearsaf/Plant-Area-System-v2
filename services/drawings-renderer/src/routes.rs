@@ -259,13 +259,13 @@ fn webp(bytes: Vec<u8>) -> Response {
     response
 }
 
-/// Serves a cached image or renders it once under a per-key flight, then encodes lossy WebP.
+/// Serve warm tiles without reading page metadata. A miss renders once under a per-key flight.
 async fn cached_render(
     state: &AppState,
     sha: &str,
     name: String,
-    page_index: u16,
-    spec: Spec,
+    page: u32,
+    spec: impl FnOnce(&pyramid::PageInfo) -> Result<Spec, ApiError>,
 ) -> Result<Response, ApiError> {
     let path = state.cache.tile_dir(sha).join(name);
     if let Some(bytes) = state.cache.read(&path).await {
@@ -279,9 +279,12 @@ async fn cached_render(
     if !state.cache.exists(&pdf) {
         return Err(ApiError::NotFound);
     }
-    let Rgba { width, height, data } = state.worker.render(pdf, page_index, spec).await?;
-    let quality = state.config.webp_quality;
+    let (pages, _) = load_pages(state, sha).await?;
+    let spec = spec(page_of(&pages, page)?)?;
+    // Limit the full render/encode pipeline so decoded bitmaps cannot pile up behind WebP encoding.
     let permit = state.encoders.clone().acquire_owned().await.map_err(|_| ApiError::Internal)?;
+    let Rgba { width, height, data } = state.worker.render(pdf, (page - 1) as u16, spec).await?;
+    let quality = state.config.webp_quality;
     let encoded = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         webp::Encoder::from_rgba(&data, width, height).encode(quality).to_vec()
@@ -305,10 +308,10 @@ async fn preview(
     Path((sha256, page)): Path<(String, u32)>,
 ) -> Result<Response, ApiError> {
     let sha = sha(&sha256)?;
-    let (pages, _) = load_pages(&state, sha).await?;
-    let info = page_of(&pages, page)?;
-    let spec = Spec::Preview { width: info.preview_width, height: info.preview_height };
-    cached_render(&state, sha, format!("p{page}_preview.webp"), (page - 1) as u16, spec).await
+    cached_render(&state, sha, format!("p{page}_preview.webp"), page, |info| {
+        Ok(Spec::Preview { width: info.preview_width, height: info.preview_height })
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -324,13 +327,13 @@ async fn tile(
     Query(TileQuery { z, x, y }): Query<TileQuery>,
 ) -> Result<Response, ApiError> {
     let sha = sha(&sha256)?;
-    let (pages, _) = load_pages(&state, sha).await?;
-    let info = page_of(&pages, page)?;
-    let level = info
-        .levels
-        .get(z as usize)
-        .ok_or(ApiError::BadRequest("Level zoom di luar jangkauan."))?;
-    let rect = pyramid::tile_rect(level, x, y).ok_or(ApiError::BadRequest("Tile di luar jangkauan."))?;
-    let spec = Spec::Tile { scale: pyramid::level_scale(info.width_pt, level), rect };
-    cached_render(&state, sha, format!("p{page}_z{z}_x{x}_y{y}.webp"), (page - 1) as u16, spec).await
+    cached_render(&state, sha, format!("p{page}_z{z}_x{x}_y{y}.webp"), page, |info| {
+        let level = info
+            .levels
+            .get(z as usize)
+            .ok_or(ApiError::BadRequest("Level zoom di luar jangkauan."))?;
+        let rect = pyramid::tile_rect(level, x, y).ok_or(ApiError::BadRequest("Tile di luar jangkauan."))?;
+        Ok(Spec::Tile { scale: pyramid::level_scale(info.width_pt, level), rect })
+    })
+    .await
 }

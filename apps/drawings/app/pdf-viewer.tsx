@@ -1,14 +1,10 @@
 'use client';
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { PdfViewerProps as CoreProps } from './pdf-viewer-core';
-import { detectPdfViewerProfile } from './pdf-viewer-profile';
 
 export type PdfViewerProps = CoreProps & {
-  /**
-   * `/drawings/api/revisions/:id` for revision files. Mobile/touch devices then use the server-side tile
-   * viewer; desktop and staged uploads (no tileBaseUrl) always use PDF.js.
-   */
+  /** `/drawings/api/revisions/:id` enables server tiles for touch devices and heavy desktop PDFs. */
   tileBaseUrl?: string | null;
 };
 
@@ -25,19 +21,23 @@ function ViewerLoading() {
     </div>
   );
 }
-// Separate chunks: desktop never downloads the tile viewer, and the tile viewer does not pull in
-// pdfjs-dist unless it falls back. PDF.js runs only in the browser (PRD §7).
+// The tile viewer does not load PDF.js when the renderer can serve the document.
 const Core = dynamic(() => import('./pdf-viewer-core'), { ssr: false, loading: ViewerLoading });
 const Tile = dynamic(() => import('./pdf-tile-viewer'), { ssr: false, loading: ViewerLoading });
 
 export function PdfViewer({ tileBaseUrl, ...props }: PdfViewerProps) {
-  // Decided after mount: the device profile needs navigator and matchMedia.
-  const [mode, setMode] = useState<'pending' | 'tile' | 'pdfjs'>('pending');
-  useEffect(() => {
-    setMode(tileBaseUrl && detectPdfViewerProfile().isMobile ? 'tile' : 'pdfjs');
-  }, [tileBaseUrl]);
-  if (mode === 'pending') return <ViewerLoading />;
-  if (mode === 'tile' && tileBaseUrl)
-    return <Tile {...props} tileBaseUrl={tileBaseUrl} onFallback={() => setMode('pdfjs')} />;
-  return <Core {...props} />;
+  return tileBaseUrl ? (
+    <RevisionViewer key={JSON.stringify([tileBaseUrl, props.url])} {...props} tileBaseUrl={tileBaseUrl} />
+  ) : (
+    <Core {...props} />
+  );
+}
+
+function RevisionViewer({ tileBaseUrl, ...props }: CoreProps & { tileBaseUrl: string }) {
+  const [usePdfJs, setUsePdfJs] = useState(false);
+  return usePdfJs ? (
+    <Core {...props} />
+  ) : (
+    <Tile {...props} tileBaseUrl={tileBaseUrl} onUsePdfJs={() => setUsePdfJs(true)} />
+  );
 }

@@ -456,7 +456,7 @@ export function NotificationCenter({
                   </span>
                   <span>
                     <small>Drawing Control</small>
-                    <strong>Buka Tugas Saya</strong>
+                    <strong>Tugas saya</strong>
                     <small>
                       {unlistedTasks} tugas{visibleActions.length > 0 ? ' lain' : ''} menunggu tindakan
                     </small>

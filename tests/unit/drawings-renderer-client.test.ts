@@ -72,16 +72,16 @@ test('base URL and target parsing validate their input', () => {
   const params = (q: string) => new URLSearchParams(q);
   assert.deepEqual(parseRendererTarget([], params('')), { kind: 'pages' });
   assert.deepEqual(parseRendererTarget(['3', 'preview'], params('')), { kind: 'preview', page: 3 });
-  assert.deepEqual(parseRendererTarget(['500', 'tile'], params('z=3&x=255&y=0')), {
+  assert.deepEqual(parseRendererTarget(['501', 'tile'], params('z=3&x=255&y=0')), {
     kind: 'tile',
-    page: 500,
+    page: 501,
     z: 3,
     x: 255,
     y: 0,
   });
   for (const [rest, query] of [
     [['0', 'preview'], ''],
-    [['501', 'preview'], ''],
+    [['65536', 'preview'], ''],
     [['1.5', 'preview'], ''],
     [['1', 'tile'], 'z=4&x=0&y=0'],
     [['1', 'tile'], 'z=0&x=256&y=0'],
@@ -106,6 +106,7 @@ test('cache hit streams the sidecar image; only a versioned image URL may be reu
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'image/webp');
   assert.equal(response.headers.get('cache-control'), 'private, max-age=3600, no-transform');
+  assert.equal(response.headers.get('x-drawing-pdf-bytes'), null);
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(response.headers.get('etag'), `"${file.sha256}-v1-p1-z3-x4-y2"`);
   assert.equal(calls.length, 1);
@@ -159,6 +160,7 @@ test('matching If-None-Match answers 304 without contacting the sidecar', async 
   );
   assert.equal(response.status, 304);
   assert.equal(response.headers.get('cache-control'), 'private, no-cache, no-transform');
+  assert.equal(response.headers.get('x-drawing-pdf-bytes'), String(pdf.length));
   assert.equal(calls.length, 0);
   assert.equal(rendererEtag(file.sha256, { kind: 'preview', page: 2 }), `"${file.sha256}-v1-p2-prev"`);
 });

@@ -285,13 +285,13 @@ Teknis:
 - CSP gateway saat ini belum mengizinkan WebAssembly. Lokasi `/drawings` memerlukan CSP sendiri (§8.4). Tanpa itu dekoder WebAssembly PDF.js (JPEG 2000, JBIG2, manajemen warna) tidak dapat dijalankan; sebagian hanya mempunyai jalur cadangan JavaScript yang lebih lambat.
 - Pin versi `pdfjs-dist` persis. Referensi memakai 5.6.205; pada versi itu folder `cmaps`, `iccs`, `standard_fonts`, `wasm` serta opsi `enableDetailCanvas`, `maxCanvasPixels` dan `maxCanvasDim` tersedia. Nama opsi dapat berubah antar versi mayor, jadi periksa lewat Context7 untuk versi yang dipin.
 
-### 7.1 Tile viewer mobile (sidecar `drawings-renderer`)
+### 7.1 Tile viewer (sidecar `drawings-renderer`)
 
-Perangkat mobile/touch (`detectPdfViewerProfile().isMobile`) membuka revisi lewat tile viewer server-side; desktop dan pratinjau staged upload tetap memakai PDF.js. Spesifikasi lengkap ada di [PRD tile viewer](DRAWING-RUST-TILE-VIEWER-PRD.md).
+Revisi berfile memakai tile di perangkat mobile/touch. Di desktop, tile dipakai ketika PDF mempunyai minimal 20 halaman, berukuran minimal 8 MiB, atau memuat lembar dengan sisi minimal 2.300 pt (termasuk A1/A0). PDF desktop ringan dan staged upload memakai PDF.js, dengan text layer yang dapat dipilih. Pada mode tile, **Buka di tab baru** membuka PDF asli. [PRD MVP tile viewer](DRAWING-RUST-TILE-VIEWER-PRD.md)
 
 - Sidecar Rust `drawings-renderer` (`axum` + `pdfium-render`, `services/drawings-renderer/`) hanya di jaringan `private`, tanpa kredensial database/S3. Next.js `drawings` memeriksa `revisionFile(actor, id, 'view')`, lalu meminta metadata halaman, preview WebP (≤ 1280 px) dan tile WebP 512 px (z 0–3 hingga 350 DPI). Saat cache sidecar kosong, PDF dialirkan dari storage `fs`/`s3` sekali per SHA-256.
-- Viewer menggulir semua halaman secara vertikal; preview dimuat dekat viewport saja, pinch (1–6×) dan double-tap (2,75×) memuat tile hanya untuk area terlihat. Putar 90° memakai CSS tanpa render ulang.
-- `DRAWINGS_RENDERER_URL` kosong, sidecar mati, atau respons 422/5xx → viewer otomatis kembali ke PDF.js. Healthcheck `/drawings/health/ready` tidak bergantung pada sidecar.
+- Scroll tetap kontinu dengan maksimal delapan elemen halaman dan 32 tile yang terpasang bersamaan. Jika level yang tajam melampaui anggaran viewport, viewer memakai level lebih rendah atau preview. Rotasi 90° memakai CSS. Mobile mendukung pinch 1–6× dan double-tap 2,75×. Desktop mendukung drag, Ctrl/Cmd+scroll, tombol keyboard dan zoom 0,5–8× terhadap lebar pas.
+- Renderer yang tidak tersedia atau gagal membaca PDF memicu fallback. PDF.js desktop membatasi kanvas per halaman, melepas halaman yang jauh dari viewport, dan menonaktifkan prefetch ketika byte range dapat dinegosiasikan. Healthcheck `/drawings/health/ready` tidak bergantung pada sidecar.
 - Toolbar bersama kedua viewer: **Buka di tab baru** dan **Print** (Final Drawing) tampil langsung di baris utama; menu `...` dihapus. Pada toolbar ≤440 px (ponsel) Print disembunyikan. Di viewer lebar dengan mouse, toolbar mengambang berupa kaca buram bersudut squircle dan memudar setelah 2,5 detik tanpa aktivitas; gerak mouse, scroll, atau fokus keyboard memunculkannya lagi, dan toolbar tidak pernah hilang saat di-hover atau berisi fokus keyboard. Di ponsel, toolbar tetap satu baris di atas gambar; saat layar penuh toolbar mengambang di bawah gambar dan satu ketukan pada gambar menyembunyikan atau memunculkannya (setelah jendela double-tap 320 ms, sehingga double-tap tetap zoom).
 
 ## 8. Arsitektur dan integrasi platform

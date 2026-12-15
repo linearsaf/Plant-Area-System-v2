@@ -121,7 +121,7 @@ test('resolvePdfViewerProfile falls back to mobile tier for coarse-pointer small
   assertSafeCanvasMaxArea(profile);
 });
 
-test('resolvePdfViewerProfile selects desktop tier for standard desktop browsers', () => {
+test('the desktop PDF.js profile bounds canvases and prunes off-screen pages', () => {
   const desktop = resolvePdfViewerProfile({
     userAgent:
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -135,15 +135,15 @@ test('resolvePdfViewerProfile selects desktop tier for standard desktop browsers
   assert.equal(desktop.tier, 'desktop');
   assert.equal(desktop.isMobile, false);
   assert.equal(desktop.isAndroid, false);
-  assert.equal(desktop.maxCanvasPixels, 16_777_216);
-  assert.equal(desktop.maxCanvasDim, 16_384);
-  assert.equal(desktop.capCanvasAreaFactor, 200);
+  assert.equal(desktop.maxCanvasPixels, 8_388_608);
+  assert.equal(desktop.maxCanvasDim, 8_192);
+  assert.equal(desktop.capCanvasAreaFactor, 100);
   assert.equal(desktop.minDurationToUpdateCanvas, 500);
-  assert.equal(desktop.canvasMaxAreaInBytes, 134_217_728);
+  assert.equal(desktop.canvasMaxAreaInBytes, 33_554_432);
   assert.equal(desktop.useSystemFonts, undefined);
-  assert.equal(desktop.disableAutoFetch, false);
-  assert.equal(desktop.maxCachedNeighbors, null);
-  assert.equal(desktop.idleCleanupMs, null);
+  assert.equal(desktop.disableAutoFetch, true);
+  assert.equal(desktop.maxCachedNeighbors, 1);
+  assert.equal(desktop.idleCleanupMs, 2_000);
   assertSafeCanvasMaxArea(desktop);
 });
 

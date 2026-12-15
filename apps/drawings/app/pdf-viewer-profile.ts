@@ -22,10 +22,10 @@ export type PdfViewerProfile = {
   canvasMaxAreaInBytes: number;
   useSystemFonts: boolean | undefined;
   disableAutoFetch: boolean;
-  /** Number of pages on each side of currentPage to keep cached off-screen; null = PDF.js default. */
-  maxCachedNeighbors: number | null;
-  /** Debounced cleanup delay (ms) after rendering becomes idle; null = rely only on PDF.js onIdle. */
-  idleCleanupMs: number | null;
+  /** Number of pages on each side of currentPage to keep cached off-screen. */
+  maxCachedNeighbors: number;
+  /** Debounced cleanup delay (ms) after rendering becomes idle. */
+  idleCleanupMs: number;
 };
 
 /** Resolves PDF.js memory, canvas, and caching limits for desktop, mobile, or low-memory devices. */
@@ -82,15 +82,15 @@ export function resolvePdfViewerProfile(env: PdfViewerEnvironment): PdfViewerPro
     tier: 'desktop',
     isMobile: false,
     isAndroid: false,
-    maxCanvasPixels: 16_777_216,
-    maxCanvasDim: 16_384,
-    capCanvasAreaFactor: 200,
+    maxCanvasPixels: 8_388_608,
+    maxCanvasDim: 8_192,
+    capCanvasAreaFactor: 100,
     minDurationToUpdateCanvas: 500,
-    canvasMaxAreaInBytes: 134_217_728,
+    canvasMaxAreaInBytes: 33_554_432,
     useSystemFonts: undefined,
-    disableAutoFetch: false,
-    maxCachedNeighbors: null,
-    idleCleanupMs: null,
+    disableAutoFetch: true,
+    maxCachedNeighbors: 1,
+    idleCleanupMs: 2_000,
   };
 }
 
