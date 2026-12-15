@@ -29,6 +29,19 @@ import { materials, locations, inventory, movements, idempotency, audit } from '
 export { getConsumablesDb, getConsumablesPool, closeConsumablesDb } from './database';
 export * as consumablesSchema from './postgres-schema';
 export * from './yolo';
+import {
+  enqueueConsumablesSearch,
+  pageByRankedIds,
+  scheduleConsumablesSearchFlush,
+  searchMaterialIdsViaMeili,
+} from './search';
+export {
+  enqueueConsumablesSearch,
+  flushConsumablesSearchOutbox,
+  scheduleConsumablesSearchFlush,
+  consumablesOutboxStats,
+  reindexConsumablesSearch,
+} from './search';
 export {
   createDocument,
   documentDetail,
@@ -144,11 +157,14 @@ export async function saveMaterial(actor: Identity, body: unknown, id?: string) 
           .where(eq(materials.id, id));
       }
       await tx.insert(audit).values(entry(actor, 'material.saved', id, { ...input }));
+      await enqueueConsumablesSearch(tx, [{ entityType: 'material', entityId: id, op: 'upsert' }]);
       return { id };
     });
   } catch (e) {
     if (code(e) === '23505') throw new AppError(409, 'SAP/MMID sudah terdaftar.');
     throw e;
+  } finally {
+    scheduleConsumablesSearchFlush();
   }
 }
 export async function saveInventory(actor: Identity, body: unknown, id?: string) {
@@ -178,11 +194,16 @@ export async function saveInventory(actor: Identity, body: unknown, id?: string)
           .where(eq(inventory.id, id));
       }
       await tx.insert(audit).values(entry(actor, 'inventory.saved', id, input));
+      await enqueueConsumablesSearch(tx, [
+        { entityType: 'material', entityId: input.materialId, op: 'upsert' },
+      ]);
       return { id };
     });
   } catch (e) {
     if (code(e) === '23505') throw new AppError(409, 'Material sudah terdaftar dalam stok R22.');
     throw e;
+  } finally {
+    scheduleConsumablesSearchFlush();
   }
 }
 const common = { materialId: recordId };
@@ -369,9 +390,30 @@ export async function postMovement(actor: Identity, kind: MoveKind, body: unknow
 }
 export async function listMaterials(actor: Identity, p: URLSearchParams) {
   requireStock(actor, 'read');
-  const conditions = [sql`1=1`, ...materialSearch(p.get('q') || '')];
-  if (p.get('category')) conditions.push(sql`m.category=${p.get('category')}`);
-  if (p.get('active') !== 'all') conditions.push(sql`m.active`);
+  const q = (p.get('q') || '').trim();
+  if (q.length > 200) throw new AppError(400, 'Pencarian maksimal 200 karakter.');
+  const baseConditions = [sql`1=1`];
+  if (p.get('category')) baseConditions.push(sql`m.category=${p.get('category')}`);
+  if (p.get('active') !== 'all') baseConditions.push(sql`m.active`);
+
+  if (q) {
+    const ids = await searchMaterialIdsViaMeili(q, {
+      includeInactive: p.get('active') === 'all',
+      category: p.get('category'),
+    });
+    if (ids !== null) {
+      const result = await pageByRankedIds<Material>(
+        sql`SELECT ${matCols} FROM materials m`,
+        baseConditions,
+        sql`m.id`,
+        ids,
+        p,
+      );
+      return { ...result, items: result.items.map(normalize) };
+    }
+  }
+
+  const conditions = [...baseConditions, ...materialSearch(q)];
   const result = await page<Material>(
     sql`SELECT ${matCols},m.mmid AS "cursorSort" FROM materials m`,
     conditions,
@@ -387,16 +429,39 @@ export async function listInventory(actor: Identity, p: URLSearchParams) {
     !['available', 'empty', 'uncounted', 'critical'].includes(p.get('availability')!)
   )
     throw new AppError(400, 'Filter ketersediaan tidak valid.');
-  const conditions = [scope(actor, sql`i.location_id`), ...materialSearch(p.get('q') || '')];
+  const q = (p.get('q') || '').trim();
+  if (q.length > 200) throw new AppError(400, 'Pencarian maksimal 200 karakter.');
+  const baseConditions = [scope(actor, sql`i.location_id`)];
 
-  if (p.get('materialId')) conditions.push(sql`i.material_id=${p.get('materialId')}`);
-  if (p.get('category')) conditions.push(sql`m.category=${p.get('category')}`);
-  if (p.get('active') !== 'all') conditions.push(sql`i.active AND m.active AND l.active`);
-  if (p.get('availability') === 'available') conditions.push(sql`i.initialized AND i.quantity>0`);
-  else if (p.get('availability') === 'empty') conditions.push(sql`i.initialized AND i.quantity=0`);
-  else if (p.get('availability') === 'uncounted') conditions.push(sql`NOT i.initialized`);
+  if (p.get('materialId')) baseConditions.push(sql`i.material_id=${p.get('materialId')}`);
+  if (p.get('category')) baseConditions.push(sql`m.category=${p.get('category')}`);
+  if (p.get('active') !== 'all') baseConditions.push(sql`i.active AND m.active AND l.active`);
+  if (p.get('availability') === 'available') baseConditions.push(sql`i.initialized AND i.quantity>0`);
+  else if (p.get('availability') === 'empty') baseConditions.push(sql`i.initialized AND i.quantity=0`);
+  else if (p.get('availability') === 'uncounted') baseConditions.push(sql`NOT i.initialized`);
   else if (p.get('availability') === 'critical')
-    conditions.push(sql`m.critical AND i.initialized AND i.quantity=0`);
+    baseConditions.push(sql`m.critical AND i.initialized AND i.quantity=0`);
+
+  if (q && !p.get('materialId')) {
+    const ids = await searchMaterialIdsViaMeili(q, {
+      includeInactive: p.get('active') === 'all',
+      category: p.get('category'),
+      inStockOnly: true,
+      criticalOnly: p.get('availability') === 'critical',
+    });
+    if (ids !== null) {
+      const result = await pageByRankedIds<InventoryItem>(
+        sql`SELECT ${invCols} FROM ${joinInv}`,
+        baseConditions,
+        sql`m.id`,
+        ids,
+        p,
+      );
+      return { ...result, items: result.items.map(normalize) };
+    }
+  }
+
+  const conditions = [...baseConditions, ...materialSearch(q)];
   const result = await page<InventoryItem>(
     sql`SELECT ${invCols},m.mmid AS "cursorSort",i.id AS "cursorId" FROM ${joinInv}`,
     conditions,

@@ -110,7 +110,7 @@ else:
     rows = json.loads(raw) if raw.startswith("[") else [json.loads(l) for l in raw.splitlines() if l.strip()]
     restarts = {c.get("Name", "").lstrip("/"): (c.get("RestartCount"), (c.get("State") or {}).get("OOMKilled"))
                 for c in containers or []}
-    jobs = {"migrate", "bootstrap", "drawings-ops", "restore"}
+    jobs = {"migrate", "bootstrap", "drawings-ops", "search-ops", "restore"}
     for r in rows:
         name, svc = r.get("Name", ""), r.get("Service", "")
         state, health = r.get("State", ""), r.get("Health", "")
@@ -129,7 +129,7 @@ else:
             issues.append(f"{svc} pernah OOMKilled")
         if rc and rc > 3:
             warnings.append(f"{svc} restart {rc}x")
-    expected = {"postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "nginx", "backup"}
+    expected = {"postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "meilisearch", "nginx", "backup"}
     missing = expected - {s["service"] for s in services}
     if missing:
         issues.append("container tidak ada: " + ", ".join(sorted(missing)))

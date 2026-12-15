@@ -8,6 +8,7 @@ import {
   CutoverError,
   databases,
   endpoint,
+  isPostgresOnlyTable,
   postgresClient,
   reportFailure,
   takeCutoverLock,
@@ -38,7 +39,9 @@ async function checkSource(source: mysql.Connection, database: string, tables: T
     "SELECT TABLE_NAME AS table_name, TABLE_TYPE AS table_type, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME <> '__drizzle_migrations'",
     [database],
   );
-  const expected = new Set(tables.map((table) => table.name));
+  const expected = new Set(
+    tables.filter((table) => !isPostgresOnlyTable(table.name)).map((table) => table.name),
+  );
   if (
     actual.length !== expected.size ||
     actual.some(
@@ -64,6 +67,7 @@ async function checkSource(source: mysql.Connection, database: string, tables: T
   };
 
   for (const table of tables) {
+    if (isPostgresOnlyTable(table.name)) continue;
     const actualColumns = columns.filter((column) => column.table_name === table.name);
     // PostgreSQL-only generated columns (e.g. materials.search_text) are computed, never copied.
     const expected = table.columns.filter(
@@ -319,7 +323,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 
     const results: Awaited<ReturnType<typeof transferTable>>[] = [];
     for (const [index, database] of sourceDatabases.entries()) {
-      for (const table of database.tables.map(getTableConfig)) {
+      for (const table of database.tables
+        .map(getTableConfig)
+        .filter((table) => !isPostgresOnlyTable(table.name))) {
         stage = 'copy:' + database.name + '.' + table.name;
         results.push(await transferTable(source, targets[index], database.name, table));
       }

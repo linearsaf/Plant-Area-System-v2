@@ -15,7 +15,11 @@ test('every browser spec in the repository is mapped to the app areas it exercis
 test('a drawings-only change runs the drawings spec and the cross-app audit', () => {
   const s = selectE2e(['apps/drawings/app/library.tsx', 'packages/drawings-core/src/drawings.ts'], specs);
   assert.equal(s.mode, 'partial');
-  assert.deepEqual(s.specs, ['tests/e2e/drawings.spec.ts', 'tests/e2e/ui-audit.spec.ts']);
+  assert.deepEqual(s.specs, [
+    'tests/e2e/drawings.spec.ts',
+    'tests/e2e/search.spec.ts',
+    'tests/e2e/ui-audit.spec.ts',
+  ]);
 });
 
 test('a drawings-renderer sidecar change runs only the drawings spec and the cross-app audit', () => {
@@ -24,7 +28,11 @@ test('a drawings-renderer sidecar change runs only the drawings spec and the cro
     specs,
   );
   assert.equal(s.mode, 'partial');
-  assert.deepEqual(s.specs, ['tests/e2e/drawings.spec.ts', 'tests/e2e/ui-audit.spec.ts']);
+  assert.deepEqual(s.specs, [
+    'tests/e2e/drawings.spec.ts',
+    'tests/e2e/search.spec.ts',
+    'tests/e2e/ui-audit.spec.ts',
+  ]);
 });
 
 test('shared packages, auth, portal, infra and config run the full suite', () => {
@@ -32,6 +40,7 @@ test('shared packages, auth, portal, infra and config run the full suite', () =>
     'packages/ui/src/refresh.css',
     'packages/contracts/src/drawings-model.ts',
     'packages/server/src/index.ts',
+    'packages/search-core/src/index.ts',
     'packages/auth-core/src/index.ts',
     'apps/auth/app/page.tsx',
     'apps/portal/app/page.tsx',

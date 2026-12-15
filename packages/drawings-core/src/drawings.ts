@@ -52,8 +52,10 @@ import {
   writeAudit,
   type Tx,
 } from './support';
+import { decodeSearchCursor, encodeSearchCursor } from '@plant/search-core';
 import { withStorage } from './storage';
 import { closeRequestForDrawing } from './requests';
+import { enqueueDrawingsSearch, scheduleDrawingsSearchFlush, searchDrawingIdsViaMeili } from './search';
 
 export type DirectoryPerson = { id: string; name: string; position: string; role: string };
 export type DrawingRow = typeof drawings.$inferSelect;
@@ -178,6 +180,7 @@ export async function createDrawing(actor: Identity, input: unknown, key: string
         await attachWorkingFile(tx, actor, data.fileId, revisionId, now);
         await tx.update(revisions).set({ workingFileId: data.fileId }).where(eq(revisions.id, revisionId));
       }
+      await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: id, op: 'upsert' }]);
       await writeAudit(tx, actor, 'drawing.created', 'drawing', id, { ...data, revisionId }, id, now);
       return { status: 201, body: { id, revisionId }, targetId: id };
     });
@@ -257,6 +260,7 @@ export async function createLegacyDrawing(
       });
       await attachWorkingFile(tx, actor, data.fileId, revisionId, now);
       await tx.update(revisions).set({ workingFileId: data.fileId }).where(eq(revisions.id, revisionId));
+      await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: id, op: 'upsert' }]);
       await writeAudit(
         tx,
         actor,
@@ -383,6 +387,7 @@ export async function updateDrawing(actor: Identity, id: string, input: unknown)
         .set({ ...drawingSet, version, updatedAt: now })
         .where(eq(drawings.id, d.id));
       if (othersChanged) await replaceOtherHacs(tx, d.id, nextOthers);
+      await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: d.id, op: 'upsert' }]);
       await writeAudit(
         tx,
         actor,
@@ -395,6 +400,7 @@ export async function updateDrawing(actor: Identity, id: string, input: unknown)
       );
       return { id: d.id, version, changed: true };
     });
+    if (result.changed) scheduleDrawingsSearchFlush();
     const orphan = cleanup as { id: string; storageKey: string } | null;
     if (orphan) await withStorage((s) => s.delete(orphan.storageKey)).catch(() => undefined);
     return result;
@@ -428,6 +434,7 @@ export async function voidDrawing(actor: Identity, id: string, input: unknown, k
         updatedAt: now,
       })
       .where(eq(drawings.id, d.id));
+    await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: d.id, op: 'upsert' }]);
     // Data, revisi, file dan audit tetap tersimpan (K9). Request asal ditutup dengan alasannya.
     await writeAudit(
       tx,
@@ -468,6 +475,7 @@ export async function transferOwner(
       .update(drawings)
       .set({ ownerId: person.id, ownerName: person.name, version: d.version + 1, updatedAt: now })
       .where(eq(drawings.id, d.id));
+    await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: d.id, op: 'upsert' }]);
     await writeAudit(
       tx,
       actor,
@@ -498,7 +506,7 @@ function visibleTabs(actor: Identity): LibraryTab[] {
   );
 }
 /** Syarat tab + filter pencarian, tanpa cursor; sama untuk daftar maupun hitungan. */
-function libraryWhere(actor: Identity, tab: LibraryTab, params: URLSearchParams) {
+function libraryWhere(actor: Identity, tab: LibraryTab, params: URLSearchParams, includeQuery = true) {
   const sortTime = tab === 'released' ? drawings.releasedAt : drawings.updatedAt;
   const where: (SQL | undefined)[] = [];
   // released_at is always set with released_revision_id; stating it lets the keyset cursor use the index.
@@ -517,7 +525,7 @@ function libraryWhere(actor: Identity, tab: LibraryTab, params: URLSearchParams)
   }
   if (tab === 'void') where.push(isNotNull(drawings.voidedAt));
   const q = params.get('q')?.trim().slice(0, 100);
-  if (q) {
+  if (includeQuery && q) {
     where.push(drawingLike(`%${likeEscape(q)}%`));
   }
   const status = params.get('status');
@@ -541,13 +549,53 @@ function libraryWhere(actor: Identity, tab: LibraryTab, params: URLSearchParams)
   if (revision) where.push(eq(revisions.revisionNo, revision.slice(0, 20)));
   const from = params.get('from'),
     to = params.get('to');
-  if (from) where.push(gte(sortTime, wibDayStart(from, 'Tanggal awal')));
-  if (to) where.push(lt(sortTime, new Date(wibDayStart(to, 'Tanggal akhir').getTime() + 86_400_000)));
+  const fromDate = from ? wibDayStart(from, 'Tanggal awal') : null;
+  const toDate = to ? new Date(wibDayStart(to, 'Tanggal akhir').getTime() + 86_400_000) : null;
+  if (fromDate) where.push(gte(sortTime, fromDate));
+  if (toDate) where.push(lt(sortTime, toDate));
   return {
     where,
     sortTime,
     display: tab === 'released' ? drawings.releasedRevisionId : drawings.currentRevisionId,
+    filters: {
+      q: q || '',
+      status: status || null,
+      disciplineId: params.get('disciplineId') || null,
+      ownerId: params.get('ownerId') || null,
+      ownerName: drawnBy ? drawnBy.slice(0, 100) : null,
+      revisionNo: revision ? revision.slice(0, 20) : null,
+      fromMs: fromDate ? fromDate.getTime() : null,
+      toMs: toDate ? toDate.getTime() : null,
+    },
   };
+}
+async function mapDrawingListItems(
+  page: Array<{
+    d: DrawingRow;
+    discipline: string | null;
+    revisionId: string;
+    revisionNo: string;
+    status: string;
+  }>,
+): Promise<DrawingListItem[]> {
+  const others = await otherHacsOf(page.map((r) => r.d.id));
+  return page.map(({ d, discipline, revisionId, revisionNo, status }) => ({
+    id: d.id,
+    number: d.number,
+    title: d.title,
+    hac: d.hac,
+    otherHacs: others.get(d.id) ?? [],
+    discipline,
+    owner: { id: d.ownerId, name: d.ownerName },
+    source: d.source as 'standard' | 'legacy',
+    revisionId,
+    revisionNo,
+    status: status as RevisionStatus,
+    revising: !!d.releasedRevisionId && d.currentRevisionId !== d.releasedRevisionId,
+    voided: !!d.voidedAt,
+    releasedAt: iso(d.releasedAt),
+    updatedAt: d.updatedAt.toISOString(),
+  }));
 }
 async function countLibrary(actor: Identity, tab: LibraryTab, params: URLSearchParams) {
   const { where, display } = libraryWhere(actor, tab, params);
@@ -567,7 +615,67 @@ export async function listDrawings(actor: Identity, params: URLSearchParams): Pr
     throw new AppError(403, 'Anda tidak dapat melihat drawing dalam proses.');
   if (tab === 'void' && drawingsRole(actor) !== 'admin')
     throw new AppError(403, 'Hanya Admin yang dapat melihat drawing dibatalkan.');
-  const { where, sortTime, display } = libraryWhere(actor, tab, params);
+  const { where: whereNoQ, sortTime, display, filters } = libraryWhere(actor, tab, params, false);
+
+  if (filters.q) {
+    const meiliIdsForTab = async (targetTab: LibraryTab) => {
+      const f = libraryWhere(actor, targetTab, params, false).filters;
+      return searchDrawingIdsViaMeili(actor, filters.q, {
+        tab: targetTab,
+        disciplineId: f.disciplineId,
+        ownerId: f.ownerId,
+        ownerName: f.ownerName,
+        workStatus: targetTab === 'wip' ? f.status : null,
+        revisionNo: f.revisionNo,
+        fromMs: f.fromMs,
+        toMs: f.toMs,
+      });
+    };
+    const meiliIds = await meiliIdsForTab(tab);
+    if (meiliIds !== null) {
+      const searchOffset = decodeSearchCursor(params.get('cursor'));
+      const offset = searchOffset ?? 0;
+      const candidateIds = meiliIds.slice(offset, offset + PAGE + 20);
+      const rank = new Map(candidateIds.map((id, i) => [id, i]));
+      const [rows, counts] = await Promise.all([
+        candidateIds.length
+          ? db()
+              .select({
+                d: drawings,
+                discipline: disciplines.name,
+                revisionId: revisions.id,
+                revisionNo: revisions.revisionNo,
+                status: revisions.status,
+              })
+              .from(drawings)
+              .leftJoin(disciplines, eq(disciplines.id, drawings.disciplineId))
+              .innerJoin(revisions, eq(revisions.id, display))
+              .where(and(...whereNoQ, inArray(drawings.id, candidateIds)))
+          : Promise.resolve([]),
+        searchOffset !== null
+          ? undefined
+          : Promise.all(
+              visibleTabs(actor).map(async (t) => {
+                if (t === tab) return [t, meiliIds.length] as const;
+                const otherIds = await meiliIdsForTab(t);
+                return [
+                  t,
+                  otherIds !== null ? otherIds.length : await countLibrary(actor, t, params),
+                ] as const;
+              }),
+            ).then((entries) => Object.fromEntries(entries) as Partial<Record<LibraryTab, number>>),
+      ]);
+      const sorted = [...rows].sort((a, b) => (rank.get(a.d.id) ?? 9999) - (rank.get(b.d.id) ?? 9999));
+      const page = sorted.slice(0, PAGE);
+      return {
+        items: await mapDrawingListItems(page),
+        nextCursor: meiliIds.length > offset + PAGE ? encodeSearchCursor(offset + PAGE) : null,
+        ...(counts && { counts }),
+      };
+    }
+  }
+
+  const { where } = libraryWhere(actor, tab, params, true);
   const cursor = decodeCursor(params.get('cursor'));
   if (cursor) where.push(before(sortTime, drawings.id, cursor));
   const [rows, counts] = await Promise.all([
@@ -593,24 +701,7 @@ export async function listDrawings(actor: Identity, params: URLSearchParams): Pr
         ).then((entries) => Object.fromEntries(entries) as Partial<Record<LibraryTab, number>>),
   ]);
   const page = rows.slice(0, PAGE);
-  const others = await otherHacsOf(page.map((r) => r.d.id));
-  const items: DrawingListItem[] = page.map(({ d, discipline, revisionId, revisionNo, status }) => ({
-    id: d.id,
-    number: d.number,
-    title: d.title,
-    hac: d.hac,
-    otherHacs: others.get(d.id) ?? [],
-    discipline,
-    owner: { id: d.ownerId, name: d.ownerName },
-    source: d.source as 'standard' | 'legacy',
-    revisionId,
-    revisionNo,
-    status: status as RevisionStatus,
-    revising: !!d.releasedRevisionId && d.currentRevisionId !== d.releasedRevisionId,
-    voided: !!d.voidedAt,
-    releasedAt: iso(d.releasedAt),
-    updatedAt: d.updatedAt.toISOString(),
-  }));
+  const items = await mapDrawingListItems(page);
   const last = page[page.length - 1]?.d;
   return {
     items,

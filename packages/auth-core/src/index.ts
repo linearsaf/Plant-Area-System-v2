@@ -27,6 +27,7 @@ export { getAuth, publicOrigin } from './auth';
 export { getAuthDb, getAuthPool, closeAuthDb } from './database';
 export * as authSchema from './postgres-schema';
 export * from './yolo';
+export * from './search-settings';
 
 function stringField(value: unknown, label: string, min: number, max: number) {
   if (typeof value !== 'string' || value.trim().length < min || value.trim().length > max)

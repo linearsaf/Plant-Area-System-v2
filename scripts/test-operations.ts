@@ -116,7 +116,7 @@ const client = await request.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ig
 let restoreStarted = false;
 try {
   const before = fingerprint(source);
-  assert.equal(before.length, 59, '53 domain tables, five migration journals, and the Bag identity');
+  assert.equal(before.length, 62, '56 domain tables, five migration journals, and the Bag identity');
   const countFiles = async () =>
     (
       await docker([...source, 'exec', '-T', 'drawings', 'sh', '-c', 'find /data/drawings -type f | wc -l'])

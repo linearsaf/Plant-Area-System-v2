@@ -32,6 +32,7 @@ import {
 import { ApplicationsPanel } from './applications-panel';
 import { AuditPanel } from './audit-panel';
 import { CreateUserSheet } from './create-user-sheet';
+import { SearchPanel } from './search-panel';
 import { UserDetailSheet } from './user-detail-sheet';
 import { YoloWorkbench } from './yolo-workbench';
 
@@ -89,6 +90,7 @@ export function AdminConsole({
       param === 'users' ||
       param === 'applications' ||
       param === 'audit' ||
+      param === 'search' ||
       (param === 'yolo' && canUseYolo)
     ) {
       setTab(param);
@@ -280,6 +282,14 @@ export function AdminConsole({
           onClick={() => switchTab('audit')}
         >
           Aktivitas audit
+        </Button>
+        <Button
+          type="button"
+          className={tab === 'search' ? 'primary small' : 'secondary small'}
+          aria-pressed={tab === 'search'}
+          onClick={() => switchTab('search')}
+        >
+          Pencarian
         </Button>
         {canUseYolo && (
           <Button
@@ -571,6 +581,8 @@ export function AdminConsole({
           refreshToken={auditRefreshToken}
         />
       )}
+
+      {tab === 'search' && <SearchPanel onToast={(msg) => setToast(msg)} />}
 
       {tab === 'yolo' && canUseYolo && <YoloWorkbench onToast={(msg) => setToast(msg)} />}
 

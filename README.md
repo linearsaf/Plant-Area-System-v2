@@ -329,6 +329,14 @@ pnpm drawings:import-legacy --dir <folder> --dry-run --offline   # impor arsip L
 
 Impor arsip massal (`drawings:import-legacy`) membaca `manifest.csv`, `conversion.csv`, dan `pdf/` yang disiapkan di luar repositori, lalu membuat satu drawing Legacy Ready per baris lewat aturan yang sama dengan form Upload Old Drawing. Langkah lengkap ada di [runbook](docs/deployment/DRAWING-DATABASE-RELEASE.md#6-impor-arsip-legacy-ready).
 
+### Pencarian Meilisearch (`/admin?tab=search` & `Ctrl/Cmd+K`)
+
+Portal, Consumable Room R22, dan Drawing Control memakai `meilisearch` (`v1.60.1`) sebagai indeks pencarian sekunder di jaringan privat untuk pencarian global `Ctrl/Cmd+K` serta daftar Material, Dokumen Stok, Drawing, dan Drawing Request, dengan fallback otomatis ke query PostgreSQL bila Meilisearch tidak aktif atau timeout.
+
+- **Environment:** `MEILISEARCH_MASTER_KEY` wajib pada runtime Compose (loopback host `127.0.0.1:17700` untuk `dev:setup` dan `127.0.0.1:17701` untuk lingkungan uji).
+- **Sinkronisasi & CLI:** Mutasi database menulis outbox transaksional lalu dikirim ke Meilisearch; reindex penuh zero-downtime tersedia lewat `pnpm search:reindex [--target=all|consumables|drawings]` dan pemeriksaan status lewat `pnpm search:status`.
+- **Pengaturan admin:** Portal Admin dapat mengatur kebijakan typo, kamus sinonim ID↔EN, field aktif, stop words, tokenisasi, preset ranking, batas timeout, sandbox uji pencarian, dan reindex dari `/admin?tab=search`.
+
 ### Compressed Air Supply v1 (PR1)
 
 Aplikasi keenam pada `/compressed-air`, di bawah Drawing Control pada sidebar:

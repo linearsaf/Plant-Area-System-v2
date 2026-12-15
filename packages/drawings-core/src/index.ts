@@ -5,6 +5,13 @@ export { getDrawingsDb, getDrawingsPool, closeDrawingsDb } from './database';
 export * as drawingsSchema from './postgres-schema';
 export * from './yolo';
 export {
+  enqueueDrawingsSearch,
+  flushDrawingsSearchOutbox,
+  scheduleDrawingsSearchFlush,
+  drawingsOutboxStats,
+  reindexDrawingsSearch,
+} from './search';
+export {
   maxPdfBytes,
   pdfCompressionEnabled,
   storageConfig,

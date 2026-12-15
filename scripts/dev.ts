@@ -18,6 +18,7 @@ const cores = [
   'consumables-core',
   'drawings-core',
   'compressed-air-core',
+  'search-core',
   'contracts',
   'server',
   'ui',
@@ -40,6 +41,7 @@ const secrets = [
   'COMPRESSED_AIR_DB_PASSWORD',
   'AUTH_SECRET',
   'SERVICE_TOKEN',
+  'MEILISEARCH_MASTER_KEY',
 ];
 const render = (data: Record<string, string>) =>
   Object.entries(data)
@@ -155,6 +157,11 @@ async function extendEnvironment() {
     stack += (stack.endsWith('\n') ? '' : '\n') + `ALLOW_PORTAL_ADMIN_APP_STATUS=no\n`;
     stackChanged = true;
   }
+  if (!has(stack, 'MEILISEARCH_MASTER_KEY')) {
+    stack +=
+      (stack.endsWith('\n') ? '' : '\n') + `MEILISEARCH_MASTER_KEY=${randomBytes(32).toString('hex')}\n`;
+    stackChanged = true;
+  }
   if (stackChanged) await writeFile(stackPath, stack, { mode: 0o600 });
   if (!(await exists(hostPath))) return;
   const values: Record<string, string> = Object.fromEntries(
@@ -167,6 +174,8 @@ async function extendEnvironment() {
   const additions = Object.entries({
     DRAWINGS_DB_PASSWORD: values.DRAWINGS_DB_PASSWORD,
     COMPRESSED_AIR_DB_PASSWORD: values.COMPRESSED_AIR_DB_PASSWORD,
+    MEILISEARCH_MASTER_KEY: values.MEILISEARCH_MASTER_KEY,
+    MEILISEARCH_URL: 'http://127.0.0.1:17700',
     YOLO_ADMIN_EMAILS: values.YOLO_ADMIN_EMAILS || 'developer@example.test',
     ALLOW_PORTAL_ADMIN_APP_STATUS: values.ALLOW_PORTAL_ADMIN_APP_STATUS || 'no',
     ...databaseUrls(values),
@@ -190,7 +199,10 @@ async function verifyConfig() {
     },
   ][]) {
     for (const port of service.ports || []) {
-      if (port.host_ip !== '127.0.0.1' || !['9080', '9443', '14306'].includes(String(port.published)))
+      if (
+        port.host_ip !== '127.0.0.1' ||
+        !['9080', '9443', '14306', '17700'].includes(String(port.published))
+      )
         throw Error('Port development tidak terbatas pada loopback yang disetujui.');
     }
     for (const mount of service.volumes || []) {
@@ -243,7 +255,12 @@ async function setup() {
     };
     for (const key of secrets) values[key] = randomBytes(32).toString('hex');
     await writeFile(`${directory}/stack.env`, render(values), { flag: 'wx', mode: 0o600 });
-    const host = { ...values, AUTH_INTERNAL_URL: 'http://localhost:3001', ...databaseUrls(values) };
+    const host = {
+      ...values,
+      AUTH_INTERNAL_URL: 'http://localhost:3001',
+      MEILISEARCH_URL: 'http://127.0.0.1:17700',
+      ...databaseUrls(values),
+    };
     await writeFile(`${directory}/host.env`, render(host), { flag: 'wx', mode: 0o600 });
     await writeFile(
       `${directory}/profile.json`,
@@ -308,6 +325,9 @@ ${common}
 services:
   postgres:
     ports: !override ['127.0.0.1:14306:5432']
+    networks: [private, dev-host]
+  meilisearch:
+    ports: !override ['127.0.0.1:17700:7700']
     networks: [private, dev-host]
 ${services}  nginx:
     ports: !override ['127.0.0.1:9080:80', '127.0.0.1:9443:443']
@@ -417,6 +437,7 @@ try {
     await execute(
       compose(['up', '-d', '--no-deps', '--build', '--wait', '--wait-timeout', '600', 'drawings-renderer']),
     );
+    await execute(compose(['up', '-d', '--no-deps', '--wait', '--wait-timeout', '180', 'meilisearch']));
     for (const app of apps)
       await execute(compose(['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '240', app]));
     // Recreate so a changed gateway template (new app, new location) is rendered again.
@@ -426,7 +447,7 @@ try {
   } else if (command === 'down') await execute(compose(['down']));
   else if (command === 'status') await execute(compose(['ps', '-a']));
   else if (command === 'logs')
-    await execute(compose(['logs', '--tail=80', ...apps, 'drawings-renderer', 'nginx']));
+    await execute(compose(['logs', '--tail=80', ...apps, 'drawings-renderer', 'meilisearch', 'nginx']));
 } catch (error) {
   // Never expose child-process diagnostics that could embed an interpolated environment.
   console.error(

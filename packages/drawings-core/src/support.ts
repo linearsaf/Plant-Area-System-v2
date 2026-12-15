@@ -11,6 +11,7 @@ import {
 } from '@plant/contracts';
 import { getDrawingsDb } from './database';
 import { audit, drawings, idempotency } from './postgres-schema';
+import { scheduleDrawingsSearchFlush } from './search';
 
 export const db = () => getDrawingsDb();
 export type Db = ReturnType<typeof getDrawingsDb>;
@@ -153,6 +154,7 @@ export async function idempotent<T, P = undefined>(
       return { status: outcome.status, body: outcome.body, replayed: false };
     });
     committed = true;
+    scheduleDrawingsSearchFlush();
     if (afterCommit) await afterCommit().catch(() => undefined);
     return result;
   } catch (e) {

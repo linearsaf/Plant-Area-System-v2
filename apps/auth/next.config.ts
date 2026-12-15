@@ -11,6 +11,7 @@ const config: NextConfig = {
     '@plant/ui',
     '@plant/auth-core',
     '@plant/bag-core',
+    '@plant/search-core',
   ],
   poweredByHeader: false,
   async headers() {

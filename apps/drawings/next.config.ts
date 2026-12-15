@@ -5,7 +5,13 @@ const config: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'),
   basePath: '/drawings',
-  transpilePackages: ['@plant/contracts', '@plant/server', '@plant/ui', '@plant/drawings-core'],
+  transpilePackages: [
+    '@plant/contracts',
+    '@plant/server',
+    '@plant/ui',
+    '@plant/drawings-core',
+    '@plant/search-core',
+  ],
   poweredByHeader: false,
   async headers() {
     return [

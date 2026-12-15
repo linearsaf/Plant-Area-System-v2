@@ -41,7 +41,9 @@
     "compressed-air:seed-dev": "node --env-file=.deploy/dev/host.env --import tsx scripts/seed-compressed-air-dev.ts",
     "db:postgres:baseline": "tsx scripts/postgres-baseline.ts",
     "db:postgres:transfer": "tsx scripts/postgres-transfer.ts",
-    "db:postgres:test": "tsx scripts/test-postgres-transfer.ts"
+    "db:postgres:test": "tsx scripts/test-postgres-transfer.ts",
+    "search:reindex": "tsx scripts/search-reindex.ts",
+    "search:status": "tsx scripts/search-reindex.ts --status"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "3.1160.0",
@@ -64,6 +66,7 @@
     "@plant/consumables-core": "workspace:*",
     "@plant/contracts": "workspace:*",
     "@plant/drawings-core": "workspace:*",
+    "@plant/search-core": "workspace:*",
     "@plant/server": "workspace:*",
     "better-auth": "1.7.12",
     "drizzle-orm": "0.45.4",

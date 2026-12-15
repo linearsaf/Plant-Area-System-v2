@@ -11,6 +11,7 @@ import {
   date,
 } from 'drizzle-orm/pg-core';
 import { movementTypes, stockDocumentChannels, stockDocumentLabels } from '@plant/contracts';
+import { searchOutboxColumns } from '@plant/search-core/outbox';
 import { key, oneOf, text, textC, varchar } from '@plant/server/postgres-schema';
 import { sql } from 'drizzle-orm';
 export const materials = pgTable(
@@ -204,3 +205,6 @@ export const imports = pgTable('catalog_imports', {
   rowCount: integer('row_count').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
 });
+export const searchOutbox = pgTable('search_outbox', searchOutboxColumns, (t) => [
+  index('consumables_search_outbox_next_idx').on(t.nextAttemptAt, t.id),
+]);
