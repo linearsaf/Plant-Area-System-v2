@@ -11,6 +11,7 @@ const config: NextConfig = {
     '@plant/ui',
     '@plant/auth-core',
     '@plant/consumables-core',
+    '@plant/search-core',
   ],
   poweredByHeader: false,
   async redirects() {

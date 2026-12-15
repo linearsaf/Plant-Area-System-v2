@@ -48,7 +48,7 @@ jobs:
       - name: Prepare isolated PostgreSQL and legacy MySQL fixtures
         run: |
           node --import tsx scripts/prepare-test.ts
-          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --wait postgres mysql-legacy s3
+          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --wait postgres mysql-legacy s3 meilisearch
           node --env-file=.test-runtime/host.env --import tsx scripts/postgres-baseline.ts --seed
           node --env-file=.test-runtime/host.env --import tsx scripts/bootstrap.ts
       - name: Database integration tests
@@ -57,7 +57,7 @@ jobs:
         if: steps.e2e.outputs.mode != 'none'
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -keyout infra/certs/tls.key -out infra/certs/tls.crt -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1
-          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --build --wait nginx backup
+          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --build --wait nginx backup meilisearch
       # Browsers and their Ubuntu packages come from a cache so a slow mirror cannot eat the job
       # budget. The key follows the Playwright version and rotates monthly for security updates.
       - name: Playwright cache key
@@ -128,7 +128,7 @@ jobs:
         run: |
           if [ -f .test-runtime/stack.env ]; then
             docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml ps -a
-            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml logs --no-color --tail=160 postgres mysql-legacy auth portal bag-filter consumables drawings compressed-air drawings-renderer nginx
+            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml logs --no-color --tail=160 postgres mysql-legacy auth portal bag-filter consumables drawings compressed-air drawings-renderer meilisearch nginx
           fi
       - name: Stop test stack
         if: always()

@@ -12,6 +12,12 @@ type Database = {
   tables: PgTable[];
 };
 
+export const postgresOnlyTables = new Set(['search_outbox', 'search_settings']);
+
+export function isPostgresOnlyTable(name: string): boolean {
+  return postgresOnlyTables.has(name);
+}
+
 // Load parents before children. The application has no physical foreign keys in Drawing.
 export const databases: readonly Database[] = [
   {
@@ -27,6 +33,7 @@ export const databases: readonly Database[] = [
       auth.audit,
       auth.loginAttempts,
       auth.dataMigrations,
+      auth.searchSettings,
     ],
   },
   {
@@ -55,6 +62,7 @@ export const databases: readonly Database[] = [
       consumables.idempotency,
       consumables.audit,
       consumables.imports,
+      consumables.searchOutbox,
     ],
   },
   {

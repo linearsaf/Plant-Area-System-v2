@@ -14,6 +14,7 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { revisionStatuses } from '@plant/contracts';
+import { searchOutboxColumns } from '@plant/search-core/outbox';
 import { key, oneOf, text, textC, varchar } from '@plant/server/postgres-schema';
 
 const master = (name: string) =>
@@ -349,3 +350,7 @@ export const audit = pgTable(
     index('drawing_audit_drawing_idx').on(t.drawingId, t.createdAt),
   ],
 );
+
+export const searchOutbox = pgTable('search_outbox', searchOutboxColumns, (t) => [
+  index('drawings_search_outbox_next_idx').on(t.nextAttemptAt, t.id),
+]);

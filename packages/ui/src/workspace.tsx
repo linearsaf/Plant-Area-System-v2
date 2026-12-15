@@ -371,23 +371,91 @@ function WorkspaceInner({
     const timer = setTimeout(() => {
       setSearchBusy(true);
       setSearchError('');
-      const sources = sourceIds;
-      void Promise.allSettled(
-        sources.map(async (source) => {
-          const r = await fetch('/' + source + '/api/discovery?q=' + encodeURIComponent(query), {
-            cache: 'no-store',
-            signal: abort.signal,
-          });
-          if (!r.ok) throw Error(source + ': pencarian tidak tersedia.');
-          return { source, data: await r.json() };
-        }),
-      )
-        .then((results) => {
+      const qTrim = query.trim();
+      const usePortalSearch =
+        qTrim.length >= 2 && (sourceIds.includes('consumables') || sourceIds.includes('drawings'));
+
+      const fetchDiscovery = async (source: NotificationSource) => {
+        const r = await fetch('/' + source + '/api/discovery?q=' + encodeURIComponent(query), {
+          cache: 'no-store',
+          signal: abort.signal,
+        });
+        if (!r.ok) throw Error(source + ': pencarian tidak tersedia.');
+        return { source, data: await r.json() };
+      };
+
+      const directSources = usePortalSearch
+        ? sourceIds.filter((s) => s !== 'consumables' && s !== 'drawings')
+        : sourceIds;
+      const fallbackSources = usePortalSearch
+        ? sourceIds.filter((s) => s === 'consumables' || s === 'drawings')
+        : [];
+
+      const portalPromise = usePortalSearch
+        ? (async () => {
+            try {
+              const r = await fetch('/api/search?q=' + encodeURIComponent(query), {
+                cache: 'no-store',
+                signal: abort.signal,
+              });
+              if (!r.ok) throw Error('fallback');
+              const data = (await r.json()) as {
+                engine?: string;
+                materials?: Array<{ id: string; mmid: string; description: string; commonName?: string }>;
+                documents?: StockDocument[];
+                drawings?: Array<{ id: string; number: string | null; title: string | null; hac: string }>;
+                requests?: Array<{ id: string; number: string; hac: string }>;
+              };
+              if (data.engine !== 'meilisearch') throw Error('fallback');
+              const out: Array<{ source: NotificationSource; data: Record<string, unknown> }> = [];
+              if (sourceIds.includes('consumables')) {
+                out.push({
+                  source: 'consumables',
+                  data: { items: data.documents ?? [], materials: data.materials ?? [] },
+                });
+              }
+              if (sourceIds.includes('drawings')) {
+                out.push({
+                  source: 'drawings',
+                  data: { drawings: data.drawings ?? [], requests: data.requests ?? [] },
+                });
+              }
+              return out;
+            } catch (err) {
+              if (abort.signal.aborted) throw err;
+              const settled = await Promise.allSettled(fallbackSources.map(fetchDiscovery));
+              return settled.map((item) => {
+                if (item.status === 'rejected') throw item.reason;
+                return item.value;
+              });
+            }
+          })()
+        : Promise.resolve([] as Array<{ source: NotificationSource; data: Record<string, unknown> }>);
+
+      void Promise.allSettled([
+        ...directSources.map(fetchDiscovery),
+        portalPromise.then((items) => ({ portalItems: items })),
+      ])
+        .then((settled) => {
           if (abort.signal.aborted) return;
+          const unwrapped: Array<
+            PromiseSettledResult<{ source: NotificationSource; data: Record<string, any> }>
+          > = [];
+          for (const entry of settled) {
+            if (entry.status === 'rejected') {
+              unwrapped.push(entry);
+            } else if ('portalItems' in entry.value) {
+              for (const item of entry.value.portalItems) {
+                unwrapped.push({ status: 'fulfilled', value: item });
+              }
+            } else {
+              unwrapped.push({ status: 'fulfilled', value: entry.value });
+            }
+          }
           const activities: Activity[] = [],
             materials: LinkItem[] = [],
             errors: string[] = [];
-          for (const r of results) {
+          for (const r of unwrapped) {
             if (r.status === 'rejected') {
               errors.push(String(r.reason?.message));
               continue;

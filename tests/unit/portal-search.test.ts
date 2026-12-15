@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildGlobalSearchQueries } from '../../apps/portal/app/api/search/helpers';
+
+test('buildGlobalSearchQueries includes only indexes authorized for actor grants', () => {
+  const actor = {
+    id: 'u-1',
+    name: 'Operator',
+    email: 'op@example.test',
+    position: 'Operator',
+    portalAdmin: false,
+    mustChangePassword: false,
+    grants: [{ appId: 'consumables' as const, role: 'operator' as const }],
+  };
+  const queries = buildGlobalSearchQueries(actor, 'bearing');
+  assert.deepEqual(
+    queries.map((q) => q.indexUid),
+    ['consumables_materials', 'consumables_documents'],
+  );
+
+  const drawingsViewer = {
+    ...actor,
+    grants: [{ appId: 'drawings' as const, role: 'viewer' as const }],
+  };
+  const dQueries = buildGlobalSearchQueries(drawingsViewer, '561-BF1');
+  assert.deepEqual(
+    dQueries.map((q) => q.indexUid),
+    ['drawings', 'drawings_requests'],
+  );
+  assert.equal(dQueries[0]?.filter, 'voided = false AND hasReleased = true');
+  assert.equal(dQueries[1]?.filter, 'requesterId = "u-1"');
+});

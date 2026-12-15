@@ -1,5 +1,5 @@
 // Ringkasan (PRD §9), kartu Portal, lonceng aktivitas dan pencarian cepat shell (Fase 5).
-import { and, desc, eq, gte, isNotNull, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import {
   AppError,
   canDraw,
@@ -17,6 +17,7 @@ import { db, likeEscape } from './support';
 import { listTasks } from './approval';
 import { notificationPage } from './notifications';
 import { drawingLike, type DirectoryPerson } from './drawings';
+import { searchDrawingIdsViaMeili, searchDrawingRequestIdsViaMeili } from './search';
 
 const WIB = 7 * 3_600_000;
 const yearStart = (year: number) => new Date(Date.UTC(year, 0, 1) - WIB);
@@ -261,40 +262,89 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
   if (term.length < 2) return { drawings: [], requests: [] };
   const pattern = `%${likeEscape(term)}%`;
   const scope = wipScope(actor);
-  const found = await db()
-    .select({ id: drawings.id, number: drawings.number, title: drawings.title, hac: drawings.hac })
-    .from(drawings)
-    .where(
-      and(
-        isNull(drawings.voidedAt),
-        drawingLike(pattern),
-        scope === 'all'
-          ? undefined
-          : scope === 'own'
-            ? or(isNotNull(drawings.releasedRevisionId), eq(drawings.ownerId, actor.id))
-            : isNotNull(drawings.releasedRevisionId),
-      ),
-    )
-    .orderBy(desc(drawings.updatedAt))
-    .limit(8);
   const scopes = requestScopes(actor);
-  const reqs = scopes.length
-    ? await db()
-        .select({ id: requests.id, number: requests.number, hac: requests.hac })
-        .from(requests)
-        .where(
-          and(
-            like(requests.number, pattern.toUpperCase()),
-            scopes.includes('all')
-              ? undefined
-              : or(
-                  eq(requests.requesterId, actor.id),
-                  scopes.includes('assigned') ? eq(requests.drafterId, actor.id) : undefined,
+
+  const [meiliDrawings, meiliRequests] = await Promise.all([
+    searchDrawingIdsViaMeili(actor, term, { tab: 'discovery', limit: 8 }),
+    scopes.length
+      ? searchDrawingRequestIdsViaMeili(actor, term, { scope: 'discovery', limit: 5 })
+      : Promise.resolve([] as string[]),
+  ]);
+
+  const found =
+    meiliDrawings !== null
+      ? meiliDrawings.length
+        ? (
+            await db()
+              .select({ id: drawings.id, number: drawings.number, title: drawings.title, hac: drawings.hac })
+              .from(drawings)
+              .where(
+                and(
+                  isNull(drawings.voidedAt),
+                  inArray(drawings.id, meiliDrawings),
+                  scope === 'all'
+                    ? undefined
+                    : scope === 'own'
+                      ? or(isNotNull(drawings.releasedRevisionId), eq(drawings.ownerId, actor.id))
+                      : isNotNull(drawings.releasedRevisionId),
                 ),
-          ),
-        )
-        .orderBy(desc(requests.updatedAt))
-        .limit(5)
-    : [];
+              )
+          ).sort((a, b) => meiliDrawings.indexOf(a.id) - meiliDrawings.indexOf(b.id))
+        : []
+      : await db()
+          .select({ id: drawings.id, number: drawings.number, title: drawings.title, hac: drawings.hac })
+          .from(drawings)
+          .where(
+            and(
+              isNull(drawings.voidedAt),
+              drawingLike(pattern),
+              scope === 'all'
+                ? undefined
+                : scope === 'own'
+                  ? or(isNotNull(drawings.releasedRevisionId), eq(drawings.ownerId, actor.id))
+                  : isNotNull(drawings.releasedRevisionId),
+            ),
+          )
+          .orderBy(desc(drawings.updatedAt))
+          .limit(8);
+
+  const reqs = !scopes.length
+    ? []
+    : meiliRequests !== null
+      ? meiliRequests.length
+        ? (
+            await db()
+              .select({ id: requests.id, number: requests.number, hac: requests.hac })
+              .from(requests)
+              .where(
+                and(
+                  inArray(requests.id, meiliRequests),
+                  scopes.includes('all')
+                    ? undefined
+                    : or(
+                        eq(requests.requesterId, actor.id),
+                        scopes.includes('assigned') ? eq(requests.drafterId, actor.id) : undefined,
+                      ),
+                ),
+              )
+          ).sort((a, b) => meiliRequests.indexOf(a.id) - meiliRequests.indexOf(b.id))
+        : []
+      : await db()
+          .select({ id: requests.id, number: requests.number, hac: requests.hac })
+          .from(requests)
+          .where(
+            and(
+              like(requests.number, pattern.toUpperCase()),
+              scopes.includes('all')
+                ? undefined
+                : or(
+                    eq(requests.requesterId, actor.id),
+                    scopes.includes('assigned') ? eq(requests.drafterId, actor.id) : undefined,
+                  ),
+            ),
+          )
+          .orderBy(desc(requests.updatedAt))
+          .limit(5);
+
   return { drawings: found, requests: reqs };
 }

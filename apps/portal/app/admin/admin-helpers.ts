@@ -17,6 +17,8 @@ import {
   type Grant,
 } from '@plant/contracts';
 
+import type { SearchIndexName, SearchSettingsConfig } from '@plant/search-core';
+
 export type ManagedUser = {
   id: string;
   name: string;
@@ -45,7 +47,37 @@ export type AuditEvent = {
   createdAt: string;
 };
 
-export type AdminTab = 'users' | 'applications' | 'audit' | 'yolo';
+export type AdminTab = 'users' | 'applications' | 'audit' | 'search' | 'yolo';
+
+export type SearchStatusResponse = {
+  engineMode: 'active' | 'fallback' | 'disabled';
+  circuitOpen: boolean;
+  meilisearch: {
+    version: string | null;
+    databaseSize: number;
+    activeTasks: number;
+    failedTasks: number;
+    indexes: Record<string, { numberOfDocuments: number; isIndexing: boolean }>;
+  };
+  outbox: {
+    consumables: { pending: number; failed: number; oldestCreatedAt: string | null };
+    drawings: { pending: number; failed: number; oldestCreatedAt: string | null };
+  };
+  settings: {
+    config: SearchSettingsConfig;
+    version: number;
+    updatedAt: string | null;
+    updatedByName: string | null;
+  };
+};
+
+export type SearchSandboxResponse = {
+  index: SearchIndexName;
+  q: string;
+  processingTimeMs: number;
+  estimatedTotalHits: number;
+  hits: Array<Record<string, unknown>>;
+};
 export type UserStatusFilter = 'all' | 'active' | 'inactive' | 'admin' | 'no-access' | 'must-change';
 export type UserAppFilter = 'all' | 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air' | 'none';
 export type AuditScope = 'admin' | 'login' | 'all';
@@ -141,6 +173,15 @@ export async function adminGet<T>(path: string, signal?: AbortSignal): Promise<T
 export async function adminPost<T = { ok: boolean }>(path: string, body: unknown): Promise<T> {
   const response = await fetch(`/api/admin/${path}`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return parseAdminJson<T>(response, 'Gagal menyimpan.');
+}
+
+export async function adminPut<T = { ok: boolean }>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`/api/admin/${path}`, {
+    method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });

@@ -1,5 +1,5 @@
 import { pgTable, timestamp, boolean, integer, primaryKey, index } from 'drizzle-orm/pg-core';
-import { key, text, varchar } from '@plant/server/postgres-schema';
+import { key, text, textC, varchar } from '@plant/server/postgres-schema';
 export const dataMigrations = pgTable('data_migrations', {
   id: key('id', { length: 100 }).primaryKey(),
   completedAt: timestamp('completed_at', { withTimezone: true, precision: 3 }).notNull(),
@@ -101,4 +101,12 @@ export const loginAttempts = pgTable('login_attempts', {
   key: key('attempt_key', { length: 64 }).primaryKey(),
   attempts: integer('attempts').notNull(),
   resetAt: timestamp('reset_at', { withTimezone: true, precision: 3 }).notNull(),
+});
+export const searchSettings = pgTable('search_settings', {
+  id: key('id', { length: 32 }).primaryKey(),
+  config: textC('config').notNull(),
+  version: integer('version').notNull().default(1),
+  updatedById: key('updated_by_id', { length: 36 }).notNull(),
+  updatedByName: varchar('updated_by_name', { length: 100 }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, precision: 3 }).notNull(),
 });

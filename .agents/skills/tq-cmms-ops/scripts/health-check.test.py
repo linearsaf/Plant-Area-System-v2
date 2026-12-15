@@ -43,7 +43,7 @@ for arg do
 done
 exit 1
 """
-SERVICES = ["postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "nginx", "backup"]
+SERVICES = ["postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "meilisearch", "nginx", "backup"]
 
 
 def gateway_ports():

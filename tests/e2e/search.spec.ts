@@ -1,0 +1,225 @@
+import { expect, request as requests, test, type APIRequestContext, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import {
+  authSchema,
+  changePassword,
+  closeAuthDb,
+  createUser,
+  getAuthDb,
+  resetSearchSettings,
+  setAppGrant,
+  updateUserAccess,
+} from '@plant/auth-core';
+import {
+  closeConsumablesDb,
+  consumablesSchema,
+  getConsumablesDb,
+  saveMaterial,
+} from '@plant/consumables-core';
+import type { Identity } from '@plant/contracts';
+import { inArray } from 'drizzle-orm';
+
+const origin = process.env.PUBLIC_ORIGIN!;
+const suffix = randomUUID().slice(0, 6).toUpperCase();
+const adminEmail = `search-admin-${suffix}@example.test`;
+const viewerEmail = `search-viewer-${suffix}@example.test`;
+const password = 'Search-e2e-password-2026';
+const temporary = 'Search-temporary-2026';
+
+const actor: Identity = {
+  id: randomUUID(),
+  name: 'Search E2E Bootstrap',
+  email: adminEmail,
+  position: '',
+  portalAdmin: true,
+  mustChangePassword: false,
+  grants: [],
+};
+
+let adminUserId = '';
+let viewerUserId = '';
+let createdMaterialId = '';
+
+async function login(page: Page, email: string) {
+  await page.goto('/auth/login');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: /^Masuk/ }).click();
+  await page.waitForURL((u) => u.pathname === '/');
+  await page.waitForLoadState('networkidle');
+}
+
+test.beforeAll(async () => {
+  const adminUser = await createUser(actor, {
+    name: `Search Admin ${suffix}`,
+    email: adminEmail,
+    password: temporary,
+  });
+  adminUserId = adminUser.id;
+  await updateUserAccess(actor, adminUserId, { active: true, portalAdmin: true });
+  await setAppGrant(actor, adminUserId, 'consumables', { appId: 'consumables', role: 'admin' });
+  await changePassword({ ...actor, id: adminUserId }, temporary, password);
+
+  const viewerUser = await createUser(actor, {
+    name: `Search Viewer ${suffix}`,
+    email: viewerEmail,
+    password: temporary,
+  });
+  viewerUserId = viewerUser.id;
+  await updateUserAccess(actor, viewerUserId, { active: true, portalAdmin: false });
+  await setAppGrant(actor, viewerUserId, 'consumables', { appId: 'consumables', role: 'viewer' });
+  await changePassword({ ...actor, id: viewerUserId }, temporary, password);
+
+  const savedMat = await saveMaterial(
+    { ...actor, id: adminUserId, grants: [{ appId: 'consumables', role: 'admin' }] },
+    {
+      mmid: `E2E-SRCH-${suffix}`,
+      description: `Solenoid Brass Valve ${suffix}`,
+      commonName: 'Katup Brass',
+      aliases: 'brass solenoid',
+      unit: 'EA',
+      category: 'Mechanical',
+      mrpType: 'PD',
+      critical: false,
+      packSize: '1.000000',
+      active: true,
+    },
+  );
+  createdMaterialId = savedMat.id!;
+
+  await closeAuthDb();
+  await closeConsumablesDb();
+});
+
+test.afterAll(async () => {
+  const userIds = [adminUserId, viewerUserId].filter(Boolean);
+  try {
+    await resetSearchSettings(actor).catch(() => {});
+    await getConsumablesDb().transaction(async (tx) => {
+      if (userIds.length) {
+        await tx.delete(consumablesSchema.audit).where(inArray(consumablesSchema.audit.actorId, userIds));
+      }
+      if (createdMaterialId) {
+        await tx
+          .delete(consumablesSchema.inventory)
+          .where(inArray(consumablesSchema.inventory.materialId, [createdMaterialId]));
+        await tx
+          .delete(consumablesSchema.materials)
+          .where(inArray(consumablesSchema.materials.id, [createdMaterialId]));
+      }
+    });
+    if (userIds.length) {
+      await getAuthDb().transaction(async (tx) => {
+        await tx.delete(authSchema.session).where(inArray(authSchema.session.userId, userIds));
+        await tx.delete(authSchema.account).where(inArray(authSchema.account.userId, userIds));
+        await tx.delete(authSchema.grants).where(inArray(authSchema.grants.userId, userIds));
+        await tx.delete(authSchema.audit).where(inArray(authSchema.audit.actorId, [...userIds, actor.id]));
+        await tx.delete(authSchema.user).where(inArray(authSchema.user.id, userIds));
+      });
+    }
+  } finally {
+    await closeAuthDb();
+    await closeConsumablesDb();
+  }
+});
+
+test('Admin Search Settings tab, reindex, sandbox, RBAC 403, global Ctrl+K, and mobile layout', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  // 1. PortalAdmin manages /admin?tab=search
+  await login(page, adminEmail);
+  await page.goto('/admin?tab=search');
+
+  const tabBtn = page.getByRole('button', { name: 'Pencarian', exact: true });
+  await expect(tabBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page
+      .getByRole('region', { name: 'Status indeks Meilisearch' })
+      .getByText('Consumables · Master Material'),
+  ).toBeVisible();
+
+  // Trigger reindex via dialog
+  await page.getByRole('button', { name: 'Reindex semua indeks' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Mulai reindex' }).click();
+  await expect(page.getByText(/Reindex selesai:/)).toBeVisible();
+
+  // Edit typo tolerance / max hits or add synonym group & save
+  await page.getByPlaceholder('Contoh: bearing, laher, laker').fill(`kopling${suffix}, clutch${suffix}`);
+  await page.getByRole('button', { name: /Tambah sinonim/i }).click();
+  await expect(page.getByText(new RegExp(`kopling${suffix}`)).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Simpan pengaturan' }).click();
+  await expect(page.getByText(/Pengaturan pencarian disimpan/i)).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText(new RegExp(`kopling${suffix}`)).first()).toBeVisible();
+
+  // Run Search Sandbox
+  const sandboxSection = page.getByLabel('Uji pencarian langsung');
+  await sandboxSection.getByRole('textbox').fill(suffix);
+  await sandboxSection.getByRole('button', { name: 'Uji pencarian' }).click();
+  await expect(sandboxSection.getByText(new RegExp(`E2E-SRCH-${suffix}`)).first()).toBeVisible();
+
+  // Reset defaults
+  await page.getByRole('button', { name: 'Pulihkan bawaan' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Pulihkan bawaan' }).click();
+  await expect(page.getByText(/dipulihkan ke bawaan/i)).toBeVisible();
+
+  // 2. Global quick search Ctrl+K
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Pencarian cepat' }).first().click();
+  const cmdInput = page.getByRole('dialog').locator('input').first();
+  await cmdInput.fill(`E2E-SRCH-${suffix}`);
+  await expect(
+    page
+      .getByRole('dialog')
+      .getByText(new RegExp(`E2E-SRCH-${suffix}`))
+      .first(),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // 3. Mobile responsiveness check (390x844, 40px button minimum per repo standard)
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/admin?tab=search');
+  await expect(page.getByRole('button', { name: 'Simpan pengaturan' })).toBeVisible();
+  const metrics = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    saveHeight:
+      Array.from(document.querySelectorAll('button'))
+        .find((b) => b.textContent?.includes('Simpan pengaturan'))
+        ?.getBoundingClientRect().height ?? 0,
+  }));
+  expect(metrics.overflow).toBeLessThanOrEqual(2);
+  expect(metrics.saveHeight).toBeGreaterThanOrEqual(40);
+
+  // 4. Non-PortalAdmin gets 403 on search admin APIs
+  const viewerCtx: APIRequestContext = await requests.newContext({
+    baseURL: origin,
+    ignoreHTTPSErrors: true,
+  });
+  const signInRes = await viewerCtx.post('/auth/api/sign-in/email', {
+    headers: { origin },
+    data: { email: viewerEmail, password },
+  });
+  expect(signInRes.ok()).toBeTruthy();
+
+  expect((await viewerCtx.get('/api/admin/search/status')).status()).toBe(403);
+  expect(
+    (
+      await viewerCtx.put('/api/admin/search/settings', {
+        headers: { origin },
+        data: { expectedVersion: 0, config: {} },
+      })
+    ).status(),
+  ).toBe(403);
+  expect((await viewerCtx.get(`/api/search?q=${encodeURIComponent(`E2E-SRCH-${suffix}`)}`)).status()).toBe(
+    200,
+  );
+  await viewerCtx.dispose();
+
+  expect(pageErrors).toEqual([]);
+});

@@ -69,7 +69,8 @@ await writeFile(
   `${directory}/compose.yaml`,
   // The gateway recovery test occupies old application IPs with sentinel containers.
   // Docker requires an explicitly configured subnet for `docker run --ip`.
-  'services:\n  postgres:\n    ports: ["127.0.0.1:13306:5432"]\n    networks: [private, test-host]\n' +
+  '  postgres:\n    ports: ["127.0.0.1:13306:5432"]\n    networks: [private, test-host]\n' +
+    '  meilisearch:\n    ports: ["127.0.0.1:17701:7700"]\n    networks: [private, test-host]\n' +
     [
       '  mysql-legacy:',
       '    image: mysql:8.4',
@@ -126,6 +127,7 @@ const s3Key =
   /^DRAWINGS_TEST_S3_ACCESS_KEY_ID=(.+)$/m.exec(stack)?.[1] || 'plant' + randomBytes(8).toString('hex');
 const s3Secret =
   /^DRAWINGS_TEST_S3_SECRET_ACCESS_KEY=(.+)$/m.exec(stack)?.[1] || randomBytes(24).toString('hex');
+const meiliMasterKey = /^MEILISEARCH_MASTER_KEY=(.+)$/m.exec(stack)?.[1] || randomBytes(32).toString('hex');
 const migrationPassword = /^PLANT_POSTGRES_MIGRATION_PASSWORD=(.+)$/m.exec(stack)?.[1];
 if (!migrationPassword || !/^PLANT_POSTGRES_TARGET_URL=postgresql:/m.test(host))
   throw Error('Test environment is from the MySQL release. Use a fresh disposable checkout and Engine.');
@@ -135,6 +137,7 @@ if (!/^COMPRESSED_AIR_DB_PASSWORD=/m.test(stack)) stack += `COMPRESSED_AIR_DB_PA
 if (!/^DRAWINGS_TEST_S3_ACCESS_KEY_ID=/m.test(stack)) stack += `DRAWINGS_TEST_S3_ACCESS_KEY_ID=${s3Key}\n`;
 if (!/^DRAWINGS_TEST_S3_SECRET_ACCESS_KEY=/m.test(stack))
   stack += `DRAWINGS_TEST_S3_SECRET_ACCESS_KEY=${s3Secret}\n`;
+if (!/^MEILISEARCH_MASTER_KEY=/m.test(stack)) stack += `MEILISEARCH_MASTER_KEY=${meiliMasterKey}\n`;
 await writeFile(stackPath, stack);
 const extra: Record<string, string> = {
   CONSUMABLES_DB_PASSWORD: secret,
@@ -148,6 +151,8 @@ const extra: Record<string, string> = {
   DRAWINGS_TEST_S3_ENDPOINT: 'http://127.0.0.1:19000',
   DRAWINGS_TEST_S3_ACCESS_KEY_ID: s3Key,
   DRAWINGS_TEST_S3_SECRET_ACCESS_KEY: s3Secret,
+  MEILISEARCH_MASTER_KEY: meiliMasterKey,
+  MEILISEARCH_URL: 'http://127.0.0.1:17701',
 };
 for (const [k, v] of Object.entries(extra)) if (!new RegExp(`^${k}=`, 'm').test(host)) host += `${k}=${v}\n`;
 await writeFile(hostPath, host);

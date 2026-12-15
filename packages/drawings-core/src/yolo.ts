@@ -36,6 +36,7 @@ import {
 } from './postgres-schema';
 import { getStorage } from './storage';
 import { auditEntry, db, parse, writeAudit } from './support';
+import { enqueueDrawingsSearch, scheduleDrawingsSearchFlush } from './search';
 
 export function requireDrawingsYolo(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
@@ -271,6 +272,10 @@ export async function yoloDeleteDrawings(actor: Identity, rawIds: unknown) {
         );
       }
       await tx.delete(drawings).where(inArray(drawings.id, ids));
+      await enqueueDrawingsSearch(
+        tx,
+        ids.map((id) => ({ entityType: 'drawing', entityId: id, op: 'delete' })),
+      );
 
       await writeAudit(
         tx,
@@ -303,6 +308,7 @@ export async function yoloDeleteDrawings(actor: Identity, rawIds: unknown) {
       };
     });
 
+  scheduleDrawingsSearchFlush();
   const storageResult = await deleteStorageKeysAfterCommit(storageKeys);
   return {
     deletedCount,
@@ -465,6 +471,7 @@ export async function yoloDeleteRevision(actor: Identity, revisionId: string) {
           updatedAt: now,
         })
         .where(eq(drawings.id, d.id));
+      await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: d.id, op: 'upsert' }]);
 
       await writeAudit(
         tx,
@@ -493,6 +500,7 @@ export async function yoloDeleteRevision(actor: Identity, revisionId: string) {
     },
   );
 
+  scheduleDrawingsSearchFlush();
   const storageResult = await deleteStorageKeysAfterCommit(storageKeys);
   return {
     deleted: true,
@@ -579,6 +587,10 @@ export async function yoloDeleteRequests(actor: Identity, rawIds: unknown) {
       );
     }
     await tx.delete(requests).where(inArray(requests.id, ids));
+    await enqueueDrawingsSearch(
+      tx,
+      ids.map((id) => ({ entityType: 'request', entityId: id, op: 'delete' })),
+    );
 
     await writeAudit(tx, actor, 'yolo.request.deleted', 'request', ids[0], {
       count: reqRows.length,
@@ -588,6 +600,7 @@ export async function yoloDeleteRequests(actor: Identity, rawIds: unknown) {
     return { deletedCount: reqRows.length, storageKeys: keys };
   });
 
+  scheduleDrawingsSearchFlush();
   const storageResult = await deleteStorageKeysAfterCommit(storageKeys);
   return { deletedCount, ...storageResult };
 }
@@ -623,21 +636,35 @@ export async function yoloPreviewDeleteDisciplines(
 export async function yoloDeleteDisciplines(actor: Identity, rawIds: unknown) {
   requireDrawingsYolo(actor);
   const ids = normalizeUuidList(rawIds);
-  return db().transaction(async (tx) => {
-    const rows = await tx.select().from(disciplines).where(inArray(disciplines.id, ids)).for('update');
-    if (rows.length !== ids.length) throw new AppError(404, 'Sebagian Discipline tidak ditemukan.');
+  try {
+    return await db().transaction(async (tx) => {
+      const rows = await tx.select().from(disciplines).where(inArray(disciplines.id, ids)).for('update');
+      if (rows.length !== ids.length) throw new AppError(404, 'Sebagian Discipline tidak ditemukan.');
 
-    await tx
-      .update(drawings)
-      .set({ disciplineId: null, updatedAt: new Date() })
-      .where(inArray(drawings.disciplineId, ids));
-    await tx.delete(disciplines).where(inArray(disciplines.id, ids));
-    await writeAudit(tx, actor, 'yolo.discipline.deleted', 'discipline', ids[0], {
-      count: rows.length,
-      names: rows.map((r) => r.name),
+      const linkedDrawings = await tx
+        .select({ id: drawings.id })
+        .from(drawings)
+        .where(inArray(drawings.disciplineId, ids));
+      await tx
+        .update(drawings)
+        .set({ disciplineId: null, updatedAt: new Date() })
+        .where(inArray(drawings.disciplineId, ids));
+      if (linkedDrawings.length) {
+        await enqueueDrawingsSearch(
+          tx,
+          linkedDrawings.map((d) => ({ entityType: 'drawing', entityId: d.id, op: 'upsert' })),
+        );
+      }
+      await tx.delete(disciplines).where(inArray(disciplines.id, ids));
+      await writeAudit(tx, actor, 'yolo.discipline.deleted', 'discipline', ids[0], {
+        count: rows.length,
+        names: rows.map((r) => r.name),
+      });
+      return { deletedCount: rows.length };
     });
-    return { deletedCount: rows.length };
-  });
+  } finally {
+    scheduleDrawingsSearchFlush();
+  }
 }
 
 const forceDrawingSchema = z
@@ -738,6 +765,7 @@ export async function yoloForceUpdateDrawing(
             .values(cleaned.map((hac, position) => ({ drawingId: id, hac, position })));
         }
       }
+      await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: id, op: 'upsert' }]);
 
       await writeAudit(
         tx,
@@ -766,6 +794,8 @@ export async function yoloForceUpdateDrawing(
       throw new AppError(409, 'Nomor drawing aktif sudah digunakan drawing lain.', 'DUPLICATE_NUMBER');
     }
     throw e;
+  } finally {
+    scheduleDrawingsSearchFlush();
   }
 }
 
@@ -1091,42 +1121,78 @@ export async function drawingsYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireDrawingsYolo(actor);
-  return db().transaction(async (tx) => {
-    const result = await updateWorkbenchRow(
-      drawingsWorkbenchTables,
-      postgresWorkbenchExecutor(tx),
-      table,
-      input,
-    );
-    await tx.insert(audit).values(
-      auditEntry(actor, 'yolo.table.updated', 'drawing', table, {
+  try {
+    return await db().transaction(async (tx) => {
+      const result = await updateWorkbenchRow(
+        drawingsWorkbenchTables,
+        postgresWorkbenchExecutor(tx),
         table,
-        key: input.key,
-        patch: input.patch,
-      }),
-    );
-    return result;
-  });
+        input,
+      );
+      if (table === 'drawings' && typeof input.key === 'string') {
+        await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: input.key, op: 'upsert' }]);
+      } else if (table === 'drawing_requests' && typeof input.key === 'string') {
+        await enqueueDrawingsSearch(tx, [{ entityType: 'request', entityId: input.key, op: 'upsert' }]);
+      } else if (table === 'disciplines' && typeof input.key === 'string') {
+        const linked = await tx
+          .select({ id: drawings.id })
+          .from(drawings)
+          .where(eq(drawings.disciplineId, input.key));
+        if (linked.length) {
+          await enqueueDrawingsSearch(
+            tx,
+            linked.map((d) => ({ entityType: 'drawing', entityId: d.id, op: 'upsert' })),
+          );
+        }
+      }
+      await tx.insert(audit).values(
+        auditEntry(actor, 'yolo.table.updated', 'drawing', table, {
+          table,
+          key: input.key,
+          patch: input.patch,
+        }),
+      );
+      return result;
+    });
+  } finally {
+    scheduleDrawingsSearchFlush();
+  }
 }
 
 export async function drawingsYoloDeleteTableRows(actor: Identity, table: string, input: { keys: unknown }) {
   requireDrawingsYolo(actor);
-  return db().transaction(async (tx) => {
-    const result = await deleteWorkbenchRows(
-      drawingsWorkbenchTables,
-      postgresWorkbenchExecutor(tx),
-      table,
-      input,
-    );
-    await tx.insert(audit).values(
-      auditEntry(actor, 'yolo.table.deleted', 'drawing', table, {
+  try {
+    return await db().transaction(async (tx) => {
+      const result = await deleteWorkbenchRows(
+        drawingsWorkbenchTables,
+        postgresWorkbenchExecutor(tx),
         table,
-        deletedCount: result.deletedCount,
-        keys: result.keys,
-      }),
-    );
-    return result;
-  });
+        input,
+      );
+      const deletedKeys = (result.keys as unknown[]).filter((k): k is string => typeof k === 'string');
+      if (table === 'drawings') {
+        await enqueueDrawingsSearch(
+          tx,
+          deletedKeys.map((id) => ({ entityType: 'drawing', entityId: id, op: 'delete' })),
+        );
+      } else if (table === 'drawing_requests') {
+        await enqueueDrawingsSearch(
+          tx,
+          deletedKeys.map((id) => ({ entityType: 'request', entityId: id, op: 'delete' })),
+        );
+      }
+      await tx.insert(audit).values(
+        auditEntry(actor, 'yolo.table.deleted', 'drawing', table, {
+          table,
+          deletedCount: result.deletedCount,
+          keys: result.keys,
+        }),
+      );
+      return result;
+    });
+  } finally {
+    scheduleDrawingsSearchFlush();
+  }
 }
 
 export async function drawingsYoloRunUtility(actor: Identity, utilityId: string): Promise<YoloUtilityResult> {

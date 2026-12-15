@@ -68,6 +68,17 @@ services:
     mem_limit: 384m
     cpus: 1.0
     logging: *bounded-logging
+  meilisearch:
+    mem_limit: 512m
+    cpus: 0.5
+    logging: *bounded-logging
+    environment:
+      MEILI_MAX_INDEXING_MEMORY: 192Mb
+      MEILI_MAX_INDEXING_THREADS: '1'
+  search-ops:
+    mem_limit: 512m
+    cpus: 0.5
+    logging: *bounded-logging
   nginx:
     mem_limit: 128m
     cpus: 0.5

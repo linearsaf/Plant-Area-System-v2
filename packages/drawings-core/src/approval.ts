@@ -38,6 +38,7 @@ import {
   revisionStatusTone,
 } from '@plant/contracts';
 import { approvalActions, approvalSteps, drawings, files, revisions } from './postgres-schema';
+import { enqueueDrawingsSearch } from './search';
 import {
   conflictNumber,
   drawingDetailBase,
@@ -172,6 +173,7 @@ async function bump(tx: Tx, d: DrawingRow, set: Partial<DrawingRow>, at: Date) {
     .update(drawings)
     .set({ ...set, version: d.version + 1, updatedAt: at })
     .where(eq(drawings.id, d.id));
+  await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: d.id, op: 'upsert' }]);
   return d.version + 1;
 }
 const done = <T extends object>(d: DrawingRow, body: T, status = 200) => ({ status, body, targetId: d.id });

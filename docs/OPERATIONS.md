@@ -284,3 +284,15 @@ Pengukuran pertama gagal (Dashboard p95 8,5 detik, running hours 366 hari 80 det
 - **Environment:** `APP_STATUS_ADMIN_EMAILS` diganti menjadi `YOLO_ADMIN_EMAILS` (dipakai kelima layanan via anchor `&app-env` di `compose.yaml`). Bersifat **fail-closed**: jika kosong atau tidak diset, seluruh fitur YOLO-MODE nonaktif; wildcard `*` tidak diterima. Di `.env` produksi VPS, ganti key lama menjadi `YOLO_ADMIN_EMAILS=me@linearsaf.com`.
 - **Toggle status aplikasi (`ALLOW_PORTAL_ADMIN_APP_STATUS=yes|no`):** Variabel terpisah di `.env` (default `no`). Jika `no` (atau kosong), hanya akun `YOLO_ADMIN_EMAILS` yang bisa mengaktifkan/menonaktifkan aplikasi di Katalog aplikasi; jika `yes`, seluruh Admin Portal aktif bisa memakai tombol status aplikasi tersebut **tanpa** mendapatkan akses YOLO-MODE maupun Workbench.
 - **Migrasi Bag Filter `0004_nullable_bag_audit_batch`:** Mengubah `bag_audit.batch_id` menjadi nullable dengan `ON DELETE SET NULL` agar penghapusan batch melalui YOLO-MODE tetap mempertahankan catatan audit `yolo.batch.deleted`. Jalankan `migrate` sebelum menyalakan versi aplikasi terbaru.
+
+## Meilisearch (pencarian sekunder & outbox)
+
+- **Topologi & soft dependency:** Service `meilisearch` berjalan di jaringan `private` dengan volume `meili-data` (`/meili_data`). `/health/ready` pada aplikasi tetap mengembalikan `200` ketika Meilisearch terhenti: pencarian otomatis fallback ke PostgreSQL (circuit breaker 15 detik setelah 3 kegagalan / timeout 800 ms).
+- **Backup & volume turunan:** Volume `meili-data` adalah indeks turunan dan **tidak** ikut arsip backup database. Jangan backup/restore file LMDB mentah lintas versi atau saat service sedang menulis.
+- **Setelah restore database atau upgrade mayor Meilisearch:** Setelah PostgreSQL pulih dan layanan berjalan, bangun ulang indeks secara zero-downtime (`swapIndexes`) dengan:
+
+```sh
+docker compose --profile ops run --rm search-ops search:reindex
+```
+
+- **Environment produksi:** Wajib mengisi `MEILISEARCH_MASTER_KEY` (minimal 32 karakter acak). Di VPS (`infra/deploy/compose.vps.yaml`), `meilisearch` dibatasi `512m` RAM, `0.5` CPU, `MEILI_MAX_INDEXING_MEMORY=192Mb`, dan `MEILI_MAX_INDEXING_THREADS=1`.

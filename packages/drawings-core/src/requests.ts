@@ -23,8 +23,10 @@ import {
   type RequestScope,
   type RequestStatus,
 } from '@plant/contracts';
+import { decodeSearchCursor, encodeSearchCursor } from '@plant/search-core';
 import { drawings, files, requests, revisions, sequences } from './postgres-schema';
 import { notify, type TaskEntry } from './notifications';
+import { enqueueDrawingsSearch, searchDrawingRequestIdsViaMeili } from './search';
 import { before, db, decodeCursor, encodeCursor, idempotent, parse, writeAudit, type Tx } from './support';
 import type { DirectoryPerson } from './drawings';
 
@@ -71,6 +73,7 @@ async function update(tx: Tx, r: RequestRow, set: Partial<RequestRow>, at: Date)
     .update(requests)
     .set({ ...set, version: r.version + 1, updatedAt: at })
     .where(eq(requests.id, r.id));
+  await enqueueDrawingsSearch(tx, [{ entityType: 'request', entityId: r.id, op: 'upsert' }]);
   return r.version + 1;
 }
 const audit = (
@@ -127,6 +130,7 @@ export async function createRequest(actor: Identity, input: unknown, key: string
         })
         .where(inArray(files.id, data.imageIds));
     }
+    await enqueueDrawingsSearch(tx, [{ entityType: 'request', entityId: id, op: 'upsert' }]);
     await writeAudit(
       tx,
       actor,
@@ -271,6 +275,7 @@ export async function drafterDecision(actor: Identity, id: string, input: unknow
       createdAt: now,
       updatedAt: now,
     });
+    await enqueueDrawingsSearch(tx, [{ entityType: 'drawing', entityId: drawingId, op: 'upsert' }]);
     await writeAudit(
       tx,
       actor,
@@ -381,18 +386,48 @@ export async function listRequests(actor: Identity, params: URLSearchParams) {
   if (status && !(requestStatuses as readonly string[]).includes(status))
     throw new AppError(400, 'Status tidak dikenal.');
   const q = params.get('q')?.trim().slice(0, 40);
+  const baseWhere = and(
+    scope === 'mine'
+      ? eq(requests.requesterId, actor.id)
+      : scope === 'assigned'
+        ? eq(requests.drafterId, actor.id)
+        : undefined,
+    status ? eq(requests.status, status) : undefined,
+  );
+
+  if (q) {
+    const meiliIds = await searchDrawingRequestIdsViaMeili(actor, q, { scope, status });
+    if (meiliIds !== null) {
+      if (!meiliIds.length) return { scope, scopes, items: [], nextCursor: null };
+      const offset = decodeSearchCursor(params.get('cursor')) ?? 0;
+      const candidateIds = meiliIds.slice(offset, offset + 55);
+      if (!candidateIds.length) return { scope, scopes, items: [], nextCursor: null };
+      const rank = new Map(candidateIds.map((id, i) => [id, i]));
+      const rows = (
+        await db()
+          .select()
+          .from(requests)
+          .where(and(baseWhere, inArray(requests.id, candidateIds)))
+      )
+        .filter((r) => canSeeRequest(actor, r))
+        .sort((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
+      const page = rows.slice(0, 50);
+      return {
+        scope,
+        scopes,
+        items: page.map(toItem),
+        nextCursor: meiliIds.length > offset + 50 ? encodeSearchCursor(offset + 50) : null,
+      };
+    }
+  }
+
   const cursor = decodeCursor(params.get('cursor'));
   const rows = await db()
     .select()
     .from(requests)
     .where(
       and(
-        scope === 'mine'
-          ? eq(requests.requesterId, actor.id)
-          : scope === 'assigned'
-            ? eq(requests.drafterId, actor.id)
-            : undefined,
-        status ? eq(requests.status, status) : undefined,
+        baseWhere,
         q
           ? sql`(${requests.number} LIKE ${'%' + q + '%'} OR ${requests.hac} LIKE ${'%' + q.toUpperCase() + '%'})`
           : undefined,
