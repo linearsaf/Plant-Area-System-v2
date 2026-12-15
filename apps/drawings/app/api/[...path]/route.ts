@@ -51,6 +51,7 @@ import {
   createRevision,
   cancelRevision,
   listTasks,
+  drawingsTaskOverview,
   actionableNotifications,
   attachmentFile,
   approverCandidates,
@@ -198,6 +199,7 @@ export async function GET(request: Request, context: Context) {
     if (segments.length === 2 && segments[0] === 'drawings')
       return json(await drawingDetail(actor, segments[1], await peopleOrNull()));
     if (path === 'tasks') return json({ items: await listTasks(actor, await peopleOrNull()) });
+    if (path === 'tasks/overview') return json(await drawingsTaskOverview(actor, await peopleOrNull()));
     if (path === 'tasks/count') return json({ count: (await listTasks(actor, await peopleOrNull())).length });
     if (segments.length === 2 && segments[0] === 'attachments') {
       // Decision attachments and request reference images share one URL; each checks its parent.
@@ -221,7 +223,7 @@ export async function GET(request: Request, context: Context) {
       );
       return await serveFile(request, file, { disposition, name, cache: 'revalidate' });
     }
-    // Mobile tile viewer: page metadata, previews and tiles rendered by the drawings-renderer sidecar.
+    // Page metadata, previews and tiles rendered by the drawings-renderer sidecar.
     if (segments.length >= 3 && segments[0] === 'revisions' && segments[2] === 'pages') {
       const target = parseRendererTarget(segments.slice(3), params);
       const { file } = await revisionFile(actor, segments[1], 'view');

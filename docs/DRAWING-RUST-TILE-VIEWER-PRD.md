@@ -2,6 +2,8 @@
 
 > Dokumen spesifikasi MVP & arsitektur implementasi. Disusun 3 Desember 2026 untuk diserahkan ke engineering / coding agent (**Claude Code**) pada repo **Plant Area System v2** (`TQ-CMMS`).
 > Referensi riwayat: fase awal mitigasi klien PDF.js di-merge melalui PR #22 (`fix/drawings-mobile-pdf-crash`, commit `6be0676`). Dokumen ini mendefinisikan langkah berikutnya: memindahkan rasterisasi PDF untuk perangkat mobile ke sidecar Rust (`axum` + `pdfium-render`).
+>
+> Batas mobile-only dan kriteria penerimaan di bawah merekam MVP awal. Kebijakan desktop, batas render di viewport, dan fallback saat ini tercatat di [PRD Drawing Control §7.1](DRAWING-DATABASE-PRD.md#71-tile-viewer-sidecar-drawings-renderer).
 
 ---
 

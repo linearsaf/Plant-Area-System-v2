@@ -190,6 +190,7 @@ export type TaskItem = {
   statusLabel: string;
   tone: 'neutral' | 'waiting' | 'attention' | 'final' | 'muted';
   owner: string;
+  detail?: string;
   updatedAt: string;
   href: string;
 };

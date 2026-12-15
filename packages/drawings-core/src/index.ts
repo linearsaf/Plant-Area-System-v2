@@ -145,6 +145,8 @@ export {
   cancelRevision,
   drawingDetail,
   listTasks,
+  drawingsTaskOverview,
+  taskOverviewWindows,
   actionableNotifications,
   attachmentFile,
   approverCandidates,

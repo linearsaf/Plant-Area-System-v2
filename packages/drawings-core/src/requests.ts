@@ -483,14 +483,16 @@ export async function requestDetail(actor: Identity, id: string): Promise<Reques
   };
 }
 
-/** Tugas request: antrean review untuk leader/admin dan assignment untuk Drafter. */
-export async function requestTaskEntries(
+export const REQUEST_TASK_LIMIT = 200;
+
+/** Tugas request beserta penanda truncation untuk antrean review dan assignment. */
+export async function requestTaskEntriesWithMeta(
   actor: Identity,
   executor: Tx | ReturnType<typeof db>,
-): Promise<TaskEntry[]> {
+): Promise<{ entries: TaskEntry[]; truncated: boolean }> {
   const review = canDraw(actor, 'request.review');
   const role = drawingsRole(actor);
-  if (!review && role !== 'drafter') return [];
+  if (!review && role !== 'drafter') return { entries: [], truncated: false };
   const rows = await executor
     .select()
     .from(requests)
@@ -503,29 +505,42 @@ export async function requestTaskEntries(
       ),
     )
     .orderBy(desc(requests.updatedAt))
-    .limit(200);
-  return rows.map((r) => {
-    const assigned = r.status === 'waiting_drafter_acceptance';
-    return {
-      task: {
-        kind: assigned ? 'request_assignment' : 'request_review',
-        key: `request-${r.id}`,
-        drawingId: null,
-        revisionId: null,
-        requestId: r.id,
-        number: r.number,
-        title: r.description.slice(0, 120),
-        revisionNo: null,
-        status: r.status,
-        statusLabel: requestStatusLabels[r.status as RequestStatus],
-        tone: requestStatusTone(r.status as RequestStatus),
-        owner: r.requesterName,
-        updatedAt: r.updatedAt.toISOString(),
-        href: link(r),
-      },
-      notificationKeys: assigned ? [requestAssignmentKey(r.id, actor.id, r.version)] : undefined,
-    };
-  });
+    .limit(REQUEST_TASK_LIMIT + 1);
+  const truncated = rows.length > REQUEST_TASK_LIMIT;
+  const limited = truncated ? rows.slice(0, REQUEST_TASK_LIMIT) : rows;
+  return {
+    truncated,
+    entries: limited.map((r) => {
+      const assigned = r.status === 'waiting_drafter_acceptance';
+      return {
+        task: {
+          kind: assigned ? 'request_assignment' : 'request_review',
+          key: `request-${r.id}`,
+          drawingId: null,
+          revisionId: null,
+          requestId: r.id,
+          number: r.number,
+          title: r.description.slice(0, 120),
+          revisionNo: null,
+          status: r.status,
+          statusLabel: requestStatusLabels[r.status as RequestStatus],
+          tone: requestStatusTone(r.status as RequestStatus),
+          owner: r.requesterName,
+          updatedAt: r.updatedAt.toISOString(),
+          href: link(r),
+        },
+        notificationKeys: assigned ? [requestAssignmentKey(r.id, actor.id, r.version)] : undefined,
+      };
+    }),
+  };
+}
+
+/** Tugas request: antrean review untuk leader/admin dan assignment untuk Drafter. */
+export async function requestTaskEntries(
+  actor: Identity,
+  executor: Tx | ReturnType<typeof db>,
+): Promise<TaskEntry[]> {
+  return (await requestTaskEntriesWithMeta(actor, executor)).entries;
 }
 
 /** Gambar referensi request; izin mengikuti request induk. */

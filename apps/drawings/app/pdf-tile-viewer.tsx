@@ -1,16 +1,19 @@
 'use client';
-// Mobile/touch viewer (docs/DRAWING-RUST-TILE-VIEWER-PRD.md §7.3): continuous scroll of lightweight
-// WebP previews, with sharp 512 px tiles from the drawings-renderer sidecar laid over the visible area
-// once the user zooms. Only a few bitmaps live at once, so large CAD sheets do not exhaust phone memory.
+// Continuous scroll of WebP previews and 512 px tiles. Only the viewport and nearby sheets are mounted.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@plant/ui';
 import { PdfToolbar, useViewerFullscreen } from './pdf-toolbar';
+import { detectPdfViewerProfile } from './pdf-viewer-profile';
 import { StampOverlay } from './stamp-overlay';
 import type { PdfViewerProps } from './pdf-viewer-core';
 import {
-  computePinchScrollAnchor,
+  MAX_VIEWPORT_TILES,
+  pageIndexAtOffset,
   rotatedPageSize,
+  scrollForZoomAnchor,
   selectTileLevel,
+  shouldUseTileViewer,
+  tilePageWindow,
   visibleTileRange,
   type RotationDeg,
   type TilePagesPayload,
@@ -20,21 +23,17 @@ import {
 export type PdfTileViewerProps = Omit<PdfViewerProps, 'tileBaseUrl'> & {
   /** `/drawings/api/revisions/:id`; pages, previews and tiles live below it. */
   tileBaseUrl: string;
-  /** Called when the renderer is unavailable (503/502/504/422 or network): the parent shows PDF.js. */
-  onFallback: () => void;
+  /** Use PDF.js for light desktop documents, or when the renderer can't serve a revision. */
+  onUsePdfJs: () => void;
 };
 
-const MIN_SCALE = 1,
-  MAX_SCALE = 6,
-  DOUBLE_TAP_SCALE = 2.75,
-  ZOOM_STEPS = [1, 1.5, 2, 2.75, 4, 6],
+const DOUBLE_TAP_SCALE = 2.75,
+  ZOOM_STEPS = [0.5, 0.75, 1, 1.5, 2, 2.75, 4, 6, 8],
   /** A second tap within this window is a double-tap; a lone tap is only known once it passes. */
   DOUBLE_TAP_MS = 320,
   PAD = 8,
   GAP = 8,
-  TILE_DEBOUNCE_MS = 80,
-  /** Pages on each side of the current one that keep their preview mounted. */
-  KEEP_NEIGHBOURS = 2;
+  TILE_DEBOUNCE_MS = 80;
 const FALLBACK_STATUSES = [422, 502, 503, 504];
 
 /** The renderer answers 503 at once when its 32-job queue is full; reload a few times with jitter. */
@@ -58,8 +57,14 @@ const genericFailure: Failure = {
   title: 'PDF belum dapat dibuka',
   detail: 'Periksa koneksi lalu coba lagi.',
 };
-const clampScale = (value: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
-type Anchor = Parameters<typeof computePinchScrollAnchor>[0];
+type Anchor = {
+  index: number;
+  box: Parameters<typeof scrollForZoomAnchor>[0];
+  scroll: Parameters<typeof scrollForZoomAnchor>[2];
+  focal: Parameters<typeof scrollForZoomAnchor>[3];
+};
+type PageWindow = ReturnType<typeof tilePageWindow>;
+const initialWindow: PageWindow = { active: 0, start: 0, end: 0, visibleStart: 0, visibleEnd: 0 };
 
 export default function PdfTileViewer({
   url,
@@ -72,13 +77,20 @@ export default function PdfTileViewer({
   hideFullscreen = false,
   centerCanvas = false,
   tileBaseUrl,
-  onFallback,
+  onUsePdfJs,
 }: PdfTileViewerProps) {
   const frame = useRef<HTMLDivElement>(null),
     scroller = useRef<HTMLDivElement>(null),
     stack = useRef<HTMLDivElement>(null),
     /** Lone tap on the sheet (after the double-tap window): toggles the floating bar in fullscreen. */
     onSingleTap = useRef(() => {});
+  const [isMobile] = useState(() => detectPdfViewerProfile().isMobile);
+  const minScale = isMobile ? 1 : 0.5;
+  const maxScale = isMobile ? 6 : 8;
+  const clampScale = useCallback(
+    (value: number) => Math.min(maxScale, Math.max(minScale, value)),
+    [minScale, maxScale],
+  );
   const [meta, setMeta] = useState<TilePagesPayload | null>(null),
     [failure, setFailure] = useState<Failure | null>(null),
     [attempt, setAttempt] = useState(0),
@@ -86,14 +98,14 @@ export default function PdfTileViewer({
     [viewportHeight, setViewportHeight] = useState(0),
     [scale, setScale] = useState(1),
     [rotation, setRotation] = useState<RotationDeg>(0),
-    [page, setPage] = useState(1),
-    [near, setNear] = useState<ReadonlySet<number>>(new Set()),
+    [windowed, setWindowed] = useState(initialWindow),
     [tiles, setTiles] = useState<ReadonlyMap<number, { z: number; tiles: VisibleTile[] }>>(new Map());
   const [stampPage, setStampPage] = useState<HTMLDivElement | null>(null);
-  const fallback = useRef(onFallback);
-  fallback.current = onFallback;
+  const usePdfJs = useRef(onUsePdfJs);
+  usePdfJs.current = onUsePdfJs;
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
+  const activePage = useRef(1);
   // Scroll target applied after the next layout: a zoom anchor or the page to keep after rotating.
   const pendingAnchor = useRef<Anchor | null>(null),
     pendingPage = useRef<number | null>(null);
@@ -102,33 +114,46 @@ export default function PdfTileViewer({
     const controller = new AbortController();
     setMeta(null);
     setFailure(null);
-    setPage(1);
+    setWindowed(initialWindow);
     scroller.current?.scrollTo(0, 0);
     (async () => {
       const response = await fetch(`${tileBaseUrl}/pages`, {
         signal: controller.signal,
         credentials: 'same-origin',
       });
-      if (FALLBACK_STATUSES.includes(response.status)) return fallback.current();
+      if (controller.signal.aborted) return;
+      if (FALLBACK_STATUSES.includes(response.status)) return usePdfJs.current();
       if (!response.ok) return setFailure(failures[response.status] ?? genericFailure);
       const body = (await response.json()) as TilePagesPayload;
-      if (!body.pages?.length) return fallback.current();
+      if (controller.signal.aborted) return;
+      const fileBytes = Number(response.headers.get('x-drawing-pdf-bytes'));
+      if (
+        !body.pages?.length ||
+        body.pageCount !== body.pages.length ||
+        !shouldUseTileViewer(isMobile, body, fileBytes)
+      )
+        return usePdfJs.current();
       setMeta(body);
     })().catch(() => {
       // Network error or a sidecar outage mid-response: PDF.js still works without the renderer.
-      if (!controller.signal.aborted) fallback.current();
+      if (!controller.signal.aborted) usePdfJs.current();
     });
     return () => controller.abort();
-  }, [tileBaseUrl, attempt]);
+  }, [tileBaseUrl, attempt, isMobile]);
 
   // Fit-width base: the scroll box minus padding. Zoom multiplies it.
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
+    let lastWidth = 0;
     const observer = new ResizeObserver(() => {
       const width = element.clientWidth - 2 * PAD;
       setViewportHeight(element.clientHeight);
-      if (width > 0) setBaseWidth((previous) => (Math.abs(previous - width) < 1 ? previous : width));
+      if (width <= 0 || Math.abs(width - lastWidth) < 1) return;
+      if (lastWidth > 0 && !pendingAnchor.current && pendingPage.current === null)
+        pendingPage.current = activePage.current;
+      lastWidth = width;
+      setBaseWidth(width);
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -154,7 +179,8 @@ export default function PdfTileViewer({
     }
     return {
       boxes,
-      width: width + 2 * PAD,
+      left: PAD + Math.max(0, (baseWidth - width) / 2),
+      width: Math.max(baseWidth, width) + 2 * PAD,
       height: Math.max(contentHeight + extraTop, centerCanvas ? viewportHeight : contentHeight),
     };
   }, [meta, baseWidth, scale, rotation, centerCanvas, viewportHeight]);
@@ -162,114 +188,123 @@ export default function PdfTileViewer({
   const updateTiles = useCallback(() => {
     const element = scroller.current;
     if (!element || !layout || !meta) return;
-    const dpr = window.devicePixelRatio || 1,
-      next = new Map<number, { z: number; tiles: VisibleTile[] }>();
-    layout.boxes.forEach((box, index) => {
-      const visible =
-        box.top < element.scrollTop + element.clientHeight && box.top + box.height > element.scrollTop;
-      if (!visible) return;
-      const level = selectTileLevel(meta.pages[index], box.width, dpr, rotation);
-      if (!level) return;
-      const list = visibleTileRange({
-        level,
-        rotation,
+    const dpr = window.devicePixelRatio || 1;
+    const range = tilePageWindow(layout.boxes, element.scrollTop, element.clientHeight, PAD);
+    const next = new Map<number, { z: number; tiles: VisibleTile[] }>();
+    let remaining = MAX_VIEWPORT_TILES;
+    for (
+      let index = range.visibleStart;
+      index < Math.min(range.end, range.visibleEnd) && remaining > 0;
+      index++
+    ) {
+      const box = layout.boxes[index];
+      const info = meta.pages[index];
+      const preferred = selectTileLevel(info, box.width, dpr, rotation);
+      if (!preferred) continue;
+      const viewport = {
         scrollLeft: element.scrollLeft,
         scrollTop: element.scrollTop,
         viewportWidth: element.clientWidth,
         viewportHeight: element.clientHeight,
-        pageLeft: PAD,
+        pageLeft: layout.left,
         pageTop: box.top,
         pageWidth: box.width,
         pageHeight: box.height,
-      });
-      if (list.length) next.set(index, { z: level.z, tiles: list });
-    });
+      };
+      // A wide HiDPI viewport can cover more tiles than fit in the budget at the preferred level.
+      for (const level of [...info.levels].reverse()) {
+        if (level.z > preferred.z) continue;
+        if (Math.max(level.widthPx, level.heightPx) <= Math.max(info.previewWidth, info.previewHeight)) break;
+        const list = visibleTileRange({
+          ...viewport,
+          rotation,
+          level,
+          overscanTiles: 0,
+          maxTiles: remaining,
+        });
+        if (list.length === 0) continue;
+        next.set(index, { z: level.z, tiles: list });
+        remaining -= list.length;
+        break;
+      }
+    }
     setTiles(next);
   }, [layout, meta, rotation]);
 
   const tileTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const frameRequest = useRef(0);
   const scheduleTiles = useCallback(() => {
     if (tileTimer.current) clearTimeout(tileTimer.current);
     tileTimer.current = setTimeout(updateTiles, TILE_DEBOUNCE_MS);
   }, [updateTiles]);
-  useEffect(() => () => void (tileTimer.current && clearTimeout(tileTimer.current)), []);
+  const syncWindow = useCallback(() => {
+    const element = scroller.current;
+    if (!element || !layout) return;
+    const next = tilePageWindow(layout.boxes, element.scrollTop, element.clientHeight, PAD);
+    activePage.current = next.active + 1;
+    setWindowed((prev) =>
+      next.active === prev.active &&
+      next.start === prev.start &&
+      next.end === prev.end &&
+      next.visibleStart === prev.visibleStart &&
+      next.visibleEnd === prev.visibleEnd
+        ? prev
+        : next,
+    );
+  }, [layout]);
 
   // After a zoom or rotation the layout changes size: restore the anchor before the browser paints.
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element || !layout) return;
     if (pendingAnchor.current) {
-      const next = computePinchScrollAnchor(pendingAnchor.current);
+      const { index, box, scroll, focal } = pendingAnchor.current;
       pendingAnchor.current = null;
-      element.scrollLeft = next.scrollLeft;
-      element.scrollTop = next.scrollTop;
+      const next = scrollForZoomAnchor(box, { ...layout.boxes[index], left: layout.left }, scroll, focal);
+      element.scrollLeft = next.left;
+      element.scrollTop = next.top;
     } else if (pendingPage.current) {
       element.scrollTop = layout.boxes[pendingPage.current - 1].top - PAD;
       pendingPage.current = null;
     }
     if (stack.current) stack.current.style.transform = '';
+    syncWindow();
     scheduleTiles();
-  }, [layout, scheduleTiles]);
+    return () => {
+      if (tileTimer.current) clearTimeout(tileTimer.current);
+      cancelAnimationFrame(frameRequest.current);
+      frameRequest.current = 0;
+    };
+  }, [layout, scheduleTiles, syncWindow]);
 
-  const frameRequest = useRef(0);
   const onScroll = () => {
     scheduleTiles();
-    cancelAnimationFrame(frameRequest.current);
+    if (frameRequest.current) return;
     frameRequest.current = requestAnimationFrame(() => {
-      const element = scroller.current;
-      if (!element || !layout) return;
-      // The page at the top is also the destination used by goTo and rotation.
-      // Allow for fractional layout positions rounded by scrollTop.
-      const leadingEdge = element.scrollTop + PAD + 1;
-      const next = layout.boxes.findIndex((box) => box.top > leadingEdge);
-      const current = next === -1 ? layout.boxes.length : Math.max(1, next);
-      setPage((previous) => (previous === current ? previous : current));
+      frameRequest.current = 0;
+      syncWindow();
     });
   };
 
-  // Previews mount near the viewport (600 px margin) or next to the current page, and unmount otherwise.
   const hasLayout = !!layout;
-  useEffect(() => {
-    const root = scroller.current,
-      container = stack.current;
-    if (!root || !container || !hasLayout) return;
-    const observer = new IntersectionObserver(
-      (entries) =>
-        setNear((previous) => {
-          const next = new Set(previous);
-          for (const entry of entries) {
-            const index = Number((entry.target as HTMLElement).dataset.index);
-            if (entry.isIntersecting) next.add(index);
-            else next.delete(index);
-          }
-          return next;
-        }),
-      { root, rootMargin: '600px 0px' },
-    );
-    for (const element of container.querySelectorAll('.tile-page')) observer.observe(element);
-    return () => observer.disconnect();
-  }, [hasLayout, meta]);
 
-  const zoomTo = useCallback((target: number, focalX: number, focalY: number) => {
-    const element = scroller.current;
-    const next = clampScale(target);
-    if (!element || Math.abs(next - scaleRef.current) < 0.001) {
-      if (stack.current) stack.current.style.transform = '';
-      return;
-    }
-    const rect = element.getBoundingClientRect();
-    pendingAnchor.current = {
-      oldScale: scaleRef.current,
-      newScale: next,
-      scrollLeft: element.scrollLeft,
-      scrollTop: element.scrollTop,
-      focalX,
-      focalY,
-      stageLeft: rect.left,
-      stageTop: rect.top,
-    };
-    setScale(next);
-  }, []);
+  const zoomTo = useCallback(
+    (target: number, focalX: number, focalY: number) => {
+      const element = scroller.current;
+      const next = clampScale(target);
+      if (!element || !layout || Math.abs(next - scaleRef.current) < 0.001) {
+        if (stack.current) stack.current.style.transform = '';
+        return;
+      }
+      const rect = element.getBoundingClientRect();
+      const scroll = { left: element.scrollLeft, top: element.scrollTop };
+      const focal = { left: focalX - rect.left, top: focalY - rect.top };
+      const index = pageIndexAtOffset(layout.boxes, scroll.top + focal.top);
+      pendingAnchor.current = { index, box: { ...layout.boxes[index], left: layout.left }, scroll, focal };
+      setScale(next);
+    },
+    [clampScale, layout],
+  );
   const stepZoom = useCallback(
     (direction: -1 | 1) => {
       const element = scroller.current;
@@ -280,11 +315,11 @@ export default function PdfTileViewer({
       const cur = scaleRef.current;
       const next =
         direction > 0
-          ? (ZOOM_STEPS.find((s) => s > cur + 0.05) ?? MAX_SCALE)
-          : ([...ZOOM_STEPS].reverse().find((s) => s < cur - 0.05) ?? MIN_SCALE);
+          ? (ZOOM_STEPS.find((s) => s > cur + 0.05) ?? maxScale)
+          : ([...ZOOM_STEPS].reverse().find((s) => s < cur - 0.05) ?? minScale);
       zoomTo(next, cx, cy);
     },
-    [zoomTo],
+    [zoomTo, maxScale, minScale],
   );
   const resetZoom = useCallback(() => {
     const element = scroller.current;
@@ -292,6 +327,49 @@ export default function PdfTileViewer({
     const rect = element.getBoundingClientRect();
     zoomTo(1, rect.left + rect.width / 2, rect.top + rect.height / 2);
   }, [zoomTo]);
+
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element || !hasLayout) return;
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      zoomTo(scaleRef.current * Math.pow(1.1, -delta / 100), event.clientX, event.clientY);
+    };
+    element.addEventListener('wheel', wheel, { passive: false });
+    return () => element.removeEventListener('wheel', wheel);
+  }, [hasLayout, zoomTo]);
+
+  const drag = useRef<{ id: number; x: number; y: number; left: number; top: number } | null>(null);
+  const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const element = event.currentTarget;
+    if (!hasLayout || !event.isPrimary || event.button !== 0 || event.pointerType === 'touch') return;
+    if ((event.target as Element).closest('.stamp-overlay-box[data-editable]')) return;
+    if (element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight) return;
+    event.preventDefault();
+    element.focus({ preventScroll: true });
+    drag.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      left: element.scrollLeft,
+      top: element.scrollTop,
+    };
+    element.setPointerCapture(event.pointerId);
+    frame.current?.classList.add('is-dragging');
+  };
+  const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = drag.current;
+    if (start?.id !== event.pointerId) return;
+    event.currentTarget.scrollLeft = start.left + start.x - event.clientX;
+    event.currentTarget.scrollTop = start.top + start.y - event.clientY;
+  };
+  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (drag.current?.id !== event.pointerId) return;
+    drag.current = null;
+    frame.current?.classList.remove('is-dragging');
+  };
 
   // One-finger pan and fling stay native (touch-action: pan-x pan-y); two-finger pinch and double-tap
   // zoom are handled here. touchmove is non-passive only while two fingers are down.
@@ -352,11 +430,7 @@ export default function PdfTileViewer({
       ) {
         lastTap = null;
         e.preventDefault();
-        zoomTo(
-          scaleRef.current > MIN_SCALE + 0.01 ? MIN_SCALE : DOUBLE_TAP_SCALE,
-          touch.clientX,
-          touch.clientY,
-        );
+        zoomTo(scaleRef.current > 1.01 ? 1 : DOUBLE_TAP_SCALE, touch.clientX, touch.clientY);
       } else {
         lastTap = { time: now, x: touch.clientX, y: touch.clientY };
         singleTap = window.setTimeout(() => onSingleTap.current(), DOUBLE_TAP_MS);
@@ -372,15 +446,49 @@ export default function PdfTileViewer({
       element.removeEventListener('touchmove', move);
       clearTimeout(singleTap);
     };
-  }, [hasLayout, zoomTo]);
+  }, [hasLayout, clampScale, zoomTo]);
 
   const pages = meta?.pageCount ?? 0;
+  const page = windowed.active + 1;
   const goTo = (value: number) => {
     const element = scroller.current;
     if (!element || !layout || !pages) return;
     const target = Math.min(pages, Math.max(1, Math.round(value)));
     element.scrollTop = layout.boxes[target - 1].top - PAD;
-    setPage(target);
+    syncWindow();
+    scheduleTiles();
+  };
+  const keyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!hasLayout || event.target !== event.currentTarget || event.altKey) return;
+    const key = event.key;
+    if ((event.ctrlKey || event.metaKey) && !['+', '=', '-', '0'].includes(key)) return;
+    switch (key) {
+      case '+':
+      case '=':
+        stepZoom(1);
+        break;
+      case '-':
+        stepZoom(-1);
+        break;
+      case '0':
+        resetZoom();
+        break;
+      case 'PageUp':
+        goTo(page - 1);
+        break;
+      case 'PageDown':
+        goTo(page + 1);
+        break;
+      case 'Home':
+        goTo(1);
+        break;
+      case 'End':
+        goTo(pages);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
   };
   const rotate = () => {
     pendingPage.current = page;
@@ -434,7 +542,7 @@ export default function PdfTileViewer({
               className="icon-button"
               aria-label="Perkecil tampilan"
               title="Perkecil"
-              disabled={!ready || scale <= MIN_SCALE + 0.01}
+              disabled={!ready || scale <= minScale + 0.01}
               onClick={() => stepZoom(-1)}
             >
               <Icon name="minus" />
@@ -442,9 +550,9 @@ export default function PdfTileViewer({
             <button
               type="button"
               className="tile-zoom-readout"
-              aria-label={`Zoom ${Math.round(scale * 100)} persen, ketuk untuk reset ke 100 persen`}
+              aria-label={`Zoom ${Math.round(scale * 100)} persen, reset ke 100 persen`}
               title="Reset ke 100%"
-              disabled={!ready || scale <= MIN_SCALE + 0.01}
+              disabled={!ready || Math.abs(scale - 1) < 0.01}
               onClick={resetZoom}
             >
               {Math.round(scale * 100)}%
@@ -454,7 +562,7 @@ export default function PdfTileViewer({
               className="icon-button"
               aria-label="Perbesar tampilan"
               title="Perbesar"
-              disabled={!ready || scale >= MAX_SCALE - 0.01}
+              disabled={!ready || scale >= maxScale - 0.01}
               onClick={() => stepZoom(1)}
             >
               <Icon name="plus" />
@@ -480,6 +588,12 @@ export default function PdfTileViewer({
           tabIndex={0}
           aria-label={`Dokumen ${title}`}
           onScroll={onScroll}
+          onKeyDown={keyDown}
+          onPointerDown={pointerDown}
+          onPointerMove={pointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
         >
           {layout && meta && (
             <div
@@ -487,13 +601,14 @@ export default function PdfTileViewer({
               className="tile-stack"
               style={{ width: layout.width, height: documentHeight ?? undefined }}
             >
-              {layout.boxes.map((box, index) => {
+              {layout.boxes.slice(windowed.start, windowed.end).map((box, offset) => {
+                const index = windowed.start + offset;
                 const info = meta.pages[index],
                   quarter = rotation === 90 || rotation === 270,
                   innerWidth = quarter ? box.height : box.width,
                   innerHeight = quarter ? box.width : box.height,
-                  mounted = near.has(index) || Math.abs(index - (page - 1)) <= KEEP_NEIGHBOURS,
-                  overlay = mounted ? tiles.get(index) : undefined;
+                  visible = index >= windowed.visibleStart && index < windowed.visibleEnd,
+                  overlay = visible ? tiles.get(index) : undefined;
                 return (
                   <div
                     key={info.page}
@@ -501,7 +616,7 @@ export default function PdfTileViewer({
                     data-page={info.page}
                     ref={index === 0 && stampOverlay ? setStampPage : undefined}
                     className="tile-page"
-                    style={{ top: box.top, left: PAD, width: box.width, height: box.height }}
+                    style={{ top: box.top, left: layout.left, width: box.width, height: box.height }}
                   >
                     <div
                       className="tile-page-inner"
@@ -513,19 +628,17 @@ export default function PdfTileViewer({
                         transform: rotation ? `rotate(${rotation}deg)` : undefined,
                       }}
                     >
-                      {mounted && (
-                        <img
-                          className="tile-preview"
-                          src={`${tileBaseUrl}/pages/${info.page}/preview?v=${meta.sha256.slice(0, 16)}`}
-                          alt=""
-                          width={Math.max(1, Math.round(innerWidth))}
-                          height={Math.max(1, Math.round(innerHeight))}
-                          decoding="async"
-                          draggable={false}
-                          // A preview that still cannot load (renderer down, session ended) hands over to PDF.js.
-                          onError={(e) => retryImage(e.currentTarget, () => fallback.current())}
-                        />
-                      )}
+                      <img
+                        className="tile-preview"
+                        src={`${tileBaseUrl}/pages/${info.page}/preview?v=${meta.sha256.slice(0, 16)}`}
+                        alt=""
+                        width={info.previewWidth}
+                        height={info.previewHeight}
+                        decoding="async"
+                        fetchPriority={visible ? 'high' : 'low'}
+                        draggable={false}
+                        onError={(e) => retryImage(e.currentTarget, () => usePdfJs.current())}
+                      />
                       {overlay?.tiles.map((t) => (
                         <img
                           key={t.key}

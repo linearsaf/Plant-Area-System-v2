@@ -118,6 +118,9 @@ fn run(pdfium: &'static Pdfium, jobs: Receiver<Job>) {
                 let _ = reply.send(());
             }
             Job::PageSizes(path, reply) => {
+                if reply.is_closed() {
+                    continue;
+                }
                 let result = document(pdfium, &mut open, &path).and_then(|doc| {
                     Ok(doc
                         .pages()
@@ -128,6 +131,9 @@ fn run(pdfium: &'static Pdfium, jobs: Receiver<Job>) {
                 let _ = reply.send(result);
             }
             Job::Render(path, page_index, spec, reply) => {
+                if reply.is_closed() {
+                    continue;
+                }
                 let result = document(pdfium, &mut open, &path).and_then(|doc| render(doc, page_index, &spec));
                 let _ = reply.send(result);
             }

@@ -1,44 +1,65 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { DRAWING_TASKS_REFRESHED_EVENT, EmptyState, Icon, TableSkeleton } from '@plant/ui';
-import type { TaskItem, TaskKind } from '@plant/contracts';
+import { Button, DRAWING_TASKS_REFRESHED_EVENT, EmptyState, Icon } from '@plant/ui';
+import type { drawingsTaskOverview } from '@plant/drawings-core';
 import { formatWib, getJson } from './client-api';
-import { ToneBadge } from './status-badge';
+import { StatusBadge, ToneBadge } from './status-badge';
+import { resolveCardTone, taskGroups, taskPageCopy, taskRoleView, type TaskRole } from './task-config';
 
-const groups: { kind: TaskKind; title: string; hint: string }[] = [
-  { kind: 'rejected', title: 'Perlu diperbaiki', hint: 'Revisi ditolak dan kembali kepada Anda.' },
-  { kind: 'draft', title: 'Draft', hint: 'Lengkapi lalu kirim ke Draft Review.' },
-  {
-    kind: 'request_assignment',
-    title: 'Request ditugaskan',
-    hint: 'Terima atau tolak Drawing Request yang ditugaskan kepada Anda.',
-  },
-  {
-    kind: 'waiting_check',
-    title: 'Menunggu Draft Review',
-    hint: 'Periksa standar drawing dan tentukan rencana persetujuan.',
-  },
-  {
-    kind: 'request_review',
-    title: 'Request menunggu review',
-    hint: 'Tugaskan ke Drafter atau tolak dengan alasan.',
-  },
-  {
-    kind: 'approval_l1',
-    title: 'Technical Check',
-    hint: 'Revisi yang ditugaskan untuk pemeriksaan teknis.',
-  },
-  { kind: 'approval_l2', title: 'Approval', hint: 'Revisi yang ditugaskan untuk pengesahan.' },
-  {
-    kind: 'inactive_approver',
-    title: 'Pemeriksa / Approver tidak aktif',
-    hint: 'Ubah penugasan agar revisi dapat dilanjutkan.',
-  },
-];
+type Overview = Awaited<ReturnType<typeof drawingsTaskOverview>>;
+const number = new Intl.NumberFormat('id-ID');
 
-export function TaskList() {
-  const [items, setItems] = useState<TaskItem[] | null>(null),
-    [error, setError] = useState('');
+const taskDate = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+function TaskQueueSkeleton() {
+  return (
+    <section className="panel task-skeleton-panel" role="status" aria-label="Memuat daftar tugas">
+      <span className="sr-only">Memuat daftar tugas…</span>
+      <div className="task-skeleton-head">
+        <span className="skeleton task-skeleton-heading" />
+        <span className="skeleton task-skeleton-sub" />
+      </div>
+      {Array.from({ length: 3 }, (_, i) => (
+        <div className="task-skeleton-row" key={i}>
+          <span className="skeleton task-skeleton-code" />
+          <span className="skeleton task-skeleton-title" />
+          <span className="skeleton task-skeleton-meta" />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function TaskWatchSkeleton() {
+  return (
+    <div className="task-watch-skeleton" role="status" aria-label="Memuat pantauan drawing">
+      <span className="sr-only">Memuat pantauan drawing…</span>
+      {Array.from({ length: 2 }, (_, i) => (
+        <div className="task-skeleton-row" key={i}>
+          <span className="skeleton task-skeleton-code" />
+          <span className="skeleton task-skeleton-title" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function TaskList({ role }: { role: TaskRole }) {
+  const [overview, setOverview] = useState<Overview | null>(null),
+    [filter, setFilter] = useState<string | null>(null),
+    [error, setError] = useState(''),
+    [reloadCount, setReloadCount] = useState(0);
+
+  useEffect(() => {
+    setFilter(null);
+  }, [role]);
+
   useEffect(() => {
     let request: AbortController | undefined;
     async function load() {
@@ -46,14 +67,14 @@ export function TaskList() {
       const controller = new AbortController();
       request = controller;
       try {
-        const { items } = await getJson<{ items: TaskItem[] }>('tasks', controller.signal);
+        const data = await getJson<Overview>('tasks/overview', controller.signal);
         if (!controller.signal.aborted) {
-          setItems(items);
+          setOverview(data);
           setError('');
         }
-      } catch (error) {
+      } catch (err) {
         if (!controller.signal.aborted)
-          setError(error instanceof Error ? error.message : 'Daftar tugas belum dapat dimuat.');
+          setError(err instanceof Error ? err.message : 'Daftar tugas belum dapat dimuat.');
       }
     }
     window.addEventListener(DRAWING_TASKS_REFRESHED_EVENT, load);
@@ -62,67 +83,224 @@ export function TaskList() {
       window.removeEventListener(DRAWING_TASKS_REFRESHED_EVENT, load);
       request?.abort();
     };
-  }, []);
+  }, [reloadCount]);
+
+  const retry = () => setReloadCount((c) => c + 1);
+  const view = taskRoleView(role);
+  const copy = taskPageCopy(role);
+  const items = overview?.items;
+  const activeFilter = view.cards.find((card) => card.mode === 'filter' && card.id === filter);
+  const visible = items?.filter(
+    (item) => !activeFilter || (activeFilter.mode === 'filter' && activeFilter.kinds.includes(item.kind)),
+  );
+
   const errorNotice = error ? (
-    <p className="notice error" role="alert">
-      {items && 'Daftar tugas belum dapat diperbarui. '}
-      {error}
-    </p>
+    <div className="notice error task-error-notice" role="alert">
+      <span>
+        {items && 'Daftar tugas belum dapat diperbarui. '}
+        {error}
+      </span>
+      <Button type="button" className="small secondary" onClick={retry}>
+        Coba lagi
+      </Button>
+    </div>
   ) : null;
-  if (!items) return errorNotice ?? <TableSkeleton />;
-  if (!items.length)
-    return (
-      <>
-        {errorNotice}
-        <section className="panel">
-          <EmptyState
-            icon="drawing"
-            title="Tidak ada tugas"
-            description="Revisi dan permintaan yang membutuhkan tindakan Anda akan muncul di sini."
-          />
-        </section>
-      </>
-    );
+
   return (
-    <>
-      {errorNotice}
-      {groups.map((g) => {
-        const list = items.filter((i) => i.kind === g.kind);
-        if (!list.length) return null;
-        return (
-          <section className="panel" key={g.kind} aria-label={g.title}>
-            <h2>
-              {g.title} <span className="badge neutral">{list.length}</span>
-            </h2>
-            <p className="fine">{g.hint}</p>
-            <ul className="task-list">
-              {list.map((t) => (
-                <li key={t.key}>
-                  <a href={t.href}>
-                    <span className="task-list-main">
-                      <span className="revision-row">
-                        <strong className="code-text">{t.number || 'Tanpa nomor'}</strong>
-                        {t.revisionNo && <span>Rev {t.revisionNo}</span>}
-                        {
-                          // Perlu identitas status bila satu kelompok berisi beberapa jenis revisi.
-                          (g.kind === 'rejected' || g.kind === 'inactive_approver') && (
-                            <ToneBadge label={t.statusLabel} tone={t.tone} status={t.status} />
-                          )
-                        }
-                      </span>
-                      <span>{t.title || 'Nama drawing belum diisi'}</span>
-                      <small className="muted">
-                        {t.requestId ? 'Pemohon' : 'Drawn by'} {t.owner} · diperbarui {formatWib(t.updatedAt)}
-                      </small>
-                    </span>
-                    <Icon name="chevron" />
-                  </a>
-                </li>
-              ))}
-            </ul>
+    <div className="task-dashboard" data-layout={view.layout}>
+      <section className="task-metrics" aria-label="Ringkasan tugas pribadi">
+        {view.cards.map((card) => {
+          if (card.mode === 'completed') {
+            return (
+              <article className="metric-block task-metric" key={card.id}>
+                <span>{card.label}</span>
+                <strong>{overview ? number.format(overview.completed.month) : '–'}</strong>
+                {overview && overview.completed.week > 0 && (
+                  <small className="task-metric-progress">
+                    +{number.format(overview.completed.week)} minggu ini
+                  </small>
+                )}
+              </article>
+            );
+          }
+          const count = items?.filter((item) => card.kinds.includes(item.kind)).length;
+          const tone = resolveCardTone(card, items);
+          if (card.mode === 'count') {
+            return (
+              <article className="metric-block task-metric" key={card.id} data-tone={tone}>
+                <span>{card.label}</span>
+                <strong>{count === undefined ? '–' : number.format(count)}</strong>
+              </article>
+            );
+          }
+          return (
+            <button
+              key={card.id}
+              type="button"
+              className="metric-block task-metric"
+              data-tone={tone}
+              aria-pressed={filter === card.id}
+              aria-controls="drawing-task-queue"
+              disabled={!items}
+              onClick={() => setFilter(filter === card.id ? null : card.id)}
+            >
+              <span>{card.label}</span>
+              <strong>{count === undefined ? '–' : number.format(count)}</strong>
+            </button>
+          );
+        })}
+      </section>
+
+      <div id="drawing-task-queue" className="task-groups">
+        {errorNotice}
+        {overview?.directoryUnavailable && (
+          <p className="notice warning" role="status">
+            Direktori pengguna belum dapat dimuat, sehingga pengecekan Engineer (Checker) / Approver tidak
+            aktif mungkin belum lengkap.
+          </p>
+        )}
+        {overview?.requestsTruncated && (
+          <p className="notice warning" role="status">
+            Menampilkan 200 antrean Drawing Request terbaru.
+          </p>
+        )}
+        {activeFilter && activeFilter.mode === 'filter' && (
+          <div className="task-filter-bar">
+            <span className="fine" role="status">
+              {activeFilter.label}
+            </span>
+            <button type="button" className="button secondary small" onClick={() => setFilter(null)}>
+              Semua tugas
+            </button>
+          </div>
+        )}
+        {!items && !error && <TaskQueueSkeleton />}
+        {visible?.length === 0 && (
+          <section className="panel">
+            <EmptyState
+              icon="drawing"
+              title={activeFilter ? 'Tidak ada tugas dalam kategori ini' : copy.emptyTitle}
+              description={
+                activeFilter ? 'Pilih Semua tugas untuk melihat antrean lainnya.' : copy.emptyDescription
+              }
+            >
+              {!activeFilter && copy.emptyAction && (
+                <a className="button secondary small" href={copy.emptyAction.href}>
+                  {copy.emptyAction.label}
+                </a>
+              )}
+            </EmptyState>
           </section>
-        );
-      })}
-    </>
+        )}
+        {visible?.length
+          ? taskGroups.map((g) => {
+              const list = visible.filter((i) => i.kind === g.kind);
+              if (!list.length) return null;
+              return (
+                <section className="panel task-group" key={g.kind} data-kind={g.kind} aria-label={g.title}>
+                  <header className="task-group-header">
+                    <h2>
+                      {g.title}{' '}
+                      <span className={`badge ${g.attention ? 'orange' : 'neutral'} task-group-count`}>
+                        {number.format(list.length)}
+                      </span>
+                    </h2>
+                    <p className="fine">{g.hint}</p>
+                  </header>
+                  <ul className="task-list">
+                    {list.map((t) => (
+                      <li key={t.key}>
+                        <a href={t.href}>
+                          <span className="task-list-main">
+                            <span className="revision-row">
+                              <span className="code-text drawing-card-number">
+                                {t.number || 'Tanpa nomor'}
+                              </span>
+                              {t.revisionNo && (
+                                <span className="badge neutral drawing-rev-chip">Rev {t.revisionNo}</span>
+                              )}
+                              {g.showStatusBadge && (
+                                <ToneBadge label={t.statusLabel} tone={t.tone} status={t.status} />
+                              )}
+                            </span>
+                            <strong className="task-list-title">
+                              {t.title || 'Nama drawing belum diisi'}
+                            </strong>
+                            <small className="task-list-meta muted">
+                              {t.detail && (
+                                <>
+                                  <span className="task-list-detail">{t.detail}</span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
+                              <span>{t.owner}</span>
+                              <time dateTime={t.updatedAt} title={formatWib(t.updatedAt)}>
+                                <span aria-hidden="true">· </span>
+                                {taskDate.format(new Date(t.updatedAt))}
+                              </time>
+                            </small>
+                          </span>
+                          <Icon name="chevron" />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })
+          : null}
+      </div>
+
+      {view.showWatch && (
+        <section className="panel recent-card task-watch" aria-labelledby="drawing-task-watch-title">
+          <div className="section-head">
+            <h2 id="drawing-task-watch-title">Menunggu pihak lain</h2>
+            <Icon name="clock" aria-hidden="true" />
+          </div>
+          {!overview ? (
+            error ? (
+              <p className="fine">Pantauan belum dapat dimuat.</p>
+            ) : (
+              <TaskWatchSkeleton />
+            )
+          ) : !overview.waiting.length ? (
+            <p className="fine">Belum ada drawing Anda yang sedang menunggu review atau approval.</p>
+          ) : (
+            <>
+              {overview.waiting.map((item) => (
+                <a
+                  className="activity-row drawings-recent-row"
+                  key={item.id}
+                  href={`/drawings/library/${item.id}`}
+                >
+                  <span className="drawings-recent-body">
+                    <span className="revision-row">
+                      <span className="code-text drawing-card-number">{item.number || 'Tanpa nomor'}</span>
+                      <span className="badge neutral drawing-rev-chip">Rev {item.revisionNo}</span>
+                    </span>
+                    <strong className="task-list-title">{item.title || 'Nama drawing belum diisi'}</strong>
+                    <span>
+                      <StatusBadge status={item.status} />
+                    </span>
+                  </span>
+                  <Icon name="chevron" aria-hidden="true" />
+                </a>
+              ))}
+              {overview.waitingTotal > overview.waiting.length && (
+                <div className="task-watch-footer">
+                  <span className="fine">
+                    Menampilkan {number.format(overview.waiting.length)} dari{' '}
+                    {number.format(overview.waitingTotal)} drawing
+                  </span>
+                  <a className="stock-inline-link" href="/drawings/library?tab=wip">
+                    Lihat semua <Icon name="arrow" />
+                  </a>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+    </div>
   );
 }

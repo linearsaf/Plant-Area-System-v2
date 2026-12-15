@@ -9,13 +9,14 @@ import {
   drawingsSections,
   requestScopes,
 } from '@plant/contracts';
-import { Shell, Heading, EmptyState } from '@plant/ui';
+import { Shell, Heading, EmptyState, Icon } from '@plant/ui';
 import { listMasters, maxPdfBytes } from '@plant/drawings-core';
 import { Library, type LibraryParams } from '../library';
 import { DrawingForm } from '../drawing-form';
 import { MastersManager } from '../masters-manager';
 import { AuditList } from '../audit-list';
 import { TaskList } from '../task-list';
+import { taskPageCopy, type TaskRole } from '../task-config';
 import { RequestList } from '../requests-ui';
 export const dynamic = 'force-dynamic';
 const pages: Record<string, { title: string; description: string }> = {
@@ -67,11 +68,14 @@ export default async function Page({
   const identity = await pageIdentity(`/drawings/${section}`);
   const page = pages[section];
   const allowed = canOpenDrawingsSection(identity, section);
+  const role = drawingsRole(identity);
   const showsWip = canSeeWip(identity, { ownerId: identity.id });
   const description =
     section === 'library' && !showsWip
       ? 'Cari Released Drawing yang berlaku berdasarkan nomor, judul atau HAC/SAC.'
-      : page.description;
+      : section === 'tasks'
+        ? taskPageCopy(role).description
+        : page.description;
   const masters =
     allowed && ['library', 'new', 'legacy', 'manage'].includes(section) ? await listMasters() : null;
   const maxMb = maxPdfBytes() / 1024 / 1024;
@@ -84,21 +88,40 @@ export default async function Page({
             Request baru
           </a>
         )}
-        {section === 'library' && allowed && canOpenDrawingsSection(identity, 'new') && (
-          <a className="button primary library-create-drawing" href="/drawings/new">
-            Buat drawing
-          </a>
-        )}
+        {(section === 'library' || section === 'tasks') &&
+          allowed &&
+          canOpenDrawingsSection(identity, 'new') && (
+            <a className="button primary library-create-drawing" href="/drawings/new">
+              {section === 'tasks' && <Icon name="plus" />}
+              Buat drawing
+            </a>
+          )}
       </Heading>
       {!allowed ? (
-        <p className="notice error" role="alert">
-          Anda tidak memiliki akses untuk halaman ini.
-        </p>
+        section === 'tasks' ? (
+          <section className="panel">
+            <p className="notice error" role="alert">
+              Anda tidak memiliki akses untuk halaman ini.
+            </p>
+            <div className="task-access-actions">
+              <a className="button secondary small" href="/drawings">
+                Kembali ke Ringkasan
+              </a>
+              <a className="button secondary small" href="/drawings/library">
+                Buka Drawing Library
+              </a>
+            </div>
+          </section>
+        ) : (
+          <p className="notice error" role="alert">
+            Anda tidak memiliki akses untuk halaman ini.
+          </p>
+        )
       ) : section === 'library' && masters ? (
         <Library
           masters={masters}
           canSeeWip={canSeeWip(identity, { ownerId: identity.id })}
-          isAdmin={drawingsRole(identity) === 'admin'}
+          isAdmin={role === 'admin'}
           initial={await searchParams}
         />
       ) : (section === 'new' || section === 'legacy') && masters ? (
@@ -112,8 +135,8 @@ export default async function Page({
         <MastersManager initial={masters} />
       ) : section === 'audit' ? (
         <AuditList />
-      ) : section === 'tasks' ? (
-        <TaskList />
+      ) : section === 'tasks' && role && role !== 'viewer' ? (
+        <TaskList role={role as TaskRole} />
       ) : section === 'requests' ? (
         <RequestList scopes={requestScopes(identity)} />
       ) : (

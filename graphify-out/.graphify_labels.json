@@ -39,8 +39,6 @@
   "105": "Operasional produksi tq-cmms",
   "106": "0004_requests_notifications.sql",
   "107": "0000_file_storage.sql",
-  "108": "drawings",
-  "110": "drizzle-kit",
   "111": "0003_approval_workflow.sql",
   "112": "0005_drawing_hacs.sql",
   "114": "auth-core/migrations/0001_equipment_layout_checkpoint.sql",

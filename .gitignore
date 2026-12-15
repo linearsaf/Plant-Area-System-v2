@@ -20,7 +20,7 @@ testsprite_tests/tmp/config.json
 .DS_Store
 ref-client/
 /Handover/
-
+anti-slop/
 # Artefak Graphify yang dibagikan ke GitHub.
 /graphify-out/*
 !/graphify-out/graph.json

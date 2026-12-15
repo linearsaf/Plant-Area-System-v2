@@ -28,11 +28,11 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
-async function pdf(label: string, rotate = 0, pageCount = 1) {
+async function pdf(label: string, rotate = 0, pageCount = 1, size: [number, number] = [1191, 842]) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (let n = 1; n <= pageCount; n++) {
-    const page = doc.addPage([1191, 842]);
+    const page = doc.addPage(size);
     page.drawText(`${label} PUMP-HOUSE ${n}`, { x: 80, y: 700, size: 36, font });
     if (rotate) page.setRotation(degrees(rotate));
   }
@@ -105,9 +105,9 @@ function watchCsp(page: Page) {
 
 let discipline: string, legacy: { id: string; revisionId: string };
 
-async function createViewerDrawing(): Promise<{ id: string; revisionId: string }> {
+async function createViewerDrawing(bytes?: Buffer): Promise<{ id: string; revisionId: string }> {
   const api = people.leader!.api;
-  const fileId = await upload(api, 'pdf', await pdf('Viewer', 0, 4), 'viewer.pdf');
+  const fileId = await upload(api, 'pdf', bytes ?? (await pdf('Viewer', 0, 4)), 'viewer.pdf');
   const response = await post(api, 'drawings/legacy', {
     number: `VIEW-${randomUUID().slice(0, 8)}`,
     title: 'Viewer drawing',
@@ -517,7 +517,7 @@ for (const [width, theme] of [
       .first()
       .click();
     await expect(page.locator('.pdfViewer .page canvas').first()).toBeVisible({ timeout: 30000 });
-    // Desktop (fine pointer) keeps PDF.js at every width; the tile viewer is for touch phones only.
+    // A light revision keeps the PDF.js text layer on desktop, including narrow windows.
     await expect(page.locator('[data-viewer-mode="tile"]')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Unduh PDF' })).toBeVisible();
     // Open in new tab sits in the main toolbar row, not behind an overflow menu.
@@ -569,7 +569,7 @@ test.describe('mobile touch', () => {
     const zoomIn = frame.getByRole('button', { name: 'Perbesar tampilan' });
     await expect(zoomIn).toHaveCSS('width', '40px');
     await expect(zoomIn).toHaveCSS('height', '40px');
-    await expect(frame.locator('.tile-page')).toHaveCount(4);
+    await expect(frame.locator('.tile-page[data-page="1"]')).toBeVisible();
     await zoomIn.tap();
     await expect(frame.locator('.tile-zoom-readout')).toHaveText('150%');
     await frame.locator('.tile-zoom-readout').tap();
@@ -603,6 +603,43 @@ test.describe('mobile touch', () => {
   });
 });
 
+test('UI desktop: a long A0 revision uses tiles and discards distant pages during repeated jumps', async ({
+  page,
+}) => {
+  const count = 36;
+  const { revisionId } = await createViewerDrawing(await pdf('Desktop A0', 0, count, [3370, 2384]));
+  const violations = watchCsp(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(page, people.viewer!);
+  await page.goto(`/drawings/view/${revisionId}`);
+  const frame = page.locator('.pdf-frame[data-viewer-mode="tile"]');
+  const stage = frame.getByRole('region', { name: /^Dokumen / });
+  const input = frame.getByRole('textbox', { name: 'Nomor halaman' });
+  const sheets = frame.locator('.tile-page');
+  const preview = (n: number) => frame.locator(`.tile-page[data-page="${n}"] img.tile-preview`);
+  await expect(preview(1)).toBeVisible({ timeout: 30000 });
+  await expect(frame.locator('canvas')).toHaveCount(0);
+  for (const target of [count, 5, 23, 1]) {
+    await stage.hover();
+    await input.fill(String(target));
+    await input.press('Enter');
+    await expect(input).toHaveValue(String(target));
+    await expect
+      .poll(() => preview(target).evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    expect(await sheets.count()).toBeLessThanOrEqual(8);
+    await expect(preview(target === 1 ? count : 1)).toHaveCount(0);
+  }
+  await stage.press('+');
+  await expect(frame.locator('.tile-zoom-readout')).toHaveText('150%');
+  await expect(frame.locator('img.tile-cell').first()).toBeVisible({ timeout: 30000 });
+  expect(await frame.locator('img.tile-cell').count()).toBeLessThanOrEqual(32);
+  await stage.press('PageDown');
+  await expect(input).toHaveValue('2');
+  expect(await toolbarOverlaps(page)).toBe(false);
+  expect(violations).toEqual([]);
+});
+
 test('tile endpoints check permission before the renderer and validate their parameters', async () => {
   const { viewer, outsider } = people as Required<typeof people>;
   const { revisionId } = await createViewerDrawing();
@@ -611,6 +648,7 @@ test('tile endpoints check permission before the renderer and validate their par
   expect(pages.status(), await pages.text()).toBe(200);
   const meta = await pages.json();
   expect(meta.pageCount).toBe(4);
+  expect(Number(pages.headers()['x-drawing-pdf-bytes'])).toBeGreaterThan(0);
   expect(meta.pages[0].levels).toHaveLength(4);
   expect(pages.headers()['cache-control']).toBe('private, no-cache, no-transform');
   const etag = pages.headers()['etag']!;

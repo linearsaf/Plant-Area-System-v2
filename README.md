@@ -309,13 +309,13 @@ Impor master tidak membawa saldo SAP. Saldo R22 dikonfirmasi melalui hitung fisi
 
 Aplikasi kelima pada `/drawings`:
 
-- Drawing Library, Buat drawing, dan Unggah Legacy Ready.
-- Check dan approval L1/Final dengan stamp di halaman 1.
-- Revisi baru tanpa mematikan Final Drawing yang berlaku.
+- Drawing Library, Buat drawing, dan Unggah Legacy.
+- Draft Review, Technical Check, dan Approval dengan stamp di halaman 1.
+- Revisi baru tanpa mematikan Released Drawing yang berlaku.
 - Drawing Request, Tugas saya, notifikasi in-app, dan ringkasan.
-- PDF viewer in-page (PDF.js).
+- PDF viewer in-page dengan tile Rust untuk revisi mobile dan PDF berat di desktop, serta PDF.js untuk PDF desktop ringan, staged upload, dan fallback.
 
-Role Viewer, Drafter, Draft Leader, Approver L1, Head, dan Admin diberikan lewat **Kelola akses**. Pembuat drawing tidak dapat memutus Check/Approval atas drawing sendiri.
+Role Viewer, Drafter, Drafting SPV, Engineer (Checker), Approver, dan Admin diberikan lewat **Kelola akses**. Pembuat drawing tidak dapat memutus Draft Review, Technical Check, atau Approval atas drawing sendiri.
 
 Persyaratan ada di [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md), kontrak di [API](docs/API.md#drawing-control-v1), operasi di [OPERATIONS](docs/OPERATIONS.md#drawing-database-instalasi-upgrade-dan-operasi), dan rilis di [runbook](docs/deployment/DRAWING-DATABASE-RELEASE.md).
 
@@ -324,10 +324,10 @@ Perintah operator:
 ```sh
 pnpm drawings:reconcile --hash     # tabel file vs storage, read-only
 pnpm drawings:storage-copy --dry-run
-pnpm drawings:import-legacy --dir <folder> --dry-run --offline   # impor arsip Legacy Ready
+pnpm drawings:import-legacy --dir <folder> --dry-run --offline   # impor arsip Legacy Drawing
 ```
 
-Impor arsip massal (`drawings:import-legacy`) membaca `manifest.csv`, `conversion.csv`, dan `pdf/` yang disiapkan di luar repositori, lalu membuat satu drawing Legacy Ready per baris lewat aturan yang sama dengan form Upload Old Drawing. Langkah lengkap ada di [runbook](docs/deployment/DRAWING-DATABASE-RELEASE.md#6-impor-arsip-legacy-ready).
+Impor arsip massal (`drawings:import-legacy`) membaca `manifest.csv`, `conversion.csv`, dan `pdf/` yang disiapkan di luar repositori, lalu membuat satu Legacy Drawing per baris lewat aturan yang sama dengan form Unggah Legacy. Langkah lengkap ada di [runbook](docs/deployment/DRAWING-DATABASE-RELEASE.md#6-impor-arsip-legacy-ready).
 
 ### Pencarian Meilisearch (`/admin?tab=search` & `Ctrl/Cmd+K`)
 

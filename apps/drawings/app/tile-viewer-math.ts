@@ -1,4 +1,4 @@
-// Pure geometry for the mobile tile viewer (docs/DRAWING-RUST-TILE-VIEWER-PRD.md §7.1).
+// Geometry and render budgets for the server-side tile viewer.
 // "Canonical" = the page as the renderer draws it (intrinsic /Rotate applied). The viewer's own
 // Rotate button turns the canonical page with CSS, so tiles are always requested in canonical space.
 export type RotationDeg = 0 | 90 | 180 | 270;
@@ -35,7 +35,52 @@ export type VisibleTile = {
 };
 
 export const TILE_SIZE = 512;
-export const MAX_TILES_PER_PAGE = 48;
+export const MAX_VIEWPORT_TILES = 32;
+export const MAX_MOUNTED_PAGES = 8;
+
+/** Large sheets, long documents and large scans benefit from rasterizing on the server. */
+export function shouldUseTileViewer(isMobile: boolean, pdf: TilePagesPayload, fileBytes: number) {
+  return (
+    isMobile ||
+    pdf.pageCount >= 20 ||
+    fileBytes >= 8 * 1024 ** 2 ||
+    pdf.pages.some(({ widthPt, heightPt }) => Math.max(widthPt, heightPt) >= 2300)
+  );
+}
+
+export type TilePageBox = { top: number; width: number; height: number };
+
+function firstMatchingPage(boxes: readonly TilePageBox[], matches: (box: TilePageBox) => boolean) {
+  let lo = 0;
+  let hi = boxes.length;
+  while (lo < hi) {
+    const middle = lo + Math.floor((hi - lo) / 2);
+    if (matches(boxes[middle])) hi = middle;
+    else lo = middle + 1;
+  }
+  return lo;
+}
+
+export function pageIndexAtOffset(boxes: readonly TilePageBox[], offset: number) {
+  return Math.max(0, firstMatchingPage(boxes, (box) => box.top > offset) - 1);
+}
+
+/** Indexes use an exclusive end. At most one neighboring preview is prefetched on each side. */
+export function tilePageWindow(
+  boxes: readonly TilePageBox[],
+  scrollTop: number,
+  viewportHeight: number,
+  topPadding: number,
+) {
+  // Scroll offsets may be rounded, while page positions can be fractional.
+  const active = pageIndexAtOffset(boxes, scrollTop + topPadding + 1);
+  const visibleStart = firstMatchingPage(boxes, (box) => box.top + box.height > scrollTop);
+  const visibleEnd = firstMatchingPage(boxes, (box) => box.top >= scrollTop + viewportHeight);
+  // Give visible pages priority if the viewport contains many unusually short sheets.
+  const start = Math.max(0, visibleStart - Number(visibleEnd - visibleStart < MAX_MOUNTED_PAGES));
+  const end = Math.min(boxes.length, start + MAX_MOUNTED_PAGES, Math.max(active + 1, visibleEnd) + 1);
+  return { active, start, end, visibleStart, visibleEnd };
+}
 
 const quarterTurn = (rotation: RotationDeg) => rotation === 90 || rotation === 270;
 
@@ -93,7 +138,7 @@ export function visibleTileRange({
   pageWidth,
   pageHeight,
   overscanTiles = 1,
-  maxTiles = MAX_TILES_PER_PAGE,
+  maxTiles = MAX_VIEWPORT_TILES,
 }: {
   level: TileLevelInfo;
   rotation: RotationDeg;
@@ -133,10 +178,11 @@ export function visibleTileRange({
   let r = range(overscanTiles);
   const count = (b: typeof r) => (b.col1 - b.col0 + 1) * (b.row1 - b.row0 + 1);
   if (count(r) > maxTiles) r = range(0);
+  // Let the caller try a lower resolution if this level only covers part of the viewport.
+  if (count(r) > maxTiles) return [];
   const tiles: VisibleTile[] = [];
   for (let y = r.row0; y <= r.row1; y++)
     for (let x = r.col0; x <= r.col1; x++) {
-      if (tiles.length >= maxTiles) return tiles;
       const xOffset = x * TILE_SIZE,
         yOffset = y * TILE_SIZE;
       tiles.push({
@@ -152,31 +198,20 @@ export function visibleTileRange({
   return tiles;
 }
 
-/** Scroll position that keeps the pinch focal point (or double-tap point) still while the scale changes. */
-export function computePinchScrollAnchor({
-  oldScale,
-  newScale,
-  scrollLeft,
-  scrollTop,
-  focalX,
-  focalY,
-  stageLeft,
-  stageTop,
-}: {
-  oldScale: number;
-  newScale: number;
-  scrollLeft: number;
-  scrollTop: number;
-  focalX: number;
-  focalY: number;
-  stageLeft: number;
-  stageTop: number;
-}) {
-  const ratio = newScale / oldScale,
-    offsetX = focalX - stageLeft,
-    offsetY = focalY - stageTop;
+type PageRect = TilePageBox & { left: number };
+type ScrollPosition = { left: number; top: number };
+
+/** Keep the point on a specific sheet fixed, including on documents with hundreds of unscaled gaps. */
+export function scrollForZoomAnchor(
+  before: PageRect,
+  after: PageRect,
+  scroll: ScrollPosition,
+  focal: ScrollPosition,
+): ScrollPosition {
+  const x = (scroll.left + focal.left - before.left) / before.width;
+  const y = (scroll.top + focal.top - before.top) / before.height;
   return {
-    scrollLeft: Math.max(0, (scrollLeft + offsetX) * ratio - offsetX),
-    scrollTop: Math.max(0, (scrollTop + offsetY) * ratio - offsetY),
+    left: Math.max(0, after.left + x * after.width - focal.left),
+    top: Math.max(0, after.top + y * after.height - focal.top),
   };
 }

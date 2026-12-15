@@ -30,7 +30,7 @@ Versi terstruktur dokumen ini: [drawing-database-brief.jsonc](design/drawing-dat
 
 ## 2. Lingkup
 
-**Termasuk rilis v1:** Drawing Library (cari, filter, detail), Create Drawing, edit draft, Submit to Check, Check, approval plan per revisi, Approval L1, Final Approval, reject dengan catatan dan lampiran gambar, revisi baru dari Final Drawing, Upload Old Drawing (Legacy Ready), Drawing Request (intake → review → assignment → draft), Tugas saya, notifikasi in-app, ringkasan/dashboard, kartu Portal, PDF viewer, print dan download Final Drawing, audit, master Discipline, void dan pembatalan revisi.
+**Termasuk rilis v1:** Drawing Library (cari, filter, detail), Buat drawing, edit draft, Kirim ke Draft Review, Draft Review, rencana persetujuan per revisi, Technical Check, Approval, reject dengan catatan dan lampiran gambar, revisi baru dari Released Drawing, Unggah Legacy (Legacy Drawing), Drawing Request (intake → review → assignment → draft), Tugas saya, notifikasi in-app, ringkasan/dashboard, kartu Beranda, PDF viewer, print dan download Released Drawing, audit, master Discipline, void dan pembatalan revisi.
 
 **Tidak termasuk:**
 
@@ -56,27 +56,27 @@ Grant berbentuk `{ appId: "drawings", role }`, satu role per pengguna, diatur ad
 
 | Aksi                                                  | viewer | drafter                   | leader | approver | head     | admin    |
 | ----------------------------------------------------- | ------ | ------------------------- | ------ | -------- | -------- | -------- |
-| Lihat, print, download Final Drawing                  | Ya     | Ya                        | Ya     | Ya       | Ya       | Ya       |
+| Lihat, print, download Released Drawing               | Ya     | Ya                        | Ya     | Ya       | Ya       | Ya       |
 | Lihat drawing yang belum final                        | Tidak  | Milik sendiri             | Ya     | Ya       | Ya       | Ya       |
 | Buat Drawing Request                                  | Ya     | Tidak                     | Tidak  | Ya       | Ya       | Ya       |
 | Review request (assign atau reject)                   | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
 | Terima/tolak assignment request                       | Tidak  | Ditugaskan                | Tidak  | Tidak    | Tidak    | Tidak    |
-| Create Drawing, edit draft, Submit to Check           | Tidak  | Milik sendiri             | Tidak  | Tidak    | Tidak    | Ya       |
-| Buat revisi baru dari Final Drawing                   | Tidak  | Owner                     | Tidak  | Tidak    | Tidak    | Ya       |
+| Buat drawing, edit draft, Kirim ke Draft Review       | Tidak  | Milik sendiri             | Tidak  | Tidak    | Tidak    | Ya       |
+| Buat revisi baru dari Released Drawing                | Tidak  | Owner                     | Tidak  | Tidak    | Tidak    | Ya       |
 | Batalkan revisi yang belum final                      | Tidak  | Owner                     | Tidak  | Tidak    | Tidak    | Ya       |
-| Check dan menyusun approval plan                      | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
-| Ganti approver saat menunggu approval                 | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
-| Approval L1                                           | Tidak  | Tidak                     | Tidak  | Assignee | Tidak    | Assignee |
-| Final Approval                                        | Tidak  | Tidak                     | Tidak  | Tidak    | Assignee | Assignee |
-| Upload Old Drawing                                    | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
+| Draft Review dan menyusun rencana persetujuan         | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
+| Ganti Engineer (Checker) / Approver saat menunggu     | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
+| Technical Check                                       | Tidak  | Tidak                     | Tidak  | Assignee | Tidak    | Assignee |
+| Approval                                              | Tidak  | Tidak                     | Tidak  | Tidak    | Assignee | Assignee |
+| Unggah Legacy                                         | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
 | Alihkan owner drawing                                 | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
 | Void drawing                                          | Tidak  | Draft belum pernah submit | Tidak  | Tidak    | Tidak    | Ya       |
 | Koreksi metadata setelah rilis pertama, master, audit | Tidak  | Tidak                     | Tidak  | Tidak    | Tidak    | Ya       |
 
 Aturan tambahan:
 
-- **Assignee wajib.** Approval L1 dan Final Approval hanya dapat diputus oleh pengguna yang ditugaskan pada revisi itu. Admin tidak dapat melewati routing; ia harus menjadi assignee.
-- **Maker-checker (K8).** Untuk satu revisi, pengguna yang menjadi owner drawing, pembuat revisi, atau pengirim (submitter) pada siklus berjalan tidak dapat memutus Check, Approval L1 maupun Final Approval. Server menolak dengan 403 `MAKER_CHECKER`, dan pengguna tersebut tidak dapat dipilih sebagai approver. Berlaku juga bagi Admin.
+- **Assignee wajib.** Technical Check dan Approval hanya dapat diputus oleh pengguna yang ditugaskan pada revisi itu. Admin tidak dapat melewati routing; ia harus menjadi assignee.
+- **Maker-checker (K8).** Untuk satu revisi, pengguna yang menjadi owner drawing, pembuat revisi, atau pengirim (submitter) pada siklus berjalan tidak dapat memutus Draft Review, Technical Check maupun Approval. Server menolak dengan 403 `MAKER_CHECKER`, dan pengguna tersebut tidak dapat dipilih sebagai Engineer (Checker) maupun Approver. Berlaku juga bagi Admin.
 - **Owner.** Owner adalah "Drawn by", pemilik drawing secara bisnis. Hak edit, submit, revisi baru dan pembatalan revisi mengikuti owner, bukan pengunggah.
 - **Viewer** hanya melihat revisi final yang sedang berlaku. Revisi obsolete dan revisi dalam proses tidak dapat dibuka Viewer, termasuk lewat URL langsung.
 - Izin diperiksa di server pada setiap request memakai identitas dari Auth. Kontrol yang disembunyikan di UI bukan batas keamanan.
@@ -104,80 +104,80 @@ Alur utama mengikuti siklus _mechanical engineering drawing_ (`Drawn → Ckd. by
 | `obsolete`            | Obsolete                 | Tidak        |
 | `cancelled`           | Dibatalkan               | Tidak        |
 
-| Dari                          | Aksi                                  | Pelaku                      | Ke                    |
-| ----------------------------- | ------------------------------------- | --------------------------- | --------------------- |
-| (baru)                        | Create Drawing, Save Draft            | drafter, admin              | `draft`               |
-| `draft`, tiga status rejected | Submit to Check                       | owner, admin                | `waiting_check`       |
-| `waiting_check`               | Check disetujui + approval plan       | leader, admin (bukan maker) | `waiting_approval_1`  |
-| `waiting_check`               | Check ditolak                         | leader, admin (bukan maker) | `check_rejected`      |
-| `waiting_approval_1`          | Approve, revisi mempunyai assignee L2 | assignee L1                 | `waiting_approval_2`  |
-| `waiting_approval_1`          | Approve, tanpa assignee L2            | assignee L1                 | `completed`           |
-| `waiting_approval_1`          | Reject                                | assignee L1                 | `approval_1_rejected` |
-| `waiting_approval_2`          | Approve                               | assignee L2                 | `completed`           |
-| `waiting_approval_2`          | Reject                                | assignee L2                 | `approval_2_rejected` |
-| `completed`                   | Revisi berikutnya menjadi Completed   | sistem                      | `obsolete`            |
-| `draft`, tiga status rejected | Batalkan revisi (alasan wajib)        | owner, admin                | `cancelled`           |
-| (baru)                        | Upload Old Drawing                    | leader, admin               | `completed`           |
+| Dari                          | Aksi                               | Pelaku                      | Ke                    |
+| ----------------------------- | ---------------------------------- | --------------------------- | --------------------- |
+| (baru)                        | Buat drawing, Simpan draft         | drafter, admin              | `draft`               |
+| `draft`, tiga status rejected | Kirim ke Draft Review              | owner, admin                | `waiting_check`       |
+| `waiting_check`               | Draft Review disetujui + rencana   | leader, admin (bukan maker) | `waiting_approval_1`  |
+| `waiting_check`               | Draft Review ditolak               | leader, admin (bukan maker) | `check_rejected`      |
+| `waiting_approval_1`          | Approve, revisi mempunyai Approver | assignee L1                 | `waiting_approval_2`  |
+| `waiting_approval_1`          | Approve, tanpa Approver            | assignee L1                 | `completed`           |
+| `waiting_approval_1`          | Reject                             | assignee L1                 | `approval_1_rejected` |
+| `waiting_approval_2`          | Approve                            | assignee L2                 | `completed`           |
+| `waiting_approval_2`          | Reject                             | assignee L2                 | `approval_2_rejected` |
+| `completed`                   | Revisi berikutnya menjadi Released | sistem                      | `obsolete`            |
+| `draft`, tiga status rejected | Batalkan revisi (alasan wajib)     | owner, admin                | `cancelled`           |
+| (baru)                        | Unggah Legacy                      | leader, admin               | `completed`           |
 
 Transisi lain ditolak 409 `INVALID_TRANSITION`. Tabel transisi diimplementasikan sebagai fungsi murni di `@plant/contracts` dan diuji unit.
 
-### 4.2 Check dan approval plan
+### 4.2 Draft Review dan rencana persetujuan
 
-- Check adalah level 0. Saat menyetujui Check, Draft Leader wajib memilih **Approver L1** dan boleh memilih **Head** untuk Final Approval. Tanpa assignee L2, persetujuan L1 langsung menghasilkan Completed.
-- Kandidat L1 adalah pengguna aktif dengan role `approver` atau `admin`; kandidat L2 `head` atau `admin`. Kandidat yang terkena maker-checker tidak ditawarkan.
-- Draft Leader atau Admin dapat mengganti approver selama revisi menunggu approval. L1 tidak dapat diganti setelah L1 diputus; L2 tidak dapat diganti setelah L2 diputus dan tidak dapat dikosongkan ketika revisi sedang menunggu Final Approval.
-- Bila assignee dinonaktifkan atau kehilangan role, langkah tersebut diberi tanda **Approver tidak aktif** bagi Draft Leader/Admin dan masuk daftar tugas mereka untuk diganti.
+- Draft Review adalah level 0. Saat menyetujui Draft Review, Drafting SPV wajib memilih **Engineer (Checker)** dan boleh memilih **Approver**. Tanpa Approver, persetujuan Technical Check langsung menghasilkan Released Drawing.
+- Kandidat Engineer (Checker) adalah pengguna aktif dengan role `approver` atau `admin`; kandidat Approver `head` atau `admin`. Kandidat yang terkena maker-checker tidak ditawarkan.
+- Drafting SPV atau Admin dapat mengganti Engineer (Checker) / Approver selama revisi menunggu persetujuan. Engineer (Checker) tidak dapat diganti setelah Technical Check diputus; Approver tidak dapat diganti setelah Approval diputus dan tidak dapat dikosongkan ketika revisi sedang menunggu Approval.
+- Bila assignee dinonaktifkan atau kehilangan role, langkah tersebut diberi tanda **Tidak aktif** bagi Drafting SPV/Admin dan masuk daftar tugas mereka sebagai **Engineer (Checker) / Approver tidak aktif** untuk diganti.
 - Semua reject wajib menyertakan catatan (1–1000 karakter) dan boleh melampirkan maksimal 10 gambar. Reject selalu mengembalikan revisi ke owner.
 
 ### 4.3 Reject, perbaikan dan siklus
 
-Setiap Submit menaikkan nomor **siklus** revisi. Keputusan Check/Approval dicatat per siklus bersama ID file yang ditinjau. Setelah reject, owner memperbaiki (boleh mengganti file), lalu Submit lagi; proses kembali dari Check. Stamp dan riwayat "keputusan berlaku" memakai siklus terakhir yang berhasil; keputusan siklus sebelumnya tetap tampil sebagai riwayat.
+Setiap kirim ulang menaikkan nomor **siklus** revisi. Keputusan Draft Review, Technical Check, dan Approval dicatat per siklus bersama ID file yang ditinjau. Setelah reject, owner memperbaiki (boleh mengganti file), lalu kirim ulang ke Draft Review; proses kembali dari Draft Review. Stamp dan riwayat "keputusan berlaku" memakai siklus terakhir yang berhasil; keputusan siklus sebelumnya tetap tampil sebagai riwayat.
 
-### 4.4 Revisi baru dan Final Drawing (K7)
+### 4.4 Revisi baru dan Released Drawing (K7)
 
-- Drawing menyimpan dua penunjuk: `releasedRevisionId` (Final Drawing yang berlaku) dan `currentRevisionId` (revisi yang sedang dikerjakan).
-- Membuat revisi baru dari drawing Completed menghasilkan revisi `draft` dengan nomor usulan berikutnya (angka +1, huruf berikutnya, atau sufiks `-1`). Final Drawing lama tetap berlaku dan tetap dapat dibuka, dicetak dan diunduh semua role.
-- Ketika revisi baru menjadi Completed, penunjuk rilis berpindah dan revisi sebelumnya menjadi `obsolete` dalam transaksi yang sama.
+- Drawing menyimpan dua penunjuk: `releasedRevisionId` (Released Drawing yang berlaku) dan `currentRevisionId` (revisi yang sedang dikerjakan).
+- Membuat revisi baru dari Released Drawing menghasilkan revisi `draft` dengan nomor usulan berikutnya (angka +1, huruf berikutnya, atau sufiks `-1`). Released Drawing lama tetap berlaku dan tetap dapat dibuka, dicetak dan diunduh semua role.
+- Ketika revisi baru menjadi Released, penunjuk rilis berpindah dan revisi sebelumnya menjadi `obsolete` dalam transaksi yang sama.
 - Selama revisi baru diproses, halaman detail menampilkan catatan netral **Revisi berikutnya sedang diproses**. Viewer melihat catatan itu tanpa rincian.
 - Hanya satu revisi yang boleh aktif dikerjakan per drawing.
-- Setelah rilis pertama, metadata drawing (nomor, nama, HAC/SAC, discipline, deskripsi) hanya dapat dikoreksi Admin dengan alasan, karena metadata itu juga tampil pada Final Drawing yang berlaku. Owner mengubah data revisi: nomor revisi, change note dan file.
+- Setelah rilis pertama, metadata drawing (nomor, nama, HAC/SAC, discipline, deskripsi) hanya dapat dikoreksi Admin dengan alasan, karena metadata itu juga tampil pada Released Drawing yang berlaku. Owner mengubah data revisi: nomor revisi, change note dan file.
 
-### 4.5 Upload Old Drawing (Legacy Ready)
+### 4.5 Unggah Legacy (Legacy Drawing)
 
-Draft Leader atau Admin mengisi nomor, nama, HAC/SAC, discipline, nomor revisi, **Drawn by**, **Legacy Ready Note** (wajib) dan file PDF. Drawn by harus pengguna aktif ber-role `drafter`, atau pengunggah sendiri. Drawing langsung `completed` dengan sumber `legacy`, tanpa approval digital, approval plan maupun stamp, dan diberi badge **Legacy Ready**. Pengunggah tercatat sebagai **Uploaded by**. Revisi berikutnya masuk alur normal.
+Drafting SPV atau Admin mengisi nomor, nama, HAC/SAC, discipline, nomor revisi, **Drawn by**, **Catatan Legacy Drawing** (wajib) dan file PDF. Drawn by harus pengguna aktif ber-role `drafter`, atau pengunggah sendiri. Drawing langsung `completed` dengan sumber `legacy`, tanpa persetujuan digital, rencana persetujuan maupun stamp, dan diberi badge **Legacy Drawing**. Pengunggah tercatat sebagai **Uploaded by**. Revisi berikutnya masuk alur normal.
 
-**Impor arsip massal.** Arsip lama dalam jumlah besar diimpor operator lewat `pnpm drawings:import-legacy` dari manifest di luar repositori. Setiap baris melewati aturan yang sama dengan form ini (validasi isian dan PDF, storage, audit, badge Legacy Ready). Karena pembuat aslinya bukan pengguna sistem, **Drawn by** dicatat sebagai nama dari manifest dan pengunggah tetap menjadi owner; pengecualian ini hanya tersedia bagi skrip impor, tidak lewat API. Langkah operasinya ada di runbook rilis §6.
+**Impor arsip massal.** Arsip lama dalam jumlah besar diimpor operator lewat `pnpm drawings:import-legacy` dari manifest di luar repositori. Setiap baris melewati aturan yang sama dengan form Unggah Legacy (validasi isian dan PDF, storage, audit, badge Legacy Drawing). Karena pembuat aslinya bukan pengguna sistem, **Drawn by** dicatat sebagai nama dari manifest dan pengunggah tetap menjadi owner; pengecualian ini hanya tersedia bagi skrip impor, tidak lewat API. Langkah operasinya ada di runbook rilis §6.
 
 ### 4.6 Drawing Request
 
 | Status                       | Arti                                                           |
 | ---------------------------- | -------------------------------------------------------------- |
-| `pending_review`             | Menunggu review Draft Leader                                   |
-| `review_rejected`            | Ditolak Draft Leader, selesai                                  |
+| `pending_review`             | Menunggu review Drafting SPV                                   |
+| `review_rejected`            | Ditolak Drafting SPV, selesai                                  |
 | `waiting_drafter_acceptance` | Ditugaskan, menunggu jawaban Drafter                           |
-| `drafter_rejected`           | Ditolak Drafter, kembali ke antrean Draft Leader               |
+| `drafter_rejected`           | Ditolak Drafter, kembali ke antrean Drafting SPV               |
 | `in_progress`                | Diterima; draft drawing sudah dibuat dan sedang dikerjakan     |
 | `closed`                     | Selesai: drawing terbit, dibatalkan pemohon, atau drawing void |
 
-1. Viewer, Approver, Head atau Admin mengisi HAC/SAC, Description, Keperluan, dan maksimal 10 gambar referensi. Nomor `DRQ-YYYY-NNNNNN` dibuat server (tahun WIB, sekuens per tahun).
-2. Draft Leader (atau Admin) menolak dengan alasan wajib, atau menyetujui dan menugaskan ke satu Drafter aktif.
-3. Drafter yang ditugaskan menerima, atau menolak dengan alasan wajib. Penolakan mengembalikan request ke Draft Leader untuk ditugaskan ulang atau ditolak.
-4. Saat diterima, sistem membuat drawing `draft` milik Drafter tersebut dengan HAC/SAC dan deskripsi dari request. Nomor drawing, nama, discipline dan file masih kosong dan wajib dilengkapi sebelum Submit. Request menjadi `in_progress`.
-5. Request menjadi `closed` ketika revisi pertama drawing itu Completed. Pemohon mendapat notifikasi dengan tautan Final Drawing. Bila drawing di-void, request ditutup dengan alasannya.
+1. Viewer, Engineer (Checker), Approver, atau Admin mengisi HAC/SAC, Description, Keperluan, dan maksimal 10 gambar referensi. Nomor `DRQ-YYYY-NNNNNN` dibuat server (tahun WIB, sekuens per tahun).
+2. Drafting SPV (atau Admin) menolak dengan alasan wajib, atau menyetujui dan menugaskan ke satu Drafter aktif.
+3. Drafter yang ditugaskan menerima, atau menolak dengan alasan wajib. Penolakan mengembalikan request ke Drafting SPV untuk ditugaskan ulang atau ditolak.
+4. Saat diterima, sistem membuat drawing `draft` milik Drafter tersebut dengan HAC/SAC dan deskripsi dari request. Nomor drawing, nama, discipline dan file masih kosong dan wajib dilengkapi sebelum kirim ke Draft Review. Request menjadi `in_progress`.
+5. Request menjadi `closed` ketika revisi pertama drawing itu Released. Pemohon mendapat notifikasi dengan tautan Released Drawing. Bila drawing di-void, request ditutup dengan alasannya.
 6. Pemohon dapat membatalkan request miliknya selama masih `pending_review`.
 
-Pemohon melihat request miliknya; Drafter melihat request yang ditugaskan kepadanya; Draft Leader dan Admin melihat semuanya.
+Pemohon melihat request miliknya; Drafter melihat request yang ditugaskan kepadanya; Drafting SPV dan Admin melihat semuanya.
 
 ### 4.7 Void dan pembatalan revisi (K9)
 
-- **Void drawing:** Admin, alasan 1–500 karakter. Owner boleh membuang drawing miliknya yang belum pernah di-submit. Drawing void hilang dari Library dan pencarian, kecuali filter **Dibatalkan** milik Admin. Seluruh revisi, file, keputusan dan audit tetap tersimpan. Nomor drawing dapat dipakai lagi. Tidak ada pengaktifan kembali.
-- **Batalkan revisi:** untuk revisi lanjutan berstatus draft/rejected pada drawing yang sudah punya Final Drawing. Revisi menjadi `cancelled`; drawing kembali hanya menunjuk Final Drawing yang berlaku.
+- **Void drawing:** Admin, alasan 1–500 karakter. Owner boleh membuang drawing miliknya yang belum pernah di-submit. Drawing void hilang dari Library dan pencarian, kecuali filter **Batal** milik Admin. Seluruh revisi, file, keputusan dan audit tetap tersimpan. Nomor drawing dapat dipakai lagi. Tidak ada pengaktifan kembali.
+- **Batalkan revisi:** untuk revisi lanjutan berstatus draft/rejected pada drawing yang sudah punya Released Drawing. Revisi menjadi `cancelled`; drawing kembali hanya menunjuk Released Drawing yang berlaku.
 - Tidak ada endpoint hapus untuk drawing, revisi, keputusan atau audit.
 
 ### 4.8 Tugas dan notifikasi
 
-- **Tugas saya** dihitung dari keadaan data saat dibuka dan dimuat ulang ketika bel memperbarui tindak lanjut. Daftar mencakup draft dan revisi rejected milik Drafter (urutan: Final Approval Rejected, Approval L1 Rejected, Check Rejected, Draft), assignment request Drafter, antrean Waiting Check dan request untuk Draft Leader, approval yang ditugaskan bagi Approver/Head, serta approver tidak aktif bagi Draft Leader/Admin.
-- **Notifikasi** adalah catatan kejadian per penerima: revisi ditolak (ke owner), drawing Completed (ke owner), Technical Check atau Approval siap diputus (ke penerima penugasan), request ditugaskan (ke Drafter), dan request ditolak/diterima/selesai (ke pemohon). Setiap kejadian memiliki `source_key` unik agar retry tidak menggandakan. Status dibaca disimpan di server. Panel **Perlu tindakan** menautkan pekerjaan yang tidak memiliki notifikasi pribadi ke **Tugas saya**.
+- **Tugas saya** dihitung dari keadaan data saat dibuka dan dimuat ulang ketika bel memperbarui tindak lanjut. Daftar mencakup **Engineer (Checker) / Approver tidak aktif** bagi Drafting SPV/Admin, revisi ditolak milik Drafter (`Approval ditolak`, `Technical Check ditolak`, `Draft Review ditolak`), antrean Approval bagi Approver, Technical Check bagi Engineer (Checker), Draft Review dan review request bagi Drafting SPV, assignment request Drafter, serta draft milik Drafter/Admin.
+- **Notifikasi** adalah catatan kejadian per penerima: revisi ditolak (ke owner), Released Drawing terbit (ke owner), Technical Check atau Approval siap diputus (ke penerima penugasan), request ditugaskan (ke Drafter), dan request ditolak/diterima/selesai (ke pemohon). Setiap kejadian memiliki `source_key` unik agar retry tidak menggandakan. Status dibaca disimpan di server. Panel **Perlu tindakan** menautkan pekerjaan yang tidak memiliki notifikasi pribadi ke **Tugas saya**.
 - Lonceng aktivitas pada shell memuat `/drawings/api/activity`, sama seperti aplikasi lain. Sidebar menampilkan jumlah tugas pada menu **Tugas saya**.
 
 ## 5. Data dan aturan bisnis
@@ -249,14 +249,14 @@ Konsekuensi yang harus disiapkan:
 
 ### 6.4 Stamp approval (K6)
 
-Saat revisi lolos approval digital, sistem menerbitkan salinan PDF **issued** dengan satu badge QR vektor di halaman 1. Badge putih solid berasio 2,75:1 menampilkan nama approver terakhir (Head bila ada, atau Approver L1), waktu persetujuan WIB, dan status beserta nomor revisi. Badge berukuran 176 × 64 pt pada A3 dengan preset Sedang dan dapat disesuaikan untuk A4–A0. Sistem mengukur teks WinAnsi dan mengikuti CropBox serta rotasi asli halaman.
+Saat revisi lolos persetujuan digital, sistem menerbitkan salinan PDF **issued** dengan satu badge QR vektor di halaman 1. Badge putih solid berasio 2,75:1 menampilkan **Released by / Released / Status: Released · Rev X** (nama **Approver** bila ada, atau **Engineer (Checker)**), waktu persetujuan WIB, dan status beserta nomor revisi. Badge berukuran 176 × 64 pt pada A3 dengan preset Sedang dan dapat disesuaikan untuk A4–A0. Sistem mengukur teks WinAnsi dan mengikuti CropBox serta rotasi asli halaman.
 
 - Drafter dapat memilih Kecil, Sedang, atau Besar dan menggeser badge di pratinjau draft. Saat PDF diganti, sistem menghapus posisi lama kecuali Drafter menyertakan posisi baru.
-- Draft Leader dapat menyesuaikan posisi saat menyetujui Check. Posisi tersimpan di revisi dan terkunci selama Approval L1 dan Final Approval.
+- Drafting SPV dapat menyesuaikan posisi saat menyetujui Draft Review. Posisi tersimpan di revisi dan terkunci selama Technical Check dan Approval.
 - Sidecar Rust memakai Pdfium untuk merender halaman 1 dan integral image untuk mencari bagian paling kosong. Jika saran gagal atau halaman terlalu padat, sistem menawarkan sudut kiri-bawah.
 - Saat rilis, sidecar mengodekan URL verifikasi dengan `qrcode-generator`. Jika renderer gagal, persetujuan akhir menjawab 503 `RENDERER_UNAVAILABLE` dan revisi tetap menunggu persetujuan.
 - Sistem membuat file issued sebelum transaksi. Transaksi memeriksa ulang status dan versi, menyimpan persetujuan, token dan posisi akhir, mengganti penunjuk rilis, menandai revisi lama Obsolete, lalu mencatat audit dan notifikasi. File issued dibersihkan bila transaksi gagal.
-- Arsip Legacy Ready dan rilis historis tidak distempel ulang. Revisi baru yang melewati approval digital memperoleh token dan badge.
+- Arsip Legacy Drawing dan rilis historis tidak distempel ulang. Revisi baru yang melewati persetujuan digital memperoleh token dan badge.
 
 QR membuka `/drawings/verify/<token>` tanpa sesi. Halaman menampilkan identitas dokumen dan keputusan yang disetujui pada siklus terakhir, dengan status Berlaku, Obsolete (beserta rilis pengganti), atau Void. Catatan, lampiran, alasan void, dan tautan PDF tetap privat. Tautan ke Library tetap memerlukan SSO.
 
@@ -285,13 +285,13 @@ Teknis:
 - CSP gateway saat ini belum mengizinkan WebAssembly. Lokasi `/drawings` memerlukan CSP sendiri (§8.4). Tanpa itu dekoder WebAssembly PDF.js (JPEG 2000, JBIG2, manajemen warna) tidak dapat dijalankan; sebagian hanya mempunyai jalur cadangan JavaScript yang lebih lambat.
 - Pin versi `pdfjs-dist` persis. Referensi memakai 5.6.205; pada versi itu folder `cmaps`, `iccs`, `standard_fonts`, `wasm` serta opsi `enableDetailCanvas`, `maxCanvasPixels` dan `maxCanvasDim` tersedia. Nama opsi dapat berubah antar versi mayor, jadi periksa lewat Context7 untuk versi yang dipin.
 
-### 7.1 Tile viewer mobile (sidecar `drawings-renderer`)
+### 7.1 Tile viewer (sidecar `drawings-renderer`)
 
-Perangkat mobile/touch (`detectPdfViewerProfile().isMobile`) membuka revisi lewat tile viewer server-side; desktop dan pratinjau staged upload tetap memakai PDF.js. Spesifikasi lengkap ada di [PRD tile viewer](DRAWING-RUST-TILE-VIEWER-PRD.md).
+Revisi berfile memakai tile di perangkat mobile/touch. Di desktop, tile dipakai ketika PDF mempunyai minimal 20 halaman, berukuran minimal 8 MiB, atau memuat lembar dengan sisi minimal 2.300 pt (termasuk A1/A0). PDF desktop ringan dan staged upload memakai PDF.js, dengan text layer yang dapat dipilih. Pada mode tile, **Buka di tab baru** membuka PDF asli. [PRD MVP tile viewer](DRAWING-RUST-TILE-VIEWER-PRD.md)
 
 - Sidecar Rust `drawings-renderer` (`axum` + `pdfium-render`, `services/drawings-renderer/`) hanya di jaringan `private`, tanpa kredensial database/S3. Next.js `drawings` memeriksa `revisionFile(actor, id, 'view')`, lalu meminta metadata halaman, preview WebP (≤ 1280 px) dan tile WebP 512 px (z 0–3 hingga 350 DPI). Saat cache sidecar kosong, PDF dialirkan dari storage `fs`/`s3` sekali per SHA-256.
-- Viewer menggulir semua halaman secara vertikal; preview dimuat dekat viewport saja, pinch (1–6×) dan double-tap (2,75×) memuat tile hanya untuk area terlihat. Putar 90° memakai CSS tanpa render ulang.
-- `DRAWINGS_RENDERER_URL` kosong, sidecar mati, atau respons 422/5xx → viewer otomatis kembali ke PDF.js. Healthcheck `/drawings/health/ready` tidak bergantung pada sidecar.
+- Scroll tetap kontinu dengan maksimal delapan elemen halaman dan 32 tile yang terpasang bersamaan. Jika level yang tajam melampaui anggaran viewport, viewer memakai level lebih rendah atau preview. Rotasi 90° memakai CSS. Mobile mendukung pinch 1–6× dan double-tap 2,75×. Desktop mendukung drag, Ctrl/Cmd+scroll, tombol keyboard dan zoom 0,5–8× terhadap lebar pas.
+- Renderer yang tidak tersedia atau gagal membaca PDF memicu fallback. PDF.js desktop membatasi kanvas per halaman, melepas halaman yang jauh dari viewport, dan menonaktifkan prefetch ketika byte range dapat dinegosiasikan. Healthcheck `/drawings/health/ready` tidak bergantung pada sidecar.
 - Toolbar bersama kedua viewer: **Buka di tab baru** dan **Print** (Final Drawing) tampil langsung di baris utama; menu `...` dihapus. Pada toolbar ≤440 px (ponsel) Print disembunyikan. Di viewer lebar dengan mouse, toolbar mengambang berupa kaca buram bersudut squircle dan memudar setelah 2,5 detik tanpa aktivitas; gerak mouse, scroll, atau fokus keyboard memunculkannya lagi, dan toolbar tidak pernah hilang saat di-hover atau berisi fokus keyboard. Di ponsel, toolbar tetap satu baris di atas gambar; saat layar penuh toolbar mengambang di bawah gambar dan satu ketukan pada gambar menyembunyikan atau memunculkannya (setelah jendela double-tap 320 ms, sehingga double-tap tetap zoom).
 
 ## 8. Arsitektur dan integrasi platform
@@ -372,26 +372,26 @@ Rute publik `GET /drawings/verify/:token` berada di luar API. Token acak yang ti
 
 ## 9. UI
 
-Semua halaman memakai `Shell`, `Heading`, `Select`, `Input`, `Textarea`, `Overlay`, `Toast`, `useConfirmation`, skeleton dan token yang ada. Istilah domain mengikuti panduan kata DrafTerra (Drawing Library, Create Drawing, Upload Old Drawing, Current Revision, Final Drawing, Check, Approval, Final Approval, Legacy Ready, Uploaded by, Drawn by); kalimat penjelas berbahasa Indonesia.
+Semua halaman memakai `Shell`, `Heading`, `Select`, `Input`, `Textarea`, `Overlay`, `Toast`, `useConfirmation`, skeleton dan token yang ada. Istilah UI mengikuti standardisasi _mechanical engineering drawing_ pada catatan atas dokumen ini (**Drawing Control**, **Draft Review → Technical Check → Approval**, **Drafting SPV / Engineer (Checker) / Approver**, **Released Drawing**, **Legacy Drawing**, **Unggah Legacy**, **Buat drawing**); kalimat penjelas berbahasa Indonesia.
 
-| Menu sidebar       | Path                 | Tampil untuk        |
-| ------------------ | -------------------- | ------------------- |
-| Ringkasan          | `/drawings`          | Semua               |
-| Drawing Library    | `/drawings/library`  | Semua               |
-| Tugas saya         | `/drawings/tasks`    | Semua selain viewer |
-| Drawing Requests   | `/drawings/requests` | Semua               |
-| Create Drawing     | `/drawings/new`      | drafter, admin      |
-| Upload Old Drawing | `/drawings/legacy`   | leader, admin       |
-| Pengelolaan        | `/drawings/manage`   | admin               |
-| Audit              | `/drawings/audit`    | admin               |
+| Menu sidebar    | Path                 | Tampil untuk        |
+| --------------- | -------------------- | ------------------- |
+| Ringkasan       | `/drawings`          | Semua               |
+| Drawing Library | `/drawings/library`  | Semua               |
+| Tugas saya      | `/drawings/tasks`    | Semua selain viewer |
+| Drawing Request | `/drawings/requests` | Semua               |
+| Buat drawing    | `/drawings/new`      | drafter, admin      |
+| Unggah Legacy   | `/drawings/legacy`   | leader, admin       |
+| Pengelolaan     | `/drawings/manage`   | admin               |
+| Audit           | `/drawings/audit`    | admin               |
 
-Halaman lain: detail `/drawings/library/[id]`, edit `/drawings/library/[id]/edit`, ruang tinjau Check/Approval `/drawings/library/[id]/review`, viewer penuh `/drawings/view/[revisionId]`, `/drawings/requests/new`, `/drawings/requests/[id]`.
+Halaman lain: detail `/drawings/library/[id]`, edit `/drawings/library/[id]/edit`, ruang tinjau Draft Review / Technical Check / Approval `/drawings/library/[id]/review`, viewer penuh `/drawings/view/[revisionId]`, `/drawings/requests/new`, `/drawings/requests/[id]`.
 
-- **Ringkasan** memakai `.dashboard-grid`: hero grafik Final Drawing terbit per kuartal (tahun WIB, pilihan tahun), KPI (Final Drawing, dalam proses, menunggu tindakan, ditolak), antrean tugas, dan aktivitas terbaru. Viewer hanya melihat angka Final Drawing.
-- **Drawing Library**: tab Final / Dalam proses (dan Dibatalkan untuk admin), pencarian nomor/nama/HAC/SAC (termasuk HAC/SAC lain), filter status, discipline, owner, revisi dan rentang tanggal WIB. Daftar ringkas sebagai bawaan, tampilan kartu sebagai pilihan yang diingat browser.
-- **Detail**: metadata, Current Revision, panel viewer, riwayat revisi, riwayat approval (dengan thumbnail lampiran), jejak aktivitas, dan tombol aksi sesuai izin. Form memakai sheet kanan/bawah; keputusan dan aksi destruktif memakai dialog konfirmasi; hasil memakai toast.
-- **Ruang tinjau**: viewer besar berdampingan dengan panel keputusan (ringkasan, pemilihan approver saat Check, catatan, lampiran reject). Di bawah 960 px tersusun vertikal.
-- **Status** tidak menambah palet: Draft netral; Waiting netral dengan ikon jam; Rejected memakai warna perhatian (pumpkin); Completed lime; Obsolete dan Cancelled teredam. Arti selalu dibawa label teks, bukan warna saja.
+- **Ringkasan** memakai `.dashboard-grid`: hero grafik Released Drawing terbit per kuartal (tahun WIB, pilihan tahun), KPI (Released Drawing, dalam proses, menunggu tindakan, ditolak), antrean tugas, dan aktivitas terbaru. Viewer hanya melihat angka Released Drawing.
+- **Drawing Library**: tab Final / Proses (dan Batal untuk admin), pencarian nomor/nama/HAC/SAC (termasuk HAC/SAC lain), filter status, discipline, owner, revisi dan rentang tanggal WIB. Daftar ringkas sebagai bawaan, tampilan kartu sebagai pilihan yang diingat browser.
+- **Detail**: metadata, Current Revision, panel viewer, riwayat revisi, riwayat persetujuan (dengan thumbnail lampiran), jejak aktivitas, dan tombol aksi sesuai izin. Form memakai sheet kanan/bawah; keputusan dan aksi destruktif memakai dialog konfirmasi; hasil memakai toast.
+- **Ruang tinjau**: viewer besar berdampingan dengan panel keputusan (ringkasan, pemilihan Engineer (Checker) / Approver saat Draft Review, catatan, lampiran reject). Di bawah 960 px tersusun vertikal.
+- **Status** tidak menambah palet: Draft netral; Waiting netral dengan ikon jam; Rejected memakai warna perhatian (pumpkin); Released lime; Obsolete dan Void/Dibatalkan teredam. Arti selalu dibawa label teks, bukan warna saja.
 - Terang/gelap, desktop/mobile 390 px, keyboard, focus dan reduced motion mengikuti `docs/UI-THEME.md`.
 
 ## 10. Operasional
@@ -411,11 +411,11 @@ Halaman lain: detail `/drawings/library/[id]`, edit `/drawings/library/[id]/edit
 
 **Alur**
 
-- Jalur lengkap tanpa L2 dan dengan L2 mencapai Completed. Reject pada tiap level kembali ke owner dan dapat di-submit ulang; siklus bertambah.
-- Maker-checker menolak owner, pembuat revisi dan submitter pada ketiga level, termasuk Admin.
-- Bukan assignee ditolak. Aturan ganti approver sesuai §4.2.
-- Revisi baru: Final Drawing lama tetap dapat dibuka, dicetak dan diunduh Viewer sampai revisi baru Completed; setelah itu menjadi Obsolete dan tidak dapat dibuka Viewer.
-- Legacy langsung Completed tanpa stamp dan tanpa keputusan approval.
+- Jalur lengkap tanpa Approver dan dengan Approver mencapai Released. Reject pada tiap level kembali ke owner dan dapat dikirim ulang ke Draft Review; siklus bertambah.
+- Maker-checker menolak owner, pembuat revisi dan submitter pada ketiga level (Draft Review, Technical Check, Approval), termasuk Admin.
+- Bukan assignee ditolak. Aturan ganti Engineer (Checker) / Approver sesuai §4.2.
+- Revisi baru: Released Drawing lama tetap dapat dibuka, dicetak dan diunduh Viewer sampai revisi baru Released; setelah itu menjadi Obsolete dan tidak dapat dibuka Viewer.
+- Legacy Drawing langsung Released tanpa stamp dan tanpa keputusan persetujuan.
 - Request melewati semua cabang; `in_progress` tertutup saat drawing terbit.
 - Void dan pembatalan revisi mempertahankan data, file dan audit; nomor drawing dapat dipakai lagi.
 
