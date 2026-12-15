@@ -434,6 +434,15 @@ function isIndexMissingError(error: unknown): boolean {
   return (error as { code?: string }).code === 'index_not_found' || cause?.code === 'index_not_found';
 }
 
+async function hasPendingOutbox(entityType: 'drawing' | 'request'): Promise<boolean> {
+  const rows = postgresResultRows(
+    await getDrawingsDb().execute(
+      sql`SELECT 1 FROM search_outbox WHERE entity_type = ${entityType} AND attempts = 0 AND created_at > NOW() - INTERVAL '30 seconds' LIMIT 1`,
+    ),
+  );
+  return rows.length > 0;
+}
+
 export async function searchDrawingIdsViaMeili(
   actor: Identity,
   query: string,
@@ -453,6 +462,7 @@ export async function searchDrawingIdsViaMeili(
   if (!q) return null;
   const client = getSearchClient('query');
   if (!client || !searchCircuitBreaker.canRequest()) return null;
+  if (await hasPendingOutbox('drawing')) return null;
 
   try {
     const filter = drawingsVisibilityFilter(actor, opts);
@@ -484,6 +494,7 @@ export async function searchDrawingRequestIdsViaMeili(
   if (!q) return null;
   const client = getSearchClient('query');
   if (!client || !searchCircuitBreaker.canRequest()) return null;
+  if (await hasPendingOutbox('request')) return null;
 
   try {
     const filter = drawingRequestsVisibilityFilter(actor, opts);

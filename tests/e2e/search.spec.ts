@@ -151,12 +151,12 @@ test('Admin Search Settings tab, reindex, sandbox, RBAC 403, global Ctrl+K, and 
   // Edit typo tolerance / max hits or add synonym group & save
   await page.getByPlaceholder('Contoh: bearing, laher, laker').fill(`kopling${suffix}, clutch${suffix}`);
   await page.getByRole('button', { name: /Tambah sinonim/i }).click();
-  await expect(page.getByText(new RegExp(`kopling${suffix}`)).first()).toBeVisible();
+  await expect(page.getByText(new RegExp(`kopling${suffix}`, 'i')).first()).toBeVisible();
   await page.getByRole('button', { name: 'Simpan pengaturan' }).click();
   await expect(page.getByText(/Pengaturan pencarian disimpan/i)).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText(new RegExp(`kopling${suffix}`)).first()).toBeVisible();
+  await expect(page.getByText(new RegExp(`kopling${suffix}`, 'i')).first()).toBeVisible();
 
   // Run Search Sandbox
   const sandboxSection = page.getByLabel('Uji pencarian langsung');

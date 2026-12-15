@@ -382,6 +382,15 @@ function isIndexMissingError(error: unknown): boolean {
   return (error as { code?: string }).code === 'index_not_found' || cause?.code === 'index_not_found';
 }
 
+async function hasPendingOutbox(entityType: 'material' | 'document'): Promise<boolean> {
+  const rows = postgresResultRows(
+    await getConsumablesDb().execute(
+      sql`SELECT 1 FROM search_outbox WHERE entity_type = ${entityType} AND attempts = 0 AND created_at > NOW() - INTERVAL '30 seconds' LIMIT 1`,
+    ),
+  );
+  return rows.length > 0;
+}
+
 export async function searchMaterialIdsViaMeili(
   query: string,
   opts: {
@@ -396,6 +405,7 @@ export async function searchMaterialIdsViaMeili(
   if (!q) return null;
   const client = getSearchClient('query');
   if (!client || !searchCircuitBreaker.canRequest()) return null;
+  if (await hasPendingOutbox('material')) return null;
 
   try {
     const filter = consumablesMaterialFilter(opts);
@@ -429,6 +439,7 @@ export async function searchDocumentIdsViaMeili(
   if (!q) return null;
   const client = getSearchClient('query');
   if (!client || !searchCircuitBreaker.canRequest()) return null;
+  if (await hasPendingOutbox('document')) return null;
 
   try {
     const filter = consumablesDocumentFilter(actor, opts);
