@@ -69,7 +69,7 @@ await writeFile(
   `${directory}/compose.yaml`,
   // The gateway recovery test occupies old application IPs with sentinel containers.
   // Docker requires an explicitly configured subnet for `docker run --ip`.
-  '  postgres:\n    ports: ["127.0.0.1:13306:5432"]\n    networks: [private, test-host]\n' +
+  'services:\n  postgres:\n    ports: ["127.0.0.1:13306:5432"]\n    networks: [private, test-host]\n' +
     '  meilisearch:\n    ports: ["127.0.0.1:17701:7700"]\n    networks: [private, test-host]\n' +
     [
       '  mysql-legacy:',
