@@ -190,20 +190,32 @@ test('notification center keeps active work, app history and read status indepen
   expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
   let taskTitle = 'Drawing dalam antrean';
-  await page.route('**/drawings/api/tasks', (route) =>
+  await page.route('**/drawings/api/tasks/overview', (route) =>
     route.fulfill({
       json: {
         items: [
           {
             kind: 'approval_l1',
             key: 'task-checker',
+            drawingId: '00000000-0000-4000-8000-000000000001',
+            revisionId: '00000000-0000-4000-9000-000000000001',
+            requestId: null,
             number: 'FIXTURE-01',
             title: taskTitle,
+            revisionNo: '0',
+            status: 'waiting_approval_1',
+            statusLabel: 'Menunggu Technical Check',
+            tone: 'waiting',
             owner: 'Drafter',
             updatedAt: createdAt,
             href: '/drawings/library',
           },
         ],
+        completed: { month: 0, week: 0 },
+        waiting: [],
+        waitingTotal: 0,
+        directoryUnavailable: false,
+        requestsTruncated: false,
       },
     }),
   );
@@ -211,7 +223,7 @@ test('notification center keeps active work, app history and read status indepen
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await bell.click();
-  const taskLink = panel.getByRole('link', { name: /Buka Tugas Saya/ });
+  const taskLink = panel.getByRole('link', { name: /Tugas saya/ });
   await expect(taskLink).toContainText('1 tugas menunggu tindakan');
   await expect(actions.locator('.notification-tab-count')).toHaveText('1');
   await expect(badge).toHaveCount(0);
