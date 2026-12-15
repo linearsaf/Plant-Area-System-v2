@@ -207,7 +207,7 @@ export async function drawingsPortalSummary(
     attention.push({
       key: 'inactive',
       group,
-      label: 'Approver tidak aktif',
+      label: 'Engineer (Checker) / Approver tidak aktif',
       value: inactive,
       severity: 'danger',
       href: '/drawings/tasks',

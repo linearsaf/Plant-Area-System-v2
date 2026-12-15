@@ -155,8 +155,8 @@ export function TaskList({ role }: { role: TaskRole }) {
         {errorNotice}
         {overview?.directoryUnavailable && (
           <p className="notice warning" role="status">
-            Direktori pengguna belum dapat dimuat, sehingga pengecekan pemeriksa / approver tidak aktif
-            mungkin belum lengkap.
+            Direktori pengguna belum dapat dimuat, sehingga pengecekan Engineer (Checker) / Approver tidak
+            aktif mungkin belum lengkap.
           </p>
         )}
         {overview?.requestsTruncated && (

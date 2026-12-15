@@ -109,3 +109,23 @@ test('taskPageCopy provides role-specific copy for all 6 roles without em dashes
   assert.equal(taskPageCopy('drafter').emptyAction?.href, '/drawings/new');
   assert.equal(taskPageCopy('approver').emptyAction?.href, '/drawings/library');
 });
+
+test('task UI configuration uses standardized Drawing Control terminology only', () => {
+  const legacyTerms =
+    /Approver L1|Approver L2|Approval L1|Final Approval|Draft Leader|\bPemeriksa\b|\bHead\b|Final Drawing|Legacy Ready|Upload Old Drawing/i;
+  for (const g of taskGroups) {
+    assert.doesNotMatch(g.title, legacyTerms, `taskGroups(${g.kind}).title`);
+    assert.doesNotMatch(g.hint, legacyTerms, `taskGroups(${g.kind}).hint`);
+  }
+  for (const role of Object.keys(expectedKindsByRole) as TaskRole[]) {
+    for (const card of taskRoleView(role).cards) {
+      assert.doesNotMatch(card.label, legacyTerms, `taskRoleView(${role}).card(${card.id}).label`);
+    }
+  }
+  for (const role of [...drawingsRoles, null]) {
+    const copy = taskPageCopy(role);
+    assert.doesNotMatch(copy.description, legacyTerms, `taskPageCopy(${role}).description`);
+    assert.doesNotMatch(copy.emptyTitle, legacyTerms, `taskPageCopy(${role}).emptyTitle`);
+    assert.doesNotMatch(copy.emptyDescription, legacyTerms, `taskPageCopy(${role}).emptyDescription`);
+  }
+});

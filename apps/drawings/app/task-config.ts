@@ -14,7 +14,7 @@ export type TaskGroupDef = {
 export const taskGroups: TaskGroupDef[] = [
   {
     kind: 'inactive_approver',
-    title: 'Pemeriksa / Approver tidak aktif',
+    title: 'Engineer (Checker) / Approver tidak aktif',
     hint: 'Ubah penugasan agar revisi dapat dilanjutkan.',
     attention: true,
     showStatusBadge: true,
@@ -139,7 +139,7 @@ const roleViews: Record<TaskRole, TaskRoleView> = {
       },
       {
         id: 'inactive_approver',
-        label: 'Approver tidak aktif',
+        label: 'Penugasan tidak aktif',
         mode: 'filter',
         kinds: ['inactive_approver'],
         tone: 'rejected',
@@ -188,7 +188,7 @@ const roleViews: Record<TaskRole, TaskRoleView> = {
       },
       {
         id: 'request_inactive',
-        label: 'Request & approver nonaktif',
+        label: 'Request & penugasan nonaktif',
         mode: 'filter',
         kinds: ['request_review', 'inactive_approver'],
         tone: 'request',
@@ -244,10 +244,10 @@ const copyByRole: Record<DrawingsRole, TaskPageCopy> = {
     emptyAction: { label: 'Buat drawing', href: '/drawings/new' },
   },
   leader: {
-    description: 'Draft Review, review Drawing Request, dan penugasan approver tidak aktif.',
+    description: 'Draft Review, review Drawing Request, dan penugasan tidak aktif.',
     emptyTitle: 'Tidak ada tugas',
     emptyDescription:
-      'Belum ada Draft Review, Drawing Request, atau penugasan approver yang menunggu tindakan Anda.',
+      'Belum ada Draft Review, Drawing Request, atau penugasan tidak aktif yang menunggu tindakan Anda.',
     emptyAction: { label: 'Buka Drawing Library', href: '/drawings/library' },
   },
   approver: {

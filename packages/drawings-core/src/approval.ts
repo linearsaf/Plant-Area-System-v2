@@ -1093,10 +1093,10 @@ async function collectTaskEntriesWithMeta(
       if (inactiveLevels.length) {
         const detail =
           inactiveLevels.includes(1) && inactiveLevels.includes(2)
-            ? 'Approver L1 & L2 tidak aktif'
+            ? 'Engineer (Checker) & Approver tidak aktif'
             : inactiveLevels.includes(1)
-              ? 'Approver L1 tidak aktif'
-              : 'Approver L2 tidak aktif';
+              ? 'Engineer (Checker) tidak aktif'
+              : 'Approver tidak aktif';
         push('inactive_approver', d, r, undefined, detail);
       }
     }

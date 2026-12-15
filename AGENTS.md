@@ -12,6 +12,29 @@ Repositori ini berisi Portal SSO, Auth, Bag Filter, Consumable Room R22, Drawing
 - Gunakan [PRD v2](docs/PRD-v2.md), [PRD Consumable Room](docs/CONSUMABLE-ROOM-PRD.md), [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md), [PRD Compressed Air Supply](docs/COMPRESSED-AIR-PRD.md), [kontrak API](docs/API.md), dan [tema UI](docs/UI-THEME.md) sesuai bagian yang dikerjakan.
 - Edit package bersama melalui source `packages/*`. Gunakan versi Node dan pnpm yang ditetapkan dalam `package.json` dan README.
 
+## Standarisasi istilah baku Drawing Control
+
+Seluruh teks UI, notifikasi, pesan galat pengguna, dan dokumentasi aktif Drawing Control wajib mengikuti istilah baku _mechanical engineering drawing_ (diadopsi sejak commit `feaba5d` dan catatan [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md)).
+
+- **Nama aplikasi & halaman Portal:** tampilkan sebagai **Drawing Control** (bukan _Drawing Database_), Portal sebagai **Beranda**, dan role admin portal sebagai **Admin sistem**.
+- **3 gerbang alur kerja (`Drawn -> Ckd. by -> Appr.`):**
+  - Level 0: **Draft Review** (bukan _Check_)
+  - Level 1: **Technical Check** (bukan _Approval L1_)
+  - Level 2: **Approval** (bukan _Final Approval_)
+- **Label 6 role di UI (kode role API internal tidak diubah):**
+  - `viewer` -> **Viewer**
+  - `drafter` -> **Drafter**
+  - `leader` -> **Drafting SPV** (bukan _Draft Leader_)
+  - `approver` -> **Engineer (Checker)** (bukan _Approver L1_ atau _Pemeriksa_)
+  - `head` -> **Approver** (bukan _Approver L2_ atau _Head_)
+  - `admin` -> **Admin**
+- **Dokumen, status, aksi, dan QR stamp:**
+  - Dokumen terbit: **Released Drawing** (bukan _Final Drawing_), dengan status **Released**, **Obsolete**, atau **Void**.
+  - Arsip lama: **Legacy Drawing** (bukan _Legacy Ready_) melalui aksi **Unggah Legacy** (bukan _Upload Old Drawing_).
+  - Pembuatan draft: **Buat drawing** (bukan _Create Drawing_).
+  - QR stamp halaman 1: **Released by / Released / Status: Released · Rev X**.
+- **Batas perubahan kode:** kode role (`leader`, `approver`, `head`), enum status (`waiting_approval_1`, `waiting_approval_2`, `completed`), endpoint/route (`/drawings`, `approve-l1`, `approve-l2`), serta nama tabel/kolom database tetap dipertahankan agar kompatibel. Hanya label yang tampil ke pengguna dan dokumen aktif yang wajib memakai istilah baku di atas.
+
 ## Memakai Graphify pada sesi baru
 
 - Untuk pertanyaan struktur, alur lintas modul, dan dampak perubahan, gunakan skill graphify jika tersedia dan telusuri `graphify-out/graph.json`.
