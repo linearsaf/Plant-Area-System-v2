@@ -61,6 +61,7 @@ export function StockHistory({ identity }: { identity: Identity }) {
     const controller = new AbortController();
     const p = new URLSearchParams(window.location.search);
     if (p.get('movement') || p.get('material') || p.get('tab') === 'ledger') setMode('ledger');
+    if (p.get('q')) setQuery(p.get('q')!.slice(0, 200));
     if (p.get('document'))
       stockApi('/documents/' + encodeURIComponent(p.get('document')!), { signal: controller.signal })
         .then((d) => {

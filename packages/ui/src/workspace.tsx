@@ -1,15 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  equipment,
-  canConsume,
-  casNavigation,
-  drawingsNavigation,
-  type StockDocument,
-  stockDocumentLabels,
-  type Identity,
-} from '@plant/contracts';
+import { equipment, canConsume, casNavigation, drawingsNavigation, type Identity } from '@plant/contracts';
 import { Icon, type IconName } from './icon';
 import { Overlay } from './overlay';
 import { NotificationCenter } from './notification-center';
@@ -20,6 +12,17 @@ import { SidebarNavigation } from './sidebar-navigation';
 import { BrandLogo } from './brand';
 import { cartCount } from './r22-cart';
 import { YoloProvider, useYoloMode } from './yolo';
+import {
+  buildDrawingRequestSummary,
+  buildDrawingSummary,
+  buildMaterialSummary,
+  buildStockDocumentSummary,
+  highlightTextSegments,
+  type QuickSearchDrawingItem,
+  type QuickSearchDrawingRequestItem,
+  type QuickSearchMaterialItem,
+  type QuickSearchStockDocumentItem,
+} from './quick-search';
 
 export type ShellActive =
   'portal' | 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air' | 'profile' | 'admin';
@@ -37,13 +40,32 @@ type LinkItem = {
   href: string;
   icon: IconName;
   group: string;
+  detail?: string;
+  isAction?: boolean;
   count?: number;
   countLabel?: string;
 };
+type SearchTotals = {
+  materials?: number;
+  documents?: number;
+  drawings?: number;
+  requests?: number;
+};
+function renderHighlighted(text: string, query: string) {
+  const segments = highlightTextSegments(text, query);
+  if (!segments.length) return text;
+  return segments.map((part, idx) =>
+    part.match ? (
+      <mark key={idx} className="command-mark">
+        {part.text}
+      </mark>
+    ) : (
+      part.text
+    ),
+  );
+}
 const batchLink = (item: Activity) =>
-  item.appId === 'consumables'
-    ? `/consumables/history?document=${encodeURIComponent(item.id)}`
-    : `/bag-filter/equipment/${item.equipmentCode.toLowerCase()}?batch=${encodeURIComponent(item.id)}`;
+  `/bag-filter/equipment/${item.equipmentCode.toLowerCase()}?batch=${encodeURIComponent(item.id)}`;
 export function Workspace(props: {
   identity: Identity;
   active: ShellActive;
@@ -169,15 +191,6 @@ function WorkspaceInner({
     ],
     [bagGrant, stockGrant, drawingsGrant, casGrant],
   );
-  const normalizeStock = (m: StockDocument): Activity => ({
-    id: m.id,
-    equipmentCode: m.hec || 'R22',
-    wo: m.number,
-    reason: stockDocumentLabels[m.type] + ' · ' + m.requesterName,
-    positionCount: m.lineCount,
-    unit: 'item',
-    appId: 'consumables',
-  });
   const [materialResults, setMaterialResults] = useState<LinkItem[]>([]);
   const links: LinkItem[] = [
     { label: 'Beranda', href: '/', icon: 'home', group: 'Halaman' },
@@ -401,23 +414,32 @@ function WorkspaceInner({
               if (!r.ok) throw Error('fallback');
               const data = (await r.json()) as {
                 engine?: string;
-                materials?: Array<{ id: string; mmid: string; description: string; commonName?: string }>;
-                documents?: StockDocument[];
-                drawings?: Array<{ id: string; number: string | null; title: string | null; hac: string }>;
-                requests?: Array<{ id: string; number: string; hac: string }>;
+                materials?: QuickSearchMaterialItem[];
+                documents?: QuickSearchStockDocumentItem[];
+                drawings?: QuickSearchDrawingItem[];
+                requests?: QuickSearchDrawingRequestItem[];
+                totals?: SearchTotals;
               };
               if (data.engine !== 'meilisearch') throw Error('fallback');
               const out: Array<{ source: NotificationSource; data: Record<string, unknown> }> = [];
               if (sourceIds.includes('consumables')) {
                 out.push({
                   source: 'consumables',
-                  data: { items: data.documents ?? [], materials: data.materials ?? [] },
+                  data: {
+                    items: data.documents ?? [],
+                    materials: data.materials ?? [],
+                    totals: data.totals,
+                  },
                 });
               }
               if (sourceIds.includes('drawings')) {
                 out.push({
                   source: 'drawings',
-                  data: { drawings: data.drawings ?? [], requests: data.requests ?? [] },
+                  data: {
+                    drawings: data.drawings ?? [],
+                    requests: data.requests ?? [],
+                    totals: data.totals,
+                  },
                 });
               }
               return out;
@@ -474,34 +496,100 @@ function WorkspaceInner({
                 ),
               );
             } else if (source === 'drawings') {
+              const totals = (data.totals ?? {}) as SearchTotals;
+              const drawingItems = (data.drawings ?? []) as QuickSearchDrawingItem[];
+              const reqItems = (data.requests ?? []) as QuickSearchDrawingRequestItem[];
               materials.push(
-                ...data.drawings.map(
-                  (d: { id: string; number: string | null; title: string | null; hac: string }) => ({
-                    label: `${d.number ?? 'Draft'} · ${d.title ?? d.hac}`,
+                ...drawingItems.map((d) => {
+                  const summary = buildDrawingSummary(d, qTrim);
+                  return {
+                    label: summary.label,
+                    detail: summary.detail,
                     href: '/drawings/library/' + d.id,
                     icon: 'drawing' as const,
                     group: 'Drawing',
-                  }),
-                ),
-                ...data.requests.map((r: { id: string; number: string; hac: string }) => ({
-                  label: `${r.number} · ${r.hac}`,
-                  href: '/drawings/requests/' + r.id,
-                  icon: 'drawing' as const,
-                  group: 'Drawing Request',
-                })),
+                  };
+                }),
               );
-            } else {
-              activities.push(...data.items.map(normalizeStock));
+              if (
+                (totals.drawings ?? drawingItems.length) > drawingItems.length ||
+                drawingItems.length >= 8
+              ) {
+                materials.push({
+                  label: `Lihat semua hasil drawing untuk "${qTrim}"`,
+                  href: `/drawings/library?q=${encodeURIComponent(qTrim)}`,
+                  icon: 'search' as const,
+                  group: 'Drawing',
+                  isAction: true,
+                });
+              }
               materials.push(
-                ...data.materials.map(
-                  (m: { id: string; mmid: string; description: string; commonName?: string }) => ({
-                    label: m.mmid + ' · ' + (m.commonName || m.description),
+                ...reqItems.map((req) => {
+                  const summary = buildDrawingRequestSummary(req);
+                  return {
+                    label: summary.label,
+                    detail: summary.detail,
+                    href: '/drawings/requests/' + req.id,
+                    icon: 'drawing' as const,
+                    group: 'Drawing Request',
+                  };
+                }),
+              );
+              if ((totals.requests ?? reqItems.length) > reqItems.length || reqItems.length >= 5) {
+                materials.push({
+                  label: `Lihat semua request untuk "${qTrim}"`,
+                  href: `/drawings/requests?q=${encodeURIComponent(qTrim)}`,
+                  icon: 'search' as const,
+                  group: 'Drawing Request',
+                  isAction: true,
+                });
+              }
+            } else {
+              const totals = (data.totals ?? {}) as SearchTotals;
+              const matItems = (data.materials ?? []) as QuickSearchMaterialItem[];
+              const docItems = (data.items ?? []) as QuickSearchStockDocumentItem[];
+              materials.push(
+                ...matItems.map((m) => {
+                  const summary = buildMaterialSummary(m, qTrim);
+                  return {
+                    label: summary.label,
+                    detail: summary.detail,
                     href: '/consumables/stock?material=' + m.id,
                     icon: 'grid' as const,
                     group: 'Material',
-                  }),
-                ),
+                  };
+                }),
               );
+              if ((totals.materials ?? matItems.length) > matItems.length || matItems.length >= 8) {
+                materials.push({
+                  label: `Lihat semua material untuk "${qTrim}"`,
+                  href: `/consumables/stock?q=${encodeURIComponent(qTrim)}`,
+                  icon: 'search' as const,
+                  group: 'Material',
+                  isAction: true,
+                });
+              }
+              materials.push(
+                ...docItems.map((doc) => {
+                  const summary = buildStockDocumentSummary(doc, qTrim);
+                  return {
+                    label: summary.label,
+                    detail: summary.detail,
+                    href: '/consumables/history?document=' + encodeURIComponent(doc.id),
+                    icon: 'clock' as const,
+                    group: 'Transaksi material',
+                  };
+                }),
+              );
+              if ((totals.documents ?? docItems.length) > docItems.length || docItems.length >= 8) {
+                materials.push({
+                  label: `Lihat semua dokumen stok untuk "${qTrim}"`,
+                  href: `/consumables/history?q=${encodeURIComponent(qTrim)}`,
+                  icon: 'search' as const,
+                  group: 'Transaksi material',
+                  isAction: true,
+                });
+              }
             }
           }
           setResults(activities);
@@ -518,14 +606,21 @@ function WorkspaceInner({
     };
   }, [command, query, sourceIds]);
   const remember = (link: LinkItem) => {
+    if (link.isAction) return;
     try {
+      const clean: LinkItem = {
+        label: link.label,
+        href: link.href,
+        icon: link.icon,
+        group: link.group,
+      };
       localStorage.setItem(
         `plant-recent-${identity.id}`,
-        JSON.stringify([link, ...recent.filter((r) => r.href !== link.href)].slice(0, 5)),
+        JSON.stringify([clean, ...recent.filter((r) => r.href !== link.href)].slice(0, 5)),
       );
     } catch {}
   };
-  const matches = [
+  const matches: LinkItem[] = [
     ...(!query ? recent.map((r) => ({ ...r, group: 'Terakhir dibuka' })) : []),
     ...links.filter((l) => l.label.toLowerCase().includes(query.toLowerCase())),
     ...equipmentLinks.filter((l) => l.label.toLowerCase().includes(query.toLowerCase())),
@@ -537,7 +632,7 @@ function WorkspaceInner({
       label: `${item.wo || 'Tanpa WO'} · ${item.equipmentCode}`,
       href: batchLink(item),
       icon: 'clock' as const,
-      group: item.appId === 'consumables' ? 'Transaksi material' : 'Penggantian bag',
+      group: 'Penggantian bag',
       detail: `${item.reason} · ${item.positionCount} ${item.unit || 'bag'}`,
     })),
   ];
@@ -748,33 +843,42 @@ function WorkspaceInner({
           <kbd>Esc</kbd>
         </div>
         <div className="command-results scroll-fade" ref={list}>
-          {matches.map((link, i) => (
-            <div key={`${link.group}-${link.href}`}>
-              {(i === 0 || matches[i - 1].group !== link.group) && (
-                <p className="menu-group-label">{link.group}</p>
-              )}
-              <a
-                className={`command-result${cursor === i ? ' is-highlighted' : ''}`}
-                href={link.href}
-                onPointerMove={() => setCursor(i)}
-                onClick={() => remember(link)}
-              >
-                <Icon name={link.icon} />
-                <span>
-                  {link.label}
-                  {'detail' in link && <small>{String(link.detail)}</small>}
-                </span>
-                <Icon name="arrow" />
-              </a>
-            </div>
-          ))}
+          {matches.map((link, i) => {
+            const hlQuery = link.isAction ? '' : query;
+            return (
+              <div key={`${link.group}-${link.href}-${i}`}>
+                {(i === 0 || matches[i - 1].group !== link.group) && (
+                  <p className="menu-group-label">{link.group}</p>
+                )}
+                <a
+                  className={`command-result${cursor === i ? ' is-highlighted' : ''}${link.isAction ? ' is-action' : ''}`}
+                  href={link.href}
+                  onPointerMove={() => setCursor(i)}
+                  onClick={() => remember(link)}
+                >
+                  <Icon name={link.icon} />
+                  <span>
+                    {renderHighlighted(link.label, hlQuery)}
+                    {link.detail && <small>{renderHighlighted(link.detail, hlQuery)}</small>}
+                  </span>
+                  <Icon name="arrow" />
+                </a>
+              </div>
+            );
+          })}
           {searchBusy && <p className="loading-line">Mencari data…</p>}
           {searchError && (
             <p className="notice error" role="alert">
               {searchError}
             </p>
           )}
-          {!matches.length && !searchBusy && <p className="empty">Tidak ada hasil.</p>}
+          {!matches.length && !searchBusy && (
+            <p className="empty">
+              {query.trim().length === 1
+                ? 'Ketik minimal 2 karakter untuk mencari data…'
+                : 'Tidak ada hasil.'}
+            </p>
+          )}
         </div>
         <div className="command-footer">
           ↑↓ Navigasi <span>↵ Buka</span>

@@ -28,5 +28,11 @@ test('buildGlobalSearchQueries includes only indexes authorized for actor grants
     ['drawings', 'drawings_requests'],
   );
   assert.equal(dQueries[0]?.filter, 'voided = false AND hasReleased = true');
+  assert.ok(dQueries[0]?.attributesToRetrieve?.includes('otherHacs'));
+  assert.ok(dQueries[0]?.attributesToRetrieve?.includes('disciplineName'));
   assert.equal(dQueries[1]?.filter, 'requesterId = "u-1"');
+  assert.ok(queries[0]?.attributesToRetrieve?.includes('aliases'));
+  assert.ok(queries[0]?.attributesToRetrieve?.includes('rack'));
+  assert.ok(queries[1]?.attributesToRetrieve?.includes('wo'));
+  assert.ok(queries[1]?.attributesToRetrieve?.includes('reservationNo'));
 });

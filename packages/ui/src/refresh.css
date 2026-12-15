@@ -1390,11 +1390,26 @@
   }
   .command-result > span {
     flex: 1;
+    min-width: 0;
   }
   .command-result small {
     display: block;
+    margin-top: 2px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
     font-size: var(--type-caption);
     color: var(--textSecondary);
+  }
+  .command-mark {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: inherit;
+    border-radius: 3px;
+    padding: 0 2px;
+    font-weight: var(--weight-semibold);
+  }
+  .command-result.is-action {
+    color: var(--accentText, var(--accent));
+    font-weight: var(--weight-medium);
   }
   .command-result.is-highlighted {
     background: var(--surfaceSunken);

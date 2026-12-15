@@ -111,6 +111,7 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
     const p = new URLSearchParams(window.location.search);
     if (['available', 'empty', 'uncounted', 'critical'].includes(p.get('availability') || ''))
       setAvailability(p.get('availability')!);
+    if (p.get('q')) setQuery(p.get('q')!.slice(0, 200));
     if (p.get('material')) void openMaterial(p.get('material')!);
     setUrlReady(true);
   }, [openMaterial]);
@@ -119,12 +120,13 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
     if (!urlReady) return;
     const p = new URLSearchParams();
     if (availability) p.set('availability', availability);
+    if (debouncedQuery.trim()) p.set('q', debouncedQuery.trim());
     const nextSearch = p.toString();
     const target = window.location.pathname + (nextSearch ? '?' + nextSearch : '');
     if (window.location.pathname + window.location.search !== target) {
       window.history.replaceState(null, '', target);
     }
-  }, [urlReady, availability]);
+  }, [urlReady, availability, debouncedQuery]);
 
   const load = useCallback(
     async (signal: AbortSignal) => {

@@ -19,14 +19,35 @@ export function buildGlobalSearchQueries(actor: Identity, q: string): MultiSearc
       q: term,
       filter: consumablesMaterialFilter({ includeInactive: false }),
       limit: 8,
-      attributesToRetrieve: ['id', 'mmid', 'description', 'commonName'],
+      attributesToRetrieve: [
+        'id',
+        'mmid',
+        'description',
+        'commonName',
+        'aliases',
+        'category',
+        'rack',
+        'inStock',
+      ],
     });
     queries.push({
       indexUid: SEARCH_INDEXES.stockDocuments,
       q: term,
       filter: consumablesDocumentFilter(actor),
       limit: 8,
-      attributesToRetrieve: ['id', 'number', 'type', 'hec', 'wo', 'note', 'lineCount', 'requesterName'],
+      attributesToRetrieve: [
+        'id',
+        'number',
+        'type',
+        'hec',
+        'wo',
+        'reservationNo',
+        'costCenter',
+        'requesterName',
+        'actorName',
+        'note',
+        'lineCount',
+      ],
     });
   }
 
@@ -36,7 +57,18 @@ export function buildGlobalSearchQueries(actor: Identity, q: string): MultiSearc
       q: term,
       filter: drawingsVisibilityFilter(actor, { tab: 'discovery' }),
       limit: 8,
-      attributesToRetrieve: ['id', 'number', 'title', 'hac'],
+      attributesToRetrieve: [
+        'id',
+        'number',
+        'title',
+        'hac',
+        'otherHacs',
+        'disciplineName',
+        'releasedRevisionNo',
+        'currentRevisionNo',
+        'hasReleased',
+        'workStatus',
+      ],
     });
     if (requestScopes(actor).length > 0) {
       const reqFilter = drawingRequestsVisibilityFilter(actor, { scope: 'discovery' });
@@ -45,7 +77,7 @@ export function buildGlobalSearchQueries(actor: Identity, q: string): MultiSearc
         q: term,
         ...(reqFilter ? { filter: reqFilter } : {}),
         limit: 5,
-        attributesToRetrieve: ['id', 'number', 'hac'],
+        attributesToRetrieve: ['id', 'number', 'hac', 'description', 'status', 'requesterName'],
       });
     }
   }

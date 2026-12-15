@@ -65,6 +65,10 @@ export function RequestList({ scopes }: { scopes: RequestScope[] }) {
   const [reloadNonce, setReloadNonce] = useState(0);
   const query = useDebouncedValue(q, 250);
   useEffect(() => {
+    const initialQ = new URLSearchParams(window.location.search).get('q');
+    if (initialQ) setQ(initialQ.slice(0, 100));
+  }, []);
+  useEffect(() => {
     setSelectedIds(new Set());
   }, [scope, yolo.active, reloadNonce]);
   const path = useCallback(

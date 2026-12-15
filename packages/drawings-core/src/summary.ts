@@ -12,11 +12,11 @@ import {
   type Identity,
   type PortalSummary,
 } from '@plant/contracts';
-import { drawings, requests, revisions } from './postgres-schema';
+import { disciplines, drawings, requests, revisions } from './postgres-schema';
 import { db, likeEscape } from './support';
 import { listTasks } from './approval';
 import { notificationPage } from './notifications';
-import { drawingLike, type DirectoryPerson } from './drawings';
+import { drawingLike, otherHacsOf, type DirectoryPerson } from './drawings';
 import { searchDrawingIdsViaMeili, searchDrawingRequestIdsViaMeili } from './search';
 
 const WIB = 7 * 3_600_000;
@@ -271,13 +271,23 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
       : Promise.resolve([] as string[]),
   ]);
 
-  const found =
+  const drawingFields = {
+    id: drawings.id,
+    number: drawings.number,
+    title: drawings.title,
+    hac: drawings.hac,
+    disciplineName: disciplines.name,
+    workStatus: drawings.workStatus,
+    hasReleased: sql<boolean>`${drawings.releasedRevisionId} IS NOT NULL`,
+  };
+  const foundRows =
     meiliDrawings !== null
       ? meiliDrawings.length
         ? (
             await db()
-              .select({ id: drawings.id, number: drawings.number, title: drawings.title, hac: drawings.hac })
+              .select(drawingFields)
               .from(drawings)
+              .leftJoin(disciplines, eq(disciplines.id, drawings.disciplineId))
               .where(
                 and(
                   isNull(drawings.voidedAt),
@@ -292,8 +302,9 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
           ).sort((a, b) => meiliDrawings.indexOf(a.id) - meiliDrawings.indexOf(b.id))
         : []
       : await db()
-          .select({ id: drawings.id, number: drawings.number, title: drawings.title, hac: drawings.hac })
+          .select(drawingFields)
           .from(drawings)
+          .leftJoin(disciplines, eq(disciplines.id, drawings.disciplineId))
           .where(
             and(
               isNull(drawings.voidedAt),
@@ -307,14 +318,29 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
           )
           .orderBy(desc(drawings.updatedAt))
           .limit(8);
+  const otherMap = foundRows.length
+    ? await otherHacsOf(foundRows.map((d) => d.id))
+    : new Map<string, string[]>();
+  const found = foundRows.map((d) => ({
+    ...d,
+    otherHacs: otherMap.get(d.id) ?? [],
+  }));
 
+  const reqFields = {
+    id: requests.id,
+    number: requests.number,
+    hac: requests.hac,
+    description: requests.description,
+    status: requests.status,
+    requesterName: requests.requesterName,
+  };
   const reqs = !scopes.length
     ? []
     : meiliRequests !== null
       ? meiliRequests.length
         ? (
             await db()
-              .select({ id: requests.id, number: requests.number, hac: requests.hac })
+              .select(reqFields)
               .from(requests)
               .where(
                 and(
@@ -330,7 +356,7 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
           ).sort((a, b) => meiliRequests.indexOf(a.id) - meiliRequests.indexOf(b.id))
         : []
       : await db()
-          .select({ id: requests.id, number: requests.number, hac: requests.hac })
+          .select(reqFields)
           .from(requests)
           .where(
             and(
