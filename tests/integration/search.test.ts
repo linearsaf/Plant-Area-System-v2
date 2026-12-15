@@ -249,24 +249,31 @@ test('1. RBAC, draft/WIP visibility, and request owner isolation hold in Meilise
 
   await flushDrawingsSearchOutbox();
 
-  const viewerWip = await listDrawings(dViewer1, new URLSearchParams({ tab: 'wip', search: wipToken }));
-  assert.equal(viewerWip.items.length, 0);
+  await assert.rejects(
+    listDrawings(dViewer1, new URLSearchParams({ tab: 'wip', q: wipToken })),
+    (e) => e instanceof AppError && e.status === 403,
+  );
+  const viewerReleasedWip = await listDrawings(
+    dViewer1,
+    new URLSearchParams({ tab: 'released', q: wipToken }),
+  );
+  assert.equal(viewerReleasedWip.items.length, 0);
 
-  const viewerFinal = await listDrawings(dViewer1, new URLSearchParams({ tab: 'final', search: relToken }));
+  const viewerFinal = await listDrawings(dViewer1, new URLSearchParams({ tab: 'released', q: relToken }));
   assert.equal(viewerFinal.items.length, 1);
   assert.equal(viewerFinal.items[0]?.id, relBody.id);
 
-  const drafter2Wip = await listDrawings(dDrafter2, new URLSearchParams({ tab: 'wip', search: wipToken }));
+  const drafter2Wip = await listDrawings(dDrafter2, new URLSearchParams({ tab: 'wip', q: wipToken }));
   assert.equal(drafter2Wip.items.length, 0);
 
-  const ownerWip = await listDrawings(dDrafter1, new URLSearchParams({ tab: 'wip', search: wipToken }));
+  const ownerWip = await listDrawings(dDrafter1, new URLSearchParams({ tab: 'wip', q: wipToken }));
   assert.equal(ownerWip.items.length, 1);
   assert.equal(ownerWip.items[0]?.id, wipId);
 
-  const viewer1Reqs = await listRequests(dViewer1, new URLSearchParams({ scope: 'mine', search: reqToken }));
+  const viewer1Reqs = await listRequests(dViewer1, new URLSearchParams({ scope: 'mine', q: reqToken }));
   assert.equal(viewer1Reqs.items.length, 1);
 
-  const viewer2Reqs = await listRequests(dViewer2, new URLSearchParams({ scope: 'mine', search: reqToken }));
+  const viewer2Reqs = await listRequests(dViewer2, new URLSearchParams({ scope: 'mine', q: reqToken }));
   assert.equal(viewer2Reqs.items.length, 0);
 });
 
@@ -289,29 +296,23 @@ test('2. Exact-code typo disablement vs Indonesian/English synonyms on Consumabl
   await flushConsumablesSearchOutbox();
 
   // Exact numeric MMID matches
-  const exactMmid = await listMaterials(
-    portalAdmin,
-    new URLSearchParams({ search: '99100234', scope: 'all' }),
-  );
+  const exactMmid = await listMaterials(portalAdmin, new URLSearchParams({ q: '99100234', active: 'all' }));
   assert.ok(exactMmid.items.some((item) => item.id === matA.id));
 
   // Digit-typo MMID does NOT falsely match 99100234 because disableOnNumbers=true & disableOnAttributes=['mmid']
-  const wrongMmid = await listMaterials(
-    portalAdmin,
-    new URLSearchParams({ search: '99100235', scope: 'all' }),
-  );
+  const wrongMmid = await listMaterials(portalAdmin, new URLSearchParams({ q: '99100235', active: 'all' }));
   assert.ok(!wrongMmid.items.some((item) => item.id === matA.id));
 
-  // Synonym ID <-> EN: "katup" resolves "Valve" / "Katup Selenoid" and typo "selenoid" / "solenoid"
+  // Synonym ID <-> EN: "kran" resolves "Valve" / "Katup Selenoid" and typo "pnuematic" -> "Pneumatic"
   const synonymRes = await listMaterials(
     portalAdmin,
-    new URLSearchParams({ search: `katup ${suffix}`, scope: 'all' }),
+    new URLSearchParams({ q: `kran ${suffix}`, active: 'all' }),
   );
   assert.ok(synonymRes.items.some((item) => item.id === matA.id));
 
   const typoRes = await listMaterials(
     portalAdmin,
-    new URLSearchParams({ search: `pnuematic ${suffix}`, scope: 'all' }),
+    new URLSearchParams({ q: `pnuematic ${suffix}`, active: 'all' }),
   );
   assert.ok(typoRes.items.some((item) => item.id === matA.id));
 });
@@ -347,7 +348,7 @@ test('3. Transactional search_outbox enqueue, flush, and discipline rename fan-o
 
   const foundRenamed = await listDrawings(
     dAdmin,
-    new URLSearchParams({ tab: 'wip', search: `DiscBetaRenamed-${suffix}` }),
+    new URLSearchParams({ tab: 'wip', q: `DiscBetaRenamed-${suffix}` }),
   );
   assert.equal(foundRenamed.items.length, 1);
   assert.equal(foundRenamed.items[0]?.id, drawingId);
@@ -371,7 +372,7 @@ test('4. Zero-downtime reindexConsumablesSearch & reindexDrawingsSearch complete
 
   const matStats = await reindexConsumablesSearch({ target: 'all', config: defaultSearchSettings() });
   const drwStats = await reindexDrawingsSearch({ target: 'all', config: defaultSearchSettings() });
-  assert.ok(matStats.materials >= 1);
+  assert.ok(matStats.consumables_materials >= 1);
   assert.ok(drwStats.drawings >= 1);
 
   const consumablesOutbox = await consumablesOutboxStats();
@@ -431,7 +432,7 @@ test('6. Graceful PostgreSQL fallback works when MEILISEARCH_URL is absent', asy
   try {
     const res = await listMaterials(
       portalAdmin,
-      new URLSearchParams({ search: `FALLBACK-${suffix}`, scope: 'all' }),
+      new URLSearchParams({ q: `FALLBACK-${suffix}`, active: 'all' }),
     );
     assert.ok(res.items.some((item) => item.id === matC.id));
   } finally {
