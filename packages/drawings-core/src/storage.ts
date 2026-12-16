@@ -1,7 +1,7 @@
 // Abstraksi object storage (PRD §6.2, K4). Driver `fs` untuk development/CI/sementara,
 // driver `s3` untuk penyedia S3-compatible. Key dibuat server dan tidak pernah ditimpa.
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, rm, stat, link, readdir } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, rm, stat, link, readdir } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import {
@@ -31,6 +31,8 @@ export interface Storage {
   delete(key: string): Promise<void>;
   /** Seluruh objek di bawah `files/` (untuk rekonsiliasi dan penyalinan). */
   list(): AsyncIterable<{ key: string; size: number }>;
+  /** Memastikan root volume fs dapat dibaca oleh sidecar `drawings-renderer` (:ro, UID 10001). */
+  ensureReadable?(): Promise<void>;
 }
 
 export class StorageUnavailable extends AppError {
@@ -52,11 +54,38 @@ export function thumbKey(id: string, now = new Date()) {
   return assertKey(`files/${now.getUTCFullYear()}/${id}.thumb.webp`);
 }
 
+async function ensureDirReadable(dir: string): Promise<void> {
+  const info = await stat(dir).catch(() => null);
+  if (!info || !info.isDirectory()) return;
+  if ((info.mode & 0o005) !== 0o005) {
+    await chmod(dir, 0o755).catch(() => undefined);
+  }
+}
+
 export class FsStorage implements Storage {
   readonly driver = 'fs' as const;
   private readonly root: string;
+  private rootReady: Promise<void> | null = null;
   constructor(root: string) {
     this.root = resolve(root);
+  }
+  async ensureReadable(): Promise<void> {
+    if (this.rootReady) return this.rootReady;
+    const info = await stat(this.root).catch(() => null);
+    if (!info) return;
+    // Volume lama dibuat dengan chmod 700 (milik node); izinkan traverse/baca (:ro) pada root, files/, dan files/<YYYY>/ untuk drawings-renderer (UID 10001).
+    this.rootReady = (async () => {
+      await ensureDirReadable(this.root);
+      const filesDir = join(this.root, 'files');
+      await ensureDirReadable(filesDir);
+      const entries = await readdir(filesDir, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          await ensureDirReadable(join(filesDir, entry.name));
+        }
+      }
+    })();
+    return this.rootReady;
   }
   private path(key: string) {
     const target = resolve(this.root, assertKey(key));
@@ -66,6 +95,10 @@ export class FsStorage implements Storage {
   async put(key: string, sourcePath: string, meta: { size: number; contentType: string; sha256: string }) {
     const target = this.path(key);
     await mkdir(dirname(target), { recursive: true });
+    await this.ensureReadable();
+    for (let dir = dirname(target); dir.startsWith(this.root + sep); dir = dirname(dir)) {
+      await ensureDirReadable(dir);
+    }
     // Copy to a private temporary name on the same volume, then hard-link: link fails when
     // the key exists, so an existing object is never overwritten.
     const temporary = join(dirname(target), `.${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`);

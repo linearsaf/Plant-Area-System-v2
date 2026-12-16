@@ -7,7 +7,7 @@ import { Readable } from 'node:stream';
 import { AppError, type StampPlacement } from '@plant/contracts';
 import { rustDirectStorageEnabled, rustWarmerEnabled } from './config';
 import { matchesEtag, type FileRow } from './files';
-import { withStorage, type Storage } from './storage';
+import { getStorage, withStorage, type Storage } from './storage';
 
 export type RendererFile = Pick<FileRow, 'storageKey' | 'size' | 'sha256'>;
 export type RendererTarget =
@@ -105,6 +105,18 @@ async function call(url: string, init: RequestInit, timeoutMs: number) {
 
 const uploads = new Map<string, Promise<void>>();
 
+async function ensureReadableStorage(storage: Storage | undefined, env: RendererEnv) {
+  try {
+    if (storage) {
+      await storage.ensureReadable?.();
+    } else if ((env.DRAWINGS_STORAGE_DRIVER ?? 'fs') === 'fs' && env.DRAWINGS_STORAGE_PATH) {
+      await getStorage().ensureReadable?.();
+    }
+  } catch {
+    // Non-fatal: uploadDocument still surfaces storage failures if origin fetch fails.
+  }
+}
+
 /**
  * Ensures the PDF is present in the renderer cache after a cache miss. Concurrent misses for one
  * sha256 share a single ensure/PUT operation: tries direct read-only origin fetch first when enabled,
@@ -120,6 +132,7 @@ function ensureDocumentInRenderer(
     const sc = sidecar(env);
     pending = (async () => {
       if (rustDirectStorageEnabled(env)) {
+        await ensureReadableStorage(storage, env);
         const outcome = await tryEnsureViaOrigin(file, sc);
         if (outcome === 'ok') return;
       }

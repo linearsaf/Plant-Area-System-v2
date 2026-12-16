@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument, degrees } from '@cantoo/pdf-lib';
@@ -435,4 +435,33 @@ test('variant=thumb falls back to full file for legacy images', async () => {
   assert.equal(res.headers.get('content-type'), 'image/png');
   assert.equal(res.headers.get('etag'), `"${row.sha256}"`);
   assert.equal(Buffer.from(await res.arrayBuffer()).equals(full), true);
+});
+
+test('FsStorage.ensureReadable grants read+traverse on restrictive 0700 root and files/<year> dirs for sidecar', async () => {
+  const rootDir = await mkdtemp(join(tmpdir(), 'drawings-fs-mode-'));
+  const filesDir = join(rootDir, 'files');
+  const yearDir = join(filesDir, '2026');
+  try {
+    await mkdir(yearDir, { recursive: true });
+    if (process.platform !== 'win32') {
+      await chmod(yearDir, 0o700);
+      await chmod(filesDir, 0o700);
+      await chmod(rootDir, 0o700);
+    }
+    const fsStore = new FsStorage(rootDir);
+    await fsStore.ensureReadable();
+    if (process.platform !== 'win32') {
+      for (const dir of [rootDir, filesDir, yearDir]) {
+        const mode = (await stat(dir)).mode & 0o777;
+        assert.equal(mode & 0o005, 0o005, `expected world read+exec on ${dir}, got ${mode.toString(8)}`);
+      }
+    }
+  } finally {
+    if (process.platform !== 'win32') {
+      await chmod(rootDir, 0o755).catch(() => undefined);
+      await chmod(filesDir, 0o755).catch(() => undefined);
+      await chmod(yearDir, 0o755).catch(() => undefined);
+    }
+    await rm(rootDir, { recursive: true, force: true });
+  }
 });
