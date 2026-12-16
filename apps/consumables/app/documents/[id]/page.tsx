@@ -7,9 +7,9 @@ import {
   formatQuantity,
   type StockDocumentType,
 } from '@plant/contracts';
-import { documentDetail } from '@plant/consumables-core';
+import { consumablesRustPdfEnabled, documentDetail } from '@plant/consumables-core';
 import { Shell, Heading } from '@plant/ui';
-import { PrintButton } from './print-button';
+import { DownloadPdfButton, PrintButton } from './print-button';
 export const dynamic = 'force-dynamic';
 const titles: Record<StockDocumentType, string> = {
   consume: 'R22 Consume Receipt',
@@ -39,6 +39,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           <a href={`/consumables/history?document=${d.id}`} className="button secondary">
             Kembali ke riwayat
           </a>
+          <DownloadPdfButton
+            documentId={d.id}
+            documentNumber={d.number}
+            enabled={consumablesRustPdfEnabled()}
+          />
           <PrintButton />
         </div>
       </div>

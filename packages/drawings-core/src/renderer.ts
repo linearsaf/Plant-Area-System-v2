@@ -4,7 +4,8 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { AppError } from '@plant/contracts';
+import { AppError, type StampPlacement } from '@plant/contracts';
+import { rustDirectStorageEnabled, rustWarmerEnabled } from './config';
 import { matchesEtag, type FileRow } from './files';
 import { withStorage, type Storage } from './storage';
 
@@ -19,7 +20,8 @@ type RendererOptions = { storage?: Storage; env?: RendererEnv };
 
 const METADATA_TIMEOUT_MS = 15_000,
   IMAGE_TIMEOUT_MS = 10_000,
-  IMAGE_OPTIMIZE_TIMEOUT_MS = 30_000;
+  IMAGE_OPTIMIZE_TIMEOUT_MS = 30_000,
+  PDF_PIPELINE_TIMEOUT_MS = 60_000;
 const RENDERER_MAX_PAGE = 65_535,
   RENDERER_MAX_ZOOM = 3,
   RENDERER_MAX_TILE_INDEX = 255;
@@ -104,8 +106,9 @@ async function call(url: string, init: RequestInit, timeoutMs: number) {
 const uploads = new Map<string, Promise<void>>();
 
 /**
- * Streams the PDF from storage (fs or s3) to the sidecar after a cache miss. Concurrent misses for one
- * sha256 share a single PUT. The sidecar verifies the hash before keeping the file.
+ * Ensures the PDF is present in the renderer cache after a cache miss. Concurrent misses for one
+ * sha256 share a single ensure/PUT operation: tries direct read-only origin fetch first when enabled,
+ * falling back transparently to streaming PUT when disabled or unconfigured.
  */
 function ensureDocumentInRenderer(
   file: RendererFile,
@@ -114,10 +117,39 @@ function ensureDocumentInRenderer(
 ): Promise<void> {
   let pending = uploads.get(file.sha256);
   if (!pending) {
-    pending = uploadDocument(file, storage, sidecar(env)).finally(() => uploads.delete(file.sha256));
+    const sc = sidecar(env);
+    pending = (async () => {
+      if (rustDirectStorageEnabled(env)) {
+        const outcome = await tryEnsureViaOrigin(file, sc);
+        if (outcome === 'ok') return;
+      }
+      await uploadDocument(file, storage, sc);
+    })().finally(() => uploads.delete(file.sha256));
     uploads.set(file.sha256, pending);
   }
   return pending;
+}
+
+async function tryEnsureViaOrigin(
+  file: RendererFile,
+  { base, token }: Sidecar,
+): Promise<'ok' | 'fallback'> {
+  const response = await call(
+    `${base}/internal/documents/${file.sha256}/ensure`,
+    {
+      method: 'POST',
+      headers: {
+        'x-plant-service-token': token,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ storageKey: file.storageKey }),
+    },
+    METADATA_TIMEOUT_MS,
+  );
+  await discard(response);
+  if (response.status === 200 || response.status === 201) return 'ok';
+  if (response.status === 501 || response.status === 404) return 'fallback';
+  throw unavailable();
 }
 
 async function uploadDocument(file: RendererFile, storage: Storage | undefined, { base, token }: Sidecar) {
@@ -402,12 +434,232 @@ export async function optimizeImageViaRenderer(
   };
 }
 
-export function warmRendererPreview(
+export type ProcessPdfViaRendererResult = {
+  compressed: boolean;
+  pageCount: number;
+  sha256: string;
+  page1WidthPt: number;
+  page1HeightPt: number;
+  bytes: Buffer | null;
+};
+
+export type StampPdfViaRendererMeta = {
+  approvedBy: string;
+  approvedAt: string;
+  revisionNo: string;
+  verifyUrl: string;
+  placement?: StampPlacement | null;
+  autoSlot?: boolean;
+  compress?: boolean;
+};
+
+export type StampPdfViaRendererResult = {
+  bytes: Buffer;
+  sha256: string;
+  pageCount: number;
+  placement: StampPlacement;
+  cached: boolean;
+};
+
+export async function processPdfViaRenderer(
+  inputPath: string,
+  size: number,
+  { compress = true, env = process.env }: { compress?: boolean; env?: RendererEnv } = {},
+): Promise<ProcessPdfViaRendererResult> {
+  const { base, token } = sidecar(env);
+  const stream = createReadStream(inputPath);
+  const body = Readable.toWeb(stream) as ReadableStream<Uint8Array>;
+  let response: Response;
+  try {
+    response = await call(
+      `${base}/internal/pdf/process?compress=${compress ? 'true' : 'false'}`,
+      {
+        method: 'POST',
+        headers: {
+          'x-plant-service-token': token,
+          'content-type': 'application/pdf',
+          'content-length': String(size),
+        },
+        body,
+        duplex: 'half',
+      } as RequestInit,
+      PDF_PIPELINE_TIMEOUT_MS,
+    );
+  } catch (e) {
+    stream.destroy();
+    throw e;
+  }
+
+  if (!response.ok && response.status !== 204) {
+    const errBody = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    if (response.status === 422) {
+      throw new AppError(
+        422,
+        typeof errBody?.error === 'string' && errBody.error.trim()
+          ? errBody.error
+          : 'PDF rusak atau tidak dapat dibaca.',
+        'FILE_INVALID',
+      );
+    }
+    if (response.status === 413) throw new AppError(413, 'File terlalu besar.', 'FILE_INVALID');
+    throw unavailable();
+  }
+
+  const pageCount = Number(response.headers.get('x-plant-page-count'));
+  const compressed = response.headers.get('x-plant-pdf-compressed') === 'true';
+  const sha256 = response.headers.get('x-plant-pdf-sha256') ?? '';
+  const page1WidthPt = Number(response.headers.get('x-plant-page1-width-pt'));
+  const page1HeightPt = Number(response.headers.get('x-plant-page1-height-pt'));
+
+  if (
+    !Number.isInteger(pageCount) ||
+    pageCount < 1 ||
+    !SHA256_RE.test(sha256) ||
+    !Number.isFinite(page1WidthPt) ||
+    !Number.isFinite(page1HeightPt)
+  ) {
+    await discard(response);
+    throw unavailable();
+  }
+
+  if (response.status === 204 || !compressed) {
+    await discard(response);
+    return { compressed: false, pageCount, sha256, page1WidthPt, page1HeightPt, bytes: null };
+  }
+
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (
+    !bytes.subarray(0, 5).equals(Buffer.from('%PDF-')) ||
+    createHash('sha256').update(bytes).digest('hex') !== sha256
+  ) {
+    throw unavailable();
+  }
+  return { compressed: true, pageCount, sha256, page1WidthPt, page1HeightPt, bytes };
+}
+
+export async function stampPdfViaRenderer(
+  source: Uint8Array,
+  meta: StampPdfViaRendererMeta,
+  { env = process.env }: { env?: RendererEnv } = {},
+): Promise<StampPdfViaRendererResult> {
+  const { base, token } = sidecar(env);
+  const encodedMeta = Buffer.from(JSON.stringify(meta), 'utf8').toString('base64url');
+  const response = await call(
+    `${base}/internal/pdf/stamp`,
+    {
+      method: 'POST',
+      headers: {
+        'x-plant-service-token': token,
+        'content-type': 'application/pdf',
+        'x-plant-stamp-meta': encodedMeta,
+      },
+      body: Buffer.from(source),
+    },
+    PDF_PIPELINE_TIMEOUT_MS,
+  );
+
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    if (response.status === 422) {
+      throw new AppError(
+        422,
+        typeof errBody?.error === 'string' && errBody.error.trim()
+          ? errBody.error
+          : 'PDF tidak dapat diberi stamp approval.',
+        'FILE_INVALID',
+      );
+    }
+    if (response.status === 413) throw new AppError(413, 'File terlalu besar.', 'FILE_INVALID');
+    throw unavailable();
+  }
+
+  const sha256 = response.headers.get('x-plant-pdf-sha256') ?? '';
+  const pageCount = Number(response.headers.get('x-plant-page-count'));
+  const x = Number(response.headers.get('x-plant-stamp-x'));
+  const y = Number(response.headers.get('x-plant-stamp-y'));
+  const scale = response.headers.get('x-plant-stamp-scale') as StampPlacement['scale'];
+  const cached = response.headers.get('x-plant-pdf-cached') === '1';
+
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (
+    !bytes.subarray(0, 5).equals(Buffer.from('%PDF-')) ||
+    !SHA256_RE.test(sha256) ||
+    createHash('sha256').update(bytes).digest('hex') !== sha256 ||
+    !Number.isInteger(pageCount) ||
+    pageCount < 1 ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !['sm', 'md', 'lg'].includes(scale)
+  ) {
+    throw unavailable();
+  }
+
+  return { bytes, sha256, pageCount, placement: { x, y, scale }, cached };
+}
+
+export async function fetchPage1VisualSizeViaRenderer(
+  file: RendererFile,
+  options: RendererOptions = {},
+): Promise<{ widthPt: number; heightPt: number; rotation: 0 } | null> {
+  try {
+    const res = await serveRendererResponse(
+      new Request('http://visual.invalid/'),
+      file,
+      { kind: 'pages' },
+      options,
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { pages?: Array<{ widthPt?: number; heightPt?: number }> };
+    const p1 = data.pages?.[0];
+    if (!p1 || !Number.isFinite(p1.widthPt) || !Number.isFinite(p1.heightPt)) return null;
+    return { widthPt: p1.widthPt!, heightPt: p1.heightPt!, rotation: 0 };
+  } catch {
+    return null;
+  }
+}
+
+export function plantWorkerBaseUrl(env: RendererEnv = process.env): string | null {
+  const raw = env.PLANT_WORKER_URL?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.toString().replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+export async function warmRendererPreview(
   file: RendererFile,
   options: { storage?: Storage; env?: RendererEnv } = {},
 ): Promise<void> {
-  // shortcut: drops warm-ups past 20 queued (bulk imports); warm a large import with a dedicated script.
-  if (warmQueued >= WARM_QUEUE_MAX) return Promise.resolve();
+  const env = options.env ?? process.env;
+  if (rustWarmerEnabled(env)) {
+    const workerBase = plantWorkerBaseUrl(env);
+    const token = env.SERVICE_TOKEN;
+    if (workerBase && token) {
+      try {
+        const res = await fetch(`${workerBase}/internal/jobs/preview-warm`, {
+          method: 'POST',
+          headers: {
+            'x-plant-service-token': token,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ sha256: file.sha256, storageKey: file.storageKey }),
+          cache: 'no-store',
+          signal: AbortSignal.timeout(5_000),
+        });
+        await discard(res);
+        if (res.status === 200 || res.status === 201 || res.status === 202) return;
+      } catch {
+        // Worker unavailable -> fall back seamlessly to the in-memory preview queue below.
+      }
+    }
+  }
+
+  // Fallback when PLANT_WORKER_URL / persistent queue is off or unreachable.
+  if (warmQueued >= WARM_QUEUE_MAX) return;
   warmQueued++;
   warming = warming
     .then(() =>

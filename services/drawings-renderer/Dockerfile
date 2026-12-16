@@ -23,6 +23,9 @@ RUN mkdir -p crates/plant-common/src drawings-renderer/src plant-worker/src \
     && rm -rf crates/plant-common/src drawings-renderer/src
 COPY crates/plant-common/src crates/plant-common/src
 COPY drawings-renderer/src drawings-renderer/src
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends qpdf \
+    && rm -rf /var/lib/apt/lists/*
 RUN touch crates/plant-common/src/lib.rs drawings-renderer/src/main.rs \
     && cargo test --release --locked -p plant-common -p drawings-renderer \
     && cargo build --release --locked -p drawings-renderer
@@ -50,7 +53,10 @@ RUN set -eu; \
 
 # glibc runtime: libpdfium.so from pdfium-binaries is built against glibc (not musl/Alpine).
 FROM debian:bookworm-slim AS runtime
-RUN useradd --system --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin renderer \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates qpdf \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin renderer \
     && install -d -o renderer -g renderer -m 700 /var/cache/drawings-renderer
 COPY --from=pdfium /opt/pdfium/lib/libpdfium.so /usr/local/lib/libpdfium.so
 COPY --from=builder /src/target/release/drawings-renderer /usr/local/bin/drawings-renderer
@@ -58,7 +64,8 @@ RUN ldconfig
 USER renderer
 ENV PORT=8080 \
     CACHE_DIR=/var/cache/drawings-renderer \
-    PDFIUM_LIB_PATH=/usr/local/lib/libpdfium.so
+    PDFIUM_LIB_PATH=/usr/local/lib/libpdfium.so \
+    QPDF_BIN=/usr/bin/qpdf
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=8s --start-period=10s --retries=3 \
     CMD ["/usr/local/bin/drawings-renderer", "--healthcheck"]

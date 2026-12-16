@@ -1,5 +1,7 @@
 pub mod excel;
 pub mod health;
+pub mod jobs;
+pub mod pdf;
 
 use axum::{Router, middleware};
 use tower_http::trace::TraceLayer;
@@ -12,6 +14,8 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(health::router())
         .merge(excel::router(state.clone()))
+        .merge(jobs::router(state.clone()))
+        .merge(pdf::router(state.clone()))
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(request_id_middleware))
@@ -35,6 +39,7 @@ mod tests {
     use plant_common::models::{ErrorResponse, HealthResponse};
 
     use crate::config::Config;
+    use crate::db::DbPools;
     use crate::models::excel::ParseExcelResponse;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
@@ -46,8 +51,12 @@ mod tests {
             pairs.insert((*k).to_string(), (*v).to_string());
         }
         let config = Config::from_lookup(|k| pairs.get(k).cloned()).unwrap();
+        let db = Arc::new(DbPools::from_config(&config).unwrap());
         let state = AppState {
+            db,
+            http: reqwest::Client::new(),
             excel_slots: Arc::new(Semaphore::new(config.excel_concurrency)),
+            pdf_slots: Arc::new(Semaphore::new(config.pdf_report_concurrency)),
             config: Arc::new(config),
         };
         (router(state.clone()), state)
@@ -202,5 +211,250 @@ mod tests {
             serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
         assert_eq!(err.code, "WORKER_BUSY");
         drop(held);
+    }
+
+    #[tokio::test]
+    async fn consumables_pdf_route_enforces_auth_limits_busy_and_renders_when_typst_present() {
+        let (app, state) = test_app(&[
+            ("MAX_PDF_REPORT_JSON_BYTES", "4096"),
+            ("PDF_REPORT_CONCURRENCY", "1"),
+            ("PDF_REPORT_QUEUE_TIMEOUT_MS", "80"),
+        ]);
+
+        let valid_body = json!({
+            "document": {
+                "number": "R22-CO-2026-000123",
+                "type": "consume",
+                "createdAt": "2026-11-03T01:30:00.000Z",
+                "hecOrLocation": "452-BU1",
+                "wo": "WO-100",
+                "note": "Normal #test [markup]",
+                "requesterName": "Budi",
+                "requesterNik": "1010",
+                "actorName": "Kasir",
+                "channel": "cashier"
+            },
+            "lines": [
+                {
+                    "lineNo": 1,
+                    "mmid": "10001234",
+                    "primaryName": "Filter Bag",
+                    "description": "FILTER BAG NOMEX",
+                    "quantityDisplay": "4",
+                    "unit": "PCS"
+                }
+            ]
+        });
+
+        // 1. Missing token -> 401.
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/pdf/consumables/document")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(valid_body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+
+        // 2. Oversized body -> 413 PAYLOAD_TOO_LARGE.
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/pdf/consumables/document")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 5000]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // 3. Unknown field (e.g. locationId) -> 400 BAD_REQUEST.
+        let bad_body = json!({
+            "document": {
+                "number": "R22-CO-2026-000123",
+                "type": "consume",
+                "createdAt": "2026-11-03T01:30:00.000Z",
+                "requesterName": "Budi",
+                "actorName": "Kasir",
+                "channel": "self",
+                "locationId": "leak"
+            },
+            "lines": [{
+                "lineNo": 1,
+                "mmid": "1001",
+                "primaryName": "Filter",
+                "quantityDisplay": "1",
+                "unit": "PCS"
+            }]
+        });
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/pdf/consumables/document")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(bad_body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+        // 4. Held semaphore -> 503 WORKER_BUSY.
+        let held = state.pdf_slots.clone().acquire_owned().await.unwrap();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/pdf/consumables/document")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(valid_body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let err: ErrorResponse =
+            serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(err.code, "WORKER_BUSY");
+        drop(held);
+
+        // 5. Real Typst compile when typst binary is installed (enforced inside Docker builder/runtime).
+        let typst_available = std::process::Command::new("typst")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if typst_available || std::env::var("REQUIRE_TYPST_TEST").as_deref() == Ok("1") {
+            let res = app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/internal/pdf/consumables/document")
+                        .header(TOKEN_HEADER, TOKEN)
+                        .header(REQUEST_ID_HEADER, "r22-pdf-01")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(valid_body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(res.headers().get(REQUEST_ID_HEADER).unwrap(), "r22-pdf-01");
+            assert_eq!(
+                res.headers().get(header::CONTENT_TYPE).unwrap(),
+                "application/pdf"
+            );
+            assert_eq!(
+                res.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+                "attachment; filename=\"R22-CO-2026-000123.pdf\""
+            );
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            assert!(bytes.starts_with(b"%PDF-"));
+        }
+    }
+
+    #[tokio::test]
+    async fn preview_warm_route_enforces_auth_validation_and_stateless_unavailable() {
+        let (app, _) = test_app(&[]);
+
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/jobs/preview-warm")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "sha256": "a".repeat(64),
+                            "storageKey": "files/2026/01234567-89ab-cdef-0123-456789abcdef.pdf"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let bad_sha = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/jobs/preview-warm")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "sha256": "bad",
+                            "storageKey": "files/2026/01234567-89ab-cdef-0123-456789abcdef.pdf"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_sha.status(), StatusCode::BAD_REQUEST);
+
+        let traversal = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/jobs/preview-warm")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "sha256": "a".repeat(64),
+                            "storageKey": "../secret.pdf"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(traversal.status(), StatusCode::BAD_REQUEST);
+
+        // Without DRAWINGS_DATABASE_URL, stateless worker returns 503 WARMER_UNAVAILABLE so Node falls back.
+        let stateless = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/jobs/preview-warm")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "sha256": "a".repeat(64),
+                            "storageKey": "files/2026/01234567-89ab-cdef-0123-456789abcdef.pdf"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stateless.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let err: ErrorResponse =
+            serde_json::from_slice(&stateless.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(err.code, "WARMER_UNAVAILABLE");
     }
 }

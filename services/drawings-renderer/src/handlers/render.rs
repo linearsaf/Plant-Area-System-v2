@@ -14,10 +14,11 @@ use tokio::io::AsyncWriteExt;
 
 use crate::errors::{self, AppError};
 use crate::middleware::service_token::valid_sha256;
-use crate::models::drawings::{PageInfo, Pages, StampQuery, TileQuery};
+use crate::models::drawings::{EnsureDocumentInput, PageInfo, Pages, StampQuery, TileQuery};
 use crate::services::pdf::{Rgba, Spec};
 use crate::services::pyramid::{self, TILE_SIZE};
 use crate::services::slot;
+use crate::services::storage::{StorageError, validate_pdf_storage_key};
 use crate::state::AppState;
 
 fn sha(value: &str) -> Result<&str, AppError> {
@@ -81,16 +82,11 @@ pub async fn put_document(
         if size == 0 || hex::encode(hasher.finalize()) != sha {
             return Err(AppError::bad_request("Hash SHA-256 body tidak cocok."));
         }
-        let existing_meta = tokio::fs::metadata(&target)
-            .await
-            .ok()
-            .filter(|m| m.is_file());
-        let old_size = existing_meta.as_ref().map(|m| m.len()).unwrap_or(0);
-        let existed = existing_meta.is_some();
-        tokio::fs::rename(&temporary, &target)
+        let existed = state
+            .cache
+            .commit_pdf_temp(&sha, &temporary, size)
             .await
             .map_err(errors::io)?;
-        state.cache.record_pdf_size_delta(old_size, size);
         Ok(if existed {
             StatusCode::OK
         } else {
@@ -100,8 +96,86 @@ pub async fn put_document(
     .await;
     if result.is_err() {
         let _ = tokio::fs::remove_file(&temporary).await;
-    } else {
-        state.cache.schedule_eviction();
+    }
+    result
+}
+
+/// Fetches a missing PDF from read-only origin storage under singleflight, verifying SHA-256 and max_pdf_bytes.
+pub async fn ensure_document(
+    State(state): State<AppState>,
+    Path(sha256): Path<String>,
+    Json(input): Json<EnsureDocumentInput>,
+) -> Result<StatusCode, AppError> {
+    let sha = sha(&sha256)?.to_string();
+    let key = validate_pdf_storage_key(&input.storage_key)?;
+    let target = state.cache.pdf_path(&sha);
+    if state.cache.exists(&target).await {
+        return Ok(StatusCode::OK);
+    }
+    let Some(origin) = state.storage.as_ref().cloned() else {
+        return Err(errors::direct_storage_disabled());
+    };
+
+    let _flight = state.cache.flight(format!("doc:{sha}")).await;
+    if state.cache.exists(&target).await {
+        return Ok(StatusCode::OK);
+    }
+
+    let dir = target.parent().expect("pdfs dir");
+    tokio::fs::create_dir_all(dir).await.map_err(errors::io)?;
+    let temporary = state.cache.temporary(dir);
+    let max = state.config.max_pdf_bytes;
+
+    let result = async {
+        let mut stream = origin.get_stream(&key).await.map_err(|err| match err {
+            StorageError::NotFound => errors::storage_not_found(),
+            StorageError::Unavailable(reason) => {
+                tracing::warn!(error = %reason, "origin storage read failed");
+                errors::storage_unavailable()
+            }
+        })?;
+        let mut file = tokio::fs::File::create(&temporary)
+            .await
+            .map_err(errors::io)?;
+        let mut hasher = Sha256::new();
+        let mut size: u64 = 0;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|err| match err {
+                StorageError::NotFound => errors::storage_not_found(),
+                StorageError::Unavailable(reason) => {
+                    tracing::warn!(error = %reason, "origin storage stream aborted");
+                    errors::storage_unavailable()
+                }
+            })?;
+            size = size.saturating_add(chunk.len() as u64);
+            if size > max {
+                return Err(errors::payload_too_large());
+            }
+            hasher.update(&chunk);
+            file.write_all(&chunk).await.map_err(errors::io)?;
+        }
+        file.flush().await.map_err(errors::io)?;
+        drop(file);
+        if size == 0 || hex::encode(hasher.finalize()) != sha {
+            return Err(AppError::file_invalid(
+                "Hash SHA-256 objek storage tidak cocok.",
+            ));
+        }
+        let existed = state
+            .cache
+            .commit_pdf_temp(&sha, &temporary, size)
+            .await
+            .map_err(errors::io)?;
+        Ok(if existed {
+            StatusCode::OK
+        } else {
+            StatusCode::CREATED
+        })
+    }
+    .await;
+
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&temporary).await;
     }
     result
 }

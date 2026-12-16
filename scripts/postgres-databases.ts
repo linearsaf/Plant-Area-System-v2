@@ -12,7 +12,7 @@ type Database = {
   tables: PgTable[];
 };
 
-export const postgresOnlyTables = new Set(['search_outbox', 'search_settings']);
+export const postgresOnlyTables = new Set(['search_outbox', 'search_settings', 'preview_warm_jobs']);
 
 export function isPostgresOnlyTable(name: string): boolean {
   return postgresOnlyTables.has(name);

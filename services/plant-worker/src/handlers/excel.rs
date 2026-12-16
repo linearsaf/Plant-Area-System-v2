@@ -19,7 +19,7 @@ use crate::state::AppState;
 
 const XLSX_MIME: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-async fn read_limited_body(
+pub(crate) async fn read_limited_body(
     headers: &HeaderMap,
     body: Body,
     max: usize,

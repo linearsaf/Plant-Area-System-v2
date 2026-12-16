@@ -210,6 +210,49 @@ impl Cache {
         result
     }
 
+    pub async fn commit_pdf_temp(
+        self: &Arc<Self>,
+        sha: &str,
+        temporary: &Path,
+        new_size: u64,
+    ) -> std::io::Result<bool> {
+        let target = self.pdf_path(sha);
+        if let Some(dir) = target.parent() {
+            tokio::fs::create_dir_all(dir).await?;
+        }
+        let existing_meta = tokio::fs::metadata(&target)
+            .await
+            .ok()
+            .filter(|m| m.is_file());
+        let old_size = existing_meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let existed = existing_meta.is_some();
+        tokio::fs::rename(temporary, &target).await?;
+        self.record_pdf_size_delta(old_size, new_size);
+        self.schedule_eviction();
+        Ok(existed)
+    }
+
+    pub async fn write_pdf(self: &Arc<Self>, sha: &str, bytes: &[u8]) -> std::io::Result<bool> {
+        let target = self.pdf_path(sha);
+        let dir = target.parent().expect("pdfs dir");
+        tokio::fs::create_dir_all(dir).await?;
+        let temporary = self.temporary(dir);
+        if let Err(err) = tokio::fs::write(&temporary, bytes).await {
+            let _ = tokio::fs::remove_file(&temporary).await;
+            return Err(err);
+        }
+        match self
+            .commit_pdf_temp(sha, &temporary, bytes.len() as u64)
+            .await
+        {
+            Ok(existed) => Ok(existed),
+            Err(err) => {
+                let _ = tokio::fs::remove_file(&temporary).await;
+                Err(err)
+            }
+        }
+    }
+
     pub fn record_pdf_size_delta(&self, old_size: u64, new_size: u64) {
         update_byte_counter(&self.pdf_disk_bytes, old_size, new_size);
     }

@@ -5,7 +5,7 @@ import { and, eq, lt } from 'drizzle-orm';
 import { AppError, canDraw, type Identity } from '@plant/contracts';
 import { getDrawingsDb } from './database';
 import { files, audit } from './postgres-schema';
-import { IMAGE_MAX_BYTES, STAGED_TTL_MS, maxPdfBytes } from './config';
+import { IMAGE_MAX_BYTES, STAGED_TTL_MS, inAppStagedCleanupEnabled, maxPdfBytes } from './config';
 import { detectImage } from './pdf';
 import { processPdf } from './pdf-compress';
 import { processImageOffloaded, webpName, type ProcessedFile } from './images';
@@ -199,7 +199,7 @@ export async function stageUpload(
       throw e;
     }
     if (kind === 'pdf') void warmRendererPreview(row);
-    if (Date.now() - lastCleanup > 3_600_000) {
+    if (inAppStagedCleanupEnabled() && Date.now() - lastCleanup > 3_600_000) {
       lastCleanup = Date.now();
       void cleanupStagedFiles().catch(() => undefined);
     }
@@ -221,6 +221,7 @@ export async function stageUpload(
         body.path + '.thumb.webp',
         body.path + '.reimg.pdf',
         body.path + '.qpdf.pdf',
+        body.path + '.rust.pdf',
       ].map((path) => rm(path, { force: true })),
     );
   }

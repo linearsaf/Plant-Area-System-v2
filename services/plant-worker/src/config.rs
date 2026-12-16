@@ -1,3 +1,4 @@
+// Environment configuration for plant-worker. Secrets/DB URLs are never logged or echoed in errors.
 #[derive(Clone, Debug)]
 pub struct Config {
     pub port: u16,
@@ -11,6 +12,28 @@ pub struct Config {
     pub max_parse_rows: usize,
     pub max_parse_cols: usize,
     pub max_parse_uncompressed_bytes: u64,
+    pub pdf_report_concurrency: usize,
+    pub pdf_report_queue_timeout_ms: u64,
+    pub pdf_report_timeout_ms: u64,
+    pub max_pdf_report_json_bytes: usize,
+    pub typst_bin: String,
+    pub drawings_database_url: Option<String>,
+    pub consumables_database_url: Option<String>,
+    pub pg_pool_max_connections: u32,
+    pub meilisearch_url: Option<String>,
+    pub meilisearch_master_key: Option<String>,
+    pub drawings_renderer_url: Option<String>,
+    pub drawings_internal_url: Option<String>,
+    pub worker_search_outbox_enabled: bool,
+    pub worker_preview_warmer_enabled: bool,
+    pub worker_housekeeping_enabled: bool,
+    pub search_outbox_poll_ms: u64,
+    pub search_outbox_batch_size: i64,
+    pub preview_warmer_poll_ms: u64,
+    pub preview_warmer_pace_ms: u64,
+    pub housekeeping_interval_secs: u64,
+    pub housekeeping_jitter_secs: u64,
+    pub housekeeping_batch_limit: u32,
 }
 
 impl Config {
@@ -29,6 +52,10 @@ impl Config {
         let default_workers = std::thread::available_parallelism()
             .map(|n| n.get().clamp(2, 4))
             .unwrap_or(2);
+        let typst_bin = non_empty(&lookup, "TYPST_BIN").unwrap_or_else(|| "typst".to_string());
+        let meilisearch_master_key = non_empty(&lookup, "MEILISEARCH_MASTER_KEY")
+            .or_else(|| non_empty(&lookup, "MEILISEARCH_API_KEY"));
+
         Ok(Self {
             port: number(&lookup, "PORT", 8080, 1, 65_535)? as u16,
             service_token: token,
@@ -65,7 +92,100 @@ impl Config {
                 64 * 1024,
                 256 * 1024 * 1024,
             )?,
+            pdf_report_concurrency: number(&lookup, "PDF_REPORT_CONCURRENCY", 2, 1, 8)? as usize,
+            pdf_report_queue_timeout_ms: number(
+                &lookup,
+                "PDF_REPORT_QUEUE_TIMEOUT_MS",
+                10_000,
+                50,
+                60_000,
+            )?,
+            pdf_report_timeout_ms: number(&lookup, "PDF_REPORT_TIMEOUT_MS", 15_000, 1_000, 60_000)?,
+            max_pdf_report_json_bytes: number(
+                &lookup,
+                "MAX_PDF_REPORT_JSON_BYTES",
+                2 * 1024 * 1024,
+                1024,
+                16 * 1024 * 1024,
+            )? as usize,
+            typst_bin,
+            drawings_database_url: optional_pg_url(&lookup, "DRAWINGS_DATABASE_URL")?,
+            consumables_database_url: optional_pg_url(&lookup, "CONSUMABLES_DATABASE_URL")?,
+            pg_pool_max_connections: number(&lookup, "PG_POOL_MAX_CONNECTIONS", 2, 1, 5)? as u32,
+            meilisearch_url: optional_http_url(&lookup, "MEILISEARCH_URL")?,
+            meilisearch_master_key,
+            drawings_renderer_url: optional_http_url(&lookup, "DRAWINGS_RENDERER_URL")?,
+            drawings_internal_url: optional_http_url(&lookup, "DRAWINGS_INTERNAL_URL")?,
+            worker_search_outbox_enabled: on_off(&lookup, "WORKER_SEARCH_OUTBOX_ENABLED", true)?,
+            worker_preview_warmer_enabled: on_off(&lookup, "WORKER_PREVIEW_WARMER_ENABLED", true)?,
+            worker_housekeeping_enabled: on_off(&lookup, "WORKER_HOUSEKEEPING_ENABLED", true)?,
+            search_outbox_poll_ms: number(&lookup, "SEARCH_OUTBOX_POLL_MS", 1_000, 100, 60_000)?,
+            search_outbox_batch_size: number(&lookup, "SEARCH_OUTBOX_BATCH_SIZE", 100, 1, 500)?
+                as i64,
+            preview_warmer_poll_ms: number(&lookup, "PREVIEW_WARMER_POLL_MS", 2_000, 100, 60_000)?,
+            preview_warmer_pace_ms: number(&lookup, "PREVIEW_WARMER_PACE_MS", 250, 0, 10_000)?,
+            housekeeping_interval_secs: number(
+                &lookup,
+                "HOUSEKEEPING_INTERVAL_SECS",
+                3_600,
+                60,
+                86_400,
+            )?,
+            housekeeping_jitter_secs: number(&lookup, "HOUSEKEEPING_JITTER_SECS", 120, 0, 3_600)?,
+            housekeeping_batch_limit: number(&lookup, "HOUSEKEEPING_BATCH_LIMIT", 50, 1, 200)?
+                as u32,
         })
+    }
+}
+
+fn non_empty<F>(lookup: &F, name: &str) -> Option<String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    lookup(name)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn optional_pg_url<F>(lookup: &F, name: &str) -> Result<Option<String>, String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let Some(val) = non_empty(lookup, name) else {
+        return Ok(None);
+    };
+    if val.starts_with("postgresql://") || val.starts_with("postgres://") {
+        Ok(Some(val))
+    } else {
+        Err(format!("{name} harus berupa URL postgres(ql)://."))
+    }
+}
+
+fn optional_http_url<F>(lookup: &F, name: &str) -> Result<Option<String>, String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let Some(val) = non_empty(lookup, name) else {
+        return Ok(None);
+    };
+    if val.starts_with("http://") || val.starts_with("https://") {
+        Ok(Some(val.trim_end_matches('/').to_string()))
+    } else {
+        Err(format!("{name} harus berupa URL http(s)://."))
+    }
+}
+
+fn on_off<F>(lookup: &F, name: &str, default: bool) -> Result<bool, String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let Some(val) = non_empty(lookup, name) else {
+        return Ok(default);
+    };
+    match val.to_ascii_lowercase().as_str() {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(format!("{name} harus on atau off.")),
     }
 }
 
@@ -87,4 +207,115 @@ where
         return Err(format!("{name} harus di antara {min} dan {max}."));
     }
     Ok(parsed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    fn cfg(pairs: &[(&str, &str)]) -> Result<Config, String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        Config::from_lookup(|k| map.get(k).cloned())
+    }
+
+    #[test]
+    fn stateless_defaults_work_with_only_service_token() {
+        let c = cfg(&[("SERVICE_TOKEN", TOKEN)]).unwrap();
+        assert_eq!(c.drawings_database_url, None);
+        assert_eq!(c.consumables_database_url, None);
+        assert_eq!(c.pg_pool_max_connections, 2);
+        assert_eq!(c.meilisearch_url, None);
+        assert_eq!(c.drawings_renderer_url, None);
+        assert_eq!(c.drawings_internal_url, None);
+        assert!(c.worker_search_outbox_enabled);
+        assert!(c.worker_preview_warmer_enabled);
+        assert!(c.worker_housekeeping_enabled);
+        assert_eq!(c.search_outbox_poll_ms, 1_000);
+        assert_eq!(c.search_outbox_batch_size, 100);
+        assert_eq!(c.preview_warmer_poll_ms, 2_000);
+        assert_eq!(c.preview_warmer_pace_ms, 250);
+        assert_eq!(c.housekeeping_interval_secs, 3_600);
+        assert_eq!(c.housekeeping_jitter_secs, 120);
+        assert_eq!(c.housekeeping_batch_limit, 50);
+    }
+
+    #[test]
+    fn parses_worker_urls_flags_and_pool_limits() {
+        let c = cfg(&[
+            ("SERVICE_TOKEN", TOKEN),
+            (
+                "DRAWINGS_DATABASE_URL",
+                "postgresql://plant_drawings:pw@postgres:5432/plant_drawings",
+            ),
+            (
+                "CONSUMABLES_DATABASE_URL",
+                "postgres://plant_consumables:pw@postgres:5432/plant_consumables",
+            ),
+            ("PG_POOL_MAX_CONNECTIONS", "3"),
+            ("MEILISEARCH_URL", "http://meilisearch:7700/"),
+            ("MEILISEARCH_API_KEY", "meili-key"),
+            ("DRAWINGS_RENDERER_URL", "http://drawings-renderer:8080/"),
+            ("DRAWINGS_INTERNAL_URL", "http://drawings:3000/"),
+            ("WORKER_SEARCH_OUTBOX_ENABLED", "OFF"),
+            ("WORKER_PREVIEW_WARMER_ENABLED", "on"),
+            ("WORKER_HOUSEKEEPING_ENABLED", "off"),
+            ("HOUSEKEEPING_INTERVAL_SECS", "1800"),
+            ("HOUSEKEEPING_JITTER_SECS", "0"),
+            ("HOUSEKEEPING_BATCH_LIMIT", "100"),
+        ])
+        .unwrap();
+        assert_eq!(c.pg_pool_max_connections, 3);
+        assert_eq!(
+            c.meilisearch_url.as_deref(),
+            Some("http://meilisearch:7700")
+        );
+        assert_eq!(c.meilisearch_master_key.as_deref(), Some("meili-key"));
+        assert_eq!(
+            c.drawings_renderer_url.as_deref(),
+            Some("http://drawings-renderer:8080")
+        );
+        assert_eq!(
+            c.drawings_internal_url.as_deref(),
+            Some("http://drawings:3000")
+        );
+        assert!(!c.worker_search_outbox_enabled);
+        assert!(c.worker_preview_warmer_enabled);
+        assert!(!c.worker_housekeeping_enabled);
+        assert_eq!(c.housekeeping_interval_secs, 1800);
+        assert_eq!(c.housekeeping_jitter_secs, 0);
+        assert_eq!(c.housekeeping_batch_limit, 100);
+    }
+
+    #[test]
+    fn rejects_invalid_worker_urls_pool_size_and_flags() {
+        assert!(cfg(&[("SERVICE_TOKEN", TOKEN), ("PG_POOL_MAX_CONNECTIONS", "0")]).is_err());
+        assert!(cfg(&[("SERVICE_TOKEN", TOKEN), ("PG_POOL_MAX_CONNECTIONS", "6")]).is_err());
+        assert!(
+            cfg(&[
+                ("SERVICE_TOKEN", TOKEN),
+                ("DRAWINGS_DATABASE_URL", "mysql://user:pw@host/db"),
+            ])
+            .is_err()
+        );
+        assert!(
+            cfg(&[
+                ("SERVICE_TOKEN", TOKEN),
+                ("MEILISEARCH_URL", "ftp://meili:7700"),
+            ])
+            .is_err()
+        );
+        assert!(
+            cfg(&[
+                ("SERVICE_TOKEN", TOKEN),
+                ("WORKER_SEARCH_OUTBOX_ENABLED", "yes"),
+            ])
+            .is_err()
+        );
+    }
 }

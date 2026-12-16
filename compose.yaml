@@ -140,11 +140,16 @@ services:
     environment:
       <<: *app-env
       CONSUMABLES_DATABASE_URL: *consumables-url
+      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
+      CONSUMABLES_RUST_PDF: ${CONSUMABLES_RUST_PDF:-on}
+      SEARCH_OUTBOX_IN_APP: ${SEARCH_OUTBOX_IN_APP:-off}
       MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
       MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-}
       MEILISEARCH_TIMEOUT_MS: ${MEILISEARCH_TIMEOUT_MS:-800}
     depends_on:
-      { auth: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
+      auth: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      plant-worker: { condition: service_healthy }
     healthcheck:
       test:
         [
@@ -175,6 +180,12 @@ services:
       DRAWINGS_MAX_PDF_MB: ${DRAWINGS_MAX_PDF_MB:-25}
       DRAWINGS_PDF_COMPRESSION: ${DRAWINGS_PDF_COMPRESSION:-on}
       DRAWINGS_RUST_MEDIA: ${DRAWINGS_RUST_MEDIA:-on}
+      DRAWINGS_RUST_PDF_PIPELINE: ${DRAWINGS_RUST_PDF_PIPELINE:-on}
+      DRAWINGS_RUST_DIRECT_STORAGE: ${DRAWINGS_RUST_DIRECT_STORAGE:-on}
+      DRAWINGS_RUST_WARMER: ${DRAWINGS_RUST_WARMER:-on}
+      DRAWINGS_IN_APP_CLEANUP: ${DRAWINGS_IN_APP_CLEANUP:-off}
+      SEARCH_OUTBOX_IN_APP: ${SEARCH_OUTBOX_IN_APP:-off}
+      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
       # Mobile tile viewer sidecar; empty disables it and phones fall back to PDF.js.
       DRAWINGS_RENDERER_URL: ${DRAWINGS_RENDERER_URL-http://drawings-renderer:8080}
       MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
@@ -224,7 +235,8 @@ services:
       timeout: 8s
       retries: 3
       start_period: 30s
-  # Stateless Excel export/parse worker (services/plant-worker). Private network only: no DB creds.
+  # Background jobs (Meilisearch outbox, preview warmer, housekeeping), Excel export/parse, and Typst PDF receipt worker (services/plant-worker).
+  # Private network only: uses bounded lazy pools (max 2 per DB) with no host ports or write storage mounts.
   plant-worker:
     build: { context: ./services, dockerfile: plant-worker/Dockerfile }
     image: plant-worker:${RELEASE_TAG:-local}
@@ -235,6 +247,20 @@ services:
       PORT: 8080
       SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
       EXCEL_CONCURRENCY: ${EXCEL_CONCURRENCY:-2}
+      PDF_REPORT_CONCURRENCY: ${PDF_REPORT_CONCURRENCY:-2}
+      DRAWINGS_DATABASE_URL: *drawings-url
+      CONSUMABLES_DATABASE_URL: *consumables-url
+      PG_POOL_MAX_CONNECTIONS: ${PG_POOL_MAX_CONNECTIONS:-2}
+      MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
+      MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-}
+      DRAWINGS_RENDERER_URL: ${DRAWINGS_RENDERER_URL-http://drawings-renderer:8080}
+      DRAWINGS_INTERNAL_URL: http://drawings:3000
+      WORKER_SEARCH_OUTBOX_ENABLED: ${WORKER_SEARCH_OUTBOX_ENABLED:-on}
+      WORKER_PREVIEW_WARMER_ENABLED: ${WORKER_PREVIEW_WARMER_ENABLED:-on}
+      WORKER_HOUSEKEEPING_ENABLED: ${WORKER_HOUSEKEEPING_ENABLED:-on}
+      HOUSEKEEPING_INTERVAL_SECS: ${HOUSEKEEPING_INTERVAL_SECS:-3600}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     healthcheck:
       test: [CMD, /usr/local/bin/plant-worker, --healthcheck]
       interval: 30s
@@ -242,7 +268,7 @@ services:
       retries: 3
       start_period: 10s
   # PDF preview/tile renderer for the mobile viewer (services/drawings-renderer). Private network only:
-  # no host port, no database or S3 credentials; drawings streams PDFs to it after a cache miss.
+  # no host port, no database credentials, and strictly read-only origin storage (fs :ro or S3 GetObject).
   drawings-renderer:
     build: { context: ./services, dockerfile: drawings-renderer/Dockerfile }
     image: plant-drawings-renderer:${RELEASE_TAG:-local}
@@ -257,9 +283,22 @@ services:
       TILE_CACHE_MAX_MB: 1024
       MAX_PDF_BYTES: 31457280
       WEBP_QUALITY: 82
+      PDF_PIPELINE_CONCURRENCY: ${PDF_PIPELINE_CONCURRENCY:-1}
+      HEAVY_MEDIA_CONCURRENCY: ${HEAVY_MEDIA_CONCURRENCY:-1}
+      DRAWINGS_STORAGE_DRIVER: ${DRAWINGS_STORAGE_DRIVER:-fs}
+      DRAWINGS_STORAGE_PATH: /data/drawings
+      DRAWINGS_S3_ENDPOINT: ${DRAWINGS_S3_ENDPOINT:-}
+      DRAWINGS_S3_REGION: ${DRAWINGS_S3_REGION:-}
+      DRAWINGS_S3_BUCKET: ${DRAWINGS_S3_BUCKET:-}
+      DRAWINGS_S3_FORCE_PATH_STYLE: ${DRAWINGS_S3_FORCE_PATH_STYLE:-true}
+      # Prefer dedicated read-only S3 credentials when provided; fallback to shared DRAWINGS_S3_*.
+      DRAWINGS_RENDERER_S3_ACCESS_KEY_ID: ${DRAWINGS_RENDERER_S3_ACCESS_KEY_ID:-${DRAWINGS_S3_ACCESS_KEY_ID:-}}
+      DRAWINGS_RENDERER_S3_SECRET_ACCESS_KEY: ${DRAWINGS_RENDERER_S3_SECRET_ACCESS_KEY:-${DRAWINGS_S3_SECRET_ACCESS_KEY:-}}
     volumes:
       # Disk volume, never tmpfs: tmpfs would count against the container memory limit.
       - drawings-renderer-cache:/var/cache/drawings-renderer
+      # Origin drawings mounted read-only (:ro) so the renderer fetches on cache miss without Node PUT.
+      - drawings-files:/data/drawings:ro
     healthcheck:
       test: [CMD, /usr/local/bin/drawings-renderer, --healthcheck]
       interval: 30s

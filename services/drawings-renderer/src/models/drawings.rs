@@ -93,3 +93,68 @@ pub struct ImageOptimizeResponse {
     pub main: OptimizedImageVariant,
     pub thumb: OptimizedImageVariant,
 }
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ProcessPdfQuery {
+    pub compress: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StampScale {
+    Sm,
+    #[default]
+    Md,
+    Lg,
+}
+
+impl StampScale {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sm => "sm",
+            Self::Md => "md",
+            Self::Lg => "lg",
+        }
+    }
+
+    pub fn multiplier(self) -> f64 {
+        match self {
+            Self::Sm => 0.8,
+            Self::Md => 1.0,
+            Self::Lg => 1.25,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StampPlacement {
+    pub x: f64,
+    pub y: f64,
+    pub scale: StampScale,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StampPdfMeta {
+    pub approved_by: String,
+    pub approved_at: String,
+    pub revision_no: String,
+    pub verify_url: String,
+    #[serde(default)]
+    pub placement: Option<StampPlacement>,
+    #[serde(default)]
+    pub auto_slot: bool,
+    #[serde(default = "default_true")]
+    pub compress: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnsureDocumentInput {
+    pub storage_key: String,
+}

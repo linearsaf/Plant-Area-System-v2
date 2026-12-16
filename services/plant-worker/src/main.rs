@@ -1,18 +1,23 @@
-// plant-worker: internal spreadsheet export and parsing worker (no DB or PDFium dependencies).
+// plant-worker: internal spreadsheet, Typst PDF receipt, and PostgreSQL background worker.
 mod config;
+mod db;
 mod handlers;
 mod models;
 mod routes;
 mod services;
 mod state;
+mod workers;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use plant_common::healthcheck::{run_healthcheck, shutdown_signal};
 use plant_common::telemetry::init_tracing;
 use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
 
+use crate::db::DbPools;
 use crate::state::AppState;
 
 fn main() {
@@ -41,18 +46,53 @@ fn main() {
 
 async fn serve(config: config::Config) -> Result<(), String> {
     let port = config.port;
+    let db = Arc::new(DbPools::from_config(&config)?);
+    let http = reqwest::Client::builder()
+        .pool_idle_timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| format!("HTTP client gagal diinisialisasi: {e}"))?;
     let excel_slots = Arc::new(Semaphore::new(config.excel_concurrency));
+    let pdf_slots = Arc::new(Semaphore::new(config.pdf_report_concurrency));
     let state = AppState {
         config: Arc::new(config),
+        db: db.clone(),
+        http,
         excel_slots,
+        pdf_slots,
     };
+
+    let shutdown = CancellationToken::new();
+    let worker_handles = workers::spawn_background_workers(&state, shutdown.clone());
+    tracing::info!(
+        port,
+        drawings_db = state.db.drawings.is_some(),
+        consumables_db = state.db.consumables.is_some(),
+        background_workers = worker_handles.len(),
+        "plant-worker ready"
+    );
+
     let app = routes::router(state);
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port)))
         .await
         .map_err(|e| format!("port {port} tidak dapat dibuka: {e}"))?;
-    tracing::info!(port, "plant-worker ready");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+
+    let signal = async move {
+        shutdown_signal().await;
+        shutdown.cancel();
+    };
+    let serve_result = axum::serve(listener, app)
+        .with_graceful_shutdown(signal)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+
+    // Wait briefly for background loops to drain current batch cleanly before closing pools.
+    let _ = tokio::time::timeout(Duration::from_secs(10), async {
+        for handle in worker_handles {
+            let _ = handle.await;
+        }
+    })
+    .await;
+    db.close().await;
+
+    serve_result
 }

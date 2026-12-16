@@ -18,6 +18,8 @@ import {
   postMovement,
   createDocument,
   documentDetail,
+  consumablesDocumentPdf,
+  sanitizeConsumablesRecord,
   listDocuments,
   searchMaterials,
   hecSuggestions,
@@ -44,14 +46,10 @@ type Context = { params: Promise<{ path: string[] }> };
 const rawJson = (v: unknown, status = 200) =>
   Response.json(v, { status, headers: { 'Cache-Control': 'no-store' } });
 const json = (v: unknown, status = 200) =>
-  Response.json(
-    JSON.parse(
-      JSON.stringify(v, (key, value) =>
-        ['locationId', 'locationName', 'locationIds', 'locationActive'].includes(key) ? undefined : value,
-      ),
-    ),
-    { status, headers: { 'Cache-Control': 'no-store' } },
-  );
+  Response.json(sanitizeConsumablesRecord(v), {
+    status,
+    headers: { 'Cache-Control': 'no-store' },
+  });
 export async function GET(request: Request, context: Context) {
   try {
     const path = (await context.params).path,
@@ -82,6 +80,17 @@ export async function GET(request: Request, context: Context) {
     if (s === 'catalog-search') return json(await searchMaterials(a, p, true));
     if (s === 'hec-suggestions') return json(await hecSuggestions(a, p.get('q') || ''));
     if (s === 'documents') return json(await listDocuments(a, p));
+    if (path.length === 3 && path[0] === 'documents' && path[2] === 'pdf') {
+      const pdf = await consumablesDocumentPdf(a, path[1]);
+      return new Response(new Uint8Array(pdf.body), {
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${pdf.filename}"`,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
     if (path.length === 2 && path[0] === 'documents') return json(await documentDetail(a, path[1]));
     if (s === 'categories') return json(await listCategories(a));
     if (s === 'next-local-mmid') return json(await nextLocalMmid(a));

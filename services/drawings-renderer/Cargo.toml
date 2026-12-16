@@ -9,17 +9,22 @@ description = "Internal PDF preview, tile, and QR sidecar for Drawing Control (a
 [dependencies]
 plant-common = { workspace = true }
 axum = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["process"] }
 tower-http = { workspace = true }
 futures-util = { workspace = true }
 bytes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
+uuid = { workspace = true }
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 fast_image_resize = "5"
+flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+lopdf = "0.35"
 moka = { version = "0.12", features = ["future"] }
+object_store = { version = "0.11", default-features = false, features = ["aws"] }
 # Default features: thread_safe + image + pdfium_latest (Pdfium API 8125, pinned in the Dockerfile).
 pdfium-render = "0.9"
 qrcode-generator = { version = "5.0.0", default-features = false }
@@ -31,4 +36,3 @@ hex = "0.4"
 [dev-dependencies]
 tower = { workspace = true }
 http-body-util = { workspace = true }
-uuid = { workspace = true }

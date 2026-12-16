@@ -21,6 +21,11 @@ pub enum AppError {
     #[error("{message}")]
     Unprocessable { message: String },
     #[error("{message}")]
+    NotImplemented {
+        message: &'static str,
+        code: &'static str,
+    },
+    #[error("{message}")]
     ServiceUnavailable {
         message: &'static str,
         code: &'static str,
@@ -64,6 +69,10 @@ impl AppError {
         Self::ServiceUnavailable { message, code }
     }
 
+    pub fn not_implemented(message: &'static str, code: &'static str) -> Self {
+        Self::NotImplemented { message, code }
+    }
+
     pub fn internal(message: &'static str) -> Self {
         Self::Internal { message }
     }
@@ -83,6 +92,7 @@ impl AppError {
                 (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE")
             }
             AppError::Unprocessable { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "FILE_INVALID"),
+            AppError::NotImplemented { code, .. } => (StatusCode::NOT_IMPLEMENTED, code),
             AppError::ServiceUnavailable { code, .. } => (StatusCode::SERVICE_UNAVAILABLE, code),
             AppError::Internal { .. } => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
         }
@@ -165,6 +175,11 @@ mod tests {
                 AppError::unavailable("Sibuk.", "WORKER_BUSY"),
                 StatusCode::SERVICE_UNAVAILABLE,
                 "WORKER_BUSY",
+            ),
+            (
+                AppError::not_implemented("Fitur nonaktif.", "DIRECT_STORAGE_DISABLED"),
+                StatusCode::NOT_IMPLEMENTED,
+                "DIRECT_STORAGE_DISABLED",
             ),
             (
                 AppError::internal("Gagal internal."),

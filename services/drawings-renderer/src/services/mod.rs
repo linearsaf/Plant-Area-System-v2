@@ -1,6 +1,9 @@
 pub mod cache;
 pub mod image;
 pub mod pdf;
+pub mod pdf_pipeline;
+pub mod pdf_qpdf;
 pub mod pyramid;
 pub mod qr;
 pub mod slot;
+pub mod storage;

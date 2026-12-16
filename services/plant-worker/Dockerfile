@@ -1,6 +1,34 @@
 # syntax=docker/dockerfile:1
-# plant-worker: Rust (axum + rust_xlsxwriter + calamine) worker. Build context: services.
+# plant-worker: Rust (axum + rust_xlsxwriter + calamine + Typst CLI) worker. Build context: services.
 # CI runs the unit tests with `docker build --target builder -f services/plant-worker/Dockerfile services`.
+
+ARG TYPST_VERSION=v0.15.1
+ARG TYPST_SHA256_AMD64=a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
+ARG TYPST_SHA256_ARM64=5aa8d74a3d906e60ea12a66ac2f37f8eef1b14cbad7182a745e393a10c23dcee
+
+FROM debian:bookworm-slim AS typst
+ARG TARGETARCH
+ARG TYPST_VERSION
+ARG TYPST_SHA256_AMD64
+ARG TYPST_SHA256_ARM64
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "${TARGETARCH:-}" in \
+      amd64) arch="x86_64"; sum="$TYPST_SHA256_AMD64" ;; \
+      arm64) arch="aarch64"; sum="$TYPST_SHA256_ARM64" ;; \
+      *) echo "TARGETARCH '${TARGETARCH:-}' tidak didukung (amd64/arm64, perlu BuildKit)" >&2; exit 1 ;; \
+    esac; \
+    tarball="typst-${arch}-unknown-linux-musl.tar.xz"; \
+    curl -fsSL --retry 3 -o /tmp/typst.tar.xz \
+      "https://github.com/typst/typst/releases/download/${TYPST_VERSION}/${tarball}"; \
+    echo "${sum}  /tmp/typst.tar.xz" | sha256sum -c -; \
+    mkdir -p /opt/typst /tmp/typst-extract; \
+    tar -xJf /tmp/typst.tar.xz -C /tmp/typst-extract; \
+    cp "/tmp/typst-extract/typst-${arch}-unknown-linux-musl/typst" /opt/typst/typst; \
+    chmod 0755 /opt/typst/typst; \
+    rm -rf /tmp/typst.tar.xz /tmp/typst-extract
 
 FROM rust:1.86-bookworm AS builder
 WORKDIR /src
@@ -15,17 +43,27 @@ RUN mkdir -p crates/plant-common/src drawings-renderer/src plant-worker/src \
     && echo 'fn main() {}' > plant-worker/src/main.rs \
     && cargo build --release --locked -p plant-worker \
     && rm -rf crates/plant-common/src plant-worker/src
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=typst /opt/typst/typst /usr/local/bin/typst
 COPY crates/plant-common/src crates/plant-common/src
+COPY plant-worker/templates plant-worker/templates
 COPY plant-worker/src plant-worker/src
 RUN touch crates/plant-common/src/lib.rs plant-worker/src/main.rs \
-    && cargo test --release --locked -p plant-common -p plant-worker \
+    && REQUIRE_TYPST_TEST=1 cargo test --release --locked -p plant-common -p plant-worker \
     && cargo build --release --locked -p plant-worker
 
 FROM debian:bookworm-slim AS runtime
-RUN useradd --system --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin worker
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin worker
+COPY --from=typst /opt/typst/typst /usr/local/bin/typst
 COPY --from=builder /src/target/release/plant-worker /usr/local/bin/plant-worker
 USER worker
-ENV PORT=8080
+ENV PORT=8080 \
+    TYPST_BIN=/usr/local/bin/typst
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=8s --start-period=10s --retries=3 \
     CMD ["/usr/local/bin/plant-worker", "--healthcheck"]

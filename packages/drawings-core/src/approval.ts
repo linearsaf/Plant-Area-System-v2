@@ -53,10 +53,15 @@ import {
 import { db, idempotent, lockDrawing, parse, writeAudit, type Tx } from './support';
 import { getPage1VisualSize, parsePdfDocument, serialPdfJob, stampPdf } from './pdf';
 import { readStampSource, resolveStampPlacement } from './stamp';
-import { pdfCompressionEnabled } from './config';
+import { pdfCompressionEnabled, rustPdfPipelineEnabled } from './config';
 import { optimizePdfWithQpdf } from './pdf-compress';
 import { storageKey, withStorage } from './storage';
-import { requestQrMatrix, warmRendererPreview } from './renderer';
+import {
+  rendererBaseUrl,
+  requestQrMatrix,
+  stampPdfViaRenderer,
+  warmRendererPreview,
+} from './renderer';
 import { notify, taskNotifications, type TaskEntry } from './notifications';
 import { closeRequestForDrawing, requestTaskEntriesWithMeta } from './requests';
 import { createHash } from 'node:crypto';
@@ -483,22 +488,69 @@ async function prepareIssued(
   if (!publicOrigin)
     throw AppError.technical(503, 'Origin verifikasi belum dikonfigurasi.', 'RENDERER_UNAVAILABLE');
   const verifyUrl = publicOrigin + '/drawings/verify/' + verifyToken;
-  const qrMatrix = await issueQr(verifyUrl, testProvider);
   const source = await readStampSource(working);
   if (createHash('sha256').update(source).digest('hex') !== working.sha256)
     throw AppError.technical(503, 'File kerja di storage tidak sesuai catatan.', 'STORAGE_UNAVAILABLE');
-  const visual = await serialPdfJob(() => getPage1VisualSize(source));
   const stored = storedStampPlacement(rev);
-  const { x, y, scale } = stored
-    ? clampStampPlacement(stored, visual.widthPt, visual.heightPt)
-    : // In-flight approvals from before the QR migration use the same default as their preview.
-      await resolveStampPlacement(working, visual, 'md', false);
-  const placement = { x, y, scale };
   const fileId = randomUUID(),
     key = storageKey(fileId, 'pdf', at);
   const directory = await mkdtemp(join(tmpdir(), 'plant-issued-'));
   try {
     const path = join(directory, 'issued.pdf');
+    if (rustPdfPipelineEnabled() && rendererBaseUrl() && process.env.SERVICE_TOKEN && !testProvider) {
+      try {
+        const stamped = await stampPdfViaRenderer(source, {
+          approvedBy: actor.name,
+          approvedAt: at.toISOString(),
+          revisionNo: rev.revisionNo,
+          verifyUrl,
+          placement: stored ?? null,
+          autoSlot: false,
+          compress: pdfCompressionEnabled(),
+        });
+        await writeFile(path, stamped.bytes);
+        await withStorage((s) =>
+          s.put(key, path, {
+            size: stamped.bytes.length,
+            contentType: 'application/pdf',
+            sha256: stamped.sha256,
+          }),
+        );
+        if (!stamped.cached) {
+          void warmRendererPreview({ storageKey: key, size: stamped.bytes.length, sha256: stamped.sha256 });
+        }
+        return {
+          fileId,
+          key,
+          size: stamped.bytes.length,
+          sha256: stamped.sha256,
+          pageCount: working.pageCount,
+          at,
+          cycle: rev.cycle,
+          workingFileId: working.id,
+          verifyToken,
+          placement: stamped.placement,
+        };
+      } catch (e) {
+        if (!(e instanceof AppError) || e.status !== 503) throw e;
+        console.warn(
+          JSON.stringify({
+            level: 'warn',
+            event: 'drawings.stamp_rust_fallback',
+            code: e.code,
+            reason: e.message,
+          }),
+        );
+      }
+    }
+
+    const qrMatrix = await issueQr(verifyUrl, testProvider);
+    const visual = await serialPdfJob(() => getPage1VisualSize(source));
+    const { x, y, scale } = stored
+      ? clampStampPlacement(stored, visual.widthPt, visual.heightPt)
+      : // In-flight approvals from before the QR migration use the same default as their preview.
+        await resolveStampPlacement(working, visual, 'md', false);
+    const placement = { x, y, scale };
     const optPath = join(directory, 'issued.qpdf.pdf');
     const finalFile = await serialPdfJob(async () => {
       const issued = Buffer.from(

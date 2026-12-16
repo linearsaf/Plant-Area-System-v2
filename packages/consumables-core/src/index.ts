@@ -50,6 +50,18 @@ export {
   hecSuggestions,
   DocumentConflict,
 } from './documents';
+export {
+  consumablesWorkerBaseUrl,
+  consumablesRustPdfEnabled,
+  sanitizeConsumablesRecord,
+  safePdfFilename,
+  buildConsumablesPdfPayload,
+  requestConsumablesDocumentPdf,
+  consumablesDocumentPdf,
+  type ConsumablesPdfEnv,
+  type ConsumablesPdfPayload,
+  type ConsumablesPdfLinePayload,
+} from './pdf';
 import {
   rows,
   requireStock,

@@ -82,11 +82,17 @@ pub async fn optimize_image(
         ));
     }
 
-    let wait = Duration::from_millis(state.config.image_queue_timeout_ms);
-    let permit = tokio::time::timeout(wait, state.image_slots.clone().acquire_owned())
+    let deadline =
+        tokio::time::Instant::now() + Duration::from_millis(state.config.image_queue_timeout_ms);
+    let image_permit = tokio::time::timeout_at(deadline, state.image_slots.clone().acquire_owned())
         .await
         .map_err(|_| errors::image_busy())?
         .map_err(|_| errors::image_busy())?;
+    let heavy_permit =
+        tokio::time::timeout_at(deadline, state.heavy_media_slots.clone().acquire_owned())
+            .await
+            .map_err(|_| errors::image_busy())?
+            .map_err(|_| errors::image_busy())?;
 
     let limits = ImageLimits {
         max_pixels: state.config.max_image_pixels,
@@ -94,7 +100,8 @@ pub async fn optimize_image(
     };
     let bytes = buf.freeze();
     let result = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
+        let _image_permit = image_permit;
+        let _heavy_permit = heavy_permit;
         image::optimize_image(bytes, &limits)
     })
     .await
