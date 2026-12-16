@@ -77,7 +77,38 @@ Log container memakai driver `local` dengan batas 3 × 10 MB (`compose.vps.yaml`
 - `sudo tail -n 80 /var/log/nginx/tq-cmms.error.log`.
 - `/etc/logrotate.d/nginx` existing mencakup log domain ini.
 - Working tree VPS bersih (`dirty_files` = 0).
-- Sidecar Rust (`drawings-renderer` 384 MiB, `plant-worker` 256 MiB) & koneksi PostgreSQL:
-  - `dc logs --since 24h --no-color drawings compressed-air bag-filter | grep -E 'drawings\.(pdf_rust_fallback|pdf_compress_fallback|stamp_rust_fallback|rust_image_fallback)|cas\.(export|direct_export|trends|pressure_margins)\.worker_fallback|bag\.(snapshot|dashboard|portal_summary)\.worker_fallback'`
-  - `sudo docker stats --no-stream tq-cmms-drawings-renderer-1 tq-cmms-plant-worker-1 tq-cmms-drawings-1`
-  - `dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_auth -c "BEGIN READ ONLY; SELECT datname, state, count(*) FROM pg_stat_activity WHERE application_name = 'plant-worker' GROUP BY datname, state ORDER BY datname, state; COMMIT;"` (total `<= 8` dari cluster `max_connections=80`).
+
+## Pemantauan Soak Test & Pencatatan Log Fallback Rust
+
+Sumber aturan lengkap & kriteria penghapusan kode TS lama: `docs/deployment/RUST-LEGACY-CLEANUP-RUNBOOK.md`.
+Semua perintah berikut bersifat **read-only** terhadap layanan & database; hasil audit dicatat di `.deploy/ops-log/YYYY-MM.md` dan tabel pelacak privat `.deploy/ops-log/rust-soak-tracker.md` (`umask 077`, tanpa menyalin payload/token/email/nama file sensitif).
+
+1. **Cek 10 event fallback eksplisit + event sekunder di container Next.js** (ganti `--since 24h` sesuai rentang sejak audit terakhir):
+   ```bash
+   dc logs --since 24h --no-color drawings compressed-air bag-filter consumables \
+     | grep -E 'drawings\.(rust_image_fallback|pdf_rust_fallback|stamp_rust_fallback|pdf_reimg_failed|pdf_compress_fallback|pdf_qpdf_unavailable|pdf_qpdf_failed)|cas\.(direct_export|export|trends|pressure_margins)\.worker_fallback|bag\.(snapshot|dashboard|portal_summary)\.worker_fallback|search\.outbox\.flush_failed|PDF_DISABLED' \
+     || echo "ZERO_EXPLICIT_FALLBACK"
+   ```
+2. **Cek *silent fallback* & error sidecar Rust (`drawings-renderer` & `plant-worker`):**
+   ```bash
+   dc logs --since 24h --no-color drawings-renderer \
+     | grep -E 'origin storage read failed|origin storage stream aborted|request failed|/ensure.*request rejected|qpdf.*failed|qpdf timed out|cache io failed|STORAGE_UNAVAILABLE|DIRECT_STORAGE_DISABLED|PDF_PIPELINE_FALLBACK|IMAGE_MEMORY_LIMIT|PDF_PIPELINE_BUSY' \
+     || echo "RENDERER_CLEAN"
+
+   dc logs --since 24h --no-color plant-worker \
+     | grep -E 'request failed|readiness check failed|enqueue_preview_warm failed|SQL query failed|typst.*not found|failed to spawn typst|cleanup failed|preview warm dropped permanently|preview warm retry scheduled|outbox flush failed|outbox claim_batch failed|WORKER_BUSY' \
+     || echo "WORKER_CLEAN"
+   ```
+3. **Cek antrean PostgreSQL & anggaran koneksi `plant-worker` (read-only):**
+   ```bash
+   dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_auth -c "BEGIN READ ONLY; SELECT datname, state, count(*) FROM pg_stat_activity WHERE application_name = 'plant-worker' GROUP BY datname, state ORDER BY datname, state; SELECT count(*) AS total_cluster_conns FROM pg_stat_activity; COMMIT;"
+   dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_drawings -c "BEGIN READ ONLY; SELECT 'search_outbox' AS q, count(*) AS pending, count(*) FILTER (WHERE attempts > 0) AS retrying, min(created_at) AS oldest FROM search_outbox UNION ALL SELECT 'preview_warm_jobs', count(*), count(*) FILTER (WHERE attempts > 0), min(created_at) FROM preview_warm_jobs; COMMIT;"
+   dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_consumables -c "BEGIN READ ONLY; SELECT 'search_outbox' AS q, count(*) AS pending, count(*) FILTER (WHERE attempts > 0) AS retrying, min(created_at) AS oldest FROM search_outbox; COMMIT;"
+   ```
+4. **Cek RSS, restart, dan OOM sidecar (`drawings-renderer` limit `384m`, `plant-worker` limit `256m`, `drawings` limit `1536m`):**
+   ```bash
+   sudo docker stats --no-stream tq-cmms-drawings-renderer-1 tq-cmms-plant-worker-1 tq-cmms-drawings-1
+   sudo docker inspect --format '{{.Name}} restarts={{.RestartCount}} oom={{.State.OOMKilled}} status={{.State.Health.Status}}' \
+     tq-cmms-drawings-renderer-1 tq-cmms-plant-worker-1 tq-cmms-drawings-1 tq-cmms-compressed-air-1 tq-cmms-bag-filter-1 tq-cmms-consumables-1
+   ```
+5. **Bila ditemukan fallback > 0:** ambil konteks log `drawings-renderer` / `plant-worker` pada menit/`requestId` kejadian, catat kode error & akar masalah di `.deploy/ops-log/`, dan **tunggu keputusan pemilik** sebelum mematikan *kill-switch* env (`=off`) kecuali terjadi degradasi luas.
