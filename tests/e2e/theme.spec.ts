@@ -441,11 +441,12 @@ test('bag ranges, drag, keyboard, legend, sheet draft, calendar and contrast', a
   await expect(cells.nth(1)).toBeFocused();
   await expect(cells.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await page.locator('.selection-bar').getByRole('button', { name: 'Hapus semua pilihan' }).click();
+  await expect(page.locator('.selection-bar')).toBeHidden();
   const a = (await cells.nth(8).boundingBox())!,
     b = (await cells.nth(17).boundingBox())!;
-  await page.mouse.move(a.x + 3, a.y + 3);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
-  await page.mouse.move(b.x + b.width - 3, b.y + b.height - 3, { steps: 8 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
   await page.mouse.up();
   await expect(page.locator('.selection-bar strong')).toHaveText('4 posisi dipilih');
   await page.locator('.age-buckets button').first().click();
