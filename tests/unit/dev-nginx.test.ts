@@ -10,14 +10,11 @@ test('devRustDirectRoutesEnabled defaults on and respects on/off kill-switch', (
   assert.throws(() => devRustDirectRoutesEnabled({ DEV_RUST_DIRECT_ROUTES: 'invalid' }));
 });
 
-test('applyDevDirectRoutes injects all 7 direct plant-worker routes without mutating template when disabled', async () => {
+test('production Nginx template routes all 7 Phase 3.3 endpoints to plant_worker_upstream and dev off strips them', async () => {
   const base = await readFile('infra/nginx/default.conf.template', 'utf8');
-  assert.equal(applyDevDirectRoutes(base, false), base);
-
-  const rendered = applyDevDirectRoutes(base, true);
-  assert.ok(rendered.includes('upstream plant_worker_upstream'));
-  assert.ok(rendered.includes('server plant-worker:8080 resolve;'));
-  for (const snippet of [
+  const directSnippets = [
+    'upstream plant_worker_upstream',
+    'server plant-worker:8080 resolve;',
     'location = /api/search',
     'location = /bag-filter/api/dashboard',
     'location = /bag-filter/api/portal-summary',
@@ -25,12 +22,22 @@ test('applyDevDirectRoutes injects all 7 direct plant-worker routes without muta
     'location = /compressed-air/api/trends',
     'location = /compressed-air/api/pressure-margins',
     'location ^~ /compressed-air/api/export/',
-  ]) {
-    assert.ok(rendered.includes(snippet), `missing injected route: ${snippet}`);
+  ];
+
+  const enabled = applyDevDirectRoutes(base, true);
+  for (const snippet of directSnippets) {
+    assert.ok(enabled.includes(snippet), `missing production direct route: ${snippet}`);
   }
-  assert.ok(rendered.includes('location ^~ /bag-filter/api/ {'), 'keeps ^~ modifier on /bag-filter/api/');
-  // Verify nested equipment state block carries auth_request /_verify_bag and plant_worker_upstream.
-  const nestedIdx = rendered.indexOf('location ~ ^/bag-filter/api/equipment/[^/]+/state$');
-  const outerIdx = rendered.indexOf('location ^~ /bag-filter/api/ {');
+  assert.ok(enabled.includes('location ^~ /bag-filter/api/ {'), 'keeps ^~ modifier on /bag-filter/api/');
+  const nestedIdx = enabled.indexOf('location ~ ^/bag-filter/api/equipment/[^/]+/state$');
+  const outerIdx = enabled.indexOf('location ^~ /bag-filter/api/ {');
   assert.ok(outerIdx > -1 && nestedIdx > outerIdx);
+
+  const disabled = applyDevDirectRoutes(base, false);
+  for (const snippet of directSnippets) {
+    assert.ok(!disabled.includes(snippet), `route should be stripped when disabled: ${snippet}`);
+  }
+  assert.ok(disabled.includes('location ^~ /bag-filter/api/ {'));
+  assert.ok(disabled.includes('location ^~ /compressed-air/api/ {'));
+  assert.ok(disabled.includes('location ^~ /api/ {'));
 });

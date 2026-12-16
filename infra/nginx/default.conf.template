@@ -36,6 +36,10 @@ upstream compressed_air_upstream {
     zone compressed_air_backend 64k;
     server compressed-air:3000 resolve;
 }
+upstream plant_worker_upstream {
+    zone plant_worker_backend 64k;
+    server plant-worker:8080 resolve;
+}
 server {
     listen 80;
     server_name _;
@@ -156,6 +160,30 @@ server {
         client_max_body_size 8m;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://compressed_air_upstream;
+    }
+    location = /compressed-air/api/trends {
+        auth_request /_verify_compressed-air;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
+    location = /compressed-air/api/pressure-margins {
+        auth_request /_verify_compressed-air;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
+    location ^~ /compressed-air/api/export/ {
+        auth_request /_verify_compressed-air;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
     }
     location ^~ /compressed-air/api/ {
         auth_request /_verify_compressed-air;
@@ -283,13 +311,45 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://portal_upstream;
     }
+    location = /bag-filter/api/dashboard {
+        auth_request /_verify_bag;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
+    location = /bag-filter/api/portal-summary {
+        auth_request /_verify_bag;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
     location ^~ /bag-filter/api/ {
+        location ~ ^/bag-filter/api/equipment/[^/]+/state$ {
+            auth_request /_verify_bag;
+            error_page 401 = @api_unauthorized;
+            error_page 403 = @api_forbidden;
+            error_page 500 502 504 = @api_unavailable;
+            include /etc/nginx/plant-proxy.conf;
+            proxy_pass http://plant_worker_upstream;
+        }
         auth_request /_verify_bag;
         error_page 401 = @api_unauthorized;
         error_page 403 = @api_forbidden;
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://bag_upstream;
+    }
+    location = /api/search {
+        auth_request /_verify_portal;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
     }
     location ^~ /api/ {
         auth_request /_verify_portal;

@@ -391,6 +391,7 @@ services:
         consumables: { condition: service_healthy },
         drawings: { condition: service_healthy },
         compressed-air: { condition: service_healthy },
+        plant-worker: { condition: service_healthy },
       }
   backup:
     image: *postgres-image
