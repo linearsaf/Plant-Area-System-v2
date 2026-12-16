@@ -20,6 +20,14 @@ import {
 } from '@plant/contracts';
 import { getBagDb, dateString } from './database';
 import { decodeCursor, encodeCursor, type Cursor } from './cursor';
+import {
+  bagRustAnalyticsEnabled,
+  fetchBagDashboardViaWorker,
+  fetchBagPortalSummaryViaWorker,
+  plantWorkerBaseUrl,
+  type BagDashboardResult,
+  type BagWorkerEnv,
+} from './worker';
 
 const allowed = (codes: EquipmentCode[]) => equipment.filter((e) => codes.includes(e.code));
 const scope = (codes: string[]) =>
@@ -68,10 +76,29 @@ export async function activityPage(codes: EquipmentCode[], cursor: string | null
   };
 }
 
-export async function dashboard(codes: EquipmentCode[], year: number, now = Date.now()) {
+export async function dashboard(
+  codes: EquipmentCode[],
+  year: number,
+  now = Date.now(),
+  env: BagWorkerEnv = process.env,
+): Promise<BagDashboardResult> {
   const currentYear = new Date(now + 7 * 3600000).getUTCFullYear();
   if (!Number.isInteger(year) || year < 2000 || year > currentYear)
     throw new AppError(400, `Tahun harus antara 2000 dan ${currentYear}.`);
+  if (bagRustAnalyticsEnabled(env) && plantWorkerBaseUrl(env) && env.SERVICE_TOKEN) {
+    try {
+      return await fetchBagDashboardViaWorker({ codes, year, nowMs: now }, env);
+    } catch (err) {
+      if (!(err instanceof AppError) || err.status !== 503) throw err;
+      console.warn(
+        JSON.stringify({
+          event: 'bag.dashboard.worker_fallback',
+          code: err.code,
+          reason: err.message,
+        }),
+      );
+    }
+  }
   const catalog = allowed(codes),
     distribution = Array(7).fill(0) as number[];
   const start = Date.parse(`${year - 1}-01-01T00:00:00+07:00`);
@@ -231,12 +258,33 @@ export async function dashboard(codes: EquipmentCode[], year: number, now = Date
 }
 
 const ageTones: PortalTone[] = ['accent', 'neutral', 'neutral', 'neutral', 'warning', 'warning', 'danger'];
-export async function portalSummary(actor: Identity, now = Date.now()): Promise<PortalSummary> {
+export async function portalSummary(
+  actor: Identity,
+  now = Date.now(),
+  env: BagWorkerEnv = process.env,
+): Promise<PortalSummary> {
   if (!hasPermission(actor, 'read')) throw new AppError(403, 'Akses Bag Filter belum diberikan.');
   const grant = actor.grants.find(
     (g): g is Extract<typeof g, { appId: 'bag-filter' }> => g.appId === 'bag-filter',
   )!;
   const codes = grant.equipment;
+  if (bagRustAnalyticsEnabled(env) && plantWorkerBaseUrl(env) && env.SERVICE_TOKEN) {
+    try {
+      return await fetchBagPortalSummaryViaWorker(
+        { codes, readOnly: grant.role === 'viewer', nowMs: now },
+        env,
+      );
+    } catch (err) {
+      if (!(err instanceof AppError) || err.status !== 503) throw err;
+      console.warn(
+        JSON.stringify({
+          event: 'bag.portal_summary.worker_fallback',
+          code: err.code,
+          reason: err.message,
+        }),
+      );
+    }
+  }
   const catalog = allowed(codes),
     distribution = Array(7).fill(0) as number[];
   const perEquipment = catalog.map((e) => ({

@@ -11,7 +11,7 @@ export type Area = 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air';
 
 /** Code owned by a single app. A change here only needs that app's specs. */
 const areaPaths: Record<Area, RegExp[]> = {
-  'bag-filter': [/^apps\/bag-filter\//, /^packages\/bag-core\//],
+  'bag-filter': [/^apps\/bag-filter\//, /^packages\/bag-core\//, /^services\/plant-worker\//],
   consumables: [/^apps\/consumables\//, /^packages\/consumables-core\//, /^services\/plant-worker\//],
   drawings: [
     /^apps\/drawings\//,

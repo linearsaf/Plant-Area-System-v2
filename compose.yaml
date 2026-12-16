@@ -120,8 +120,12 @@ services:
     environment:
       <<: *app-env
       BAG_DATABASE_URL: *bag-url
+      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
+      BAG_RUST_ANALYTICS: ${BAG_RUST_ANALYTICS:-on}
     depends_on:
-      { auth: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
+      auth: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      plant-worker: { condition: service_healthy }
     healthcheck:
       test:
         [
@@ -254,6 +258,7 @@ services:
       DRAWINGS_DATABASE_URL: *drawings-url
       CONSUMABLES_DATABASE_URL: *consumables-url
       COMPRESSED_AIR_DATABASE_URL: *compressed-air-url
+      BAG_FILTER_DATABASE_URL: *bag-url
       PG_POOL_MAX_CONNECTIONS: ${PG_POOL_MAX_CONNECTIONS:-2}
       MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
       MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-}

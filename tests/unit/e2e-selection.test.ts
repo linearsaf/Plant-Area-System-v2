@@ -105,7 +105,7 @@ test('a Compressed Air Supply or consumables change runs only its own spec', () 
   assert.ok(workerChange.specs.includes('tests/e2e/compressed-air.spec.ts'));
   assert.ok(workerChange.specs.includes('tests/e2e/consumables.spec.ts'));
   assert.ok(workerChange.specs.includes('tests/e2e/drawings.spec.ts'));
-  assert.ok(!workerChange.specs.includes('tests/e2e/bag-map.spec.ts'));
+  assert.ok(workerChange.specs.includes('tests/e2e/bag-map.spec.ts'));
 });
 
 test('shared Rust workspace files trigger the full suite', () => {

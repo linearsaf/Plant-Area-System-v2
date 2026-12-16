@@ -68,6 +68,7 @@ async fn serve(config: config::Config) -> Result<(), String> {
         drawings_db = state.db.drawings.is_some(),
         consumables_db = state.db.consumables.is_some(),
         compressed_air_db = state.db.compressed_air.is_some(),
+        bag_filter_db = state.db.bag_filter.is_some(),
         background_workers = worker_handles.len(),
         "plant-worker ready"
     );

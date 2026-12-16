@@ -1,4 +1,5 @@
 // Optional, lazy PostgreSQL pools matching packages/server/src/postgres.ts guardrails.
+pub mod bag_filter;
 pub mod compressed_air;
 
 use std::str::FromStr;
@@ -14,6 +15,7 @@ pub struct DbPools {
     pub drawings: Option<PgPool>,
     pub consumables: Option<PgPool>,
     pub compressed_air: Option<PgPool>,
+    pub bag_filter: Option<PgPool>,
 }
 
 impl DbPools {
@@ -47,10 +49,22 @@ impl DbPools {
                 )
             })
             .transpose()?;
+        let bag_filter = config
+            .bag_filter_database_url
+            .as_deref()
+            .map(|url| {
+                build_lazy_pool(
+                    url,
+                    "BAG_FILTER_DATABASE_URL",
+                    config.pg_pool_max_connections,
+                )
+            })
+            .transpose()?;
         Ok(Self {
             drawings,
             consumables,
             compressed_air,
+            bag_filter,
         })
     }
 
@@ -70,6 +84,11 @@ impl DbPools {
                 .await
                 .map_err(|_| "COMPRESSED_AIR_DATABASE_URL belum siap")?;
         }
+        if let Some(pool) = &self.bag_filter {
+            ping_pool(pool, timeout)
+                .await
+                .map_err(|_| "BAG_FILTER_DATABASE_URL belum siap")?;
+        }
         Ok(())
     }
 
@@ -81,6 +100,9 @@ impl DbPools {
             pool.close().await;
         }
         if let Some(pool) = &self.compressed_air {
+            pool.close().await;
+        }
+        if let Some(pool) = &self.bag_filter {
             pool.close().await;
         }
     }

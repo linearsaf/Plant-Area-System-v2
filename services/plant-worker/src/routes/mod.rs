@@ -1,3 +1,4 @@
+pub mod bag_filter;
 pub mod compressed_air;
 pub mod excel;
 pub mod health;
@@ -14,6 +15,7 @@ use crate::state::AppState;
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(health::router())
+        .merge(bag_filter::router(state.clone()))
         .merge(compressed_air::router(state.clone()))
         .merge(excel::router(state.clone()))
         .merge(jobs::router(state.clone()))
@@ -542,6 +544,71 @@ mod tests {
                 serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
                     .unwrap();
             assert_eq!(err.code, "CAS_DB_UNAVAILABLE", "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn bag_filter_routes_enforce_auth_and_return_503_when_stateless() {
+        let (app, _state) = test_app(&[]);
+
+        let ready = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/health/ready")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ready.status(), StatusCode::OK);
+
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/bag-filter/snapshot")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "code": "561-BF1" }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        for (uri, payload) in [
+            (
+                "/internal/bag-filter/snapshot",
+                json!({ "code": "561-BF1" }),
+            ),
+            (
+                "/internal/bag-filter/dashboard",
+                json!({ "codes": ["561-BF1"], "year": 2026 }),
+            ),
+            (
+                "/internal/bag-filter/portal-summary",
+                json!({ "codes": ["561-BF1"], "readOnly": false }),
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(uri)
+                        .header(TOKEN_HEADER, TOKEN)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, "BAG_DB_UNAVAILABLE", "{uri}");
         }
     }
 }

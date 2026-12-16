@@ -23,11 +23,25 @@ import {
   batchCancellations,
 } from './postgres-schema';
 import { cancellationMetadata, type CancellationColumns } from './cancellation';
+import {
+  bagRustAnalyticsEnabled,
+  fetchBagSnapshotViaWorker,
+  plantWorkerBaseUrl,
+  type BagWorkerEnv,
+} from './worker';
 export { cancelReplacement } from './cancellation';
 export { getBagDb, getBagPool, closeBagDb } from './database';
 export * as bagSchema from './postgres-schema';
 export { dashboard, activity, activityPage, portalSummary } from './insights';
 export { encodeCursor } from './cursor';
+export {
+  bagRustAnalyticsEnabled,
+  plantWorkerBaseUrl,
+  fetchBagSnapshotViaWorker,
+  fetchBagDashboardViaWorker,
+  fetchBagPortalSummaryViaWorker,
+  type BagWorkerEnv,
+} from './worker';
 export * from './yolo';
 
 export function canonicalReplacement(input: unknown) {
@@ -158,9 +172,23 @@ export type SnapshotPosition = Position & {
   installedAt: string;
   brand: string | null;
 };
-export async function snapshot(code: string, now = Date.now()) {
+export async function snapshot(code: string, now = Date.now(), env: BagWorkerEnv = process.env) {
   const config = getEquipment(code);
   if (!config) throw new AppError(404, 'Equipment tidak ditemukan.');
+  if (bagRustAnalyticsEnabled(env) && plantWorkerBaseUrl(env) && env.SERVICE_TOKEN) {
+    try {
+      return await fetchBagSnapshotViaWorker({ code, nowMs: now }, env);
+    } catch (err) {
+      if (!(err instanceof AppError) || err.status !== 503) throw err;
+      console.warn(
+        JSON.stringify({
+          event: 'bag.snapshot.worker_fallback',
+          code: err.code,
+          reason: err.message,
+        }),
+      );
+    }
+  }
   const year = new Date(now + 7 * 3600000).getUTCFullYear();
   const previousStart = new Date(`${year - 1}-01-01T00:00:00+07:00`);
   const currentStart = new Date(`${year}-01-01T00:00:00+07:00`);
