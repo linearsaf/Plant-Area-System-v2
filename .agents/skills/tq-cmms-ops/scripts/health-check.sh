@@ -129,7 +129,7 @@ else:
             issues.append(f"{svc} pernah OOMKilled")
         if rc and rc > 3:
             warnings.append(f"{svc} restart {rc}x")
-    expected = {"postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "meilisearch", "nginx", "backup"}
+    expected = {"postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "plant-worker", "meilisearch", "nginx", "backup"}
     missing = expected - {s["service"] for s in services}
     if missing:
         issues.append("container tidak ada: " + ", ".join(sorted(missing)))

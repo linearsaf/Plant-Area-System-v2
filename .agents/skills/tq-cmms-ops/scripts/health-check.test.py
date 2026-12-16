@@ -43,7 +43,7 @@ for arg do
 done
 exit 1
 """
-SERVICES = ["postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "meilisearch", "nginx", "backup"]
+SERVICES = ["postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "plant-worker", "meilisearch", "nginx", "backup"]
 
 
 def gateway_ports():
@@ -207,6 +207,11 @@ def main():
 
     cs = base(); del cs["nginx"]
     expect_flag("no-gateway", run("no-gateway", cs), "nginx 127.0.0.1:18443->443/tcp (hilang)")
+
+    cs = base(); del cs["plant-worker"]
+    missing_worker = run("missing-plant-worker", cs)
+    assert missing_worker["status"] == "CRIT"
+    assert any("container tidak ada: plant-worker" in i for i in missing_worker["issues"]), missing_worker["issues"]
 
     for case, kw, needle in (("ps-fail", {"fail": "ps"}, "docker ps gagal: Cannot connect"),
                              ("inspect-fail", {"fail": "inspect"}, "docker inspect gagal: permission denied"),

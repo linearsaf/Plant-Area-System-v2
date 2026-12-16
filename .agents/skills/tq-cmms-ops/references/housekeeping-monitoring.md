@@ -15,17 +15,56 @@ Ringkasan health untuk pemilik: status, lalu setiap `issues` dengan tindakan yan
 
 ## Disk penuh / housekeeping
 
-Lingkupnya resource tq-cmms saja. Host ini dipakai website lain.
+Lingkup default hanya resource `tq-cmms`. Host ini dipakai bersama website lain.
 
-0. Disk yang memuat `/var/lib/docker` ≥ 95% membuat MySQL berisiko gagal menulis. Aktifkan maintenance bila pengosongan berlingkup project tidak bisa segera menurunkannya.
+### Mode standar (berlingkup project `tq-cmms`, default)
+
+0. Disk yang memuat `/var/lib/docker` ≥ 95% membuat **PostgreSQL** berisiko gagal menulis (WAL/checkpoint). Aktifkan maintenance bila pengosongan berlingkup project tidak bisa segera menurunkannya.
 1. Ukur dulu: `df -h / /var/lib/docker`, `sudo docker system df`, `sudo du -sh /opt/tq-cmms/backups /var/lib/docker/volumes/tq-cmms_* 2>/dev/null`, `sudo docker image ls 'plant-*' --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.CreatedSince}} {{.Size}}'`.
 2. Tentukan set yang dipertahankan: tag aktif (`RELEASE_TAG`), tag rollback (release sebelumnya di ops-log; tetap dipertahankan sampai release aktif diterima pemilik dan satu backup harian sesudahnya sukses), dan image yang dipakai container mana pun (`sudo docker ps -a --format '{{.Image}}'`).
 3. Kandidat hapus = image `plant-*` di luar set itu. Dengan mandat housekeeping (gerbang di SKILL.md), hapus dan laporkan daftarnya; tanpa mandat itu, ajukan daftarnya. Perintah: `sudo docker image rm plant-<svc>:<tag> ...` (tanpa `-f`).
 4. Backup lokal dirotasi sidecar (14 hari). File backup tidak dihapus manual sebelum salinan offsite-nya terbukti.
-5. Cache BuildKit, image dangling, journal, dan log website lain bukan milik project. Bila hanya itu yang bisa mengosongkan disk, laporkan angkanya ke pemilik sebagai keputusan host dengan opsi konkret: `sudo docker builder prune --filter until=168h` dan `sudo journalctl --vacuum-time=14d`. Jalankan opsi yang disebut pemilik secara spesifik (pesan seperti "hapus cache docker dan log" sudah termasuk), dan jangan melebihi opsi itu. Image website lain dan `image prune` tetap di luar lingkup. Estimasi ruang yang benar-benar bebas memakai `sudo docker system df -v`, karena layer dipakai bersama antar-tag.
+5. Estimasi ruang yang benar-benar bebas memakai `sudo docker system df -v`, karena layer dipakai bersama antar-tag. Bila pembersihan project belum cukup dan perlu membersihkan cache build Docker lebih dari 12 jam atau image tak terpakai di host, ajukan atau jalankan **Mode housekeeping deep** di bawah sesuai mandat pemilik.
 6. Selesai bila `df` sesudah tercatat di log dan memenuhi sasaran build (≥ 8 GiB kosong), atau laporan menyebut kekurangannya.
 
-Log container memakai driver `local` dengan batas 3 × 10 MB (`compose.vps.yaml`), jadi log container jarang menjadi penyebab disk penuh. Periksa juga binlog MySQL (retensi 7 hari) dan volume `drawings-files`.
+### Mode housekeeping deep (mandat eksplisit pemilik)
+
+Hanya dijalankan bila pemilik meminta **`housekeeping deep`** (atau secara eksplisit meminta hapus cache build Docker > 12 jam dan image tak terpakai). Setiap perintah `docker` mutatif tetap melewati persetujuan interaktif.
+
+1. **Pra-cek keamanan:** pastikan tidak ada `docker build`, `dc up`, migrasi, atau `restore` yang sedang berjalan (`ps aux | grep -E 'docker|compose'`, `dc ps -a`).
+2. **Baseline sebelum pembersihan:**
+   ```bash
+   df -h / /var/lib/docker
+   sudo docker system df
+   sudo docker system df -v
+   ```
+3. **Inspeksi kandidat (read-only) & cek image rollback:**
+   ```bash
+   sudo docker images -f dangling=true
+   sudo docker ps -a --format '{{.Image}}' | sort -u
+   sudo docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.CreatedSince}} {{.Size}}'
+   ```
+   Periksa tag rollback (`$OLD_TAG`) pada `.deploy/HANDOVER-RESULT.md` / entri terakhir `.deploy/ops-log/`. **Peringatkan pemilik secara eksplisit** bila `$OLD_TAG` sedang tidak dipakai container aktif dan akan ikut terhapus oleh `image prune -a`.
+4. **Eksekusi bertahap (`until=12h`):**
+   - Hapus BuildKit build cache yang lebih tua dari 12 jam:
+     ```bash
+     sudo docker builder prune --all --filter "until=12h" -f
+     ```
+   - Hapus image tak terpakai sesuai level mandat:
+     - **Deep aman** (pertahankan `$OLD_TAG` rollback & image project lain):
+       ```bash
+       sudo docker image prune -f
+       # lalu hapus tag plant-* lama di luar RELEASE_TAG dan OLD_TAG secara eksplisit:
+       sudo docker image rm plant-<svc>:<tag> ...
+       ```
+     - **Deep penuh** (hapus seluruh image tak terpakai oleh container mana pun yang berumur > 12 jam di host — hanya setelah pemilik menyetujui daftar kandidat & dampak rollback `$OLD_TAG`):
+       ```bash
+       sudo docker image prune -a --filter "until=12h" -f
+       ```
+5. **Batas keras:** **DILARANG** menjalankan `docker system prune`, `docker volume prune`, `docker container prune`, `docker network prune`, atau `down -v`. Journal hanya dipangkas bila pemilik menyebutnya secara spesifik (`sudo journalctl --vacuum-time=14d`).
+6. **Pasca-cek & catat ops-log:** jalankan `df -h / /var/lib/docker`, `sudo docker system df`, dan `dc ps -a`; laporkan ruang yang terbebaskan dan daftar image yang dihapus.
+
+Log container memakai driver `local` dengan batas 3 × 10 MB (`compose.vps.yaml`), jadi log container jarang menjadi penyebab disk penuh. Periksa juga WAL PostgreSQL (`pg_wal`) serta volume `tq-cmms_postgres-data`, `tq-cmms_drawings-files`, `tq-cmms_drawings-renderer-cache`, dan `tq-cmms_meili-data`.
 
 ## Sertifikat
 
@@ -38,3 +77,7 @@ Log container memakai driver `local` dengan batas 3 × 10 MB (`compose.vps.yaml`
 - `sudo tail -n 80 /var/log/nginx/tq-cmms.error.log`.
 - `/etc/logrotate.d/nginx` existing mencakup log domain ini.
 - Working tree VPS bersih (`dirty_files` = 0).
+- Sidecar Rust (`drawings-renderer` 384 MiB, `plant-worker` 256 MiB) & koneksi PostgreSQL:
+  - `dc logs --since 24h --no-color drawings compressed-air bag-filter | grep -E 'drawings\.(pdf_rust_fallback|pdf_compress_fallback|stamp_rust_fallback|rust_image_fallback)|cas\.(export|direct_export|trends|pressure_margins)\.worker_fallback|bag\.(snapshot|dashboard|portal_summary)\.worker_fallback'`
+  - `sudo docker stats --no-stream tq-cmms-drawings-renderer-1 tq-cmms-plant-worker-1 tq-cmms-drawings-1`
+  - `dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_auth -c "BEGIN READ ONLY; SELECT datname, state, count(*) FROM pg_stat_activity WHERE application_name = 'plant-worker' GROUP BY datname, state ORDER BY datname, state; COMMIT;"` (total `<= 8` dari cluster `max_connections=80`).

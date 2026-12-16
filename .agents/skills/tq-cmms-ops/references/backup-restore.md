@@ -6,16 +6,17 @@ Sumber: `docs/deployment/VPS-TQ-CMMS.md` §14, `docs/OPERATIONS.md` "Backup hari
 
 ## Yang dibuat sidecar `backup`
 
-`infra/mysql/backup.sh` membuat dump seluruh database (`plant_drawings` dan `plant_compressed_air` ikut bila ada) ke `backups/plant-<UTC>.sql.gz`. Dengan driver `fs` ia juga membuat `backups/drawings-files-<UTC>.tar.gz`; dengan driver `s3` tidak ada tar (file drawing disalin job `tq-cmms-drawings-offsite`, lihat Offsite). Retensi lokal 14 hari. Dump dibuat saat container start, lalu setiap hari 01:00 WIB. File berisi hash password dan sesi, jadi bersifat rahasia (root, 0600).
+`infra/postgres/backup.sh` membuat bundel TAR PostgreSQL (`backups/plant-pg-<UTC>.tar`) berisi manifest, dump 5 database (`plant_auth`, `plant_bag_filter`, `plant_consumables`, `plant_drawings`, `plant_compressed_air`), `SHA256SUMS`, serta `drawings-files.tar.gz` bila `DRAWINGS_STORAGE_DRIVER=fs` (tidak ada tar lokal bila `s3`; file drawing disalin job `tq-cmms-drawings-offsite`, lihat Offsite). Retensi lokal 14 hari. Dump dibuat saat container start, lalu setiap hari 01:00 WIB. File berisi hash password dan sesi, jadi bersifat rahasia (root, 0600).
 
 ## Backup sesuai permintaan
 
 ```bash
 dc run --rm --no-deps -e RUN_ONCE=true backup
-F=$(sudo ls -1t backups/plant-*.sql.gz | head -1); sudo gzip -t "$F" && sudo sha256sum "$F" && sudo stat -c '%s %y' "$F"
+F=$(sudo python3 .agents/skills/tq-cmms-ops/scripts/postgres-backup.py select backups | python3 -c 'import json,sys;print(json.load(sys.stdin)["path"])')
+sudo python3 .agents/skills/tq-cmms-ops/scripts/postgres-backup.py verify "$F" && sudo sha256sum "$F" && sudo stat -c '%s %y' "$F"
 ```
 
-Backup selesai bila file baru lulus `gzip -t` dan checksum/ukuran tercatat di log.
+Backup selesai bila paket terbaru lulus `postgres-backup.py verify` dan checksum/ukuran tercatat di log.
 
 ## Offsite
 
@@ -42,8 +43,8 @@ Ikuti `VPS-TQ-CMMS.md` §14 "Restore drill" persis: container `tq-cmms-restore-c
 Keputusan pemilik. Urutan (`OPERATIONS.md` "Restore" langkah 1–7):
 
 1. Maintenance aktif.
-2. Backup keadaan sekarang dulu bila MySQL masih hidup.
-3. Restore ke MySQL kosong atau terpisah.
+2. Backup keadaan sekarang dulu bila PostgreSQL masih hidup.
+3. Restore ke instance PostgreSQL kosong atau terpisah (ikuti `POSTGRESQL-OPERATIONS.md`).
 4. Verifikasi jumlah dan rekonsiliasi.
 5. `DELETE FROM plant_auth.sessions` pada target.
 6. Role runtime PostgreSQL sudah dibuat `infra/postgres/init.sh` pada volume baru; tidak ada langkah provisioning.
