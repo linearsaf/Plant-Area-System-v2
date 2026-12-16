@@ -1,0 +1,60 @@
+.bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 90;
+  height: 2px;
+  pointer-events: none;
+}
+
+.bar::before,
+.bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--brand-lime, #a6d44b);
+  transform-origin: left center;
+}
+
+.bar::before {
+  animation: advance 1600ms var(--ease-standard) both;
+}
+
+.bar::after {
+  transform: scaleX(0);
+}
+
+.bar[data-route-progress='complete'] {
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-enter) var(--duration-fast);
+}
+
+.bar[data-route-progress='complete']::before {
+  animation-play-state: paused;
+}
+
+.bar[data-route-progress='complete']::after {
+  transform: scaleX(1);
+  transition: transform var(--duration-fast) var(--ease-enter);
+}
+
+@keyframes advance {
+  from {
+    transform: scaleX(0.12);
+  }
+  to {
+    transform: scaleX(0.86);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar::before {
+    animation: none;
+    transform: scaleX(0.28);
+  }
+}
+
+@media (scripting: none) {
+  .bar {
+    display: none;
+  }
+}

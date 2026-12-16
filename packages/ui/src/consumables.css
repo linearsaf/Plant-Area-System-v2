@@ -118,14 +118,18 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex: 0 0 auto;
     min-width: 20px;
     height: 20px;
     margin-left: var(--space-2);
-    padding: 0 var(--space-1);
-    background: var(--surfaceSunken);
-    color: var(--textPrimary);
+    padding: 0 6px;
+    background: var(--sidebar-badgeBg);
+    color: var(--sidebar-badgeText);
     border-radius: var(--radius-pill);
     font-size: var(--type-caption);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
   }
   .r22-picklist {
     display: grid;

@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useRef, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icon';
+import { WorkspaceLink } from './workspace-link';
 import { record, velocity, rubberband, shouldDismiss, spring, type Sample } from './gesture';
 
 export function Overlay({
@@ -433,14 +434,15 @@ export function Overlay({
         <div className={hideTitle ? 'sr-only' : 'overlay-heading'}>
           <h2 id={id}>
             {activeTitleHref ? (
-              <a
+              <WorkspaceLink
                 className="overlay-title-link"
                 href={activeTitleHref}
                 aria-current={activeTitleCurrent ? 'page' : undefined}
+                onNavigate={onClose}
               >
                 <span>{activeTitle}</span>
                 <Icon name="arrow" />
-              </a>
+              </WorkspaceLink>
             ) : (
               activeTitle
             )}

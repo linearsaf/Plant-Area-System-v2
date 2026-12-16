@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { equipment, canConsume, casNavigation, drawingsNavigation, type Identity } from '@plant/contracts';
 import { Icon, type IconName } from './icon';
@@ -9,6 +9,14 @@ import type { NotificationSource } from './notification-activity';
 import { ThemeToggle } from './theme';
 import { LogoutButton } from './logout';
 import { SidebarNavigation } from './sidebar-navigation';
+import { SidebarPreferenceContext } from './sidebar-preference-context';
+import {
+  parseSidebarPreference,
+  sidebarPreferenceKey,
+  sidebarTabletQuery,
+  type SidebarPreference,
+} from './sidebar-preference';
+import { WorkspaceLink } from './workspace-link';
 import { BrandLogo } from './brand';
 import { cartCount } from './r22-cart';
 import { YoloProvider, useYoloMode } from './yolo';
@@ -26,6 +34,11 @@ import {
 
 export type ShellActive =
   'portal' | 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air' | 'profile' | 'admin';
+function saveSidebarPreference(preference: SidebarPreference) {
+  try {
+    document.cookie = `${sidebarPreferenceKey}=${preference}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+  } catch {}
+}
 type Activity = {
   id: string;
   equipmentCode: string;
@@ -111,7 +124,10 @@ function WorkspaceInner({
   const yolo = useYoloMode();
   const [modifier, setModifier] = useState('Ctrl');
   useEffect(() => setModifier(/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'), []);
-  const [collapsed, setCollapsed] = useState(false),
+  const initialSidebar = useContext(SidebarPreferenceContext);
+  const [sidebarReady, setSidebarReady] = useState(initialSidebar !== undefined);
+  const collapsedValue = useRef(initialSidebar === 'collapsed');
+  const [collapsed, setCollapsed] = useState(initialSidebar === 'collapsed'),
     [mobile, setMobile] = useState(false),
     [drawer, setDrawer] = useState(false);
   const [command, setCommand] = useState(false),
@@ -226,16 +242,21 @@ function WorkspaceInner({
         : active === 'bag-filter'
           ? '/bag-filter'
           : `/${active}`);
-  const flipSidebar = useCallback(
-    () =>
-      setCollapsed((value) => {
-        try {
-          localStorage.setItem('plant-sidebar', value ? 'expanded' : 'collapsed');
-        } catch {}
-        return !value;
-      }),
-    [],
-  );
+  const updateCollapsed = useCallback((value: boolean) => {
+    collapsedValue.current = value;
+    document.documentElement.dataset.sidebarLayout = value ? 'collapsed' : 'expanded';
+    setCollapsed(value);
+  }, []);
+  const flipSidebar = useCallback(() => {
+    const next = !collapsedValue.current;
+    const preference = next ? 'collapsed' : 'expanded';
+    document.documentElement.dataset.sidebarPreference = preference;
+    saveSidebarPreference(preference);
+    try {
+      localStorage.setItem(sidebarPreferenceKey, preference);
+    } catch {}
+    updateCollapsed(next);
+  }, [updateCollapsed]);
   // Pointer toggles animate as one layout change on the compositor; keyboard toggles stay instant.
   const toggleSidebar = useCallback(
     (animate = false) => {
@@ -306,20 +327,43 @@ function WorkspaceInner({
       setHidden(false);
     };
   }, [mobile]);
-  useEffect(() => {
-    const media = matchMedia('(max-width: 767px)'),
-      tablet = matchMedia('(max-width: 1279px)');
+  useLayoutEffect(() => {
+    const media = matchMedia('(max-width: 767px)');
+    const tablet = matchMedia(sidebarTabletQuery);
+    const dataset = document.documentElement.dataset;
+    const saved = parseSidebarPreference(dataset.sidebarPreference);
+    if (saved && !initialSidebar) saveSidebarPreference(saved);
+
     const update = () => {
       setMobile(media.matches);
-      let saved: string | null = null;
+      const preference = parseSidebarPreference(dataset.sidebarPreference);
+      updateCollapsed(preference ? preference === 'collapsed' : tablet.matches);
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
       try {
-        saved = localStorage.getItem('plant-sidebar');
+        const prefix = `${sidebarPreferenceKey}=`;
+        const stored = document.cookie.split('; ').find((cookie) => cookie.startsWith(prefix));
+        const preference = parseSidebarPreference(stored?.slice(prefix.length));
+        if (preference) dataset.sidebarPreference = preference;
       } catch {}
-      setCollapsed(saved ? saved === 'collapsed' : tablet.matches);
+      update();
     };
     update();
+    setSidebarReady(true);
     media.addEventListener('change', update);
     tablet.addEventListener('change', update);
+    window.addEventListener('pageshow', restore);
+    return () => {
+      media.removeEventListener('change', update);
+      tablet.removeEventListener('change', update);
+      window.removeEventListener('pageshow', restore);
+    };
+  }, [initialSidebar, updateCollapsed]);
+
+  useEffect(() => {
+    const media = matchMedia('(max-width: 767px)');
+    const tablet = matchMedia(sidebarTabletQuery);
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey) {
         if (e.key.toLowerCase() === 'k') {
@@ -335,10 +379,10 @@ function WorkspaceInner({
     };
     const outside = (e: PointerEvent) => {
       if (tablet.matches && !media.matches && sidebar.current && !sidebar.current.contains(e.target as Node))
-        setCollapsed(true);
+        updateCollapsed(true);
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && tablet.matches) setCollapsed(true);
+      if (e.key === 'Escape' && tablet.matches) updateCollapsed(true);
     };
     let swipeStart: { x: number; y: number } | null = null;
     const touchStart = (e: TouchEvent) => {
@@ -365,15 +409,13 @@ function WorkspaceInner({
       );
     } catch {}
     return () => {
-      media.removeEventListener('change', update);
-      tablet.removeEventListener('change', update);
       document.removeEventListener('keydown', key);
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', escape);
       document.removeEventListener('touchstart', touchStart);
       document.removeEventListener('touchend', touchEnd);
     };
-  }, [identity.id, toggleSidebar]);
+  }, [identity.id, toggleSidebar, updateCollapsed]);
   useEffect(() => {
     if (!command || !sourceIds.length) {
       setResults([]);
@@ -639,9 +681,45 @@ function WorkspaceInner({
   const side = (
     <aside ref={sidebar} className="sidebar" aria-label="Sidebar">
       <div className="sidebar-brand-row">
-        <a href="/" className="brand" aria-label="TQ-CMMS · Kembali ke Beranda">
-          <BrandLogo compact={collapsed && !mobile} />
-        </a>
+        {collapsed && !mobile ? (
+          <button
+            type="button"
+            className="brand brand-expand-trigger"
+            aria-label="Perluas sidebar"
+            title={`Perluas sidebar (${modifier} B)`}
+            onClick={(e) => {
+              if (e.detail > 0) e.currentTarget.blur();
+              toggleSidebar(true);
+            }}
+          >
+            <span className="brand-expand-logo" aria-hidden="true">
+              <BrandLogo compact />
+            </span>
+            <span className="brand-expand-icon" aria-hidden="true">
+              <Icon name="panelExpand" />
+            </span>
+          </button>
+        ) : (
+          <a href="/" className="brand" aria-label="TQ-CMMS · Kembali ke Beranda">
+            <BrandLogo />
+            <BrandLogo compact />
+          </a>
+        )}
+        {!collapsed && !mobile && (
+          <button
+            type="button"
+            className="icon-button ghost sidebar-collapse-btn"
+            aria-label="Ciutkan sidebar"
+            title={`Ciutkan sidebar (${modifier} B)`}
+            aria-expanded={!collapsed}
+            onClick={(e) => {
+              if (e.detail > 0) e.currentTarget.blur();
+              toggleSidebar(true);
+            }}
+          >
+            <Icon name="panelCollapse" />
+          </button>
+        )}
         {mobile && (
           <button
             type="button"
@@ -663,28 +741,37 @@ function WorkspaceInner({
         stockLinks={stockLinks}
         drawingLinks={drawingLinks}
         casLinks={casLinks}
+        onNavigate={() => setDrawer(false)}
       />
-      <div className="sidebar-bottom">
-        <button
-          type="button"
-          className="collapse-row"
-          aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-          aria-expanded={!collapsed}
-          onClick={() => toggleSidebar(true)}
-        >
-          <span className="nav-icon">
-            <Icon name="collapse" style={collapsed ? { transform: 'rotate(180deg)' } : undefined} />
-          </span>
-          <span className="sidebar-label">Ciutkan sidebar</span>
-          <kbd className="sidebar-label">{modifier} B</kbd>
-        </button>
-      </div>
+      {!mobile && (
+        <div className="sidebar-bottom">
+          {collapsed && (
+            <button
+              type="button"
+              className="collapse-row"
+              aria-label="Perluas sidebar"
+              title={`Perluas sidebar (${modifier} B)`}
+              aria-expanded={false}
+              onClick={(e) => {
+                if (e.detail > 0) e.currentTarget.blur();
+                toggleSidebar(true);
+              }}
+            >
+              <span className="nav-icon">
+                <Icon name="panelExpand" />
+              </span>
+              <span className="sidebar-label">Perluas sidebar</span>
+              <kbd className="sidebar-label">{modifier} B</kbd>
+            </button>
+          )}
+        </div>
+      )}
     </aside>
   );
   return (
     <div
       className={`shell${collapsed ? ' is-collapsed' : ''}`}
-      data-sidebar={collapsed ? 'collapsed' : 'expanded'}
+      data-sidebar={sidebarReady ? (collapsed ? 'collapsed' : 'expanded') : undefined}
     >
       <a href="#main-content" className="skip-link">
         Lewati ke konten utama
@@ -835,8 +922,7 @@ function WorkspaceInner({
                 list.current?.querySelectorAll<HTMLElement>('a')[next]?.scrollIntoView({ block: 'nearest' });
               }
               if (e.key === 'Enter' && matches[cursor]) {
-                remember(matches[cursor]);
-                location.assign(matches[cursor].href);
+                list.current?.querySelectorAll<HTMLAnchorElement>('a')[cursor]?.click();
               }
             }}
           />
@@ -850,11 +936,12 @@ function WorkspaceInner({
                 {(i === 0 || matches[i - 1].group !== link.group) && (
                   <p className="menu-group-label">{link.group}</p>
                 )}
-                <a
+                <WorkspaceLink
                   className={`command-result${cursor === i ? ' is-highlighted' : ''}${link.isAction ? ' is-action' : ''}`}
                   href={link.href}
                   onPointerMove={() => setCursor(i)}
                   onClick={() => remember(link)}
+                  onNavigate={() => setCommand(false)}
                 >
                   <Icon name={link.icon} />
                   <span>
@@ -862,7 +949,7 @@ function WorkspaceInner({
                     {link.detail && <small>{renderHighlighted(link.detail, hlQuery)}</small>}
                   </span>
                   <Icon name="arrow" />
-                </a>
+                </WorkspaceLink>
               </div>
             );
           })}

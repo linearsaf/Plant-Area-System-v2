@@ -395,7 +395,9 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
   }
   await page.goto('/bag-filter');
   await page.keyboard.press('Control+b');
-  await page.getByRole('button', { name: 'Menu Consumable Room', exact: true }).click();
+  const consumableTrigger = page.locator('.sidebar a.app-flyout-trigger[data-app="consumables"]');
+  await consumableTrigger.focus();
+  await consumableTrigger.press('ArrowRight');
   const menu = page.getByRole('dialog', { name: 'Consumable Room', exact: true });
   await expect(menu.getByRole('link', { name: 'Consumable Room', exact: true })).toHaveAttribute(
     'href',
@@ -403,7 +405,7 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
   );
   await expect(menu.getByRole('link', { name: 'Cari material', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Menu Consumable Room', exact: true })).toBeFocused();
+  await expect(consumableTrigger).toBeFocused();
   await page.keyboard.press('Control+b');
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Ringkasan Consumable Room', exact: true })).toBeVisible();

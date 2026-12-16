@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { Icon } from './icon';
 import { Select } from './fields';
 import { ConfirmationProvider } from './confirm';
+import { RouteProgressProvider } from './route-progress';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
@@ -94,7 +95,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
   return (
     <ThemeContext.Provider value={{ preference, resolved, ready, choose }}>
-      <ConfirmationProvider>{children}</ConfirmationProvider>
+      <ConfirmationProvider>
+        <RouteProgressProvider>{children}</RouteProgressProvider>
+      </ConfirmationProvider>
     </ThemeContext.Provider>
   );
 }

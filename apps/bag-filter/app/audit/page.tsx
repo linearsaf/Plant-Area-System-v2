@@ -1,12 +1,12 @@
-import { pageIdentity } from '@plant/server';
-import { Shell, Heading } from '@plant/ui';
+import { Heading } from '@plant/ui';
 import { hasPermission } from '@plant/contracts';
+import { bagPageIdentity } from '../identity';
 import AuditList from './list';
 export const dynamic = 'force-dynamic';
 export default async function Audit() {
-  const identity = await pageIdentity('/bag-filter/audit');
+  const identity = await bagPageIdentity('/bag-filter/audit');
   return (
-    <Shell identity={identity} active="bag-filter" activePath="/bag-filter/audit">
+    <>
       <Heading
         eyebrow="Bag Filter / Audit"
         title="Jejak pencatatan"
@@ -20,6 +20,6 @@ export default async function Audit() {
           <p>Audit aplikasi hanya tersedia untuk admin Bag Filter.</p>
         </section>
       )}
-    </Shell>
+    </>
   );
 }

@@ -42,6 +42,7 @@ import {
   DateTimeField,
   Icon,
   Button,
+  WorkspaceLink,
   YoloBulkBar,
   YoloConfirmDialog,
   useYoloMode,
@@ -575,7 +576,7 @@ export default function BagMonitor({
       <nav className="breadcrumbs">
         <a href="/">Beranda</a>
         <span>/</span>
-        <a href="/bag-filter">Bag Filter</a>
+        <WorkspaceLink href="/bag-filter">Bag Filter</WorkspaceLink>
         <span>/</span>
         <strong>{eq.code}</strong>
       </nav>

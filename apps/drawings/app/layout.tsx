@@ -1,8 +1,17 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
+import { cookies } from 'next/headers';
 import '@plant/ui/styles.css';
 import './drawings.css';
-import { brandIcon, ThemeProvider, ThemeScript } from '@plant/ui';
+import {
+  brandIcon,
+  parseSidebarPreference,
+  sidebarPreferenceKey,
+  SidebarPreferenceProvider,
+  SidebarScript,
+  ThemeProvider,
+  ThemeScript,
+} from '@plant/ui';
 
 const inter = localFont({
   src: '../../../packages/ui/assets/fonts/InterVariable.woff2',
@@ -20,14 +29,23 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
   icons: { icon: brandIcon('/drawings') },
 };
-export default function Layout({ children }: { children: React.ReactNode }) {
+export default async function Layout({ children }: { children: React.ReactNode }) {
+  const sidebarPreference = parseSidebarPreference((await cookies()).get(sidebarPreferenceKey)?.value);
   return (
-    <html lang="id" className={inter.variable} suppressHydrationWarning>
+    <html
+      lang="id"
+      className={inter.variable}
+      data-sidebar-preference={sidebarPreference}
+      suppressHydrationWarning
+    >
       <head>
         <ThemeScript />
+        <SidebarScript />
       </head>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <SidebarPreferenceProvider value={sidebarPreference}>{children}</SidebarPreferenceProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

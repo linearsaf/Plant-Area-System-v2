@@ -20,6 +20,7 @@ import { Select } from './fields';
 import { Heading } from './heading';
 import { Icon } from './icon';
 import { Overlay } from './overlay';
+import { WorkspaceLink } from './workspace-link';
 type UnitLoad = {
   code: EquipmentCode;
   total: number;
@@ -147,14 +148,19 @@ function MapMenu({ codes, loads }: { codes: EquipmentCode[]; loads?: UnitLoad[] 
         {codes.map((code) => {
           const critical = loads?.find((l) => l.code === code)?.older1260 ?? 0;
           return (
-            <a key={code} href={mapHref(code)} className="menu-item">
+            <WorkspaceLink
+              key={code}
+              href={mapHref(code)}
+              className="menu-item"
+              onNavigate={() => setOpen(false)}
+            >
               <span className="code-text">{code}</span>
               {critical > 0 && (
                 <small className="badge danger" aria-label={`${n(critical)} ${criticalLabel}`}>
                   {n(critical)} kritis
                 </small>
               )}
-            </a>
+            </WorkspaceLink>
           );
         })}
       </Overlay>
@@ -174,7 +180,7 @@ function EquipmentCards({ codes, data }: { codes: EquipmentCode[]; data: Data | 
           .map((e) => {
             const live = data?.perEquipment.find((u) => u.code === e.code);
             return (
-              <a key={e.code} href={mapHref(e.code)} className="equipment-card">
+              <WorkspaceLink key={e.code} href={mapHref(e.code)} className="equipment-card">
                 <div className="card-top">
                   <div>
                     <p className="eyebrow">Bag Filter</p>
@@ -223,7 +229,7 @@ function EquipmentCards({ codes, data }: { codes: EquipmentCode[]; data: Data | 
                     <span className="skeleton equipment-live-skeleton" />
                   </div>
                 )}
-              </a>
+              </WorkspaceLink>
             );
           })}
       </div>
@@ -348,9 +354,9 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
           <ul aria-label="Posisi belum tercatat per equipment">
             {unrecorded.map((u) => (
               <li key={u.code}>
-                <a href={mapHref(u.code)}>
+                <WorkspaceLink href={mapHref(u.code)}>
                   <span className="code-text">{u.code}</span> <b>{n(u.missing)}</b>
-                </a>
+                </WorkspaceLink>
               </li>
             ))}
           </ul>
@@ -492,7 +498,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                 <small>Dalam cakupan Anda</small>
               </article>
               {warningUnit ? (
-                <a
+                <WorkspaceLink
                   className="metric-block metric-block-link"
                   href={mapHref(warningUnit.code, { age: bagWarningDays })}
                 >
@@ -501,7 +507,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                     <AnimatedNumber value={warningCount} />
                   </strong>
                   <small>{warningLabel}</small>
-                </a>
+                </WorkspaceLink>
               ) : (
                 <article className="metric-block">
                   <span>Mendekati batas</span>
@@ -512,7 +518,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                 </article>
               )}
               {criticalUnit ? (
-                <a
+                <WorkspaceLink
                   className="metric-block metric-block-link"
                   href={mapHref(criticalUnit.code, { age: bagAgeScaleDays })}
                 >
@@ -521,7 +527,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                     <AnimatedNumber value={data.older1260} />
                   </strong>
                   <small>Dalam cakupan Anda</small>
-                </a>
+                </WorkspaceLink>
               ) : (
                 <article className="metric-block">
                   <span>Umur ≥ {n(bagAgeScaleDays)} hari</span>
@@ -571,7 +577,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                   <ol>
                     {data.compartments.map((c) => (
                       <li key={`${c.equipmentCode}-${c.side}-${c.compartment}`}>
-                        <a
+                        <WorkspaceLink
                           href={mapHref(c.equipmentCode, {
                             compartment: c.label,
                             age: c.older1260 ? bagAgeScaleDays : bagWarningDays,
@@ -596,7 +602,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                               <time dateTime={c.oldestInstalledAt}>{formatDateWib(c.oldestInstalledAt)}</time>
                             </span>
                           </small>
-                        </a>
+                        </WorkspaceLink>
                       </li>
                     ))}
                   </ol>
@@ -720,7 +726,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
               </div>
               <div className="progress-list">
                 {loads.map((e) => (
-                  <a href={mapHref(e.code, { age: bagAgeScaleDays })} key={e.code}>
+                  <WorkspaceLink href={mapHref(e.code, { age: bagAgeScaleDays })} key={e.code}>
                     <div>
                       <strong className="code-text">{e.code}</strong>
                       <span>
@@ -743,7 +749,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                       />
                       <i style={{ width: `${e.warned}%`, background: ageStops[warningBucket].color }} />
                     </div>
-                  </a>
+                  </WorkspaceLink>
                 ))}
               </div>
             </section>
@@ -774,13 +780,13 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                   {priority.level === 'critical' ? criticalLabel : `bag ${warningLabel}`} ·{' '}
                   {formatPercent(share(priority.count, priority.installed))} dari bag terpasang
                 </p>
-                <a
+                <WorkspaceLink
                   href={mapHref(priority.code, {
                     age: priority.level === 'critical' ? bagAgeScaleDays : bagWarningDays,
                   })}
                 >
                   Buka peta <Icon name="arrow" />
-                </a>
+                </WorkspaceLink>
               </>
             ) : (
               <>
@@ -793,9 +799,9 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                     : 'Catat pemasangan pertama dari peta equipment.'}
                 </p>
                 {fallbackCode && (
-                  <a href={mapHref(fallbackCode)}>
+                  <WorkspaceLink href={mapHref(fallbackCode)}>
                     Buka peta <Icon name="arrow" />
-                  </a>
+                  </WorkspaceLink>
                 )}
               </>
             )}
@@ -808,7 +814,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
             <div className="activity-scroll">
               {data.recent.length ? (
                 data.recent.map((item) => (
-                  <a
+                  <WorkspaceLink
                     key={item.id}
                     className="activity-row"
                     href={mapHref(item.equipmentCode, { batch: item.id })}
@@ -833,7 +839,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
                       </small>
                       <small>{formatDate(item.createdAt)}</small>
                     </span>
-                  </a>
+                  </WorkspaceLink>
                 ))
               ) : (
                 <div className="empty">
