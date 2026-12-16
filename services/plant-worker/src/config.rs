@@ -22,8 +22,10 @@ pub struct Config {
     pub compressed_air_database_url: Option<String>,
     pub bag_filter_database_url: Option<String>,
     pub pg_pool_max_connections: u32,
+    pub auth_internal_url: Option<String>,
     pub meilisearch_url: Option<String>,
     pub meilisearch_master_key: Option<String>,
+    pub meilisearch_query_timeout_ms: u64,
     pub drawings_renderer_url: Option<String>,
     pub drawings_internal_url: Option<String>,
     pub worker_search_outbox_enabled: bool,
@@ -119,8 +121,16 @@ impl Config {
                 None => optional_pg_url(&lookup, "BAG_DATABASE_URL")?,
             },
             pg_pool_max_connections: number(&lookup, "PG_POOL_MAX_CONNECTIONS", 2, 1, 5)? as u32,
+            auth_internal_url: optional_http_url(&lookup, "AUTH_INTERNAL_URL")?,
             meilisearch_url: optional_http_url(&lookup, "MEILISEARCH_URL")?,
             meilisearch_master_key,
+            meilisearch_query_timeout_ms: number(
+                &lookup,
+                "MEILISEARCH_TIMEOUT_MS",
+                800,
+                100,
+                10_000,
+            )?,
             drawings_renderer_url: optional_http_url(&lookup, "DRAWINGS_RENDERER_URL")?,
             drawings_internal_url: optional_http_url(&lookup, "DRAWINGS_INTERNAL_URL")?,
             worker_search_outbox_enabled: on_off(&lookup, "WORKER_SEARCH_OUTBOX_ENABLED", true)?,
@@ -239,7 +249,9 @@ mod tests {
         assert_eq!(c.compressed_air_database_url, None);
         assert_eq!(c.bag_filter_database_url, None);
         assert_eq!(c.pg_pool_max_connections, 2);
+        assert_eq!(c.auth_internal_url, None);
         assert_eq!(c.meilisearch_url, None);
+        assert_eq!(c.meilisearch_query_timeout_ms, 800);
         assert_eq!(c.drawings_renderer_url, None);
         assert_eq!(c.drawings_internal_url, None);
         assert!(c.worker_search_outbox_enabled);
@@ -275,8 +287,10 @@ mod tests {
                 "postgresql://plant_bag:pw@postgres:5432/plant_bag_filter",
             ),
             ("PG_POOL_MAX_CONNECTIONS", "3"),
+            ("AUTH_INTERNAL_URL", "http://auth:3000/"),
             ("MEILISEARCH_URL", "http://meilisearch:7700/"),
             ("MEILISEARCH_API_KEY", "meili-key"),
+            ("MEILISEARCH_TIMEOUT_MS", "1500"),
             ("DRAWINGS_RENDERER_URL", "http://drawings-renderer:8080/"),
             ("DRAWINGS_INTERNAL_URL", "http://drawings:3000/"),
             ("WORKER_SEARCH_OUTBOX_ENABLED", "OFF"),
@@ -288,11 +302,13 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(c.pg_pool_max_connections, 3);
+        assert_eq!(c.auth_internal_url.as_deref(), Some("http://auth:3000"));
         assert_eq!(
             c.meilisearch_url.as_deref(),
             Some("http://meilisearch:7700")
         );
         assert_eq!(c.meilisearch_master_key.as_deref(), Some("meili-key"));
+        assert_eq!(c.meilisearch_query_timeout_ms, 1500);
         assert_eq!(
             c.drawings_renderer_url.as_deref(),
             Some("http://drawings-renderer:8080")
@@ -334,6 +350,14 @@ mod tests {
             ])
             .is_err()
         );
+        assert!(
+            cfg(&[
+                ("SERVICE_TOKEN", TOKEN),
+                ("AUTH_INTERNAL_URL", "ftp://auth:3000"),
+            ])
+            .is_err()
+        );
+        assert!(cfg(&[("SERVICE_TOKEN", TOKEN), ("MEILISEARCH_TIMEOUT_MS", "50"),]).is_err());
         assert!(
             cfg(&[
                 ("SERVICE_TOKEN", TOKEN),

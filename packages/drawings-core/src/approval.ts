@@ -516,9 +516,7 @@ async function prepareIssued(
             sha256: stamped.sha256,
           }),
         );
-        if (!stamped.cached) {
-          void warmRendererPreview({ storageKey: key, size: stamped.bytes.length, sha256: stamped.sha256 });
-        }
+        void warmRendererPreview({ storageKey: key, size: stamped.bytes.length, sha256: stamped.sha256 });
         return {
           fileId,
           key,

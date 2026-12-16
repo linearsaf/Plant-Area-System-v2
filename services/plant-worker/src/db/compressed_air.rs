@@ -644,3 +644,31 @@ pub async fn fetch_watchlist_for_export(
     }
     Ok(out)
 }
+
+pub async fn insert_export_audit(
+    pool: &PgPool,
+    actor_id: &str,
+    actor_name: &str,
+    area_id: Option<&str>,
+    details_json: &str,
+    created_at: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    let audit_id = uuid::Uuid::new_v4().to_string();
+    let target_id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        r#"
+        INSERT INTO cas_audit (id, actor_id, actor_name, action, target_type, target_id, area_id, details, created_at)
+        VALUES ($1, $2, $3, 'export.created', 'export', $4, $5, $6, $7)
+        "#,
+    )
+    .bind(audit_id)
+    .bind(actor_id)
+    .bind(actor_name)
+    .bind(target_id)
+    .bind(area_id)
+    .bind(details_json)
+    .bind(created_at)
+    .execute(pool)
+    .await?;
+    Ok(())
+}

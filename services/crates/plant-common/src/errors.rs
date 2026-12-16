@@ -12,8 +12,12 @@ use crate::models::ErrorResponse;
 pub enum AppError {
     #[error("{message}")]
     BadRequest { message: String, code: &'static str },
+    #[error("{message}")]
+    Unauthenticated { message: String, code: &'static str },
     #[error("Token layanan tidak valid.")]
     Unauthorized,
+    #[error("{message}")]
+    Forbidden { message: String, code: &'static str },
     #[error("{message}")]
     NotFound { message: String },
     #[error("{message}")]
@@ -44,6 +48,20 @@ impl AppError {
 
     pub fn bad_request_code(message: impl Into<String>, code: &'static str) -> Self {
         Self::BadRequest {
+            message: message.into(),
+            code,
+        }
+    }
+
+    pub fn unauthenticated(message: impl Into<String>, code: &'static str) -> Self {
+        Self::Unauthenticated {
+            message: message.into(),
+            code,
+        }
+    }
+
+    pub fn forbidden(message: impl Into<String>, code: &'static str) -> Self {
+        Self::Forbidden {
             message: message.into(),
             code,
         }
@@ -86,7 +104,9 @@ impl AppError {
     pub fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
             AppError::BadRequest { code, .. } => (StatusCode::BAD_REQUEST, code),
+            AppError::Unauthenticated { code, .. } => (StatusCode::UNAUTHORIZED, code),
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
+            AppError::Forbidden { code, .. } => (StatusCode::FORBIDDEN, code),
             AppError::NotFound { .. } => (StatusCode::NOT_FOUND, "NOT_FOUND"),
             AppError::PayloadTooLarge { .. } => {
                 (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE")
@@ -152,9 +172,19 @@ mod tests {
                 "INVALID_PARAM",
             ),
             (
+                AppError::unauthenticated("Silakan login.", "UNAUTHENTICATED"),
+                StatusCode::UNAUTHORIZED,
+                "UNAUTHENTICATED",
+            ),
+            (
                 AppError::Unauthorized,
                 StatusCode::UNAUTHORIZED,
                 "UNAUTHORIZED",
+            ),
+            (
+                AppError::forbidden("Akses ditolak.", "FORBIDDEN"),
+                StatusCode::FORBIDDEN,
+                "FORBIDDEN",
             ),
             (
                 AppError::not_found("Tidak ditemukan."),

@@ -498,6 +498,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn heavy_media_routes_reject_busy_uploads_before_polling_the_body() {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+
+        let (app, state, dir) = test_app_with(
+            "busy-upload",
+            Arc::new(FakePdfEngine::new()),
+            &[
+                ("HEAVY_MEDIA_CONCURRENCY", "1"),
+                ("PDF_PIPELINE_QUEUE_TIMEOUT_MS", "100"),
+                ("IMAGE_QUEUE_TIMEOUT_MS", "100"),
+            ],
+        )
+        .await;
+        let _held = state
+            .heavy_media_slots
+            .clone()
+            .acquire_owned()
+            .await
+            .unwrap();
+        let stamp_meta = URL_SAFE_NO_PAD.encode(
+            br#"{"approvedBy":"Budi","approvedAt":"2026-12-16T00:30:00Z","revisionNo":"2","verifyUrl":"https://example.test/verify/token","autoSlot":false,"compress":false}"#,
+        );
+        for (uri, code) in [
+            ("/internal/pdf/process", "PDF_PIPELINE_BUSY"),
+            ("/internal/pdf/stamp", "PDF_PIPELINE_BUSY"),
+            ("/internal/images/optimize", "IMAGE_BUSY"),
+        ] {
+            let body = Body::from_stream(futures_util::stream::poll_fn(
+                |_| -> std::task::Poll<Option<Result<bytes::Bytes, std::io::Error>>> {
+                    panic!("queued upload attempted to read its body");
+                },
+            ));
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(uri)
+                        .header(TOKEN_HEADER, TOKEN)
+                        .header("x-plant-stamp-meta", &stamp_meta)
+                        .body(body)
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            let error: ErrorResponse =
+                serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(error.code, code, "{uri}");
+        }
+        let _ = tokio::fs::remove_dir_all(dir).await;
+    }
+
+    #[tokio::test]
     async fn pdf_process_and_stamp_routes_enforce_auth_limits_and_prewarm_cache() {
         use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 

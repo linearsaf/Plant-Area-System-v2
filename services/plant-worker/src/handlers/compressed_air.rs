@@ -51,16 +51,15 @@ pub async fn direct_export(
     Json(req): Json<DirectExportRequest>,
 ) -> Result<Response, AppError> {
     let pool = require_cas_pool(&state)?;
-    let max_rows = state.config.max_export_rows;
-    let (workbook_req, row_count) =
-        query_direct_export_workbook(pool, &req, max_rows, Utc::now()).await?;
-
     let wait = Duration::from_millis(state.config.excel_queue_timeout_ms);
     let permit = tokio::time::timeout(wait, state.excel_slots.clone().acquire_owned())
         .await
         .map_err(|_| AppError::unavailable("Worker sedang sibuk.", "WORKER_BUSY"))?
         .map_err(|_| AppError::unavailable("Worker sedang sibuk.", "WORKER_BUSY"))?;
 
+    let max_rows = state.config.max_export_rows;
+    let (workbook_req, row_count) =
+        query_direct_export_workbook(pool, &req, max_rows, Utc::now(), None).await?;
     let xlsx = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         excel_export::build_workbook(&workbook_req, max_rows)

@@ -163,10 +163,10 @@ impl PdfEngine for PdfWorker {
             // Closing the channel lets the worker drain/exit cleanly after any in-flight render.
             drop(guard.take());
         }
-        if let Ok(mut guard) = self.handle.lock() {
-            if let Some(handle) = guard.take() {
-                let _ = handle.join();
-            }
+        if let Ok(mut guard) = self.handle.lock()
+            && let Some(handle) = guard.take()
+        {
+            let _ = handle.join();
         }
     }
 }

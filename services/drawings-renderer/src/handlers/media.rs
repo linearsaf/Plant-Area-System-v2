@@ -60,6 +60,18 @@ pub async fn optimize_image(
         return Err(errors::image_too_large());
     }
 
+    let deadline =
+        tokio::time::Instant::now() + Duration::from_millis(state.config.image_queue_timeout_ms);
+    let image_permit = tokio::time::timeout_at(deadline, state.image_slots.clone().acquire_owned())
+        .await
+        .map_err(|_| errors::image_busy())?
+        .map_err(|_| errors::image_busy())?;
+    let heavy_permit =
+        tokio::time::timeout_at(deadline, state.heavy_media_slots.clone().acquire_owned())
+            .await
+            .map_err(|_| errors::image_busy())?
+            .map_err(|_| errors::image_busy())?;
+
     let capacity = declared.unwrap_or(0).min(max) as usize;
     let mut buf = BytesMut::with_capacity(capacity);
     let mut stream = body.into_data_stream();
@@ -81,18 +93,6 @@ pub async fn optimize_image(
             "Gambar harus JPEG, PNG atau WebP yang valid.",
         ));
     }
-
-    let deadline =
-        tokio::time::Instant::now() + Duration::from_millis(state.config.image_queue_timeout_ms);
-    let image_permit = tokio::time::timeout_at(deadline, state.image_slots.clone().acquire_owned())
-        .await
-        .map_err(|_| errors::image_busy())?
-        .map_err(|_| errors::image_busy())?;
-    let heavy_permit =
-        tokio::time::timeout_at(deadline, state.heavy_media_slots.clone().acquire_owned())
-            .await
-            .map_err(|_| errors::image_busy())?
-            .map_err(|_| errors::image_busy())?;
 
     let limits = ImageLimits {
         max_pixels: state.config.max_image_pixels,

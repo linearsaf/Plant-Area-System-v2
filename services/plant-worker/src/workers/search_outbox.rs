@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use tokio_util::sync::CancellationToken;
 
+use crate::services::R22_ROOM_ID;
 use crate::workers::backoff_secs;
 
-const R22_ROOM_ID: &str = "00000000-0000-4000-8000-000000000022";
 const BACKOFF_TABLE: [i64; 5] = [5, 15, 45, 120, 300];
 const INDEX_DRAWINGS: &str = "drawings";
 const INDEX_DRAWING_REQUESTS: &str = "drawings_requests";

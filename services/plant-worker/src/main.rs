@@ -9,7 +9,7 @@ mod state;
 mod workers;
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use plant_common::healthcheck::{run_healthcheck, shutdown_signal};
@@ -18,6 +18,7 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use crate::db::DbPools;
+use crate::services::global_search::SearchCircuitBreaker;
 use crate::state::AppState;
 
 fn main() {
@@ -53,12 +54,17 @@ async fn serve(config: config::Config) -> Result<(), String> {
         .map_err(|e| format!("HTTP client gagal diinisialisasi: {e}"))?;
     let excel_slots = Arc::new(Semaphore::new(config.excel_concurrency));
     let pdf_slots = Arc::new(Semaphore::new(config.pdf_report_concurrency));
+    let search_breaker = Arc::new(Mutex::new(SearchCircuitBreaker::new(
+        3,
+        Duration::from_secs(15),
+    )));
     let state = AppState {
         config: Arc::new(config),
         db: db.clone(),
         http,
         excel_slots,
         pdf_slots,
+        search_breaker,
     };
 
     let shutdown = CancellationToken::new();

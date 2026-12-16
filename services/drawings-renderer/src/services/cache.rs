@@ -374,7 +374,7 @@ impl Drop for Flight {
 }
 
 fn update_byte_counter(counter: &AtomicU64, old_size: u64, new_size: u64) {
-    let _ = counter.fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+    let _ = counter.try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
         Some(current.saturating_sub(old_size).saturating_add(new_size))
     });
 }

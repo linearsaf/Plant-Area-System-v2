@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { R22_ROOM_ID } from '../../packages/consumables-core/src/room';
 import { toMaterialSearchDoc, toStockDocumentSearchDoc } from '../../packages/consumables-core/src/search';
 
 test('toMaterialSearchDoc omits volatile quantity and sets inventory flags', () => {
@@ -25,7 +26,7 @@ test('toMaterialSearchDoc omits volatile quantity and sets inventory flags', () 
     id: 'doc-1',
     number: 'R22-CON-2026-000001',
     type: 'consume',
-    locationId: 'loc-r22',
+    locationId: R22_ROOM_ID,
     hec: '561-BF1',
     wo: 'WO-100',
     reservationNo: '',
@@ -37,5 +38,5 @@ test('toMaterialSearchDoc omits volatile quantity and sets inventory flags', () 
     createdAt: new Date('2026-12-15T01:00:00.000Z'),
   });
   assert.equal(stockDoc.createdAtMs, Date.parse('2026-12-15T01:00:00.000Z'));
-  assert.equal(stockDoc.locationId, 'loc-r22');
+  assert.equal(stockDoc.locationId, '00000000-0000-4000-8000-000000000022');
 });

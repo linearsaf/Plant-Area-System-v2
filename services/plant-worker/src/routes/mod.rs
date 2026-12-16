@@ -1,5 +1,6 @@
 pub mod bag_filter;
 pub mod compressed_air;
+pub mod direct;
 pub mod excel;
 pub mod health;
 pub mod jobs;
@@ -15,6 +16,7 @@ use crate::state::AppState;
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(health::router())
+        .merge(direct::router())
         .merge(bag_filter::router(state.clone()))
         .merge(compressed_air::router(state.clone()))
         .merge(excel::router(state.clone()))
@@ -29,7 +31,8 @@ pub fn router(state: AppState) -> Router {
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use axum::body::Body;
     use axum::http::{Request, StatusCode, header};
@@ -45,6 +48,7 @@ mod tests {
     use crate::config::Config;
     use crate::db::DbPools;
     use crate::models::excel::ParseExcelResponse;
+    use crate::services::global_search::SearchCircuitBreaker;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
@@ -61,6 +65,10 @@ mod tests {
             http: reqwest::Client::new(),
             excel_slots: Arc::new(Semaphore::new(config.excel_concurrency)),
             pdf_slots: Arc::new(Semaphore::new(config.pdf_report_concurrency)),
+            search_breaker: Arc::new(Mutex::new(SearchCircuitBreaker::new(
+                3,
+                Duration::from_secs(15),
+            ))),
             config: Arc::new(config),
         };
         (router(state.clone()), state)
@@ -610,5 +618,288 @@ mod tests {
                     .unwrap();
             assert_eq!(err.code, "BAG_DB_UNAVAILABLE", "{uri}");
         }
+    }
+
+    async fn spawn_mock_auth_and_meili() -> (String, String, tokio::task::JoinHandle<()>) {
+        use axum::{Json, routing::get, routing::post};
+
+        let mock_auth = Router::new().route(
+            "/auth/internal/session",
+            get(|headers: axum::http::HeaderMap| async move {
+                let tok = headers
+                    .get(TOKEN_HEADER)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if tok != TOKEN {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({ "error": "Akses internal ditolak." })),
+                    );
+                }
+                let cookie = headers
+                    .get(header::COOKIE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if cookie.contains("sid=valid") {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "identity": {
+                                "id": "u-dev-1",
+                                "name": "Dev User",
+                                "email": "developer@example.test",
+                                "position": "Dev",
+                                "portalAdmin": false,
+                                "mustChangePassword": false,
+                                "grants": [
+                                    { "appId": "bag-filter", "role": "viewer", "equipment": ["561-BF1"] },
+                                    { "appId": "compressed-air", "role": "viewer", "areas": ["rmk1-process"] },
+                                    { "appId": "consumables", "role": "operator" },
+                                    { "appId": "drawings", "role": "viewer" }
+                                ]
+                            }
+                        })),
+                    )
+                } else {
+                    (
+                        StatusCode::UNAUTHORIZED,
+                        Json(json!({ "error": "Silakan login.", "code": "UNAUTHENTICATED" })),
+                    )
+                }
+            }),
+        );
+
+        let mock_meili = Router::new().route(
+            "/multi-search",
+            post(|Json(body): Json<serde_json::Value>| async move {
+                let count = body["queries"].as_array().map_or(0, |a| a.len());
+                assert_eq!(count, 4);
+                Json(json!({
+                    "results": [
+                        {
+                            "indexUid": "consumables_materials",
+                            "hits": [{ "id": "m-1", "mmid": "1001" }],
+                            "estimatedTotalHits": 12
+                        },
+                        {
+                            "indexUid": "consumables_documents",
+                            "hits": [],
+                            "estimatedTotalHits": 0
+                        },
+                        {
+                            "indexUid": "drawings",
+                            "hits": [{ "id": "d-1", "number": "", "title": "", "otherHacs": null }],
+                            "estimatedTotalHits": 1
+                        },
+                        {
+                            "indexUid": "drawings_requests",
+                            "hits": [{ "id": "r-1", "number": "DRQ-2026-000001" }],
+                            "estimatedTotalHits": 1
+                        }
+                    ]
+                }))
+            }),
+        );
+
+        let auth_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let auth_addr = auth_listener.local_addr().unwrap();
+        let meili_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let meili_addr = meili_listener.local_addr().unwrap();
+
+        let h = tokio::spawn(async move {
+            tokio::select! {
+                _ = axum::serve(auth_listener, mock_auth) => {},
+                _ = axum::serve(meili_listener, mock_meili) => {},
+            }
+        });
+        (
+            format!("http://{auth_addr}"),
+            format!("http://{meili_addr}"),
+            h,
+        )
+    }
+
+    #[tokio::test]
+    async fn cas_exports_reject_busy_requests_before_querying_postgres() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, state) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            (
+                "COMPRESSED_AIR_DATABASE_URL",
+                "postgres://test:test@127.0.0.1/plant_compressed_air",
+            ),
+            ("EXCEL_CONCURRENCY", "1"),
+            ("EXCEL_QUEUE_TIMEOUT_MS", "50"),
+        ]);
+        // The lazy pool has opened no connections. Once closed, any query fails immediately.
+        state.db.compressed_air.as_ref().unwrap().close().await;
+        let _held = state.excel_slots.clone().acquire_owned().await.unwrap();
+        let internal = Request::builder()
+            .method("POST")
+            .uri("/internal/compressed-air/export")
+            .header(TOKEN_HEADER, TOKEN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "kind": "inspections",
+                    "from": "2026-01-01",
+                    "to": "2026-01-02",
+                    "allowedAreas": ["rmk1-process"],
+                    "actorName": "Budi",
+                    "filterSummary": "",
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let direct = Request::builder()
+            .uri("/compressed-air/api/export/inspections")
+            .header(header::COOKIE, "sid=valid")
+            .body(Body::empty())
+            .unwrap();
+        for request in [internal, direct] {
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let error: ErrorResponse =
+                serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(error.code, "WORKER_BUSY");
+        }
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn direct_strangler_routes_enforce_auth_rbac_and_search_normalization() {
+        let (auth_url, meili_url, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("MEILISEARCH_URL", &meili_url),
+        ]);
+
+        // Unauthenticated session -> 401
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/search?q=fan")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // Authenticated global search -> 200 with X-Plant-Served-By & normalized hits
+        let search_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/search?q=fan")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(search_res.status(), StatusCode::OK);
+        assert_eq!(
+            search_res
+                .headers()
+                .get("x-plant-served-by")
+                .and_then(|v| v.to_str().ok()),
+            Some("plant-worker")
+        );
+        let search_json: serde_json::Value =
+            serde_json::from_slice(&search_res.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(search_json["engine"], "meilisearch");
+        assert_eq!(search_json["totals"]["materials"], 12);
+        assert_eq!(
+            search_json["drawings"][0]["number"],
+            serde_json::Value::Null
+        );
+        assert_eq!(search_json["drawings"][0]["title"], serde_json::Value::Null);
+        assert_eq!(search_json["drawings"][0]["otherHacs"], json!([]));
+
+        // Bag Filter unknown equipment -> 404, unauthorized equipment -> 403
+        let bad_eq = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/bag-filter/api/equipment/UNKNOWN/state")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_eq.status(), StatusCode::NOT_FOUND);
+
+        let forbidden_eq = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/bag-filter/api/equipment/421-BF1/state")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden_eq.status(), StatusCode::FORBIDDEN);
+
+        // Bag Filter authorized without DB -> 503 BAG_DB_UNAVAILABLE; invalid year -> 400
+        let bag_ok_rbac = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/bag-filter/api/equipment/561-BF1/state")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bag_ok_rbac.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let bad_year = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/bag-filter/api/dashboard?year=1999")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_year.status(), StatusCode::BAD_REQUEST);
+
+        // CAS invalid export kind -> 404, valid export kind without DB -> 503 CAS_DB_UNAVAILABLE
+        let bad_export = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/compressed-air/api/export/unknown")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_export.status(), StatusCode::NOT_FOUND);
+
+        let export_no_db = app
+            .oneshot(
+                Request::builder()
+                    .uri("/compressed-air/api/export/inspections")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(export_no_db.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        handle.abort();
     }
 }

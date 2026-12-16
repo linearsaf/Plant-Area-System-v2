@@ -64,78 +64,76 @@ pub fn spawn_background_workers(
     let mut handles = Vec::new();
     let cfg = &state.config;
 
-    if cfg.worker_search_outbox_enabled {
-        if let Some(meili_url) = cfg.meilisearch_url.as_ref() {
-            let client = search_outbox::MeiliSyncClient::new(
-                state.http.clone(),
-                meili_url.clone(),
-                cfg.meilisearch_master_key.clone(),
-            );
-            if let Some(pool) = state.db.drawings.clone() {
-                let c = client.clone();
-                let poll = std::time::Duration::from_millis(cfg.search_outbox_poll_ms);
-                let batch = cfg.search_outbox_batch_size;
-                let tok = shutdown.clone();
-                handles.push(tokio::spawn(async move {
-                    search_outbox::run_drawings_outbox_loop(pool, c, poll, batch, tok).await;
-                }));
-            }
-            if let Some(pool) = state.db.consumables.clone() {
-                let poll = std::time::Duration::from_millis(cfg.search_outbox_poll_ms);
-                let batch = cfg.search_outbox_batch_size;
-                let tok = shutdown.clone();
-                handles.push(tokio::spawn(async move {
-                    search_outbox::run_consumables_outbox_loop(pool, client, poll, batch, tok)
-                        .await;
-                }));
-            }
-        }
-    }
-
-    if cfg.worker_preview_warmer_enabled {
-        if let (Some(pool), Some(renderer_url)) =
-            (state.db.drawings.clone(), cfg.drawings_renderer_url.clone())
-        {
-            let http = state.http.clone();
-            let service_token = cfg.service_token.clone();
-            let poll = std::time::Duration::from_millis(cfg.preview_warmer_poll_ms);
-            let pace = std::time::Duration::from_millis(cfg.preview_warmer_pace_ms);
+    if cfg.worker_search_outbox_enabled
+        && let Some(meili_url) = cfg.meilisearch_url.as_ref()
+    {
+        let client = search_outbox::MeiliSyncClient::new(
+            state.http.clone(),
+            meili_url.clone(),
+            cfg.meilisearch_master_key.clone(),
+        );
+        if let Some(pool) = state.db.drawings.clone() {
+            let c = client.clone();
+            let poll = std::time::Duration::from_millis(cfg.search_outbox_poll_ms);
+            let batch = cfg.search_outbox_batch_size;
             let tok = shutdown.clone();
             handles.push(tokio::spawn(async move {
-                preview_warmer::run_preview_warmer_loop(
-                    pool,
-                    http,
-                    renderer_url,
-                    service_token,
-                    poll,
-                    pace,
-                    tok,
-                )
-                .await;
+                search_outbox::run_drawings_outbox_loop(pool, c, poll, batch, tok).await;
+            }));
+        }
+        if let Some(pool) = state.db.consumables.clone() {
+            let poll = std::time::Duration::from_millis(cfg.search_outbox_poll_ms);
+            let batch = cfg.search_outbox_batch_size;
+            let tok = shutdown.clone();
+            handles.push(tokio::spawn(async move {
+                search_outbox::run_consumables_outbox_loop(pool, client, poll, batch, tok).await;
             }));
         }
     }
 
-    if cfg.worker_housekeeping_enabled {
-        if let Some(drawings_url) = cfg.drawings_internal_url.clone() {
-            let http = state.http.clone();
-            let service_token = cfg.service_token.clone();
-            let interval = std::time::Duration::from_secs(cfg.housekeeping_interval_secs);
-            let jitter_secs = cfg.housekeeping_jitter_secs;
-            let limit = cfg.housekeeping_batch_limit;
-            handles.push(tokio::spawn(async move {
-                housekeeping::run_housekeeping_loop(
-                    http,
-                    drawings_url,
-                    service_token,
-                    interval,
-                    jitter_secs,
-                    limit,
-                    shutdown,
-                )
-                .await;
-            }));
-        }
+    if cfg.worker_preview_warmer_enabled
+        && let (Some(pool), Some(renderer_url)) =
+            (state.db.drawings.clone(), cfg.drawings_renderer_url.clone())
+    {
+        let http = state.http.clone();
+        let service_token = cfg.service_token.clone();
+        let poll = std::time::Duration::from_millis(cfg.preview_warmer_poll_ms);
+        let pace = std::time::Duration::from_millis(cfg.preview_warmer_pace_ms);
+        let tok = shutdown.clone();
+        handles.push(tokio::spawn(async move {
+            preview_warmer::run_preview_warmer_loop(
+                pool,
+                http,
+                renderer_url,
+                service_token,
+                poll,
+                pace,
+                tok,
+            )
+            .await;
+        }));
+    }
+
+    if cfg.worker_housekeeping_enabled
+        && let Some(drawings_url) = cfg.drawings_internal_url.clone()
+    {
+        let http = state.http.clone();
+        let service_token = cfg.service_token.clone();
+        let interval = std::time::Duration::from_secs(cfg.housekeeping_interval_secs);
+        let jitter_secs = cfg.housekeeping_jitter_secs;
+        let limit = cfg.housekeeping_batch_limit;
+        handles.push(tokio::spawn(async move {
+            housekeeping::run_housekeeping_loop(
+                http,
+                drawings_url,
+                service_token,
+                interval,
+                jitter_secs,
+                limit,
+                shutdown,
+            )
+            .await;
+        }));
     }
 
     handles

@@ -587,7 +587,7 @@ fn ensure_page_resources_xobject(
         .unwrap_or(false);
 
     if !page_has_res {
-        let mut res_dict = match inherited_res {
+        let res_dict = match inherited_res {
             Some(Object::Dictionary(d)) => d,
             Some(_) => {
                 return Err(errors::pdf_pipeline_fallback(
@@ -596,7 +596,6 @@ fn ensure_page_resources_xobject(
             }
             None => Dictionary::new(),
         };
-        res_dict.set("XObject", dictionary! {});
         if let Ok(Object::Dictionary(page_dict)) = doc.get_object_mut(page_id) {
             page_dict.set("Resources", Object::Dictionary(res_dict));
         }
@@ -703,17 +702,21 @@ fn prepend_and_append_contents(
     let existing = doc
         .get_dictionary(page_id)
         .ok()
-        .and_then(|d| d.get(b"Contents").ok().cloned());
+        .and_then(|d| d.get(b"Contents").ok());
     let mut arr = Vec::new();
     arr.push(Object::Reference(prefix_id));
-    match existing {
-        None | Some(Object::Null) => {}
-        Some(Object::Reference(id)) => arr.push(Object::Reference(id)),
-        Some(Object::Array(items)) => arr.extend(items),
-        Some(_) => {
-            return Err(errors::pdf_pipeline_fallback(
-                "Konten halaman PDF tidak berformat standar.",
-            ));
+    if let Some(content) = existing {
+        match deref_object(doc, content) {
+            Some(Object::Null) => {}
+            Some(Object::Array(items)) => arr.extend(items.iter().cloned()),
+            Some(Object::Stream(_)) if matches!(content, Object::Reference(_)) => {
+                arr.push(content.clone());
+            }
+            _ => {
+                return Err(errors::pdf_pipeline_fallback(
+                    "Konten halaman PDF tidak berformat standar.",
+                ));
+            }
         }
     }
     arr.push(Object::Reference(suffix_id));
@@ -801,18 +804,16 @@ fn resolve_color_channels(doc: &Document, dict: &Dictionary) -> Option<u8> {
         Object::Name(name) if name.as_slice() == b"DeviceGray" => Some(1),
         Object::Array(arr) if arr.len() >= 2 => {
             let tag = deref_object(doc, &arr[0])?;
-            if let Object::Name(n) = tag {
-                if n.as_slice() == b"ICCBased" {
-                    let profile = deref_object(doc, &arr[1])?;
-                    if let Object::Stream(stream) = profile {
-                        if let Ok(n_obj) = stream.dict.get(b"N") {
-                            if let Some(n) = deref_object(doc, n_obj).and_then(pdf_number_i64) {
-                                if n == 1 || n == 3 {
-                                    return Some(n as u8);
-                                }
-                            }
-                        }
-                    }
+            if let Object::Name(n) = tag
+                && n.as_slice() == b"ICCBased"
+            {
+                let profile = deref_object(doc, &arr[1])?;
+                if let Object::Stream(stream) = profile
+                    && let Ok(n_obj) = stream.dict.get(b"N")
+                    && let Some(n) = deref_object(doc, n_obj).and_then(pdf_number_i64)
+                    && (n == 1 || n == 3)
+                {
+                    return Some(n as u8);
                 }
             }
             None
@@ -882,10 +883,10 @@ fn inspect_image_candidate(
     if !matches!(subtype, Object::Name(n) if n.as_slice() == b"Image") {
         return None;
     }
-    if let Ok(im) = dict.get(b"ImageMask") {
-        if matches!(deref_object(doc, im), Some(Object::Boolean(true))) {
-            return None;
-        }
+    if let Ok(im) = dict.get(b"ImageMask")
+        && matches!(deref_object(doc, im), Some(Object::Boolean(true)))
+    {
+        return None;
     }
     if dict.has(b"Mask") || dict.has(b"SMask") || dict.has(b"Decode") {
         return None;
@@ -1068,10 +1069,10 @@ pub fn recompress_pdf_images(doc: &mut Document, max_side: u32) -> usize {
         if mask_ids.contains(&id) {
             continue;
         }
-        if let Object::Stream(stream) = obj {
-            if let Some(candidate) = inspect_image_candidate(doc, id, stream) {
-                candidates.push(candidate);
-            }
+        if let Object::Stream(stream) = obj
+            && let Some(candidate) = inspect_image_candidate(doc, id, stream)
+        {
+            candidates.push(candidate);
         }
     }
 
@@ -1202,30 +1203,30 @@ pub async fn process_pdf(
         (None, Some(_)) | (None, None) => None,
     };
 
-    if let Some(candidate) = best {
-        if should_keep_compressed(orig_len, candidate.len()) {
-            let candidate_sha = sha256_hex(&candidate);
-            let verified = tokio::task::spawn_blocking(move || {
-                let check = parse_and_validate_pdf(&candidate)?;
-                if check.get_pages().len() as u32 != page_count {
-                    return Err(AppError::file_invalid("Jumlah halaman berubah."));
-                }
-                assert_stampable_bytes(&candidate)?;
-                Ok::<Vec<u8>, AppError>(candidate)
-            })
-            .await
-            .map_err(|_| errors::internal())?;
-
-            if let Ok(valid_bytes) = verified {
-                return Ok(ProcessPdfResult {
-                    page_count,
-                    compressed: true,
-                    sha256: candidate_sha,
-                    page1_width_pt: p1_w,
-                    page1_height_pt: p1_h,
-                    bytes: Some(valid_bytes),
-                });
+    if let Some(candidate) = best
+        && should_keep_compressed(orig_len, candidate.len())
+    {
+        let candidate_sha = sha256_hex(&candidate);
+        let verified = tokio::task::spawn_blocking(move || {
+            let check = parse_and_validate_pdf(&candidate)?;
+            if check.get_pages().len() as u32 != page_count {
+                return Err(AppError::file_invalid("Jumlah halaman berubah."));
             }
+            assert_stampable_bytes(&candidate)?;
+            Ok::<Vec<u8>, AppError>(candidate)
+        })
+        .await
+        .map_err(|_| errors::internal())?;
+
+        if let Ok(valid_bytes) = verified {
+            return Ok(ProcessPdfResult {
+                page_count,
+                compressed: true,
+                sha256: candidate_sha,
+                page1_width_pt: p1_w,
+                page1_height_pt: p1_h,
+                bytes: Some(valid_bytes),
+            });
         }
     }
 
@@ -1464,6 +1465,138 @@ mod tests {
                     "angle={angle} corner=({cx}, {cy}) escaped CropBox"
                 );
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn stamp_preserves_inherited_images_and_indirect_content_stream_arrays() {
+        let (source, image_id, _, first_stream) = pdf_with_vector_and_large_raster();
+        let mut doc = Document::load_mem(&source).unwrap();
+        doc.get_object_mut(first_stream)
+            .unwrap()
+            .as_stream_mut()
+            .unwrap()
+            .set_content(b"q 400 0 0 200 100 300 cm /Im1 Do Q".to_vec());
+        let page_id = doc.get_pages()[&1];
+        let page = doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap();
+        let parent = page.get(b"Parent").unwrap().as_reference().unwrap();
+        let resources = page.remove(b"Resources").unwrap();
+        let resources_id = doc.add_object(resources);
+        doc.get_object_mut(parent)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Resources", resources_id);
+
+        let second_stream = doc.add_object(Stream::new(
+            dictionary! {},
+            b"q 0 g 50 250 60 25 re f Q".to_vec(),
+        ));
+        let originals = [
+            Object::Reference(first_stream),
+            Object::Reference(second_stream),
+        ];
+        let contents_id = doc.add_object(Object::Array(originals.to_vec()));
+        doc.get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Contents", contents_id);
+        let mut source = Vec::new();
+        doc.save_to(&mut source).unwrap();
+
+        let result = stamp_pdf_document(
+            &source,
+            &StampPdfMeta {
+                approved_by: "Engineer Budi".into(),
+                approved_at: "2026-12-16T00:30:00Z".into(),
+                revision_no: "2".into(),
+                verify_url: "https://example.test/drawings/verify/token".into(),
+                placement: None,
+                auto_slot: false,
+                compress: false,
+            },
+        )
+        .unwrap();
+        let stamped = Document::load_mem(&result.bytes).unwrap();
+        let page = stamped.get_dictionary(page_id).unwrap();
+        let xobjects = page
+            .get(b"Resources")
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"XObject")
+            .unwrap()
+            .as_dict()
+            .unwrap();
+        assert_eq!(
+            xobjects.get(b"Im1").unwrap().as_reference().unwrap(),
+            image_id
+        );
+        assert!(xobjects.has(b"ImMasked"));
+        assert!(xobjects.has(b"PlantQrStamp1"));
+        let contents = page.get(b"Contents").unwrap().as_array().unwrap();
+        assert_eq!(contents.len(), 4);
+        assert_eq!(&contents[1..3], originals.as_slice());
+        for stream in contents {
+            assert!(matches!(
+                stamped.get_object(stream.as_reference().unwrap()),
+                Ok(Object::Stream(_))
+            ));
+        }
+
+        // The Docker builder sets PDFIUM_LIB_PATH. Bare cargo can run the structure checks alone.
+        if let Some(library) = std::env::var_os("PDFIUM_LIB_PATH") {
+            use crate::services::pdf::{PdfEngine, PdfWorker, Spec};
+            use std::path::Path;
+
+            let directory =
+                std::env::temp_dir().join(format!("stamp-render-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&directory).unwrap();
+            let before_path = directory.join("original.pdf");
+            let after_path = directory.join("released.pdf");
+            std::fs::write(&before_path, source).unwrap();
+            std::fs::write(&after_path, result.bytes).unwrap();
+
+            let worker = PdfWorker::start(Path::new(&library)).unwrap();
+            let spec = || Spec::Preview {
+                width: 842,
+                height: 595,
+            };
+            let before = worker.render(before_path, 0, spec()).await;
+            let after = worker.render(after_path, 0, spec()).await;
+            worker.shutdown();
+            std::fs::remove_dir_all(directory).unwrap();
+            let (before, after) = (before.unwrap(), after.unwrap());
+            assert_eq!((before.width, before.height), (842, 595));
+            assert_eq!((after.width, after.height), (842, 595));
+            let pixel = |x: usize, y: usize| (y * before.width as usize + x) * 4;
+            for (x, y) in [(300, 195), (80, 330)] {
+                let offset = pixel(x, y);
+                assert_ne!(&before.data[offset..offset + 3], &[255, 255, 255]);
+            }
+
+            let bounds = visible_page_box(&stamped, page_id).unwrap();
+            let stamp = stamp_placement_to_pdf(bounds, 0, Some(result.placement));
+            let mut changed = 0;
+            for (i, (before_pixel, after_pixel)) in before
+                .data
+                .chunks_exact(4)
+                .zip(after.data.chunks_exact(4))
+                .enumerate()
+            {
+                if before_pixel != after_pixel {
+                    let x = (i % before.width as usize) as f64;
+                    let y = f64::from(before.height) - (i / before.width as usize) as f64;
+                    assert!(
+                        (stamp.x - 1.0..=stamp.x + stamp.width + 1.0).contains(&x)
+                            && (stamp.y - 1.0..=stamp.y + stamp.height + 1.0).contains(&y),
+                        "pixel changed outside stamp at ({x}, {y})",
+                    );
+                    changed += 1;
+                }
+            }
+            assert!(changed > 0, "stamp is visible");
         }
     }
 

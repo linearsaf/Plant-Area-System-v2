@@ -9,6 +9,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::BytesMut;
 use futures_util::StreamExt;
+use tokio::sync::OwnedSemaphorePermit;
 
 use crate::errors::{self, AppError};
 use crate::models::drawings::{ProcessPdfQuery, StampPdfMeta, StampPlacement, StampScale};
@@ -72,15 +73,9 @@ fn insert_header(headers: &mut HeaderMap, name: &'static str, value: &str) {
     }
 }
 
-pub async fn process_pdf(
-    State(state): State<AppState>,
-    Query(query): Query<ProcessPdfQuery>,
-    headers: HeaderMap,
-    body: Body,
-) -> Result<Response, AppError> {
-    let bytes = read_limited_pdf_body(&headers, body, state.config.max_pdf_bytes).await?;
-    let compress = query.compress.unwrap_or(true);
-
+async fn acquire_pdf_pipeline(
+    state: &AppState,
+) -> Result<(OwnedSemaphorePermit, OwnedSemaphorePermit), AppError> {
     let deadline = tokio::time::Instant::now()
         + Duration::from_millis(state.config.pdf_pipeline_queue_timeout_ms);
     let pipeline_permit =
@@ -93,13 +88,26 @@ pub async fn process_pdf(
             .await
             .map_err(|_| errors::pdf_pipeline_busy())?
             .map_err(|_| errors::pdf_pipeline_busy())?;
+    Ok((pipeline_permit, heavy_permit))
+}
 
+pub async fn process_pdf(
+    State(state): State<AppState>,
+    Query(query): Query<ProcessPdfQuery>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, AppError> {
+    let permits = acquire_pdf_pipeline(&state).await?;
+    let bytes = read_limited_pdf_body(&headers, body, state.config.max_pdf_bytes).await?;
+    let compress = query.compress.unwrap_or(true);
     let qpdf_timeout = Duration::from_millis(state.config.pdf_qpdf_timeout_ms);
-    let result =
-        pdf_pipeline::process_pdf(&bytes, compress, &state.config.qpdf_bin, qpdf_timeout).await;
-    drop(heavy_permit);
-    drop(pipeline_permit);
-    let result = result?;
+    let result = tokio::spawn(async move {
+        // Keep the slots until blocking PDF work ends even if the client disconnects.
+        let _permits = permits;
+        pdf_pipeline::process_pdf(&bytes, compress, &state.config.qpdf_bin, qpdf_timeout).await
+    })
+    .await
+    .map_err(|_| errors::internal())??;
 
     let mut response = match result.bytes {
         Some(pdf_bytes) => {
@@ -148,14 +156,13 @@ fn parse_stamp_meta_header(headers: &HeaderMap) -> Result<StampPdfMeta, AppError
         .map_err(|_| AppError::bad_request("Header X-Plant-Stamp-Meta bukan base64url valid."))?;
     let meta: StampPdfMeta = serde_json::from_slice(&decoded)
         .map_err(|_| AppError::bad_request("Payload metadata stamp tidak valid."))?;
-    if let Some(p) = meta.placement {
-        if !(p.x.is_finite()
+    if let Some(p) = meta.placement
+        && !(p.x.is_finite()
             && p.y.is_finite()
             && (0.0..=1.0).contains(&p.x)
             && (0.0..=1.0).contains(&p.y))
-        {
-            return Err(AppError::bad_request("Koordinat stamp tidak valid."));
-        }
+    {
+        return Err(AppError::bad_request("Koordinat stamp tidak valid."));
     }
     Ok(meta)
 }
@@ -221,22 +228,23 @@ pub async fn stamp_pdf(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, AppError> {
-    let mut meta = parse_stamp_meta_header(&headers)?;
+    let meta = parse_stamp_meta_header(&headers)?;
+    let permits = acquire_pdf_pipeline(&state).await?;
     let source = read_limited_pdf_body(&headers, body, state.config.max_pdf_bytes).await?;
 
-    let deadline = tokio::time::Instant::now()
-        + Duration::from_millis(state.config.pdf_pipeline_queue_timeout_ms);
-    let pipeline_permit =
-        tokio::time::timeout_at(deadline, state.pdf_pipeline_slots.clone().acquire_owned())
-            .await
-            .map_err(|_| errors::pdf_pipeline_busy())?
-            .map_err(|_| errors::pdf_pipeline_busy())?;
-    let heavy_permit =
-        tokio::time::timeout_at(deadline, state.heavy_media_slots.clone().acquire_owned())
-            .await
-            .map_err(|_| errors::pdf_pipeline_busy())?
-            .map_err(|_| errors::pdf_pipeline_busy())?;
+    tokio::spawn(async move {
+        let _permits = permits;
+        stamped_pdf_response(state, source, meta).await
+    })
+    .await
+    .map_err(|_| errors::internal())?
+}
 
+async fn stamped_pdf_response(
+    state: AppState,
+    source: Vec<u8>,
+    mut meta: StampPdfMeta,
+) -> Result<Response, AppError> {
     if meta.placement.is_none() && meta.auto_slot {
         meta.placement = resolve_auto_slot(&state, &source).await;
     }
@@ -252,28 +260,23 @@ pub async fn stamp_pdf(
         let qpdf_timeout = Duration::from_millis(state.config.pdf_qpdf_timeout_ms);
         if let Some(opt_bytes) =
             pdf_qpdf::linearize_pdf(&final_bytes, &state.config.qpdf_bin, qpdf_timeout).await
+            && (should_keep_compressed(final_bytes.len(), opt_bytes.len())
+                || opt_bytes.len() <= final_bytes.len())
         {
-            if should_keep_compressed(final_bytes.len(), opt_bytes.len())
-                || opt_bytes.len() <= final_bytes.len()
-            {
-                let check_bytes = opt_bytes.clone();
-                let expected_pages = stamped.page_count;
-                let valid = tokio::task::spawn_blocking(move || {
-                    parse_and_validate_pdf(&check_bytes)
-                        .is_ok_and(|d| d.get_pages().len() as u32 == expected_pages)
-                })
-                .await
-                .unwrap_or(false);
-                if valid {
-                    final_sha256 = sha256_hex(&opt_bytes);
-                    final_bytes = opt_bytes;
-                }
+            let check_bytes = opt_bytes.clone();
+            let expected_pages = stamped.page_count;
+            let valid = tokio::task::spawn_blocking(move || {
+                parse_and_validate_pdf(&check_bytes)
+                    .is_ok_and(|d| d.get_pages().len() as u32 == expected_pages)
+            })
+            .await
+            .unwrap_or(false);
+            if valid {
+                final_sha256 = sha256_hex(&opt_bytes);
+                final_bytes = opt_bytes;
             }
         }
     }
-    drop(heavy_permit);
-    drop(pipeline_permit);
-
     let cached = state
         .cache
         .write_pdf(&final_sha256, &final_bytes)

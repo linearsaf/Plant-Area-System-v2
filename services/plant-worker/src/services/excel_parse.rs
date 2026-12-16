@@ -233,34 +233,38 @@ fn read_workbook<R: Reader<Cursor<Vec<u8>>>>(
     requested_sheet: Option<&str>,
     limits: &ParseLimits,
 ) -> Result<ParseExcelResponse, AppError> {
-    let names = workbook.sheet_names().to_vec();
-    if names.is_empty() {
-        return Err(invalid_file("Workbook tidak memiliki worksheet."));
+    let names = workbook.sheet_names();
+    let (first, rest) = names
+        .split_first()
+        .ok_or_else(|| invalid_file("Workbook tidak memiliki worksheet."))?;
+
+    if let Some(target) = requested_sheet.map(str::trim).filter(|s| !s.is_empty()) {
+        if !names.iter().any(|name| name == target) {
+            return Err(invalid_file(
+                "Nama worksheet tidak ditemukan di file Excel.",
+            ));
+        }
+        let range = workbook
+            .worksheet_range(target)
+            .map_err(|_| invalid_file("Worksheet Excel tidak dapat dibaca."))?;
+        return normalize_range(target.to_owned(), &range, limits);
     }
 
-    let chosen_name = if let Some(target) = requested_sheet.map(str::trim).filter(|s| !s.is_empty())
+    let first_range = workbook.worksheet_range(first);
+    if let Ok(range) = &first_range
+        && !range.is_empty()
     {
-        names
-            .into_iter()
-            .find(|n| n == target)
-            .ok_or_else(|| invalid_file("Nama worksheet tidak ditemukan di file Excel."))?
-    } else {
-        let mut first_non_empty = None;
-        for name in &names {
-            if let Ok(range) = workbook.worksheet_range(name) {
-                if !range.is_empty() {
-                    first_non_empty = Some(name.clone());
-                    break;
-                }
-            }
+        return normalize_range(first.clone(), range, limits);
+    }
+    for name in rest {
+        if let Ok(range) = workbook.worksheet_range(name)
+            && !range.is_empty()
+        {
+            return normalize_range(name.clone(), &range, limits);
         }
-        first_non_empty.unwrap_or_else(|| names[0].clone())
-    };
-
-    let range = workbook
-        .worksheet_range(&chosen_name)
-        .map_err(|_| invalid_file("Worksheet Excel tidak dapat dibaca."))?;
-    normalize_range(chosen_name, &range, limits)
+    }
+    let range = first_range.map_err(|_| invalid_file("Worksheet Excel tidak dapat dibaca."))?;
+    normalize_range(first.clone(), &range, limits)
 }
 
 pub fn parse_spreadsheet(
@@ -306,7 +310,7 @@ mod tests {
 
     #[test]
     fn parses_mixed_cell_types_and_excel_serial_dates_to_dmy() {
-        let req = ExportWorkbookRequest {
+        let mut req = ExportWorkbookRequest {
             sheets: vec![ExportSheet {
                 name: "Form Responses".to_string(),
                 headers: vec![
@@ -340,6 +344,16 @@ mod tests {
             }],
         };
 
+        req.sheets.insert(
+            0,
+            ExportSheet {
+                name: "Blank".into(),
+                headers: Vec::new(),
+                widths: Vec::new(),
+                sticky_rows: 0,
+                rows: Vec::new(),
+            },
+        );
         let xlsx = build_workbook(&req, 50_000).unwrap();
         let parsed = parse_spreadsheet(xlsx, None, &default_limits()).unwrap();
         assert_eq!(parsed.sheet_name, "Form Responses");

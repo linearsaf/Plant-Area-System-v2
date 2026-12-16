@@ -30,7 +30,7 @@ RUN set -eu; \
     chmod 0755 /opt/typst/typst; \
     rm -rf /tmp/typst.tar.xz /tmp/typst-extract
 
-FROM rust:1.86-bookworm AS builder
+FROM rust:1.100.1-bookworm AS builder
 WORKDIR /src
 # Workspace dependencies first so source edits reuse the compiled crate cache.
 COPY Cargo.toml Cargo.lock ./

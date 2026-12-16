@@ -874,10 +874,10 @@ async fn resolve_trend_inputs(
         .await
         .map_err(|_| AppError::internal("Gagal membaca daftar aset."))?;
     let mut units: Vec<EquipmentRow> = loaded.into_iter().filter(|u| u.kind == def.kind).collect();
-    if let Some(ref f) = focus {
-        if !units.iter().any(|u| u.id == f.id) {
-            units.push(f.clone());
-        }
+    if let Some(ref f) = focus
+        && !units.iter().any(|u| u.id == f.id)
+    {
+        units.push(f.clone());
     }
 
     Ok((def, resolved_area, focus, units))
@@ -1393,11 +1393,39 @@ pub fn trend_sheet_and_notes(trend: &TrendResultDto) -> (ExportSheet, Vec<(Strin
     )
 }
 
+pub async fn select_export_units(
+    pool: &PgPool,
+    req: &DirectExportRequest,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<EquipmentRow>, AppError> {
+    let areas = if let Some(ref area) = req.area_id {
+        if !req.allowed_areas.contains(area) {
+            return Err(AppError::not_found("Area tidak ditemukan."));
+        }
+        std::slice::from_ref(area)
+    } else {
+        &req.allowed_areas
+    };
+    let mut units = fetch_units_during(pool, areas, from, to)
+        .await
+        .map_err(|_| AppError::internal("Gagal membaca daftar aset export."))?;
+    units.retain(|u| {
+        req.equipment_kind.as_deref().is_none_or(|k| u.kind == k)
+            && req.equipment_id.as_deref().is_none_or(|id| u.id == id)
+    });
+    if req.equipment_id.is_some() && units.is_empty() {
+        return Err(AppError::not_found("Aset tidak ditemukan."));
+    }
+    Ok(units)
+}
+
 pub async fn query_direct_export_workbook(
     pool: &PgPool,
     req: &DirectExportRequest,
     max_rows: usize,
     now: DateTime<Utc>,
+    selected_units: Option<Vec<EquipmentRow>>,
 ) -> Result<(ExportWorkbookRequest, usize), AppError> {
     if !matches!(
         req.kind.as_str(),
@@ -1423,27 +1451,10 @@ pub async fn query_direct_export_workbook(
         let trend = query_trends(pool, &trend_req, now).await?;
         trend_sheet_and_notes(&trend)
     } else {
-        let areas = if let Some(ref aid) = req.area_id {
-            if !req.allowed_areas.iter().any(|a| a == aid) {
-                return Err(AppError::not_found("Area tidak ditemukan."));
-            }
-            vec![aid.clone()]
-        } else {
-            req.allowed_areas.clone()
+        let units = match selected_units {
+            Some(units) => units,
+            None => select_export_units(pool, req, from, to).await?,
         };
-        let loaded = fetch_units_during(pool, &areas, from, to)
-            .await
-            .map_err(|_| AppError::internal("Gagal membaca daftar aset export."))?;
-        let units: Vec<EquipmentRow> = loaded
-            .into_iter()
-            .filter(|u| {
-                req.equipment_kind.as_deref().is_none_or(|k| u.kind == k)
-                    && req.equipment_id.as_deref().is_none_or(|id| u.id == id)
-            })
-            .collect();
-        if req.equipment_id.is_some() && units.is_empty() {
-            return Err(AppError::not_found("Aset tidak ditemukan."));
-        }
         let unit_ids: Vec<String> = units.iter().map(|u| u.id.clone()).collect();
         let unit_map: HashMap<&str, &EquipmentRow> =
             units.iter().map(|u| (u.id.as_str(), u)).collect();
@@ -1521,6 +1532,37 @@ mod tests {
     use calamine::{Data, Reader, Xlsx};
 
     use crate::services::excel_export::build_workbook;
+
+    #[tokio::test]
+    async fn export_reuses_an_empty_asset_selection() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://test:test@127.0.0.1/plant_compressed_air")
+            .unwrap();
+        pool.close().await;
+        let req = DirectExportRequest {
+            kind: "inspections".into(),
+            from: "2026-12-01".into(),
+            to: "2026-12-02".into(),
+            allowed_areas: vec!["rmk1-process".into()],
+            area_id: Some("rmk1-process".into()),
+            equipment_kind: Some("compressor".into()),
+            equipment_id: None,
+            status: None,
+            metric: None,
+            scope: None,
+            actor_name: "Budi".into(),
+            filter_summary: "Area RMK 1 Process, Kompresor".into(),
+        };
+        let now = "2026-12-16T00:30:00Z".parse().unwrap();
+
+        // A region can legitimately have no matching assets. Re-querying the closed pool would fail.
+        let (workbook, rows) =
+            query_direct_export_workbook(&pool, &req, 100, now, Some(Vec::new()))
+                .await
+                .unwrap();
+        assert_eq!(rows, 0);
+        assert!(workbook.sheets[0].rows.is_empty());
+    }
 
     fn d(s: &str) -> Decimal {
         s.parse().expect("valid decimal literal")
@@ -1823,7 +1865,7 @@ mod tests {
         ];
         let pv_daily = compute_daily_values(
             "pressure",
-            &[pv.clone()],
+            std::slice::from_ref(&pv),
             &dates,
             &pv_pts,
             &HashMap::new(),
@@ -1833,7 +1875,7 @@ mod tests {
             d1,
             d2,
             &dates,
-            &[pv.clone()],
+            std::slice::from_ref(&pv),
             &pv_daily,
             &pv_thresh,
             now,

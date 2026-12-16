@@ -215,6 +215,58 @@ test('a failed QR request leaves Final Approval pending and the same request can
   assert.notEqual(issued.file.id, working.file.id);
 });
 
+test('Approval queues the preview when the renderer has cached the Released Drawing PDF', async (t) => {
+  const d = await draft();
+  const renderer = 'http://renderer.example.test';
+  const worker = 'http://worker.example.test';
+  const testEnv = {
+    DRAWINGS_RENDERER_URL: renderer,
+    DRAWINGS_RUST_PDF_PIPELINE: 'on',
+    DRAWINGS_RUST_WARMER: 'on',
+    PLANT_WORKER_URL: worker,
+    SERVICE_TOKEN: 'integration-fixture',
+    PUBLIC_ORIGIN: 'https://plant.example.test',
+  };
+  const savedEnv = { ...process.env };
+  for (const [name, value] of Object.entries(testEnv)) process.env[name] = value;
+  t.after(() => {
+    for (const name of Object.keys(testEnv)) {
+      if (savedEnv[name] === undefined) delete process.env[name];
+      else process.env[name] = savedEnv[name];
+    }
+  });
+
+  const pdf = await PDFDocument.create();
+  pdf.addPage([842, 595]);
+  const bytes = Buffer.from(await pdf.save());
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const queued: unknown[] = [];
+  const fetchBeforeMock = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (String(input) === `${renderer}/internal/pdf/stamp`)
+      return new Response(bytes, {
+        headers: {
+          'x-plant-pdf-cached': '1',
+          'x-plant-pdf-sha256': sha256,
+          'x-plant-page-count': '1',
+          'x-plant-stamp-x': '0.05',
+          'x-plant-stamp-y': '0.9',
+          'x-plant-stamp-scale': 'md',
+        },
+      });
+    if (String(input) === `${worker}/internal/jobs/preview-warm`) {
+      queued.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: 202 });
+    }
+    if (String(input).startsWith(`${renderer}/`)) return new Response(null, { status: 503 });
+    return fetchBeforeMock(input, init);
+  });
+
+  await release(d);
+  const issued = await revisionFile(u.viewer, d.revisionId, 'view');
+  assert.deepEqual(queued, [{ sha256, storageKey: issued.file.storageKey }]);
+});
+
 test('visibility per role for drafts, Final Drawing, obsolete and void (PRD §3)', async () => {
   const d = await draft();
   await assert.rejects(drawingDetail(u.viewer, d.id), rejects(404));
