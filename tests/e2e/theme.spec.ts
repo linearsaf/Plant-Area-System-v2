@@ -442,6 +442,8 @@ test('bag ranges, drag, keyboard, legend, sheet draft, calendar and contrast', a
   await expect(cells.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await page.locator('.selection-bar').getByRole('button', { name: 'Hapus semua pilihan' }).click();
   await expect(page.locator('.selection-bar')).toBeHidden();
+  await cells.nth(17).scrollIntoViewIfNeeded();
+  await cells.nth(8).scrollIntoViewIfNeeded();
   const a = (await cells.nth(8).boundingBox())!,
     b = (await cells.nth(17).boundingBox())!;
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
