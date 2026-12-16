@@ -105,6 +105,8 @@ export class FsStorage implements Storage {
     try {
       await copyFile(sourcePath, temporary);
       if ((await stat(temporary)).size !== meta.size) throw Error('Ukuran salinan tidak sesuai.');
+      // The renderer mounts this volume read-only and runs under a different UID.
+      if (target.endsWith('.pdf')) await chmod(temporary, 0o644);
       await link(temporary, target);
     } finally {
       await rm(temporary, { force: true });

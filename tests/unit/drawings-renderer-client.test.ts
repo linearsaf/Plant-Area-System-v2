@@ -437,7 +437,7 @@ test('rustDirectStorageEnabled defaults to true and validates on/off kill-switch
   assert.throws(() => rustDirectStorageEnabled({ DRAWINGS_RUST_DIRECT_STORAGE: 'yes' }));
 });
 
-test('direct storage ensure shares one POST without reading Node storage or PUT, and falls back on 501', async () => {
+test('direct storage ensure shares a single POST for concurrent misses', async () => {
   let getCalls = 0;
   const untouchedStorage: Storage = {
     driver: 'fs',
@@ -479,27 +479,27 @@ test('direct storage ensure shares one POST without reading Node storage or PUT,
   assert.deepEqual(JSON.parse(ensures[0].body!.toString()), { storageKey: file.storageKey });
   assert.equal(ensures[0].headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
 
-  // 2. 501 DIRECT_STORAGE_DISABLED from renderer falls back automatically to PUT stream.
-  let uploaded = false;
-  const fallbackCalls = stubFetch(async (call) => {
-    if (call.method === 'POST' && call.url.endsWith(`/internal/documents/${file.sha256}/ensure`)) {
-      return Response.json(
-        { error: 'Disabled', code: 'DIRECT_STORAGE_DISABLED', requestId: 'r1' },
-        { status: 501 },
-      );
-    }
-    if (call.method === 'PUT') {
-      uploaded = true;
-      return new Response(null, { status: 201 });
-    }
-    return uploaded ? webp() : new Response('{}', { status: 404 });
-  });
-  const fallbackRes = await serveRendererResponse(request(), file, tile, { storage, env });
-  assert.equal(fallbackRes.status, 200);
-  assert.equal(fallbackCalls.filter((c) => c.method === 'POST').length, 1);
-  assert.equal(fallbackCalls.filter((c) => c.method === 'PUT').length, 1);
-  assert.deepEqual(fallbackCalls.find((c) => c.method === 'PUT')!.body, pdf);
 });
+
+for (const [status, code] of [[501, 'DIRECT_STORAGE_DISABLED'], [503, 'STORAGE_UNAVAILABLE']] as const) {
+  test(`direct storage ensure streams the authorized PDF on ${code}`, async () => {
+    let uploaded = false;
+    const calls = stubFetch(async (call) => {
+      if (call.method === 'POST' && call.url.endsWith(`/internal/documents/${file.sha256}/ensure`))
+        return Response.json({ error: code, code }, { status });
+      if (call.method === 'PUT') {
+        uploaded = true;
+        return new Response(null, { status: 201 });
+      }
+      return uploaded ? webp() : new Response('{}', { status: 404 });
+    });
+    const response = await serveRendererResponse(request(), file, tile, { storage, env });
+    assert.equal(response.status, 200);
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
+    assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
+    assert.deepEqual(calls.find((c) => c.method === 'PUT')!.body, pdf);
+  });
+}
 
 test('rustWarmerEnabled and inAppStagedCleanupEnabled validate on/off switches and persistent warmer handles >20 items', async () => {
   assert.equal(rustWarmerEnabled({}), true);

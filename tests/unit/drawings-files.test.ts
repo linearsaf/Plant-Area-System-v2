@@ -450,7 +450,18 @@ test('FsStorage.ensureReadable grants read+traverse on restrictive 0700 root and
     }
     const fsStore = new FsStorage(rootDir);
     await fsStore.ensureReadable();
+    const source = join(rootDir, 'private-source.pdf');
+    const bytes = Buffer.from('%PDF-1.7');
+    await writeFile(source, bytes, { mode: 0o600 });
+    const key = storageKey('00000000-0000-4000-8000-000000000001', 'pdf', new Date('2026-01-01'));
+    await fsStore.put(key, source, {
+      size: bytes.length,
+      contentType: 'application/pdf',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    });
     if (process.platform !== 'win32') {
+      assert.equal((await stat(join(rootDir, key))).mode & 0o777, 0o644);
+      assert.equal((await stat(source)).mode & 0o777, 0o600);
       for (const dir of [rootDir, filesDir, yearDir]) {
         const mode = (await stat(dir)).mode & 0o777;
         assert.equal(mode & 0o005, 0o005, `expected world read+exec on ${dir}, got ${mode.toString(8)}`);

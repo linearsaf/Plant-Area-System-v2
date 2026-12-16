@@ -120,7 +120,7 @@ async function ensureReadableStorage(storage: Storage | undefined, env: Renderer
 /**
  * Ensures the PDF is present in the renderer cache after a cache miss. Concurrent misses for one
  * sha256 share a single ensure/PUT operation: tries direct read-only origin fetch first when enabled,
- * falling back transparently to streaming PUT when disabled or unconfigured.
+ * falling back to streaming PUT when origin reads are disabled or unavailable.
  */
 function ensureDocumentInRenderer(
   file: RendererFile,
@@ -159,9 +159,14 @@ async function tryEnsureViaOrigin(
     },
     METADATA_TIMEOUT_MS,
   );
-  await discard(response);
-  if (response.status === 200 || response.status === 201) return 'ok';
-  if (response.status === 501 || response.status === 404) return 'fallback';
+  if (response.status === 503) {
+    const error = await response.json().catch(() => null);
+    if (error?.code === 'STORAGE_UNAVAILABLE') return 'fallback';
+  } else {
+    await discard(response);
+    if (response.status === 200 || response.status === 201) return 'ok';
+    if (response.status === 501 || response.status === 404) return 'fallback';
+  }
   throw unavailable();
 }
 

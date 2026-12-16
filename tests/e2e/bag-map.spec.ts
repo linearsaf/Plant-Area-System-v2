@@ -733,22 +733,24 @@ test('map adapts to sidebar width and orientation changes without stale scroll c
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.addInitScript(() => localStorage.setItem('plant-sidebar', 'expanded'));
   await page.goto('/bag-filter/equipment/421-bf1');
-  const viewport = page.locator('.overview-viewport');
-  await expect(page.locator('.overview-scroll-tools')).toBeVisible();
+  const main = page.getByRole('main');
+  const viewport = main.locator('.overview-viewport');
+  const scrollTools = main.locator('.overview-scroll-tools');
+  await expect(scrollTools).toBeVisible();
   await viewport.focus();
   await page.keyboard.press('End');
-  await expect(page.getByRole('button', { name: 'Kompartemen berikutnya', exact: true })).toBeDisabled();
+  await expect(main.getByRole('button', { name: 'Kompartemen berikutnya', exact: true })).toBeDisabled();
   await page.keyboard.press('Control+b');
   await expect(page.locator('.shell:visible')).toHaveAttribute('data-sidebar', 'collapsed');
-  await expect(page.locator('.overview-scroll-tools')).toBeHidden();
+  await expect(scrollTools).toBeHidden();
   await expect.poll(() => viewport.evaluate((el) => el.scrollLeft)).toBe(0);
   await page.keyboard.press('Control+b');
-  await expect(page.locator('.overview-scroll-tools')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Kompartemen berikutnya', exact: true })).toBeEnabled();
+  await expect(scrollTools).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Kompartemen berikutnya', exact: true })).toBeEnabled();
   for (const width of [390, 844, 390, 1440]) {
     await page.setViewportSize({ width, height: width === 844 ? 390 : 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await expect(page.locator('.overview-scroll-tools')).toBeVisible({ visible: width < 1440 });
+    await expect(scrollTools).toBeVisible({ visible: width < 1440 });
   }
 });
 
