@@ -22,7 +22,8 @@ rust_xlsxwriter = "0.84"
 calamine = { version = "0.35", features = ["dates"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono"] }
+rust_decimal = { version = "1", features = ["serde-with-float", "maths"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "rust_decimal"] }
 
 [dev-dependencies]
 tower = { workspace = true }

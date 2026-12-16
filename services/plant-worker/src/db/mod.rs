@@ -1,4 +1,6 @@
 // Optional, lazy PostgreSQL pools matching packages/server/src/postgres.ts guardrails.
+pub mod compressed_air;
+
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -11,6 +13,7 @@ use crate::config::Config;
 pub struct DbPools {
     pub drawings: Option<PgPool>,
     pub consumables: Option<PgPool>,
+    pub compressed_air: Option<PgPool>,
 }
 
 impl DbPools {
@@ -33,9 +36,21 @@ impl DbPools {
                 )
             })
             .transpose()?;
+        let compressed_air = config
+            .compressed_air_database_url
+            .as_deref()
+            .map(|url| {
+                build_lazy_pool(
+                    url,
+                    "COMPRESSED_AIR_DATABASE_URL",
+                    config.pg_pool_max_connections,
+                )
+            })
+            .transpose()?;
         Ok(Self {
             drawings,
             consumables,
+            compressed_air,
         })
     }
 
@@ -50,6 +65,11 @@ impl DbPools {
                 .await
                 .map_err(|_| "CONSUMABLES_DATABASE_URL belum siap")?;
         }
+        if let Some(pool) = &self.compressed_air {
+            ping_pool(pool, timeout)
+                .await
+                .map_err(|_| "COMPRESSED_AIR_DATABASE_URL belum siap")?;
+        }
         Ok(())
     }
 
@@ -58,6 +78,9 @@ impl DbPools {
             pool.close().await;
         }
         if let Some(pool) = &self.consumables {
+            pool.close().await;
+        }
+        if let Some(pool) = &self.compressed_air {
             pool.close().await;
         }
     }

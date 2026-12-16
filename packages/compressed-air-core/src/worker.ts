@@ -30,6 +30,79 @@ export type ParsedExcelSheet = {
   rowCount: number;
 };
 
+export type DirectExportRequestPayload = {
+  kind: 'inspections' | 'breakdowns' | 'trend' | 'watchlist';
+  from: string;
+  to: string;
+  allowedAreas: string[];
+  areaId: string | null;
+  equipmentKind: string | null;
+  equipmentId: string | null;
+  status: string | null;
+  metric: string | null;
+  scope: string | null;
+  actorName: string;
+  filterSummary: string;
+};
+
+export type TrendsWorkerRequest = {
+  metric: string;
+  scope: string;
+  from: string;
+  to: string;
+  allowedAreas: string[];
+  areaId: string | null;
+  equipmentId: string | null;
+};
+
+export type PressureMarginsWorkerRequest = {
+  from: string;
+  to: string;
+  allowedAreas: string[];
+};
+
+export type WorkerTrendSeries = {
+  id: string;
+  label: string;
+  role: 'unit' | 'area' | 'plant';
+  values: (number | null)[];
+  estimated: boolean[];
+  coverage: { valid: number; applicable: number }[] | null;
+  period: { value: number | null; valid: number; applicable: number };
+  utilization: number | null;
+};
+
+export type WorkerTrendResult = {
+  metric: string;
+  label: string;
+  unit: string;
+  scope: string;
+  from: string;
+  to: string;
+  dates: string[];
+  areaId: string | null;
+  equipmentId: string | null;
+  notApplicable: boolean;
+  series: WorkerTrendSeries[];
+  reference: { label: string; values: (number | null)[] } | null;
+  flagged: { equipmentId: string; sec: string; from: string; to: string; increment: number }[];
+  units: { id: string; sec: string }[];
+};
+
+export type WorkerPressureMargins = {
+  from: string;
+  to: string;
+  dates: string[];
+  rows: {
+    areaId: string;
+    label: string;
+    equipmentId: string;
+    sec: string;
+    values: (number | null)[];
+    minimum: (number | null)[];
+  }[];
+};
+
 const REQUEST_TIMEOUT_MS = 30_000;
 
 const exportUnavailable = () =>
@@ -54,6 +127,20 @@ export function plantWorkerBaseUrl(env: WorkerEnv = process.env): string | null 
 /** Kill-switch CAS_RUST_EXPORT=on|off (default on when unset or not explicitly disabled). */
 export function casRustExportEnabled(env: WorkerEnv = process.env): boolean {
   const raw = env.CAS_RUST_EXPORT?.trim().toLowerCase();
+  if (!raw) return true;
+  return !['off', '0', 'false', 'no'].includes(raw);
+}
+
+/** Kill-switch CAS_RUST_DIRECT_EXPORT=on|off (default on). */
+export function casRustDirectExportEnabled(env: WorkerEnv = process.env): boolean {
+  const raw = env.CAS_RUST_DIRECT_EXPORT?.trim().toLowerCase();
+  if (!raw) return true;
+  return !['off', '0', 'false', 'no'].includes(raw);
+}
+
+/** Kill-switch CAS_RUST_ANALYTICS=on|off (default on). */
+export function casRustAnalyticsEnabled(env: WorkerEnv = process.env): boolean {
+  const raw = env.CAS_RUST_ANALYTICS?.trim().toLowerCase();
   if (!raw) return true;
   return !['off', '0', 'false', 'no'].includes(raw);
 }
@@ -161,4 +248,123 @@ function escapeCsvCell(value: string): string {
 export function parsedSheetToCsv(sheet: ParsedExcelSheet): string {
   const lines = [sheet.headers, ...sheet.rows].map((row) => row.map(escapeCsvCell).join(','));
   return lines.join('\r\n');
+}
+
+const analyticsUnavailable = () =>
+  AppError.technical(503, 'Layanan analitik sementara tidak tersedia.', 'WORKER_UNAVAILABLE');
+
+export async function exportDirectXlsxViaWorker(
+  payload: DirectExportRequestPayload,
+  env: WorkerEnv = process.env,
+): Promise<{ body: Buffer; rows: number }> {
+  const { base, token } = workerConfig(env, exportUnavailable);
+  let response: Response;
+  try {
+    response = await fetch(`${base}/internal/compressed-air/export`, {
+      method: 'POST',
+      headers: {
+        'x-plant-service-token': token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw exportUnavailable();
+  }
+
+  if (!response.ok) {
+    const body = await readErrorPayload(response);
+    await response.body?.cancel().catch(() => undefined);
+    if (response.status === 413) {
+      throw new AppError(413, body.error || 'Export melebihi batas baris.', body.code || 'PAYLOAD_TOO_LARGE');
+    }
+    if (response.status === 400) {
+      throw new AppError(400, body.error || 'Permintaan export tidak valid.', body.code || 'BAD_REQUEST');
+    }
+    if (response.status === 404) {
+      throw new AppError(404, body.error || 'Aset atau jenis export tidak ditemukan.');
+    }
+    throw exportUnavailable();
+  }
+
+  const rowsHeader = Number(response.headers.get('x-plant-export-rows') ?? '0');
+  const rows = Number.isFinite(rowsHeader) && rowsHeader >= 0 ? Math.floor(rowsHeader) : 0;
+  return { body: Buffer.from(await response.arrayBuffer()), rows };
+}
+
+export async function fetchTrendsViaWorker(
+  payload: TrendsWorkerRequest,
+  env: WorkerEnv = process.env,
+): Promise<WorkerTrendResult> {
+  const { base, token } = workerConfig(env, analyticsUnavailable);
+  let response: Response;
+  try {
+    response = await fetch(`${base}/internal/compressed-air/trends`, {
+      method: 'POST',
+      headers: {
+        'x-plant-service-token': token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw analyticsUnavailable();
+  }
+
+  if (!response.ok) {
+    const body = await readErrorPayload(response);
+    await response.body?.cancel().catch(() => undefined);
+    if (response.status === 400) {
+      throw new AppError(400, body.error || 'Parameter trend tidak valid.', body.code || 'BAD_REQUEST');
+    }
+    if (response.status === 404) {
+      throw new AppError(404, body.error || 'Aset atau area tidak ditemukan.');
+    }
+    if (response.status === 413) {
+      throw new AppError(413, body.error || 'Rentang tanggal terlalu lebar.', body.code || 'PAYLOAD_TOO_LARGE');
+    }
+    throw analyticsUnavailable();
+  }
+
+  return (await response.json()) as WorkerTrendResult;
+}
+
+export async function fetchPressureMarginsViaWorker(
+  payload: PressureMarginsWorkerRequest,
+  env: WorkerEnv = process.env,
+): Promise<WorkerPressureMargins> {
+  const { base, token } = workerConfig(env, analyticsUnavailable);
+  let response: Response;
+  try {
+    response = await fetch(`${base}/internal/compressed-air/pressure-margins`, {
+      method: 'POST',
+      headers: {
+        'x-plant-service-token': token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw analyticsUnavailable();
+  }
+
+  if (!response.ok) {
+    const body = await readErrorPayload(response);
+    await response.body?.cancel().catch(() => undefined);
+    if (response.status === 400) {
+      throw new AppError(400, body.error || 'Parameter margin tekanan tidak valid.', body.code || 'BAD_REQUEST');
+    }
+    if (response.status === 413) {
+      throw new AppError(413, body.error || 'Rentang tanggal terlalu lebar.', body.code || 'PAYLOAD_TOO_LARGE');
+    }
+    throw analyticsUnavailable();
+  }
+
+  return (await response.json()) as WorkerPressureMargins;
 }

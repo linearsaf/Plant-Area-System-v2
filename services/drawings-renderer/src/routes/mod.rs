@@ -295,7 +295,7 @@ mod tests {
             serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
         assert!(!health.ok);
 
-        gate.notify_waiters();
+        gate.notify_one();
         let _ = render_task.await;
         let _ = std::fs::remove_dir_all(dir);
     }

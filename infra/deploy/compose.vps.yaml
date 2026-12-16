@@ -70,7 +70,7 @@ services:
     cpus: 1.0
     logging: *bounded-logging
   plant-worker:
-    # Excel export/parse, Typst PDF receipts, and PG background workers (max 2x2=4 PG conns, total cluster 54/80).
+    # Excel, Typst PDF receipts, PG background workers & CAS analytics (max 3x2=6 PG conns, total cluster 56/80).
     mem_limit: 256m
     cpus: 0.75
     logging: *bounded-logging

@@ -29,6 +29,13 @@ import { asOfDate } from './inspection';
 import { appliesOn, latestReadings, unitsDuring, verifiedTrendPoints, type Unit } from './observations';
 import { equipment, meterEvents, thresholds } from './schema';
 import { dateParam, db, isUuid, requireArea, requireCas } from './support';
+import {
+  casRustAnalyticsEnabled,
+  fetchPressureMarginsViaWorker,
+  fetchTrendsViaWorker,
+  plantWorkerBaseUrl,
+  type WorkerEnv,
+} from './worker';
 
 const DAY = 86_400_000;
 /** Rentang laporan: bawaan 30 hari terakhir, maksimal 366 hari (asumsi A-08), tidak melewati hari ini. */
@@ -192,7 +199,11 @@ export type TrendSeries = {
  * (unit + area + plant) atau `units` (tiap unit area + rata-rata area). Rata-rata berbobot per
  * equipment (asumsi A-11); PV tidak dirata-rata dan dibandingkan dengan minimumnya sendiri.
  */
-export async function trendSeries(actor: Identity, params: URLSearchParams) {
+export async function trendSeries(
+  actor: Identity,
+  params: URLSearchParams,
+  env: WorkerEnv = process.env,
+) {
   requireCas(actor);
   const metric = params.get('metric') as CasMetric;
   if (!casMetricIds.includes(metric)) throw new AppError(400, 'Metric trend tidak dikenal.');
@@ -220,6 +231,32 @@ export async function trendSeries(actor: Identity, params: URLSearchParams) {
     requireArea(actor, areaId);
     area = casArea(areaId) ?? null;
     if (!area) throw new AppError(404, 'Area tidak ditemukan.');
+  }
+
+  if (casRustAnalyticsEnabled(env) && plantWorkerBaseUrl(env) && env.SERVICE_TOKEN) {
+    try {
+      return (await fetchTrendsViaWorker(
+        {
+          metric,
+          scope,
+          from,
+          to,
+          allowedAreas: casAreaScope(actor),
+          areaId: area?.id ?? null,
+          equipmentId: focus?.id ?? null,
+        },
+        env,
+      )) as typeof fallbackResult;
+    } catch (err) {
+      if (!(err instanceof AppError) || err.status !== 503) throw err;
+      console.warn(
+        JSON.stringify({
+          event: 'cas.trends.worker_fallback',
+          code: err.code,
+          reason: err.message,
+        }),
+      );
+    }
   }
 
   const withPlant = !pressure && scope !== 'units';
@@ -287,7 +324,7 @@ export async function trendSeries(actor: Identity, params: URLSearchParams) {
   const shown = focus ? [focus] : members;
   // PV tetap memakai minimum vessel area itu sendiri; rata-rata plant tidak punya satu batas (lintas area).
   const lined = pressure ? [focus ?? members[0]] : scope === 'plant' ? [] : shown;
-  return {
+  const fallbackResult = {
     ...base,
     equipmentId: focus?.id ?? null,
     notApplicable: false,
@@ -308,6 +345,7 @@ export async function trendSeries(actor: Identity, params: URLSearchParams) {
     ),
     units: members.map((u) => ({ id: u.id, sec: u.displaySec })),
   };
+  return fallbackResult;
 }
 export type TrendResult = Awaited<ReturnType<typeof trendSeries>>;
 
@@ -315,11 +353,31 @@ export type TrendResult = Awaited<ReturnType<typeof trendSeries>>;
  * Heatmap margin PV (CAS-PV-004, asumsi A-11): tekanan harian tiap vessel dalam cakupan beserta minimumnya
  * sendiri. Tidak ada rata-rata lintas area; margin dihitung per sel di klien (tekanan − minimum).
  */
-export async function pressureMargins(actor: Identity, params: URLSearchParams) {
+export async function pressureMargins(
+  actor: Identity,
+  params: URLSearchParams,
+  env: WorkerEnv = process.env,
+) {
   requireCas(actor);
   const { from, to } = dateRange(params);
   const dates = casDateRange(from, to);
   const scope = casAreaScope(actor);
+
+  if (casRustAnalyticsEnabled(env) && plantWorkerBaseUrl(env) && env.SERVICE_TOKEN) {
+    try {
+      return await fetchPressureMarginsViaWorker({ from, to, allowedAreas: scope }, env);
+    } catch (err) {
+      if (!(err instanceof AppError) || err.status !== 503) throw err;
+      console.warn(
+        JSON.stringify({
+          event: 'cas.pressure_margins.worker_fallback',
+          code: err.code,
+          reason: err.message,
+        }),
+      );
+    }
+  }
+
   const vessels = (await unitsDuring(scope, from, to))
     .filter((u) => u.kind === 'vessel')
     .sort((a, b) => scope.findIndex((id) => id === a.areaId) - scope.findIndex((id) => id === b.areaId));

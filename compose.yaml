@@ -7,6 +7,7 @@ x-database-urls:
   bag: &bag-url postgresql://plant_bag:${BAG_DB_PASSWORD:?Set BAG_DB_PASSWORD}@postgres:5432/plant_bag_filter
   consumables: &consumables-url postgresql://plant_consumables:${CONSUMABLES_DB_PASSWORD:?Set CONSUMABLES_DB_PASSWORD}@postgres:5432/plant_consumables
   drawings: &drawings-url postgresql://plant_drawings:${DRAWINGS_DB_PASSWORD:?Set DRAWINGS_DB_PASSWORD}@postgres:5432/plant_drawings
+  compressed_air: &compressed-air-url postgresql://plant_compressed_air:${COMPRESSED_AIR_DB_PASSWORD:?Set COMPRESSED_AIR_DB_PASSWORD}@postgres:5432/plant_compressed_air
 x-runtime: &runtime
   restart: unless-stopped
   init: true
@@ -216,9 +217,11 @@ services:
     image: plant-compressed-air:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      COMPRESSED_AIR_DATABASE_URL: postgresql://plant_compressed_air:${COMPRESSED_AIR_DB_PASSWORD:?Set COMPRESSED_AIR_DB_PASSWORD}@postgres:5432/plant_compressed_air
+      COMPRESSED_AIR_DATABASE_URL: *compressed-air-url
       PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
       CAS_RUST_EXPORT: ${CAS_RUST_EXPORT:-on}
+      CAS_RUST_DIRECT_EXPORT: ${CAS_RUST_DIRECT_EXPORT:-on}
+      CAS_RUST_ANALYTICS: ${CAS_RUST_ANALYTICS:-on}
     depends_on:
       auth: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -250,6 +253,7 @@ services:
       PDF_REPORT_CONCURRENCY: ${PDF_REPORT_CONCURRENCY:-2}
       DRAWINGS_DATABASE_URL: *drawings-url
       CONSUMABLES_DATABASE_URL: *consumables-url
+      COMPRESSED_AIR_DATABASE_URL: *compressed-air-url
       PG_POOL_MAX_CONNECTIONS: ${PG_POOL_MAX_CONNECTIONS:-2}
       MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
       MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-}

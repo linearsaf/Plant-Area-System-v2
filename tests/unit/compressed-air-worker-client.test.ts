@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import { AppError } from '@plant/contracts';
 import {
   buildWorkbookBuffer,
+  casRustAnalyticsEnabled,
+  casRustDirectExportEnabled,
   casRustExportEnabled,
+  exportDirectXlsxViaWorker,
   exportXlsxViaWorker,
+  fetchPressureMarginsViaWorker,
+  fetchTrendsViaWorker,
   parseExcelViaWorker,
   parsedSheetToCsv,
   plantWorkerBaseUrl,
@@ -180,4 +185,110 @@ test('parseExcelViaWorker and parsedSheetToCsv round-trip into readLegacyCsv cle
     parseExcelViaWorker(Buffer.from('PK\x03\x04ok'), 'ok.xlsx', env),
     (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'WORKER_UNAVAILABLE',
   );
+});
+
+test('Phase 3.1 direct export and analytics switches & HTTP client contracts work cleanly', async () => {
+  assert.equal(casRustDirectExportEnabled({}), true);
+  assert.equal(casRustDirectExportEnabled({ CAS_RUST_DIRECT_EXPORT: 'off' }), false);
+  assert.equal(casRustAnalyticsEnabled({}), true);
+  assert.equal(casRustAnalyticsEnabled({ CAS_RUST_ANALYTICS: 'false' }), false);
+
+  const directXlsx = Buffer.from('PK\x03\x04direct-db-xlsx');
+  const exportCalls = stubFetch(() =>
+    new Response(directXlsx, {
+      status: 200,
+      headers: {
+        'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'x-plant-export-rows': '42150',
+      },
+    }),
+  );
+  const res = await exportDirectXlsxViaWorker(
+    {
+      kind: 'inspections',
+      from: '2026-11-01',
+      to: '2026-12-01',
+      allowedAreas: ['rmk1-process'],
+      areaId: 'rmk1-process',
+      equipmentKind: 'compressor',
+      equipmentId: null,
+      status: null,
+      metric: null,
+      scope: null,
+      actorName: 'Budi',
+      filterSummary: 'Area RMK1 Process, Kompresor',
+    },
+    env,
+  );
+  assert.deepEqual(res.body, directXlsx);
+  assert.equal(res.rows, 42150);
+  assert.equal(exportCalls[0].url, 'http://worker.test:8080/internal/compressed-air/export');
+  assert.equal(exportCalls[0].headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
+
+  stubFetch(() =>
+    Response.json({ error: 'Melebihi 50.000 baris', code: 'PAYLOAD_TOO_LARGE' }, { status: 413 }),
+  );
+  await assert.rejects(
+    exportDirectXlsxViaWorker(
+      {
+        kind: 'inspections',
+        from: '2026-01-01',
+        to: '2026-12-31',
+        allowedAreas: ['rmk1-process'],
+        areaId: null,
+        equipmentKind: null,
+        equipmentId: null,
+        status: null,
+        metric: null,
+        scope: null,
+        actorName: 'Budi',
+        filterSummary: 'Semua',
+      },
+      env,
+    ),
+    (e: unknown) => e instanceof AppError && e.status === 413 && e.code === 'PAYLOAD_TOO_LARGE',
+  );
+
+  // 503 CAS_DB_UNAVAILABLE translates cleanly to status 503 so caller falls back.
+  stubFetch(() =>
+    Response.json({ error: 'DB unset', code: 'CAS_DB_UNAVAILABLE' }, { status: 503 }),
+  );
+  await assert.rejects(
+    fetchTrendsViaWorker(
+      {
+        metric: 'output_c',
+        scope: 'plant',
+        from: '2026-12-01',
+        to: '2026-12-02',
+        allowedAreas: ['rmk1-process'],
+        areaId: null,
+        equipmentId: null,
+      },
+      env,
+    ),
+    (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'WORKER_UNAVAILABLE',
+  );
+
+  const mockMargins = {
+    from: '2026-12-01',
+    to: '2026-12-02',
+    dates: ['2026-12-01', '2026-12-02'],
+    rows: [
+      {
+        areaId: 'rmk1-non-process',
+        label: 'RMK1 Non-Process (KILN1)',
+        equipmentId: 'pv1',
+        sec: 'D32-PV1',
+        values: [8.3, null],
+        minimum: [8.5, 8.6],
+      },
+    ],
+  };
+  const marginCalls = stubFetch(() => Response.json(mockMargins));
+  const outMargins = await fetchPressureMarginsViaWorker(
+    { from: '2026-12-01', to: '2026-12-02', allowedAreas: ['rmk1-non-process'] },
+    env,
+  );
+  assert.deepEqual(outMargins, mockMargins);
+  assert.equal(marginCalls[0].url, 'http://worker.test:8080/internal/compressed-air/pressure-margins');
 });

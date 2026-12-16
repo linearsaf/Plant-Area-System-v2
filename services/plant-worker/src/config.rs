@@ -19,6 +19,7 @@ pub struct Config {
     pub typst_bin: String,
     pub drawings_database_url: Option<String>,
     pub consumables_database_url: Option<String>,
+    pub compressed_air_database_url: Option<String>,
     pub pg_pool_max_connections: u32,
     pub meilisearch_url: Option<String>,
     pub meilisearch_master_key: Option<String>,
@@ -111,6 +112,7 @@ impl Config {
             typst_bin,
             drawings_database_url: optional_pg_url(&lookup, "DRAWINGS_DATABASE_URL")?,
             consumables_database_url: optional_pg_url(&lookup, "CONSUMABLES_DATABASE_URL")?,
+            compressed_air_database_url: optional_pg_url(&lookup, "COMPRESSED_AIR_DATABASE_URL")?,
             pg_pool_max_connections: number(&lookup, "PG_POOL_MAX_CONNECTIONS", 2, 1, 5)? as u32,
             meilisearch_url: optional_http_url(&lookup, "MEILISEARCH_URL")?,
             meilisearch_master_key,
@@ -229,6 +231,7 @@ mod tests {
         let c = cfg(&[("SERVICE_TOKEN", TOKEN)]).unwrap();
         assert_eq!(c.drawings_database_url, None);
         assert_eq!(c.consumables_database_url, None);
+        assert_eq!(c.compressed_air_database_url, None);
         assert_eq!(c.pg_pool_max_connections, 2);
         assert_eq!(c.meilisearch_url, None);
         assert_eq!(c.drawings_renderer_url, None);
@@ -256,6 +259,10 @@ mod tests {
             (
                 "CONSUMABLES_DATABASE_URL",
                 "postgres://plant_consumables:pw@postgres:5432/plant_consumables",
+            ),
+            (
+                "COMPRESSED_AIR_DATABASE_URL",
+                "postgresql://plant_compressed_air:pw@postgres:5432/plant_compressed_air",
             ),
             ("PG_POOL_MAX_CONNECTIONS", "3"),
             ("MEILISEARCH_URL", "http://meilisearch:7700/"),
@@ -300,6 +307,13 @@ mod tests {
             cfg(&[
                 ("SERVICE_TOKEN", TOKEN),
                 ("DRAWINGS_DATABASE_URL", "mysql://user:pw@host/db"),
+            ])
+            .is_err()
+        );
+        assert!(
+            cfg(&[
+                ("SERVICE_TOKEN", TOKEN),
+                ("COMPRESSED_AIR_DATABASE_URL", "http://bad"),
             ])
             .is_err()
         );

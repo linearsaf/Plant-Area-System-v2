@@ -33,7 +33,9 @@ import { breakdowns, equipment, watchlist } from './schema';
 import { db, isUuid, requireArea, requireCas, writeAudit } from './support';
 import { dateRange, trendSeries } from './trends';
 import {
+  casRustDirectExportEnabled,
   casRustExportEnabled,
+  exportDirectXlsxViaWorker,
   exportXlsxViaWorker,
   plantWorkerBaseUrl,
   type WorkerEnv,
@@ -441,11 +443,64 @@ const kindTitles: Record<CasExportKind, string> = {
 };
 
 /** Workbook XLSX: sheet Data + sheet Info (provenance). Dibatasi 50.000 baris dan dicatat di audit. */
-export async function exportWorkbook(actor: Identity, kindInput: string, params: URLSearchParams) {
+export async function exportWorkbook(
+  actor: Identity,
+  kindInput: string,
+  params: URLSearchParams,
+  env: WorkerEnv = process.env,
+) {
   requireCas(actor);
   const kind = kindInput as CasExportKind;
   if (!casExportKinds.includes(kind)) throw new AppError(404, 'Jenis export tidak dikenal.');
   const filter = await readingFilter(actor, params);
+  const filters = [
+    filter.areaId && `Area ${areaLabel(filter.areaId)}`,
+    filter.kind && casKindLabels[filter.kind],
+    filter.equipmentId && filter.units[0]?.displaySec,
+    filter.status && kind === 'inspections' && `Status ${casStatusLabels[filter.status as CasStatus]}`,
+  ].filter(Boolean);
+  const filterSummary = filters.length ? filters.join(', ') : 'Semua area dalam akses Anda';
+  const filename = `cas-${kind}-${filter.from}_${filter.to}.xlsx`;
+
+  if (casRustDirectExportEnabled(env) && plantWorkerBaseUrl(env) && env.SERVICE_TOKEN) {
+    try {
+      const direct = await exportDirectXlsxViaWorker(
+        {
+          kind,
+          from: filter.from,
+          to: filter.to,
+          allowedAreas: casAreaScope(actor),
+          areaId: filter.areaId,
+          equipmentKind: filter.kind,
+          equipmentId: filter.equipmentId,
+          status: filter.status,
+          metric: params.get('metric'),
+          scope: params.get('scope'),
+          actorName: actor.name,
+          filterSummary,
+        },
+        env,
+      );
+      await writeAudit(db(), actor, 'export.created', 'export', randomUUID(), filter.areaId, {
+        kind,
+        from: filter.from,
+        to: filter.to,
+        filters,
+        rows: direct.rows,
+      });
+      return { filename, body: direct.body };
+    } catch (err) {
+      if (!(err instanceof AppError) || err.status !== 503) throw err;
+      console.warn(
+        JSON.stringify({
+          event: 'cas.direct_export.worker_fallback',
+          code: err.code,
+          reason: err.message,
+        }),
+      );
+    }
+  }
+
   const sheet =
     kind === 'inspections'
       ? inspectionsSheet(await filteredReadings(filter), new Map(filter.units.map((u) => [u.id, u])))
@@ -460,16 +515,10 @@ export async function exportWorkbook(actor: Identity, kindInput: string, params:
       `Export berisi ${sheet.rows.length.toLocaleString('id-ID')} baris, melebihi batas ${MAX_ROWS.toLocaleString('id-ID')}. Persempit filter.`,
     );
   const now = new Date();
-  const filters = [
-    filter.areaId && `Area ${areaLabel(filter.areaId)}`,
-    filter.kind && casKindLabels[filter.kind],
-    filter.equipmentId && filter.units[0]?.displaySec,
-    filter.status && kind === 'inspections' && `Status ${casStatusLabels[filter.status as CasStatus]}`,
-  ].filter(Boolean);
   const info: [string, ExportCellValue][] = [
     ['Jenis export', text(kindTitles[kind])],
     ['Rentang tanggal', text(`${filter.from} s.d. ${filter.to}`)],
-    ['Filter', text(filters.length ? filters.join(', ') : 'Semua area dalam akses Anda')],
+    ['Filter', text(filterSummary)],
     ['Jumlah baris', num(sheet.rows.length)],
     ['Dibuat', time(now)],
     ['Dibuat oleh', text(actor.name)],
@@ -482,7 +531,7 @@ export async function exportWorkbook(actor: Identity, kindInput: string, params:
     ],
     ...(sheet.notes ?? []).map(([k, v]): [string, ExportCellValue] => [k, text(v)]),
   ];
-  const body = await buildWorkbookBuffer(sheet, info);
+  const body = await buildWorkbookBuffer(sheet, info, env);
   await writeAudit(db(), actor, 'export.created', 'export', randomUUID(), filter.areaId, {
     kind,
     from: filter.from,
@@ -490,6 +539,6 @@ export async function exportWorkbook(actor: Identity, kindInput: string, params:
     filters,
     rows: sheet.rows.length,
   });
-  return { filename: `cas-${kind}-${filter.from}_${filter.to}.xlsx`, body };
+  return { filename, body };
 }
 export type HistoryPage = Awaited<ReturnType<typeof historyReadings>>;

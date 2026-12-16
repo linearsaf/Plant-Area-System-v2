@@ -1,3 +1,4 @@
+pub mod compressed_air;
 pub mod excel;
 pub mod health;
 pub mod jobs;
@@ -13,6 +14,7 @@ use crate::state::AppState;
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(health::router())
+        .merge(compressed_air::router(state.clone()))
         .merge(excel::router(state.clone()))
         .merge(jobs::router(state.clone()))
         .merge(pdf::router(state.clone()))
@@ -456,5 +458,90 @@ mod tests {
             serde_json::from_slice(&stateless.into_body().collect().await.unwrap().to_bytes())
                 .unwrap();
         assert_eq!(err.code, "WARMER_UNAVAILABLE");
+    }
+
+    #[tokio::test]
+    async fn compressed_air_routes_enforce_auth_and_return_503_when_stateless() {
+        let (app, _) = test_app(&[]);
+
+        // Without COMPRESSED_AIR_DATABASE_URL, /health/ready still answers 200 OK.
+        let health_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/health/ready")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(health_res.status(), StatusCode::OK);
+
+        // Missing token -> 401.
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/internal/compressed-air/trends")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // With valid token and stateless mode, all 3 direct DB routes return 503 CAS_DB_UNAVAILABLE.
+        for (uri, payload) in [
+            (
+                "/internal/compressed-air/trends",
+                json!({
+                    "metric": "output_c",
+                    "scope": "plant",
+                    "from": "2026-12-01",
+                    "to": "2026-12-02",
+                    "allowedAreas": ["rmk1-process"]
+                }),
+            ),
+            (
+                "/internal/compressed-air/pressure-margins",
+                json!({
+                    "from": "2026-12-01",
+                    "to": "2026-12-02",
+                    "allowedAreas": ["rmk1-process"]
+                }),
+            ),
+            (
+                "/internal/compressed-air/export",
+                json!({
+                    "kind": "inspections",
+                    "from": "2026-12-01",
+                    "to": "2026-12-02",
+                    "allowedAreas": ["rmk1-process"],
+                    "actorName": "Budi",
+                    "filterSummary": ""
+                }),
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(uri)
+                        .header(TOKEN_HEADER, TOKEN)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, "CAS_DB_UNAVAILABLE", "{uri}");
+        }
     }
 }
