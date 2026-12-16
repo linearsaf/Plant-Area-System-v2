@@ -1,5 +1,6 @@
 import {
   AppError,
+  R22_ROOM_ID,
   canConsume,
   canDraw,
   canSeeWip,
@@ -9,8 +10,6 @@ import {
   type LibraryTab,
   type RequestScope,
 } from '@plant/contracts';
-
-const R22_ROOM_ID = 'loc-r22';
 
 export function quoteMeiliString(value: string): string {
   const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');

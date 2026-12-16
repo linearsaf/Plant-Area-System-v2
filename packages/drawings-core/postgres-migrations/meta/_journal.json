@@ -29,6 +29,13 @@
       "when": 1797100002000,
       "tag": "0003_search_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0004_preview_warm_jobs",
+      "breakpoints": true
     }
   ]
 }

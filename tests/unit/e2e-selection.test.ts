@@ -92,11 +92,26 @@ test('a spec added without a mapping is never skipped', () => {
   assert.ok(!s.specs.includes('tests/e2e/drawings.spec.ts'));
 });
 
-test('a Compressed Air Supply change runs only its own spec', () => {
+test('a Compressed Air Supply or consumables change runs only its own spec', () => {
   const s = selectE2e(
     ['apps/compressed-air/app/inspection/page.tsx', 'packages/compressed-air-core/src/inspection.ts'],
     specs,
   );
   assert.equal(s.mode, 'partial');
   assert.deepEqual(s.specs, ['tests/e2e/compressed-air.spec.ts']);
+
+  const workerChange = selectE2e(['services/plant-worker/src/services/pdf_report.rs'], specs);
+  assert.equal(workerChange.mode, 'partial');
+  assert.ok(workerChange.specs.includes('tests/e2e/compressed-air.spec.ts'));
+  assert.ok(workerChange.specs.includes('tests/e2e/consumables.spec.ts'));
+  assert.ok(workerChange.specs.includes('tests/e2e/drawings.spec.ts'));
+  assert.ok(workerChange.specs.includes('tests/e2e/bag-map.spec.ts'));
+});
+
+test('shared Rust workspace files trigger the full suite', () => {
+  for (const path of ['services/Cargo.toml', 'services/crates/plant-common/src/errors.rs']) {
+    const s = selectE2e([path], specs);
+    assert.equal(s.mode, 'full', path);
+    assert.deepEqual(s.specs, specs, path);
+  }
 });

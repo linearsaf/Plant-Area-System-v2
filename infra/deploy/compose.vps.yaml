@@ -64,9 +64,15 @@ services:
     environment:
       NODE_OPTIONS: --max-old-space-size=512
   drawings-renderer:
-    # One PDFium worker, at most two open documents and two WebP encoders; idle RSS is ~20 MiB.
+    # One PDFium worker, HEAVY_MEDIA_CONCURRENCY=1 (image + PDF pipeline guard inside 384m),
+    # and read-only origin storage (fs :ro volume or S3 GetObject via DRAWINGS_RENDERER_S3_*).
     mem_limit: 384m
     cpus: 1.0
+    logging: *bounded-logging
+  plant-worker:
+    # Excel, Typst PDF receipts, PG background workers, CAS & Bag Filter analytics (max 4x2=8 PG conns, total cluster 58/80).
+    mem_limit: 256m
+    cpus: 0.75
     logging: *bounded-logging
   meilisearch:
     mem_limit: 512m

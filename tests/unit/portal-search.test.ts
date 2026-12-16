@@ -17,6 +17,7 @@ test('buildGlobalSearchQueries includes only indexes authorized for actor grants
     queries.map((q) => q.indexUid),
     ['consumables_materials', 'consumables_documents'],
   );
+  assert.equal(queries[1]?.filter, 'locationId = "00000000-0000-4000-8000-000000000022"');
 
   const drawingsViewer = {
     ...actor,

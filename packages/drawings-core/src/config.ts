@@ -36,11 +36,51 @@ export const PDF_COMPRESS_MIN_SAVING_RATIO = 0.02;
 export const PDF_QPDF_TIMEOUT_MS = 20_000;
 
 /** Kill-switch operasional kompresi PDF (`DRAWINGS_PDF_COMPRESSION=on|off`, default `on`). */
-export function pdfCompressionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+export function pdfCompressionEnabled(env: Record<string, string | undefined> = process.env): boolean {
   const raw = env.DRAWINGS_PDF_COMPRESSION?.trim().toLowerCase();
   if (!raw || raw === 'on') return true;
   if (raw === 'off') return false;
   throw Error('DRAWINGS_PDF_COMPRESSION harus on atau off.');
+}
+
+/** Kill-switch operasional offload optimasi gambar ke sidecar Rust (`DRAWINGS_RUST_MEDIA=on|off`, default `on`). */
+export function rustMediaEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = env.DRAWINGS_RUST_MEDIA?.trim().toLowerCase();
+  if (!raw || raw === 'on') return true;
+  if (raw === 'off') return false;
+  throw Error('DRAWINGS_RUST_MEDIA harus on atau off.');
+}
+
+/** Kill-switch offload validasi, kompresi, dan QR stamp PDF ke sidecar Rust (`DRAWINGS_RUST_PDF_PIPELINE=on|off`, default `on`). */
+export function rustPdfPipelineEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = env.DRAWINGS_RUST_PDF_PIPELINE?.trim().toLowerCase();
+  if (!raw || raw === 'on') return true;
+  if (raw === 'off') return false;
+  throw Error('DRAWINGS_RUST_PDF_PIPELINE harus on atau off.');
+}
+
+/** Kill-switch fetch langsung dari origin storage oleh drawings-renderer (`DRAWINGS_RUST_DIRECT_STORAGE=on|off`, default `on`). */
+export function rustDirectStorageEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = env.DRAWINGS_RUST_DIRECT_STORAGE?.trim().toLowerCase();
+  if (!raw || raw === 'on') return true;
+  if (raw === 'off') return false;
+  throw Error('DRAWINGS_RUST_DIRECT_STORAGE harus on atau off.');
+}
+
+/** Kill-switch antrean persisten preview warmer via plant-worker (`DRAWINGS_RUST_WARMER=on|off`, default `on`). */
+export function rustWarmerEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = env.DRAWINGS_RUST_WARMER?.trim().toLowerCase();
+  if (!raw || raw === 'on') return true;
+  if (raw === 'off') return false;
+  throw Error('DRAWINGS_RUST_WARMER harus on atau off.');
+}
+
+/** Switch pembersihan file staged oportunistik di dalam app (`DRAWINGS_IN_APP_CLEANUP=on|off`, default `on`). */
+export function inAppStagedCleanupEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = env.DRAWINGS_IN_APP_CLEANUP?.trim().toLowerCase();
+  if (!raw || raw === 'on') return true;
+  if (raw === 'off') return false;
+  throw Error('DRAWINGS_IN_APP_CLEANUP harus on atau off.');
 }
 
 export function maxPdfBytes(env: NodeJS.ProcessEnv = process.env) {

@@ -1,6 +1,6 @@
 # Migrasi database dan impor data
 
-Sumber: `docs/OPERATIONS.md` (bagian upgrade per rilis, Consumable Room, Drawing Database), `docs/deployment/DRAWING-DATABASE-RELEASE.md` §2, §5–6, `docs/deployment/R22-UPGRADE.md`. Image `plant-tools` berentrypoint `pnpm`, jadi argumen job adalah script `package.json` (`db:migrate`, `consumables:reconcile`, `drawings:reconcile`, ...) atau `exec tsx scripts/<file>.ts`.
+Sumber: `docs/OPERATIONS.md` (bagian upgrade per rilis, Consumable Room, Drawing Control), `docs/deployment/DRAWING-DATABASE-RELEASE.md` §2, §5–6, `docs/deployment/R22-UPGRADE.md`. Image `plant-tools` berentrypoint `pnpm`, jadi argumen job adalah script `package.json` (`db:migrate`, `consumables:reconcile`, `drawings:reconcile`, ...) atau `exec tsx scripts/<file>.ts`.
 
 Semua pekerjaan di sini butuh perintah eksplisit pemilik, backup terverifikasi sesaat sebelumnya (lihat [backup-restore.md](backup-restore.md)), dan tidak ada DDL yang berjalan bersamaan dengan backup.
 
@@ -31,10 +31,10 @@ Database hasil restore sudah membawa master/saldo; impor ulang tidak dilakukan.
 
 Jika pemilik memerintahkan impor data stok awal R22 dari catatan manual (CSV privat di `/srv/tq-cmms-private/r22-manual-import.csv`), ikuti [docs/deployment/R22-MANUAL-DATA-MIGRATION.md](../../../../docs/deployment/R22-MANUAL-DATA-MIGRATION.md) (`--dry-run` → konfirmasi angka → `--apply` → replay check → `consumables:reconcile`). Skrip otomatis melewati MMID yang sudah ada di `inventory` agar saldo transaksi live tidak tertimpa.
 
-## Drawing Database: rekonsiliasi, storage, impor legacy
+## Drawing Control: rekonsiliasi, storage, impor legacy
 
 - Rekonsiliasi read-only: `dc --profile ops run --rm drawings-ops drawings:reconcile --hash`. `missing`, `sizeMismatch`, `hashMismatch` harus kosong; exit 1 = insiden data, laporkan.
-- Pindah `fs` → `s3` (DRAWING-DATABASE-RELEASE §5): isi `DRAWINGS_S3_*` dengan driver masih `fs` → `drawings:storage-copy --dry-run` → `drawings:storage-copy` → ubah `DRAWINGS_STORAGE_DRIVER=s3` → `dc up -d --no-deps drawings` → reconcile bersih. `dc.sh` otomatis menambah `compose.drawings-s3.yaml` setelah driver `s3`; untuk copy sebelum switch tambahkan `-f infra/deploy/compose.drawings-s3.yaml` sendiri. Volume `drawings-files` dipertahankan sebagai cadangan.
+- Pindah `fs` → `s3` (DRAWING-DATABASE-RELEASE §5): isi `DRAWINGS_S3_*` (plus kredensial read-only `DRAWINGS_RENDERER_S3_ACCESS_KEY_ID` & `DRAWINGS_RENDERER_S3_SECRET_ACCESS_KEY` untuk `drawings-renderer`) dengan driver masih `fs` → `drawings:storage-copy --dry-run` → `drawings:storage-copy` → ubah `DRAWINGS_STORAGE_DRIVER=s3` → `dc up -d --no-deps --wait drawings-renderer drawings` → reconcile bersih. `dc.sh` otomatis menambah `compose.drawings-s3.yaml` setelah driver `s3` (menyertakan egress untuk `drawings`, `drawings-renderer`, dan `drawings-ops`); untuk copy sebelum switch tambahkan `-f infra/deploy/compose.drawings-s3.yaml` sendiri. Volume `drawings-files` dipertahankan sebagai cadangan.
 - Impor legacy (§6): hanya setelah driver `s3` aktif dan reconcile bersih. Folder impor di `/srv/legacy-import` (di luar repo). Dry-run dulu → `--limit 100` → penuh, di luar jam kerja; `import-report.csv` kolom `failed` harus kosong, lalu reconcile. Uploader ID diberikan pemilik.
 
 ## Bukti untuk laporan

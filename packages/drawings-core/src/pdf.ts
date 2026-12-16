@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import {
   PDFDocument,
   StandardFonts,
@@ -15,6 +15,8 @@ import {
   defaultStampPlacement,
   type StampPlacement,
 } from '@plant/contracts';
+import { rustPdfPipelineEnabled } from './config';
+import { processPdfViaRenderer, rendererBaseUrl } from './renderer';
 
 export type QrStampInput = {
   approvedBy: string;
@@ -250,6 +252,15 @@ export async function assertStampable(bytes: Uint8Array): Promise<void> {
  * dan lolos uji stamp di memori (hasil dibuang). Mengembalikan jumlah halaman.
  */
 export async function validatePdf(path: string): Promise<{ pageCount: number }> {
+  if (rustPdfPipelineEnabled() && rendererBaseUrl() && process.env.SERVICE_TOKEN) {
+    try {
+      const { size } = await stat(path);
+      const res = await processPdfViaRenderer(path, size, { compress: false });
+      return { pageCount: res.pageCount };
+    } catch (e) {
+      if (!(e instanceof AppError) || e.status !== 503) throw e;
+    }
+  }
   return serialPdfJob(async () => {
     const bytes = await readFile(path);
     const { pageCount } = await parsePdfDocument(bytes);

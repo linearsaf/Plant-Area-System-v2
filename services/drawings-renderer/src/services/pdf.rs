@@ -1,17 +1,24 @@
-// PDFium worker (PRD §5.7). PDFium is not thread-safe: one OS thread owns the library and at most
+// PDFium worker. PDFium is not thread-safe: one OS thread owns the library and at most
 // two open documents; requests arrive through a bounded queue and answer on a oneshot channel.
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use pdfium_render::prelude::*;
 use tokio::sync::oneshot;
 
-use crate::pyramid::TileRect;
+use crate::models::drawings::TileRect;
 
 const QUEUE_CAPACITY: usize = 32;
 const MAX_OPEN_DOCUMENTS: usize = 2;
 const IDLE_CLOSE: Duration = Duration::from_secs(30);
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 #[derive(Debug)]
 pub enum RenderError {
@@ -32,15 +39,44 @@ pub enum Spec {
     Tile { scale: f32, rect: TileRect },
 }
 
-enum Job {
-    Ping(oneshot::Sender<()>),
-    PageSizes(PathBuf, oneshot::Sender<Result<Vec<(f32, f32)>, RenderError>>),
-    Render(PathBuf, u16, Spec, oneshot::Sender<Result<Rgba, RenderError>>),
+pub trait PdfEngine: Send + Sync {
+    /// Non-blocking O(1) liveness check; never waits behind queued render jobs.
+    fn is_alive(&self) -> bool;
+    fn page_sizes(&self, path: PathBuf) -> BoxFuture<'_, Result<Vec<(f32, f32)>, RenderError>>;
+    fn render(
+        &self,
+        path: PathBuf,
+        page_index: u16,
+        spec: Spec,
+    ) -> BoxFuture<'_, Result<Rgba, RenderError>>;
+    fn shutdown(&self);
 }
 
-#[derive(Clone)]
+enum Job {
+    PageSizes(
+        PathBuf,
+        oneshot::Sender<Result<Vec<(f32, f32)>, RenderError>>,
+    ),
+    Render(
+        PathBuf,
+        u16,
+        Spec,
+        oneshot::Sender<Result<Rgba, RenderError>>,
+    ),
+}
+
+struct AliveGuard(Arc<AtomicBool>);
+
+impl Drop for AliveGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 pub struct PdfWorker {
-    queue: SyncSender<Job>,
+    sender: Mutex<Option<SyncSender<Job>>>,
+    alive: Arc<AtomicBool>,
+    handle: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl PdfWorker {
@@ -48,11 +84,15 @@ impl PdfWorker {
     pub fn start(library: &Path) -> Result<Self, String> {
         let (queue, jobs) = mpsc::sync_channel(QUEUE_CAPACITY);
         let (ready, started) = mpsc::channel();
+        let alive = Arc::new(AtomicBool::new(false));
+        let worker_alive = alive.clone();
         let library = library.to_path_buf();
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("pdfium-worker".into())
             .spawn(move || match Pdfium::bind_to_library(&library) {
                 Ok(bindings) => {
+                    worker_alive.store(true, Ordering::Release);
+                    let _guard = AliveGuard(worker_alive);
                     let _ = ready.send(Ok(()));
                     // The worker lives for the whole process; leaking gives documents a 'static borrow.
                     let pdfium: &'static Pdfium = Box::leak(Box::new(Pdfium::new(bindings)));
@@ -66,37 +106,68 @@ impl PdfWorker {
         started
             .recv()
             .map_err(|_| "pdfium-worker berhenti saat start.".to_string())??;
-        Ok(Self { queue })
+        Ok(Self {
+            sender: Mutex::new(Some(queue)),
+            alive,
+            handle: Mutex::new(Some(handle)),
+        })
     }
 
-    fn submit<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<oneshot::Receiver<T>, RenderError> {
+    fn submit<T>(
+        &self,
+        job: impl FnOnce(oneshot::Sender<T>) -> Job,
+    ) -> Result<oneshot::Receiver<T>, RenderError> {
         let (reply, answer) = oneshot::channel();
-        match self.queue.try_send(job(reply)) {
+        let guard = self.sender.lock().expect("pdf worker sender lock");
+        let Some(queue) = guard.as_ref() else {
+            return Err(RenderError::Busy);
+        };
+        match queue.try_send(job(reply)) {
             Ok(()) => Ok(answer),
-            Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => Err(RenderError::Busy),
+            Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
+                Err(RenderError::Busy)
+            }
         }
     }
+}
 
-    pub async fn ping(&self) -> bool {
-        match self.submit(Job::Ping) {
-            Ok(answer) => tokio::time::timeout(Duration::from_secs(2), answer)
+impl PdfEngine for PdfWorker {
+    fn is_alive(&self) -> bool {
+        let has_sender = self.sender.lock().map(|g| g.is_some()).unwrap_or(false);
+        has_sender && self.alive.load(Ordering::Acquire)
+    }
+
+    fn page_sizes(&self, path: PathBuf) -> BoxFuture<'_, Result<Vec<(f32, f32)>, RenderError>> {
+        Box::pin(async move {
+            self.submit(|reply| Job::PageSizes(path, reply))?
                 .await
-                .is_ok_and(|r| r.is_ok()),
-            Err(_) => false,
+                .map_err(|_| RenderError::Busy)?
+        })
+    }
+
+    fn render(
+        &self,
+        path: PathBuf,
+        page_index: u16,
+        spec: Spec,
+    ) -> BoxFuture<'_, Result<Rgba, RenderError>> {
+        Box::pin(async move {
+            self.submit(|reply| Job::Render(path, page_index, spec, reply))?
+                .await
+                .map_err(|_| RenderError::Busy)?
+        })
+    }
+
+    fn shutdown(&self) {
+        if let Ok(mut guard) = self.sender.lock() {
+            // Closing the channel lets the worker drain/exit cleanly after any in-flight render.
+            drop(guard.take());
         }
-    }
-
-    pub async fn page_sizes(&self, path: PathBuf) -> Result<Vec<(f32, f32)>, RenderError> {
-        self.submit(|reply| Job::PageSizes(path, reply))?
-            .await
-            .map_err(|_| RenderError::Busy)?
-    }
-
-    /// `page_index` is zero-based.
-    pub async fn render(&self, path: PathBuf, page_index: u16, spec: Spec) -> Result<Rgba, RenderError> {
-        self.submit(|reply| Job::Render(path, page_index, spec, reply))?
-            .await
-            .map_err(|_| RenderError::Busy)?
+        if let Ok(mut guard) = self.handle.lock()
+            && let Some(handle) = guard.take()
+        {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -114,19 +185,15 @@ fn run(pdfium: &'static Pdfium, jobs: Receiver<Job>) {
             Err(RecvTimeoutError::Disconnected) => return,
         };
         match job {
-            Job::Ping(reply) => {
-                let _ = reply.send(());
-            }
             Job::PageSizes(path, reply) => {
                 if reply.is_closed() {
                     continue;
                 }
-                let result = document(pdfium, &mut open, &path).and_then(|doc| {
-                    Ok(doc
-                        .pages()
+                let result = document(pdfium, &mut open, &path).map(|doc| {
+                    doc.pages()
                         .iter()
                         .map(|page| (page.width().value, page.height().value))
-                        .collect())
+                        .collect()
                 });
                 let _ = reply.send(result);
             }
@@ -134,7 +201,8 @@ fn run(pdfium: &'static Pdfium, jobs: Receiver<Job>) {
                 if reply.is_closed() {
                     continue;
                 }
-                let result = document(pdfium, &mut open, &path).and_then(|doc| render(doc, page_index, &spec));
+                let result = document(pdfium, &mut open, &path)
+                    .and_then(|doc| render(doc, page_index, &spec));
                 let _ = reply.send(result);
             }
         }
@@ -162,7 +230,10 @@ fn document<'d>(
 }
 
 fn render(doc: &PdfDocument<'static>, page_index: u16, spec: &Spec) -> Result<Rgba, RenderError> {
-    let page = doc.pages().get(page_index.into()).map_err(|_| RenderError::BadPdf)?;
+    let page = doc
+        .pages()
+        .get(page_index.into())
+        .map_err(|_| RenderError::BadPdf)?;
     let config = match spec {
         // set_target_size scales the page; set_fixed_size would only size the bitmap (1:1 crop).
         Spec::Preview { width, height } => PdfRenderConfig::new()
@@ -186,7 +257,9 @@ fn render(doc: &PdfDocument<'static>, page_index: u16, spec: &Spec) -> Result<Rg
             ))
             .map_err(|_| RenderError::BadPdf)?,
     };
-    let bitmap = page.render_with_config(&config).map_err(|_| RenderError::BadPdf)?;
+    let bitmap = page
+        .render_with_config(&config)
+        .map_err(|_| RenderError::BadPdf)?;
     Ok(Rgba {
         width: bitmap.width() as u32,
         height: bitmap.height() as u32,

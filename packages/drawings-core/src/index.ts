@@ -14,6 +14,11 @@ export {
 export {
   maxPdfBytes,
   pdfCompressionEnabled,
+  rustMediaEnabled,
+  rustPdfPipelineEnabled,
+  rustDirectStorageEnabled,
+  rustWarmerEnabled,
+  inAppStagedCleanupEnabled,
   storageConfig,
   IMAGE_MAX_BYTES,
   IMAGE_MAX_SIDE,
@@ -48,6 +53,7 @@ export {
   isCleanWebp,
   webpName,
   processImage,
+  processImageOffloaded,
   createImageSlots,
   withImageSlot,
   type ImageFacts,
@@ -103,8 +109,17 @@ export {
   warmRendererPreview,
   requestQrMatrix,
   suggestStampSlot,
+  optimizeImageViaRenderer,
+  processPdfViaRenderer,
+  stampPdfViaRenderer,
+  fetchPage1VisualSizeViaRenderer,
   type RendererFile,
   type RendererTarget,
+  type OptimizedImageVariantResult,
+  type OptimizedImageResult,
+  type ProcessPdfViaRendererResult,
+  type StampPdfViaRendererMeta,
+  type StampPdfViaRendererResult,
 } from './renderer';
 export { suggestStampPlacementForFile } from './stamp';
 export { getPublicVerification } from './verify';

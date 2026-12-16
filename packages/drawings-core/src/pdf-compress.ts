@@ -29,9 +29,12 @@ import {
   PDF_IMAGE_TARGET_DPI,
   PDF_QPDF_TIMEOUT_MS,
   pdfCompressionEnabled,
+  rustPdfPipelineEnabled,
 } from './config';
 import type { ProcessedFile } from './images';
 import { assertStampable, parsePdfDocument, serialPdfJob } from './pdf';
+import { processPdfViaRenderer, rendererBaseUrl } from './renderer';
+import { AppError } from '@plant/contracts';
 
 // libvips memakai memori di luar heap V8: tanpa cache operasi dan satu thread per gambar.
 sharp.cache(false);
@@ -305,12 +308,39 @@ export async function optimizePdfWithQpdf(inputPath: string, outputPath: string)
  */
 export async function processPdf(
   input: ProcessedFile,
-  options?: { compress?: boolean },
+  options?: { compress?: boolean; env?: Record<string, string | undefined> },
 ): Promise<ProcessedPdf> {
+  const env = options?.env ?? process.env;
+  const compress = (options?.compress ?? true) && pdfCompressionEnabled(env);
+  if (rustPdfPipelineEnabled(env) && rendererBaseUrl(env) && env.SERVICE_TOKEN) {
+    try {
+      const rust = await processPdfViaRenderer(input.path, input.size, { compress, env });
+      if (rust.compressed && rust.bytes) {
+        const rustPath = input.path + '.rust.pdf';
+        await writeFile(rustPath, rust.bytes);
+        return {
+          file: { path: rustPath, size: rust.bytes.length, sha256: rust.sha256 },
+          pageCount: rust.pageCount,
+          compressed: true,
+        };
+      }
+      return { file: input, pageCount: rust.pageCount, compressed: false };
+    } catch (e) {
+      if (!(e instanceof AppError) || e.status !== 503) throw e;
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          event: 'drawings.pdf_rust_fallback',
+          code: e.code,
+          reason: e.message,
+        }),
+      );
+    }
+  }
+
   return serialPdfJob(async () => {
     const originalBytes = await readFile(input.path);
     const { doc, pageCount } = await parsePdfDocument(originalBytes);
-    const compress = (options?.compress ?? true) && pdfCompressionEnabled();
     if (!compress) {
       await assertStampable(originalBytes);
       return { file: input, pageCount, compressed: false };

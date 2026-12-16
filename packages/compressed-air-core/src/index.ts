@@ -49,7 +49,37 @@ export {
   type WatchlistView,
   type WatchDetail,
 } from './watchlist';
-export { historyReadings, exportWorkbook, type HistoryPage } from './history';
+export {
+  historyReadings,
+  exportWorkbook,
+  buildWorkbookBuffer,
+  type ExportCellValue,
+  type ExportSheetData,
+  type HistoryPage,
+} from './history';
+export {
+  plantWorkerBaseUrl,
+  casRustExportEnabled,
+  casRustDirectExportEnabled,
+  casRustAnalyticsEnabled,
+  exportXlsxViaWorker,
+  exportDirectXlsxViaWorker,
+  fetchTrendsViaWorker,
+  fetchPressureMarginsViaWorker,
+  parseExcelViaWorker,
+  parsedSheetToCsv,
+  type DirectExportRequestPayload,
+  type PressureMarginsWorkerRequest,
+  type TrendsWorkerRequest,
+  type WorkerPressureMargins,
+  type WorkerTrendResult,
+  type WorkerTrendSeries,
+  type WorkerEnv,
+  type WorkerExportCell,
+  type WorkerExportSheet,
+  type WorkerExportPayload,
+  type ParsedExcelSheet,
+} from './worker';
 export {
   compressedAirPortalSummary,
   compressedAirActivity,

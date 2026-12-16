@@ -11,10 +11,19 @@ export type Area = 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air';
 
 /** Code owned by a single app. A change here only needs that app's specs. */
 const areaPaths: Record<Area, RegExp[]> = {
-  'bag-filter': [/^apps\/bag-filter\//, /^packages\/bag-core\//],
-  consumables: [/^apps\/consumables\//, /^packages\/consumables-core\//],
-  drawings: [/^apps\/drawings\//, /^packages\/drawings-core\//, /^services\/drawings-renderer\//],
-  'compressed-air': [/^apps\/compressed-air\//, /^packages\/compressed-air-core\//],
+  'bag-filter': [/^apps\/bag-filter\//, /^packages\/bag-core\//, /^services\/plant-worker\//],
+  consumables: [/^apps\/consumables\//, /^packages\/consumables-core\//, /^services\/plant-worker\//],
+  drawings: [
+    /^apps\/drawings\//,
+    /^packages\/drawings-core\//,
+    /^services\/drawings-renderer\//,
+    /^services\/plant-worker\//,
+  ],
+  'compressed-air': [
+    /^apps\/compressed-air\//,
+    /^packages\/compressed-air-core\//,
+    /^services\/plant-worker\//,
+  ],
 };
 
 /** Paths that cannot change what a browser sees. Unit and integration tests still run for them. */
@@ -68,9 +77,11 @@ export function selectE2e(changed: string[], existingSpecs: string[]): Selection
   for (const raw of changed) {
     const path = raw.replaceAll('\\', '/');
     if (noBrowserImpact.some((r) => r.test(path))) continue;
-    const area = (Object.keys(areaPaths) as Area[]).find((a) => areaPaths[a].some((r) => r.test(path)));
-    if (area) {
-      areas.add(area);
+    const matchedAreas = (Object.keys(areaPaths) as Area[]).filter((a) =>
+      areaPaths[a].some((r) => r.test(path)),
+    );
+    if (matchedAreas.length) {
+      for (const a of matchedAreas) areas.add(a);
       continue;
     }
     if (specPattern.test(path)) {

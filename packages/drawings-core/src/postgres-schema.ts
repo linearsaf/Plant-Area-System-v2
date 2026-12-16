@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   pgTable,
+  bigserial,
   char,
   integer,
   bigint,
@@ -354,3 +355,21 @@ export const audit = pgTable(
 export const searchOutbox = pgTable('search_outbox', searchOutboxColumns, (t) => [
   index('drawings_search_outbox_next_idx').on(t.nextAttemptAt, t.id),
 ]);
+
+/** Antrean persisten warming preview PDF halaman 1 untuk menggantikan batas in-memory 20 item. */
+export const previewWarmJobs = pgTable(
+  'preview_warm_jobs',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    sha256: char('sha256', { length: 64 }).notNull(),
+    storageKey: key('storage_key', { length: 200 }).notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    lastError: text('last_error'),
+    createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('preview_warm_jobs_sha256_uq').on(t.sha256),
+    index('preview_warm_jobs_next_idx').on(t.nextAttemptAt, t.id),
+  ],
+);

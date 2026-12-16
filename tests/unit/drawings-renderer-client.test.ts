@@ -1,20 +1,28 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import {
   FsStorage,
+  inAppStagedCleanupEnabled,
+  optimizeImageViaRenderer,
   parseRendererTarget,
+  processImageOffloaded,
   rendererBaseUrl,
   requestQrMatrix,
+  rustDirectStorageEnabled,
+  rustMediaEnabled,
+  rustWarmerEnabled,
   suggestStampSlot,
   rendererEtag,
   serveRendererResponse,
   storageKey,
   warmRendererPreview,
   type RendererFile,
+  type Storage,
 } from '@plant/drawings-core';
 import { AppError } from '@plant/contracts';
 
@@ -131,8 +139,11 @@ test('parallel cache misses share one PUT, then every request retries once', asy
     }
     return stored ? webp() : new Response('{}', { status: 404 });
   });
+  const legacyEnv = { ...env, DRAWINGS_RUST_DIRECT_STORAGE: 'off' };
   const responses = await Promise.all(
-    Array.from({ length: 8 }, () => serveRendererResponse(request(), file, tile, { storage, env })),
+    Array.from({ length: 8 }, () =>
+      serveRendererResponse(request(), file, tile, { storage, env: legacyEnv }),
+    ),
   );
   assert.deepEqual(
     responses.map((r) => r.status),
@@ -184,10 +195,14 @@ test('missing configuration, network errors, timeouts and 5xx become 503 RENDERE
   stubFetch(() => new Response('{}', { status: 502 }));
   await assert.rejects(serveRendererResponse(request(), file, tile, { storage, env }), unavailable);
   // A failed upload after a miss is unavailable too, and is not retried forever.
+  const legacyEnv = { ...env, DRAWINGS_RUST_DIRECT_STORAGE: 'off' };
   const calls = stubFetch((call) =>
     call.method === 'PUT' ? new Response(null, { status: 500 }) : new Response('{}', { status: 404 }),
   );
-  await assert.rejects(serveRendererResponse(request(), file, tile, { storage, env }), unavailable);
+  await assert.rejects(
+    serveRendererResponse(request(), file, tile, { storage, env: legacyEnv }),
+    unavailable,
+  );
   assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
   // Out-of-range tiles keep their 400 meaning.
   stubFetch(() => new Response('{}', { status: 400 }));
@@ -212,7 +227,10 @@ test('preview warm-up runs one at a time, uploads on a miss, never throws and dr
     active--;
     return stored ? webp() : new Response('{}', { status: 404 });
   });
-  await Promise.all(Array.from({ length: 3 }, () => warmRendererPreview(file, { storage, env })));
+  const legacyEnv = { ...env, DRAWINGS_RUST_DIRECT_STORAGE: 'off' };
+  await Promise.all(
+    Array.from({ length: 3 }, () => warmRendererPreview(file, { storage, env: legacyEnv })),
+  );
   assert.equal(maxActive, 1);
   assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
   assert.ok(calls.every((c) => c.method === 'PUT' || c.url.endsWith(`/${file.sha256}/pages/1/preview`)));
@@ -265,7 +283,8 @@ test('stamp slot retries one cache miss and returns null when unavailable', asyn
     }
     return uploaded ? Response.json(slot) : new Response(null, { status: 404 });
   });
-  assert.deepEqual(await suggestStampSlot(file, 176, 64, { storage, env }), slot);
+  const legacyEnv = { ...env, DRAWINGS_RUST_DIRECT_STORAGE: 'off' };
+  assert.deepEqual(await suggestStampSlot(file, 176, 64, { storage, env: legacyEnv }), slot);
   assert.deepEqual(
     calls.map((call) => call.method),
     ['GET', 'PUT', 'GET'],
@@ -278,4 +297,258 @@ test('stamp slot retries one cache miss and returns null when unavailable', asyn
   stubFetch(() => new Response(null, { status: 503 }));
   assert.equal(await suggestStampSlot(file, 176, 64, { storage, env }), null);
   assert.equal(await suggestStampSlot(file, 176, 64, { env: {} }), null);
+});
+
+test('rustMediaEnabled defaults to true and validates on/off kill-switch', () => {
+  assert.equal(rustMediaEnabled({}), true);
+  assert.equal(rustMediaEnabled({ DRAWINGS_RUST_MEDIA: 'on' }), true);
+  assert.equal(rustMediaEnabled({ DRAWINGS_RUST_MEDIA: 'off' }), false);
+  assert.equal(rustMediaEnabled({ DRAWINGS_RUST_MEDIA: ' OFF ' }), false);
+  assert.throws(() => rustMediaEnabled({ DRAWINGS_RUST_MEDIA: 'maybe' }));
+});
+
+test('processImageOffloaded delegates to sidecar, handles passthrough, kill-switch, fallback, and hard errors', async () => {
+  const sha = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
+  const pngInput = await sharp({
+    create: { width: 64, height: 48, channels: 3, background: '#3a6' },
+  })
+    .png()
+    .toBuffer();
+  const mainWebp = await sharp({
+    create: { width: 64, height: 48, channels: 3, background: '#3a6' },
+  })
+    .webp({ quality: 80 })
+    .toBuffer();
+  const thumbWebp = await sharp({
+    create: { width: 32, height: 24, channels: 3, background: '#3a6' },
+  })
+    .webp({ quality: 70 })
+    .toBuffer();
+
+  const imgPath = join(dir, 'sample-upload');
+  await writeFile(imgPath, pngInput);
+  const inputFile = { path: imgPath, size: pngInput.length, sha256: sha(pngInput) };
+
+  // 1. Converted offload path: writes .webp and .thumb.webp from sidecar response.
+  const calls = stubFetch(() =>
+    Response.json({
+      converted: true,
+      mime: 'image/webp',
+      main: {
+        width: 64,
+        height: 48,
+        size: mainWebp.length,
+        sha256: sha(mainWebp),
+        dataBase64: mainWebp.toString('base64'),
+      },
+      thumb: {
+        width: 32,
+        height: 24,
+        size: thumbWebp.length,
+        sha256: sha(thumbWebp),
+        dataBase64: thumbWebp.toString('base64'),
+      },
+    }),
+  );
+  const converted = await processImageOffloaded(inputFile, 'image/png', { env });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].url, 'http://renderer.test:8080/internal/images/optimize');
+  assert.equal(calls[0].headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
+  assert.equal(calls[0].headers.get('content-type'), 'image/png');
+  assert.equal(calls[0].headers.get('content-length'), String(pngInput.length));
+  assert.deepEqual(calls[0].body, pngInput);
+  assert.equal(converted.converted, true);
+  assert.equal(converted.full.path, `${imgPath}.webp`);
+  assert.deepEqual(await readFile(converted.full.path), mainWebp);
+  assert.equal(converted.thumb.path, `${imgPath}.thumb.webp`);
+  assert.deepEqual(await readFile(converted.thumb.path), thumbWebp);
+
+  // 2. Passthrough offload path: keeps original input path when converted=false.
+  const webpInputPath = join(dir, 'sample-clean-webp');
+  await writeFile(webpInputPath, mainWebp);
+  const webpInputFile = { path: webpInputPath, size: mainWebp.length, sha256: sha(mainWebp) };
+  stubFetch(() =>
+    Response.json({
+      converted: false,
+      mime: 'image/webp',
+      main: { width: 64, height: 48, size: mainWebp.length, sha256: sha(mainWebp) },
+      thumb: {
+        width: 32,
+        height: 24,
+        size: thumbWebp.length,
+        sha256: sha(thumbWebp),
+        dataBase64: thumbWebp.toString('base64'),
+      },
+    }),
+  );
+  const passthrough = await processImageOffloaded(webpInputFile, 'image/webp', { env });
+  assert.equal(passthrough.converted, false);
+  assert.equal(passthrough.full.path, webpInputPath);
+  assert.equal(passthrough.full.sha256, webpInputFile.sha256);
+
+  // 3. Kill-switch DRAWINGS_RUST_MEDIA=off skips fetch and processes locally with sharp.
+  const killCalls = stubFetch(() => {
+    throw new Error('should not fetch');
+  });
+  const localOut = await processImageOffloaded(inputFile, 'image/png', {
+    env: { ...env, DRAWINGS_RUST_MEDIA: 'off' },
+  });
+  assert.equal(killCalls.length, 0);
+  assert.equal(localOut.converted, true);
+  assert.equal((await sharp(localOut.full.path).metadata()).format, 'webp');
+
+  // 4. Fallback to sharp on 503 IMAGE_MEMORY_LIMIT or network outage.
+  for (const stub of [
+    () => Response.json({ error: 'Mem limit', code: 'IMAGE_MEMORY_LIMIT' }, { status: 503 }),
+    () => new Response(null, { status: 502 }),
+    () => Promise.reject(new TypeError('fetch failed')),
+  ]) {
+    stubFetch(stub);
+    const fallbackOut = await processImageOffloaded(inputFile, 'image/png', { env });
+    assert.equal(fallbackOut.converted, true);
+    assert.equal((await sharp(fallbackOut.full.path).metadata()).format, 'webp');
+  }
+
+  // 5. Hard errors (422 FILE_INVALID and 503 IMAGE_BUSY) propagate without falling back to sharp.
+  stubFetch(() => Response.json({ error: 'Gambar korup', code: 'FILE_INVALID' }, { status: 422 }));
+  await assert.rejects(
+    processImageOffloaded(inputFile, 'image/png', { env }),
+    (e: unknown) => e instanceof AppError && e.status === 422 && e.code === 'FILE_INVALID',
+  );
+  stubFetch(() => Response.json({ error: 'Sibuk', code: 'IMAGE_BUSY' }, { status: 503 }));
+  await assert.rejects(
+    processImageOffloaded(inputFile, 'image/png', { env }),
+    (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'IMAGE_BUSY',
+  );
+
+  // 6. Direct client throws RENDERER_UNAVAILABLE when unconfigured.
+  await assert.rejects(
+    optimizeImageViaRenderer(imgPath, pngInput.length, 'image/png', { env: {} }),
+    (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'RENDERER_UNAVAILABLE',
+  );
+});
+
+test('rustDirectStorageEnabled defaults to true and validates on/off kill-switch', () => {
+  assert.equal(rustDirectStorageEnabled({}), true);
+  assert.equal(rustDirectStorageEnabled({ DRAWINGS_RUST_DIRECT_STORAGE: 'on' }), true);
+  assert.equal(rustDirectStorageEnabled({ DRAWINGS_RUST_DIRECT_STORAGE: 'off' }), false);
+  assert.equal(rustDirectStorageEnabled({ DRAWINGS_RUST_DIRECT_STORAGE: ' OFF ' }), false);
+  assert.throws(() => rustDirectStorageEnabled({ DRAWINGS_RUST_DIRECT_STORAGE: 'yes' }));
+});
+
+test('direct storage ensure shares a single POST for concurrent misses', async () => {
+  let getCalls = 0;
+  const untouchedStorage: Storage = {
+    driver: 'fs',
+    async get() {
+      getCalls++;
+      throw new Error('Node storage.get must not run when direct storage succeeds');
+    },
+    async put() {},
+    async delete() {},
+    async head() {
+      return null;
+    },
+    async *list() {},
+  };
+
+  // 1. Cache misses share one POST /internal/documents/{sha}/ensure without touching Node storage or PUT.
+  let ensured = false;
+  const ensureCalls = stubFetch(async (call) => {
+    if (call.method === 'POST' && call.url.endsWith(`/internal/documents/${file.sha256}/ensure`)) {
+      await new Promise((r) => setTimeout(r, 20));
+      ensured = true;
+      return new Response(null, { status: 201 });
+    }
+    return ensured ? webp() : new Response('{}', { status: 404 });
+  });
+  const okResponses = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      serveRendererResponse(request(), file, tile, { storage: untouchedStorage, env }),
+    ),
+  );
+  assert.deepEqual(
+    okResponses.map((r) => r.status),
+    Array(6).fill(200),
+  );
+  assert.equal(getCalls, 0);
+  const ensures = ensureCalls.filter((c) => c.method === 'POST');
+  assert.equal(ensures.length, 1);
+  assert.equal(ensureCalls.filter((c) => c.method === 'PUT').length, 0);
+  assert.deepEqual(JSON.parse(ensures[0].body!.toString()), { storageKey: file.storageKey });
+  assert.equal(ensures[0].headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
+
+});
+
+for (const [status, code] of [[501, 'DIRECT_STORAGE_DISABLED'], [503, 'STORAGE_UNAVAILABLE']] as const) {
+  test(`direct storage ensure streams the authorized PDF on ${code}`, async () => {
+    let uploaded = false;
+    const calls = stubFetch(async (call) => {
+      if (call.method === 'POST' && call.url.endsWith(`/internal/documents/${file.sha256}/ensure`))
+        return Response.json({ error: code, code }, { status });
+      if (call.method === 'PUT') {
+        uploaded = true;
+        return new Response(null, { status: 201 });
+      }
+      return uploaded ? webp() : new Response('{}', { status: 404 });
+    });
+    const response = await serveRendererResponse(request(), file, tile, { storage, env });
+    assert.equal(response.status, 200);
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
+    assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
+    assert.deepEqual(calls.find((c) => c.method === 'PUT')!.body, pdf);
+  });
+}
+
+test('rustWarmerEnabled and inAppStagedCleanupEnabled validate on/off switches and persistent warmer handles >20 items', async () => {
+  assert.equal(rustWarmerEnabled({}), true);
+  assert.equal(rustWarmerEnabled({ DRAWINGS_RUST_WARMER: 'off' }), false);
+  assert.throws(() => rustWarmerEnabled({ DRAWINGS_RUST_WARMER: 'maybe' }));
+
+  assert.equal(inAppStagedCleanupEnabled({}), true);
+  assert.equal(inAppStagedCleanupEnabled({ DRAWINGS_IN_APP_CLEANUP: 'off' }), false);
+  assert.throws(() => inAppStagedCleanupEnabled({ DRAWINGS_IN_APP_CLEANUP: 'invalid' }));
+
+  const workerEnv = { ...env, PLANT_WORKER_URL: 'http://worker.test:8080/' };
+
+  // 1. Over 20 items all enqueue to plant-worker without dropping or calling drawings-renderer.
+  const calls = stubFetch((call) => {
+    assert.equal(call.url, 'http://worker.test:8080/internal/jobs/preview-warm');
+    assert.equal(call.method, 'POST');
+    assert.equal(call.headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
+    return Response.json({ ok: true, queued: true }, { status: 202 });
+  });
+  await Promise.all(
+    Array.from({ length: 25 }, (_, i) =>
+      warmRendererPreview(
+        {
+          sha256: i.toString(16).padStart(64, '0'),
+          storageKey: file.storageKey,
+          size: file.size,
+        },
+        { storage, env: workerEnv },
+      ),
+    ),
+  );
+  assert.equal(calls.length, 25);
+
+  // 2. Fallback to in-app preview warm when worker answers 503 or kill-switch is off.
+  const fallbackCalls = stubFetch((call) => {
+    if (call.url.endsWith('/internal/jobs/preview-warm')) {
+      return Response.json({ error: 'Disabled', code: 'WARMER_UNAVAILABLE' }, { status: 503 });
+    }
+    return webp();
+  });
+  await warmRendererPreview(file, { storage, env: workerEnv });
+  assert.ok(fallbackCalls.some((c) => c.url.endsWith('/internal/jobs/preview-warm')));
+  assert.ok(fallbackCalls.some((c) => c.url.endsWith(`/internal/documents/${file.sha256}/pages/1/preview`)));
+
+  const killCalls = stubFetch(() => webp());
+  await warmRendererPreview(file, {
+    storage,
+    env: { ...workerEnv, DRAWINGS_RUST_WARMER: 'off' },
+  });
+  assert.equal(killCalls.length, 1);
+  assert.ok(killCalls[0].url.endsWith(`/internal/documents/${file.sha256}/pages/1/preview`));
 });

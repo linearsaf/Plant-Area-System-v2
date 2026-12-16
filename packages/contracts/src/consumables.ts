@@ -1,5 +1,8 @@
 import type { Identity } from './index';
 
+// Storage compatibility only. R22 is a single stock pool, never a user-selected scope.
+export const R22_ROOM_ID = '00000000-0000-4000-8000-000000000022';
+
 export const consumablesRoles = ['viewer', 'operator', 'storekeeper', 'admin'] as const;
 export type ConsumablesRole = (typeof consumablesRoles)[number];
 export type ConsumablesGrant = { appId: 'consumables'; role: ConsumablesRole };

@@ -5,6 +5,15 @@ export type SearchConfig = {
   apiKey: string;
 };
 
+export function searchOutboxInAppEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const raw = env.SEARCH_OUTBOX_IN_APP?.trim().toLowerCase();
+  if (!raw || raw === 'on') return true;
+  if (raw === 'off') return false;
+  throw Error('SEARCH_OUTBOX_IN_APP harus on atau off.');
+}
+
 export function readSearchConfig(env: NodeJS.ProcessEnv = process.env): SearchConfig | null {
   const rawUrl = env.MEILISEARCH_URL?.trim();
   if (!rawUrl) return null;

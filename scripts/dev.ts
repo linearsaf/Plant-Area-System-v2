@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { access, chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyDevDirectRoutes, devRustDirectRoutesEnabled } from './dev-nginx';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
@@ -270,7 +271,10 @@ async function setup() {
     );
   }
   await extendEnvironment();
-  await profile();
+  const stackValues = await profile();
+  const directRoutes = devRustDirectRoutesEnabled({
+    DEV_RUST_DIRECT_ROUTES: process.env.DEV_RUST_DIRECT_ROUTES ?? stackValues.DEV_RUST_DIRECT_ROUTES,
+  });
   // These generated files derive from production routing; only dev-specific behavior differs.
   let template = await readFile('infra/nginx/default.conf.template', 'utf8');
   template = "map $http_upgrade $dev_connection_upgrade { default upgrade; '' ''; }\n" + template;
@@ -280,6 +284,7 @@ async function setup() {
       .replace("connect-src 'self'", "connect-src 'self' wss://localhost:9443")
       .replace(/^.*add_header Strict-Transport-Security.*\r?\n/m, '');
   template = developmentHeaders(template).replace('proxy_read_timeout 30s;', 'proxy_read_timeout 120s;');
+  template = applyDevDirectRoutes(template, directRoutes);
   await writeFile(`${directory}/default.conf.template`, template, { mode: 0o600 });
   await writeFile(
     `${directory}/drawings-headers.conf`,
@@ -388,6 +393,7 @@ networks:
       project,
       credentials: loginFile,
       certificateTrusted: false,
+      devRustDirectRoutes: directRoutes,
     }),
   );
 }
@@ -433,9 +439,12 @@ try {
     if (users.stdout.trim() === 't')
       console.log(JSON.stringify({ event: 'development.bootstrap.skipped', reason: 'users-present' }));
     else await execute(compose(['--profile', 'setup', 'run', '--rm', '--no-deps', 'bootstrap']));
-    // Rust tile renderer for the mobile viewer; built from services/drawings-renderer (no hot reload).
+    // Rust sidecars built from services/ workspace (no hot reload).
     await execute(
       compose(['up', '-d', '--no-deps', '--build', '--wait', '--wait-timeout', '600', 'drawings-renderer']),
+    );
+    await execute(
+      compose(['up', '-d', '--no-deps', '--build', '--wait', '--wait-timeout', '600', 'plant-worker']),
     );
     await execute(compose(['up', '-d', '--no-deps', '--wait', '--wait-timeout', '180', 'meilisearch']));
     for (const app of apps)
@@ -447,7 +456,9 @@ try {
   } else if (command === 'down') await execute(compose(['down']));
   else if (command === 'status') await execute(compose(['ps', '-a']));
   else if (command === 'logs')
-    await execute(compose(['logs', '--tail=80', ...apps, 'drawings-renderer', 'meilisearch', 'nginx']));
+    await execute(
+      compose(['logs', '--tail=80', ...apps, 'drawings-renderer', 'plant-worker', 'meilisearch', 'nginx']),
+    );
 } catch (error) {
   // Never expose child-process diagnostics that could embed an interpolated environment.
   console.error(

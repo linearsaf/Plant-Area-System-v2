@@ -3,7 +3,7 @@
     "deny": [
       "command(regex:.*docker.* (down|rm) .*(-v|--volumes).*)",
       "command(regex:.*docker.* volume (rm|prune).*)",
-      "command(regex:.*docker.* (system|image|container|network|volume) prune.*)",
+      "command(regex:.*docker.* (system|container|network|volume) prune.*)",
       "command(regex:.*git (reset --hard|clean|stash).*)",
       "command(regex:.*(cat|less|more|head|tail|source|bat) [^|;&]*\\.env\\b.*)",
       "command(regex:.*set -x.*)",
