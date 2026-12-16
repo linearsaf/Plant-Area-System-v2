@@ -116,7 +116,11 @@ const client = await request.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ig
 let restoreStarted = false;
 try {
   const before = fingerprint(source);
-  assert.equal(before.length, 62, '56 domain tables, five migration journals, and the Bag identity');
+  assert.equal(before.length, 63, '57 domain tables, five migration journals, and the Bag identity');
+  assert.ok(
+    before.some((entry) => entry.startsWith('public.preview_warm_jobs|')),
+    'the drawing preview queue must be included in the database fingerprint',
+  );
   const countFiles = async () =>
     (
       await docker([...source, 'exec', '-T', 'drawings', 'sh', '-c', 'find /data/drawings -type f | wc -l'])
