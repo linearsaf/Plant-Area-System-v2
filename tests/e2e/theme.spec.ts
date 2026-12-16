@@ -331,9 +331,10 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
   await expect(page.locator('.shell:visible')).toHaveAttribute('data-sidebar', 'collapsed');
   await page.reload();
   await expect(page.locator('.shell:visible')).toHaveAttribute('data-sidebar', 'collapsed');
-  await page.getByRole('button', { name: 'Menu Bag Filter', exact: true }).click();
+  await page.locator('.sidebar a.app-flyout-trigger[data-app="bag-filter"]').hover();
   await expect(page.getByRole('dialog', { name: 'Bag Filter', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Bag Filter', exact: true })).toBeHidden();
   await page.keyboard.press('Control+b');
   await page.goto('/admin');
   const ownRow = page.locator('.admin-table-row').filter({ hasText: email });
