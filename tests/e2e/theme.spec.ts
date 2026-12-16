@@ -233,6 +233,27 @@ test('saved theme is applied before framework hydration', async ({ browser }) =>
   }
 });
 
+test('sidebar stays collapsed before hydration for legacy preferences and cookies', async ({
+  page,
+  context,
+}) => {
+  await login(page);
+  await context.addInitScript(() => localStorage.setItem('plant-sidebar', 'collapsed'));
+  await page.route('**/_next/static/**/*.js', (route) => route.abort());
+
+  await page.goto('/profile');
+  const shell = page.locator('.shell:not(.shell-skeleton)');
+  const sidebar = shell.locator(':scope > .sidebar');
+  await expect(page.locator('html')).toHaveAttribute('data-sidebar-layout', 'collapsed');
+  await expect(sidebar).toHaveCSS('width', '64px');
+  await expect(shell).not.toHaveAttribute('data-sidebar', 'expanded');
+
+  await context.addCookies([{ name: 'plant-sidebar', value: 'collapsed', url: origin }]);
+  await page.reload();
+  await expect(shell).toHaveAttribute('data-sidebar', 'collapsed');
+  await expect(sidebar).toHaveCSS('width', '64px');
+});
+
 test('all zones, responsive shell, real-data dashboard, command palette and notifications', async ({
   page,
 }) => {
@@ -247,7 +268,44 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Ringkasan Bag Filter', exact: true })).toBeVisible();
   await expect(page.locator('.portal-hub .bar-chart')).toHaveCount(1);
-  await page.getByRole('link', { name: 'Buka Bag Filter', exact: true }).click();
+  await expect(page.locator('[data-route-progress]')).toHaveCount(0);
+
+  let progressSample: [number, string | null] | undefined;
+  await page.exposeFunction('recordRouteProgress', (height: number, heading: string | null) => {
+    progressSample = [height, heading];
+  });
+  await page.evaluate(() => {
+    const report = (
+      window as Window & { recordRouteProgress?: (height: number, heading: string | null) => Promise<void> }
+    ).recordRouteProgress;
+    const observer = new MutationObserver(() => {
+      const bar = document.querySelector('[data-route-progress="loading"]');
+      if (!bar) return;
+      observer.disconnect();
+      void report?.(bar.getBoundingClientRect().height, document.querySelector('h1')?.textContent ?? null);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+
+  let releaseNavigation = () => {};
+  const navigationGate = new Promise<void>((resolve) => {
+    releaseNavigation = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === '/bag-filter' && !url.search,
+    async (route) => {
+      await navigationGate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const openBagFilter = page.getByRole('link', { name: 'Buka Bag Filter', exact: true }).click();
+  try {
+    await expect.poll(() => progressSample).toEqual([2, 'Ringkasan pekerjaan']);
+  } finally {
+    releaseNavigation();
+    await openBagFilter;
+  }
   await expect(page.locator('.hero-chart-card')).toBeVisible();
   const api = await (await page.request.get('/bag-filter/api/dashboard')).json();
   expect(api.total).toBe(18784);

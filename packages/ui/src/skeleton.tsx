@@ -42,6 +42,7 @@ export function ShellSkeleton() {
     <div className="shell shell-skeleton" aria-busy="true">
       <aside className="sidebar">
         <BrandLogo />
+        <BrandLogo compact />
         <div className="shell-skeleton-nav">
           {Array.from({ length: 5 }, (_, i) => (
             <span key={i} className="skeleton" />

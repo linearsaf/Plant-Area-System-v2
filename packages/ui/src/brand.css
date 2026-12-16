@@ -18,11 +18,13 @@
     height: 36px;
   }
   .sidebar-brand-row .brand-logo[data-brand='full'] {
-    width: 150px;
+    height: 25px;
+    width: auto;
   }
   @media (max-width: 767px) {
     .sidebar-brand-row .brand-logo[data-brand='full'] {
-      width: 140px;
+      height: 23px;
+      width: auto;
     }
   }
   .auth-form-header {

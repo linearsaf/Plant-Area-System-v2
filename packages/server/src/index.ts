@@ -212,9 +212,13 @@ export async function fetchDirectory(app: 'drawings'): Promise<DirectoryPerson[]
   return ((await response.json()) as { people: DirectoryPerson[] }).people;
 }
 
-export async function pageIdentity(returnTo: string, allowPasswordChange = false) {
+export async function pageIdentity(
+  returnTo: string,
+  allowPasswordChange = false,
+  readIdentity = fetchIdentity,
+) {
   try {
-    return await fetchIdentity((await headers()).get('cookie') || '', allowPasswordChange);
+    return await readIdentity((await headers()).get('cookie') || '', allowPasswordChange);
   } catch (e) {
     // Next prefixes the calling app's basePath onto path redirects; an absolute URL is left as-is.
     const auth = (path: string) => new URL(path, process.env.PUBLIC_ORIGIN).href;

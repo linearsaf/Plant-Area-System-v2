@@ -17,6 +17,8 @@ const paths = {
   monitor: 'M3 3h18v14H3zM8 21h8m-4-4v4',
   chevron: 'm9 5 7 7-7 7',
   collapse: 'm11 6-6 6 6 6m8-12-6 6 6 6',
+  panelCollapse: 'M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM9 3v18m7-12-3 3 3 3',
+  panelExpand: 'M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM9 3v18m4-12 3 3-3 3',
   menu: 'M4 6h16M4 12h16M4 18h16',
   x: 'm6 6 12 12M6 18 18 6',
   check: 'm5 12 4 4L19 6',

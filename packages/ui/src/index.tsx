@@ -7,9 +7,13 @@ export {
   type ThemePreference,
   type ResolvedTheme,
 } from './theme';
-export { ThemeScript } from './theme-script';
+export { SidebarScript, ThemeScript } from './theme-script';
+export { SidebarPreferenceProvider } from './sidebar-preference-context';
+export { parseSidebarPreference, sidebarPreferenceKey } from './sidebar-preference';
 export { dataTextTone } from './color';
 export { Workspace as Shell } from './workspace';
+export { WorkspaceLink, WorkspaceLinkProvider } from './workspace-link';
+export { useRouteProgress } from './route-progress';
 export { DRAWING_TASKS_REFRESHED_EVENT } from './notification-center';
 export { Icon } from './icon';
 export { BrandLogo, brandIcon } from './brand';

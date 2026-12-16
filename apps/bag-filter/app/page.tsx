@@ -1,11 +1,11 @@
-import { pageIdentity } from '@plant/server';
-import { Shell, Heading, Dashboard } from '@plant/ui';
+import { Heading, Dashboard, WorkspaceLink } from '@plant/ui';
+import { bagPageIdentity } from './identity';
 export const dynamic = 'force-dynamic';
 export default async function BagFilter() {
-  const identity = await pageIdentity('/bag-filter'),
+  const identity = await bagPageIdentity('/bag-filter'),
     grant = identity.grants.find((g) => g.appId === 'bag-filter');
   return (
-    <Shell identity={identity} active="bag-filter">
+    <>
       {grant ? (
         <Dashboard equipmentCodes={grant.equipment} />
       ) : (
@@ -23,11 +23,11 @@ export default async function BagFilter() {
       )}
       {grant?.role === 'admin' && (
         <div className="section-title">
-          <a className="badge" href="/bag-filter/audit">
+          <WorkspaceLink className="badge" href="/bag-filter/audit">
             Lihat audit aplikasi ↗
-          </a>
+          </WorkspaceLink>
         </div>
       )}
-    </Shell>
+    </>
   );
 }

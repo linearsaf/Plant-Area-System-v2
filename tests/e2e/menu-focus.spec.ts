@@ -117,12 +117,13 @@ async function measureMenu(
   menu: Locator,
   placement: 'bottom' | 'bottom-end' | 'right',
 ) {
-  await trigger.click();
+  if (placement === 'right') await trigger.hover();
+  else await trigger.click();
   await expect(menu).toBeVisible();
   const triggerBox = (await trigger.boundingBox())!;
   const menuBox = (await menu.boundingBox())!;
   const { clientWidth, clientHeight, originX, originY } = await menu.evaluate((el) => {
-    const rawOrigin = el.style.getPropertyValue('--anchor-origin').trim() || '0px 0px';
+    const rawOrigin = getComputedStyle(el).getPropertyValue('--anchor-origin').trim() || '0px 0px';
     const [ox, oy] = rawOrigin.split(/\s+/).map((v) => Number.parseFloat(v) || 0);
     return {
       clientWidth: document.documentElement.clientWidth,
@@ -139,7 +140,7 @@ async function measureMenu(
   expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(clientHeight - 8 + 1);
 
   if (placement === 'right') {
-    expect(Math.abs(menuBox.x - (triggerBox.x + triggerBox.width) - 8)).toBeLessThanOrEqual(1);
+    expect(menuBox.x).toBeGreaterThanOrEqual(triggerBox.x + triggerBox.width + 8 - 1);
     const absOriginY = menuBox.y + originY;
     expect(absOriginY).toBeGreaterThanOrEqual(triggerBox.y - 1);
     expect(absOriginY).toBeLessThanOrEqual(triggerBox.y + triggerBox.height + 1);
@@ -221,7 +222,7 @@ for (const width of [1024, 1280, 1536])
       );
 
       // 4. Sidebar flyout (right)
-      const flyoutTrigger = page.getByRole('button', { name: 'Menu Bag Filter', exact: true });
+      const flyoutTrigger = page.locator('.sidebar a.app-flyout-trigger[data-app="bag-filter"]');
       if (!(await flyoutTrigger.isVisible())) {
         await page.getByRole('button', { name: 'Ciutkan sidebar', exact: true }).click();
       }

@@ -1,8 +1,8 @@
 import { notFound } from 'next/navigation';
-import { pageIdentity } from '@plant/server';
-import { Shell } from '@plant/ui';
+import { WorkspaceLink } from '@plant/ui';
 import { getEquipment, hasPermission } from '@plant/contracts';
 import { snapshot } from '@plant/bag-core';
+import { bagPageIdentity } from '../../identity';
 import BagMonitor from './monitor';
 export const dynamic = 'force-dynamic';
 export default async function EquipmentPage({
@@ -10,29 +10,27 @@ export default async function EquipmentPage({
   searchParams,
 }: {
   params: Promise<{ code: string }>;
-  searchParams: Promise<{ batch?: string }>;
+  searchParams: Promise<{ batch?: string; age?: string; compartment?: string }>;
 }) {
-  const batch = (await searchParams).batch || '';
+  const { batch = '', age, compartment } = await searchParams;
   const code = (await params).code.toUpperCase(),
     eq = getEquipment(code);
   if (!eq) notFound();
-  const identity = await pageIdentity(`/bag-filter/equipment/${code.toLowerCase()}`);
-  return (
-    <Shell identity={identity} active="bag-filter" activeEquipment={code}>
-      {hasPermission(identity, 'read', code) ? (
-        <BagMonitor
-          initialBatch={batch.slice(0, 200)}
-          initial={await snapshot(code)}
-          writable={hasPermission(identity, 'write', code)}
-          cancellable={hasPermission(identity, 'cancel', code)}
-        />
-      ) : (
-        <section className="panel" style={{ marginTop: 30 }}>
-          <h1>Akses belum diberikan</h1>
-          <p>Equipment ini berada di luar cakupan akun Anda.</p>
-          <a href="/bag-filter">Kembali ke Bag Filter</a>
-        </section>
-      )}
-    </Shell>
+  const identity = await bagPageIdentity(`/bag-filter/equipment/${code.toLowerCase()}`);
+  const initialBatch = (typeof batch === 'string' ? batch : '').slice(0, 200);
+  return hasPermission(identity, 'read', code) ? (
+    <BagMonitor
+      key={JSON.stringify([code, initialBatch, age, compartment])}
+      initialBatch={initialBatch}
+      initial={await snapshot(code)}
+      writable={hasPermission(identity, 'write', code)}
+      cancellable={hasPermission(identity, 'cancel', code)}
+    />
+  ) : (
+    <section className="panel" style={{ marginTop: 30 }}>
+      <h1>Akses belum diberikan</h1>
+      <p>Equipment ini berada di luar cakupan akun Anda.</p>
+      <WorkspaceLink href="/bag-filter">Kembali ke Bag Filter</WorkspaceLink>
+    </section>
   );
 }

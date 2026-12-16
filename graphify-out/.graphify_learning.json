@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T14:52:28.831541+00:00",
+  "generated_at": "2026-12-16T16:23:42.836418+00:00",
   "nodes": {
     "agents_skills_tq_cmms_ops_scripts_postgres_backup_select_backup": {
       "code_fingerprint": "e53c6871a776b1f98ab2f9733cad89357f281c1d4784effd64724723dbd5ab22",
@@ -12,7 +12,7 @@
           "q": "Bagaimana kandidat memeriksa paket dan bukti readback offsite PostgreSQL?"
         }
       ],
-      "score": 0.887449445,
+      "score": 0.865911582,
       "source_file": ".agents/skills/tq-cmms-ops/scripts/postgres-backup.py",
       "status": "tentative",
       "uses": 1
@@ -28,8 +28,45 @@
           "q": "Bagaimana kandidat memeriksa paket dan bukti readback offsite PostgreSQL?"
         }
       ],
-      "score": 0.887449445,
+      "score": 0.865911582,
       "source_file": ".agents/skills/tq-cmms-ops/scripts/postgres-backup.py",
+      "status": "tentative",
+      "uses": 1
+    },
+    "apps_bag_filter_app_bag_filter_frame_bagfilterframe": {
+      "code_fingerprint": "8b2e40c51126cc5fb617e17925303c2b8f692b108c2ac5996ae342e4e94a2a35",
+      "label": "BagFilterFrame()",
+      "last": "2026-12-16T16:11:55.412233+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-16T16:11:55.412233+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana indikator navigasi Bag Filter ditampilkan?"
+        },
+        {
+          "date": "2026-12-16T15:46:18.005963+00:00",
+          "outcome": "useful",
+          "q": "Mengapa loader dan sidebar Bag Filter berkedip saat berpindah halaman?"
+        }
+      ],
+      "score": 1.999210712,
+      "source_file": "apps/bag-filter/app/bag-filter-frame.tsx",
+      "status": "preferred",
+      "uses": 2
+    },
+    "apps_bag_filter_app_layout_layout": {
+      "code_fingerprint": "6e74a6ce77460f05634575a9ba06c0d32d3225d98312ed29e07f5b4083e72f65",
+      "label": "Layout()",
+      "last": "2026-12-16T16:23:42.516093+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-16T16:23:42.516093+00:00",
+          "outcome": "useful",
+          "q": "Mengapa Bag Filter sempat kosong ketika masuk dari zona lain dan di mana progres navigasi dimiliki?"
+        }
+      ],
+      "score": 0.999999914,
+      "source_file": "apps/bag-filter/app/layout.tsx",
       "status": "tentative",
       "uses": 1
     },
@@ -44,7 +81,7 @@
           "q": "Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
         }
       ],
-      "score": 0.88713056,
+      "score": 0.865600436,
       "source_file": "infra/postgres/backup.sh",
       "status": "tentative",
       "uses": 1
@@ -60,7 +97,7 @@
           "q": "Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
         }
       ],
-      "score": 0.88713056,
+      "score": 0.865600436,
       "source_file": "infra/postgres/backup.sh",
       "status": "tentative",
       "uses": 1
@@ -76,29 +113,13 @@
           "q": "Bagaimana port CAS terhubung ke transfer, readiness, backup dan route?"
         }
       ],
-      "score": 0.891387794,
+      "score": 0.869754349,
       "source_file": "packages/compressed-air-core/src/database.ts",
       "status": "tentative",
       "uses": 1
     },
-    "packages_contracts_src_index_apperror": {
-      "code_fingerprint": "98c109c48895dd47fae744e7979210a5c32a6ea30861179a0b95e3ef12fb29c0",
-      "label": "AppError",
-      "last": "2026-11-07T14:55:36.516014+00:00",
-      "provenance": [
-        {
-          "date": "2026-11-07T14:55:36.516014+00:00",
-          "outcome": "useful",
-          "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
-        }
-      ],
-      "score": 0.415639809,
-      "source_file": "packages/contracts/src/index.ts",
-      "status": "tentative",
-      "uses": 1
-    },
     "packages_drawings_core_src_approval_listtasks": {
-      "code_fingerprint": "cac9e31e06ba28f9add4126fa9d923826222b133814ac2ba13d7cdf4b803d7e0",
+      "code_fingerprint": "70d1a71a5888e216dc8c8591ae8368b7bed0a17621a32c116bd1dae38c369168",
       "label": "listTasks()",
       "last": "2026-12-13T12:22:17.939634+00:00",
       "provenance": [
@@ -108,7 +129,7 @@
           "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
         }
       ],
-      "score": 0.952543517,
+      "score": 0.92942586,
       "source_file": "packages/drawings-core/src/approval.ts",
       "status": "tentative",
       "uses": 1
@@ -124,7 +145,7 @@
           "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
         }
       ],
-      "score": 0.952543517,
+      "score": 0.92942586,
       "source_file": "packages/drawings-core/src/notifications.ts",
       "status": "tentative",
       "uses": 1
@@ -140,13 +161,13 @@
           "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
         }
       ],
-      "score": 0.952543517,
+      "score": 0.92942586,
       "source_file": "packages/drawings-core/src/notifications.ts",
       "status": "tentative",
       "uses": 1
     },
     "packages_drawings_core_src_requests_nextsequence": {
-      "code_fingerprint": "cd8ec5d4a2f5b7b59a0a34b58e0b2ffa32aa1090ccd4404b7334e84b4ee823c1",
+      "code_fingerprint": "ae448f3c784c4349aef06e05143ff9056f4bb1b39b3f28303474985ac9f9f116",
       "label": "nextSequence()",
       "last": "2026-12-10T10:01:27.867622+00:00",
       "provenance": [
@@ -156,13 +177,13 @@
           "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
         }
       ],
-      "score": 0.886748476,
+      "score": 0.865227624,
       "source_file": "packages/drawings-core/src/requests.ts",
       "status": "tentative",
       "uses": 1
     },
     "packages_drawings_core_src_summary_drawingsactivity": {
-      "code_fingerprint": "277c0bb7441df9e2b8afb8f53b93d9efff34d8d77400e44ab9c1b9390c3f1c6d",
+      "code_fingerprint": "f01605c03c5c4b8670692cb7a1a0ed3503d67e66ef2d40414634f23acf326ebe",
       "label": "drawingsActivity()",
       "last": "2026-12-13T12:22:17.939634+00:00",
       "provenance": [
@@ -172,7 +193,7 @@
           "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
         }
       ],
-      "score": 0.952543517,
+      "score": 0.92942586,
       "source_file": "packages/drawings-core/src/summary.ts",
       "status": "tentative",
       "uses": 1
@@ -188,7 +209,7 @@
           "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
         }
       ],
-      "score": 0.886748476,
+      "score": 0.865227624,
       "source_file": "packages/drawings-core/src/support.ts",
       "status": "tentative",
       "uses": 1
@@ -204,7 +225,7 @@
           "q": "Di mana runtime Drawing Control menangani koneksi, nomor request, dan konflik setelah port PostgreSQL?"
         }
       ],
-      "score": 0.886748476,
+      "score": 0.865227624,
       "source_file": "packages/server/src/postgres.ts",
       "status": "tentative",
       "uses": 1
@@ -220,10 +241,47 @@
           "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
         }
       ],
-      "score": 0.952543517,
+      "score": 0.92942586,
       "source_file": "packages/ui/src/portal-app-card.tsx",
       "status": "tentative",
       "uses": 1
+    },
+    "packages_ui_src_route_progress_routeprogressprovider": {
+      "code_fingerprint": "d58590dd2f2750e70611ed5389753e38efaf2d92664515b0d6d9e88dd5b8c14c",
+      "label": "RouteProgressProvider()",
+      "last": "2026-12-16T16:23:42.516093+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-16T16:23:42.516093+00:00",
+          "outcome": "useful",
+          "q": "Mengapa Bag Filter sempat kosong ketika masuk dari zona lain dan di mana progres navigasi dimiliki?"
+        }
+      ],
+      "score": 0.999999914,
+      "source_file": "packages/ui/src/route-progress.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_ui_src_skeleton_shellskeleton": {
+      "code_fingerprint": "1130d458159125f2a95b544c0659df6fd6754c98cabddbfa560c4ece84264a58",
+      "label": "ShellSkeleton()",
+      "last": "2026-12-16T16:23:42.516093+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-16T16:23:42.516093+00:00",
+          "outcome": "useful",
+          "q": "Mengapa Bag Filter sempat kosong ketika masuk dari zona lain dan di mana progres navigasi dimiliki?"
+        },
+        {
+          "date": "2026-12-16T15:59:32.840767+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana sidebar ciut dipertahankan sejak render pertama di semua aplikasi?"
+        }
+      ],
+      "score": 1.999612235,
+      "source_file": "packages/ui/src/skeleton.tsx",
+      "status": "preferred",
+      "uses": 2
     },
     "packages_ui_src_styles": {
       "code_fingerprint": "d5e0c0a7802e53faf7d76f2310d290e6f92393d7d64f58d49ffc3b64ff4f453b",
@@ -236,8 +294,24 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.415639809,
+      "score": 0.405552481,
       "source_file": "packages/ui/src/styles.css",
+      "status": "tentative",
+      "uses": 1
+    },
+    "packages_ui_src_theme_script_sidebarscript": {
+      "code_fingerprint": "8179147f187fc194c1312476f87a0d0c935e0d048bd35fcb5c8eeb15aa79d190",
+      "label": "SidebarScript()",
+      "last": "2026-12-16T15:59:32.840767+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-16T15:59:32.840767+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana sidebar ciut dipertahankan sejak render pertama di semua aplikasi?"
+        }
+      ],
+      "score": 0.99961232,
+      "source_file": "packages/ui/src/theme-script.tsx",
       "status": "tentative",
       "uses": 1
     },
@@ -252,13 +326,13 @@
           "q": "`packages/ui/src/tokens.css` seharusnya jangan dilewati. lalu docs\\testing dan `AppError` apakah itu penting sehingga harus dimasukkan dalam graph?"
         }
       ],
-      "score": 0.415639809,
+      "score": 0.405552481,
       "source_file": "packages/ui/src/tokens.css",
       "status": "tentative",
       "uses": 1
     },
     "packages_ui_src_workspace_activity": {
-      "code_fingerprint": "d3b68e41d661f1bc7a657b9b28964e857ff114a218e9bfffc4532d17155a4716",
+      "code_fingerprint": "41d661ef79676989901718aa8540fdea1847479b2ecfc83a02c0f340214b802a",
       "label": "Activity",
       "last": "2026-12-13T12:22:17.939634+00:00",
       "provenance": [
@@ -268,13 +342,13 @@
           "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
         }
       ],
-      "score": 0.952543517,
+      "score": 0.92942586,
       "source_file": "packages/ui/src/workspace.tsx",
       "status": "tentative",
       "uses": 1
     },
     "packages_ui_src_workspace_shellactive": {
-      "code_fingerprint": "d3b68e41d661f1bc7a657b9b28964e857ff114a218e9bfffc4532d17155a4716",
+      "code_fingerprint": "41d661ef79676989901718aa8540fdea1847479b2ecfc83a02c0f340214b802a",
       "label": "ShellActive",
       "last": "2026-12-13T12:22:17.939634+00:00",
       "provenance": [
@@ -284,10 +358,31 @@
           "q": "Bagaimana lonceng menggabungkan aktivitas lintas aplikasi dan menyimpan status baca?"
         }
       ],
-      "score": 0.952543517,
+      "score": 0.92942586,
       "source_file": "packages/ui/src/workspace.tsx",
       "status": "tentative",
       "uses": 1
+    },
+    "packages_ui_src_workspace_workspace": {
+      "code_fingerprint": "41d661ef79676989901718aa8540fdea1847479b2ecfc83a02c0f340214b802a",
+      "label": "Workspace()",
+      "last": "2026-12-16T15:59:32.840767+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-16T15:59:32.840767+00:00",
+          "outcome": "useful",
+          "q": "Bagaimana sidebar ciut dipertahankan sejak render pertama di semua aplikasi?"
+        },
+        {
+          "date": "2026-12-16T15:46:18.005963+00:00",
+          "outcome": "useful",
+          "q": "Mengapa loader dan sidebar Bag Filter berkedip saat berpindah halaman?"
+        }
+      ],
+      "score": 1.999012193,
+      "source_file": "packages/ui/src/workspace.tsx",
+      "status": "preferred",
+      "uses": 2
     },
     "scripts_postgres_baseline_seedemptyinstallation": {
       "code_fingerprint": "00fc58d5500bf36692a0525021cd2966a044fe34d8015eac887c9b290a206c5b",
@@ -300,7 +395,7 @@
           "q": "Di mana Compose PostgreSQL menjalankan seed, backup dan restore?"
         }
       ],
-      "score": 0.88713056,
+      "score": 0.865600436,
       "source_file": "scripts/postgres-baseline.ts",
       "status": "tentative",
       "uses": 1
