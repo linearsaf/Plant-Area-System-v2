@@ -337,6 +337,100 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
     ).ok(),
   ).toBe(true);
   expect((await post(viewer.request, '/auth/api/sign-in/email', { email, password })).ok()).toBe(true);
+
+  await page.goto('/admin');
+  await page.locator('.admin-table-row').filter({ hasText: email }).click();
+  const detailSheet = page.getByRole('dialog', { name: 'Browser Viewer', exact: true });
+  await detailSheet.getByRole('button', { name: 'Akun & keamanan', exact: true }).click();
+  const resetInput = detailSheet.getByLabel('Password sementara baru');
+  const resetButton = detailSheet.getByRole('button', { name: 'Reset password pengguna', exact: true });
+  const confirmReset = page
+    .getByRole('dialog', { name: 'Reset password pengguna?', exact: true })
+    .getByRole('button', { name: 'Reset & akhiri sesi', exact: true });
+  const displayedCredential = detailSheet.locator('.admin-credential-box .code-text');
+
+  const firstPassword = 'Browser-first-reset-password-2026!';
+  await resetInput.fill(firstPassword);
+  await resetButton.click();
+  await confirmReset.click();
+  await expect(displayedCredential).toHaveText(firstPassword);
+  await expect(resetButton).toBeEnabled();
+  expect((await viewer.request.get('/auth/manage/me')).status()).toBe(401);
+  expect((await post(viewer.request, '/auth/api/sign-in/email', { email, password })).status()).toBe(401);
+  expect(
+    (
+      await post(viewer.request, '/auth/api/sign-in/email', {
+        email,
+        password: await displayedCredential.innerText(),
+      })
+    ).status(),
+  ).toBe(200);
+
+  let releaseReset!: () => void;
+  const resetGate = new Promise<void>((resolve) => {
+    releaseReset = resolve;
+  });
+  let releaseRefresh!: () => void;
+  const refreshGate = new Promise<void>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  await page.route(
+    `**/api/admin/users/${id}/password`,
+    async (route) => {
+      await resetGate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.route(
+    '**/api/admin/users',
+    async (route) => {
+      await refreshGate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const secondPassword = 'Browser-second-reset-password-2026!';
+  try {
+    await resetInput.fill(secondPassword);
+    await resetButton.click();
+    await confirmReset.click();
+    await expect(resetButton).toBeDisabled();
+    await expect(displayedCredential).toHaveCount(0);
+    await expect(detailSheet.getByRole('button', { name: 'Salin password', exact: true })).toHaveCount(0);
+
+    releaseReset();
+    // The new credential must be available even while the admin directory is still refreshing.
+    await expect(displayedCredential).toHaveText(secondPassword);
+    await expect(resetButton).toBeDisabled();
+  } finally {
+    releaseReset();
+    releaseRefresh();
+  }
+  await expect(resetButton).toBeEnabled();
+  const resetPasswordValue = await displayedCredential.innerText();
+  expect((await viewer.request.get('/auth/manage/me')).status()).toBe(401);
+  expect(
+    (await post(viewer.request, '/auth/api/sign-in/email', { email, password: firstPassword })).status(),
+  ).toBe(401);
+
+  const viewerPage = await viewer.newPage();
+  await viewerPage.goto('/auth/login');
+  await viewerPage.getByLabel('Email', { exact: true }).fill(email);
+  await viewerPage.getByLabel('Password', { exact: true }).fill(resetPasswordValue);
+  await viewerPage.getByRole('button', { name: /Masuk/ }).click();
+  await expect(viewerPage).toHaveURL(/\/auth\/change-password/);
+  await expect(viewerPage.getByRole('heading', { name: 'Buat password Anda' })).toBeVisible();
+  await viewerPage.close();
+  expect(
+    (
+      await post(viewer.request, '/auth/manage/password', {
+        currentPassword: resetPasswordValue,
+        newPassword: password,
+      })
+    ).status(),
+  ).toBe(200);
+  expect((await post(viewer.request, '/auth/api/sign-in/email', { email, password })).status()).toBe(200);
   const casGrantPath = `/api/admin/users/${id}/grants/compressed-air`;
   const casGrant = { appId: 'compressed-air', role: 'viewer', areas: ['rmk1-process'] };
   expect((await post(adminRequest, casGrantPath, { grant: casGrant })).status()).toBe(200);

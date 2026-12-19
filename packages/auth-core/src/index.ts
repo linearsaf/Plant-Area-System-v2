@@ -376,11 +376,24 @@ export async function resetPassword(actor: Identity, id: string, password: unkno
     const [target] = await tx.select().from(user).where(eq(user.id, id)).for('update');
     if (!target) throw new AppError(404, 'Pengguna tidak ditemukan.');
     assertCanManageYoloTarget(actor, target.email);
-    await tx
+    const now = new Date();
+    const updatedCredentials = await tx
       .update(account)
-      .set({ password: hash, updatedAt: new Date() })
-      .where(and(eq(account.userId, id), eq(account.providerId, 'credential')));
-    await tx.update(user).set({ mustChangePassword: true, updatedAt: new Date() }).where(eq(user.id, id));
+      .set({ password: hash, updatedAt: now })
+      .where(and(eq(account.userId, id), eq(account.providerId, 'credential')))
+      .returning({ id: account.id });
+    if (!updatedCredentials.length) {
+      await tx.insert(account).values({
+        id: randomUUID(),
+        accountId: id,
+        providerId: 'credential',
+        userId: id,
+        password: hash,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    await tx.update(user).set({ mustChangePassword: true, updatedAt: now }).where(eq(user.id, id));
     await tx.delete(session).where(eq(session.userId, id));
     await tx.insert(audit).values(auditEntry(actor, 'user.password_reset', id));
   });
