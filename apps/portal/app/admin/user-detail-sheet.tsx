@@ -356,13 +356,15 @@ export function UserDetailSheet({
     if (!ok) return;
 
     setSavingKey('password');
+    setResetCredential(null);
+    setCopiedReset(null);
     try {
       const passwordToSave = newPassword;
       await adminPost(`users/${user.id}/password`, { password: passwordToSave });
-      await onRefresh();
       setNewPassword('');
       setResetCredential(passwordToSave);
       onToast('Password direset. Semua sesi pengguna telah diakhiri.');
+      await onRefresh();
     } catch (err) {
       setPasswordError(err instanceof Error ? err.message : 'Gagal mereset password.');
     } finally {

@@ -434,7 +434,35 @@ test('Database transaction, history, retries, pagination and authentication', as
       .map((v) => v.split(';')[0])
       .join('; ');
     await resetPassword(actor, userId, temporary);
-    await assert.rejects(identityForCookie(cookie));
+    await assert.rejects(
+      identityForCookie(cookie, true),
+      (e: unknown) => e instanceof AppError && e.code === 'UNAUTHENTICATED',
+    );
+    assert.equal((await signIn(password)).status, 401);
+    const resetLogin = await signIn(temporary);
+    assert.equal(resetLogin.status, 200);
+    const resetCookie = resetLogin.headers
+      .getSetCookie()
+      .map((v) => v.split(';')[0])
+      .join('; ');
+    assert.equal((await identityForCookie(resetCookie, true)).mustChangePassword, true);
+  });
+  await t.test('admin reset restores a missing password credential and allows temporary login', async () => {
+    await getAuthDb().delete(authSchema.account).where(eq(authSchema.account.userId, userId));
+    const replacement = 'Restored-password-123!';
+    await resetPassword(actor, userId, replacement);
+    assert.equal((await signIn(temporary)).status, 401);
+    const restored = await signIn(replacement);
+    assert.equal(restored.status, 200);
+    const restoredCookie = restored.headers
+      .getSetCookie()
+      .map((v) => v.split(';')[0])
+      .join('; ');
+    const identity = await identityForCookie(restoredCookie, true);
+    assert.equal(identity.id, userId);
+    assert.equal(identity.mustChangePassword, true);
+    await changePassword(identity, replacement, password);
+    assert.equal((await signIn(password)).status, 200);
   });
   await t.test('database limiter rejects the eleventh failure per account/IP', async () => {
     // Establish this test's password explicitly so a failure in the preceding
