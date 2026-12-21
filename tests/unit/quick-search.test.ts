@@ -7,7 +7,80 @@ import {
   buildStockDocumentSummary,
   formatDrawingCodes,
   highlightTextSegments,
+  quickSearchScope,
+  sortQuickSearchResults,
 } from '../../packages/ui/src/quick-search';
+
+test('quick search prioritizes data categories and preserves the relevance order within each category', () => {
+  const results = [
+    { group: 'Halaman', label: 'Beranda' },
+    { group: 'Penggantian bag', label: 'WO-123' },
+    { group: 'Material', label: 'MMID-1' },
+    { group: 'Drawing Request', label: 'DRQ-1' },
+    { group: 'Drawing', label: 'DWG-2' },
+    { group: 'Equipment', label: 'L61-BF1' },
+    { group: 'Transaksi material', label: 'OUT-1' },
+    { group: 'Aset udara tekan', label: 'CP-1' },
+    { group: 'Drawing', label: 'DWG-1' },
+    { group: 'Drawing', label: 'Lihat semua' },
+    { group: 'Compressed Air Supply', label: 'Daily Inspection' },
+    { group: 'Consumable Room', label: 'Cari material' },
+    { group: 'Drawing Control', label: 'Drawing Library' },
+    { group: 'Kategori baru', label: 'Lainnya' },
+  ];
+  assert.deepEqual(
+    sortQuickSearchResults(results).map((item) => item.label),
+    [
+      'DWG-2',
+      'DWG-1',
+      'Lihat semua',
+      'MMID-1',
+      'L61-BF1',
+      'CP-1',
+      'DRQ-1',
+      'OUT-1',
+      'WO-123',
+      'Beranda',
+      'Drawing Library',
+      'Cari material',
+      'Daily Inspection',
+      'Lainnya',
+    ],
+  );
+  assert.equal(results[0].group, 'Halaman');
+});
+
+test('quick search describes only the categories permitted by the current grants', () => {
+  const full = quickSearchScope({ drawings: true, materials: true, equipment: true });
+  assert.equal(full.placeholder, 'Cari drawing, MMID material, kode equipment, atau halaman…');
+  assert.equal(full.mobilePlaceholder, 'Cari drawing, MMID, aset…');
+  assert.equal(
+    full.description,
+    'Nomor atau judul drawing, SAC/HAC, MMID material, kode equipment, atau nama halaman',
+  );
+
+  const bag = quickSearchScope({ drawings: false, materials: false, equipment: true });
+  assert.equal(bag.placeholder, 'Cari kode equipment atau halaman…');
+  assert.equal(bag.mobilePlaceholder, 'Cari equipment, halaman…');
+  assert.equal(bag.description, 'Kode equipment atau nama halaman');
+
+  const drawing = quickSearchScope({ drawings: true, materials: false, equipment: false });
+  assert.match(drawing.placeholder, /nomor drawing.*HAC.*halaman/);
+  assert.doesNotMatch(drawing.description, /MMID|equipment/);
+
+  const air = quickSearchScope({ drawings: false, materials: false, equipment: false, compressedAir: true });
+  assert.equal(air.placeholder, 'Cari kode SEC atau halaman…');
+  assert.equal(air.description, 'Kode SEC atau nama halaman');
+  assert.equal(air.mobilePlaceholder, 'Cari SEC, halaman…');
+
+  const material = quickSearchScope({ drawings: false, materials: true, equipment: false });
+  assert.equal(material.placeholder, 'Cari MMID material atau halaman…');
+  assert.equal(material.description, 'MMID material atau nama halaman');
+
+  const pages = quickSearchScope({ drawings: false, materials: false, equipment: false });
+  assert.equal(pages.placeholder, 'Cari halaman…');
+  assert.equal(pages.description, 'Nama halaman');
+});
 
 test('formatDrawingCodes prioritizes query-matching SAC codes and truncates overflow cleanly', () => {
   assert.equal(
@@ -52,6 +125,43 @@ test('buildMaterialSummary reveals SAP description, matching alias, rack, and ca
   assert.equal(
     summary.detail,
     'BEARING BALL DEEP GROOVE 6309-2Z SKF · Alias: laher drum, bantalan bola · Rak A2 · Mechanical',
+  );
+});
+
+test('buildMaterialSummary removes internal prefixes and avoids redundant technical descriptions', () => {
+  const material = {
+    id: 'm-361',
+    mmid: '305000232568',
+    commonName: 'Komponen/material: BUSH;P/N: 361 4400;IKA C2000',
+    description: 'bush;P/N: 361 4400;IKA C2000',
+    category: 'Spare Part & Maintenance',
+    rack: 'A2',
+  };
+  const expected = {
+    label: '305000232568 · BUSH;P/N: 361 4400;IKA C2000',
+    detail: 'Spare Part & Maintenance',
+  };
+  assert.deepEqual(buildMaterialSummary(material, '361'), expected);
+  assert.deepEqual(
+    buildMaterialSummary(
+      { ...material, commonName: null, description: 'Komponen / material: BUSH;P/N: 361 4400;IKA C2000' },
+      '361',
+    ),
+    expected,
+  );
+  assert.deepEqual(
+    buildMaterialSummary(
+      {
+        ...material,
+        commonName: 'Pelat',
+        description: 'Komponen/material: PLATE;BASE;AS DWG FOR 361/362-RM1',
+      },
+      '361',
+    ),
+    {
+      label: '305000232568 · Pelat',
+      detail: 'PLATE;BASE;AS DWG FOR 361/362-RM1 · Rak A2 · Spare Part & Maintenance',
+    },
   );
 });
 

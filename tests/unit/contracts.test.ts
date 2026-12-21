@@ -20,10 +20,13 @@ import {
   formatRelativeWib,
   formatTimeWib,
   safeReturnTo,
+  passwordChangePath,
+  workspaceNavigation,
   hasPermission,
   replacementSchema,
   validateInstallationDate,
   type Identity,
+  type Grant,
   type Position,
 } from '@plant/contracts';
 import { canonicalReplacement } from '@plant/bag-core';
@@ -35,6 +38,43 @@ const input = {
   reason: 'Penggantian terjadwal',
   brand: 'Filtras',
 };
+
+test('workspace home follows the effective operational grants and preserves system admin access', () => {
+  const identity: Identity = {
+    id: 'test-user',
+    name: 'Test user',
+    email: 'test@example.test',
+    position: '',
+    portalAdmin: false,
+    mustChangePassword: false,
+    grants: [],
+  };
+  const grants: Grant[] = [
+    { appId: 'bag-filter', role: 'viewer', equipment: ['L61-BF1'] },
+    { appId: 'consumables', role: 'viewer' },
+    { appId: 'drawings', role: 'drafter' },
+    { appId: 'compressed-air', role: 'admin', areas: 'all' },
+  ];
+  for (const grant of grants) {
+    const navigation = workspaceNavigation({ ...identity, grants: [grant] });
+    assert.equal(navigation.homeHref, `/${grant.appId}`);
+    assert.equal(navigation.modules.length, 1);
+    assert.equal(navigation.homeLabel, navigation.modules[0].name);
+  }
+  assert.equal(workspaceNavigation({ ...identity, grants: [grants[0], grants[1]] }).homeHref, '/');
+  assert.equal(workspaceNavigation({ ...identity, grants }).modules.length, 4);
+  assert.equal(workspaceNavigation({ ...identity, portalAdmin: true, grants: [grants[0]] }).homeHref, '/');
+  assert.equal(workspaceNavigation(identity).homeHref, '/');
+  assert.equal(workspaceNavigation(identity).modules.length, 0);
+  assert.equal(workspaceNavigation({ ...identity, portalAdmin: true }).homeLabel, 'Beranda');
+  assert.equal(workspaceNavigation({ ...identity, mustChangePassword: true, grants }).modules.length, 0);
+
+  const emptyScope: Grant[] = [
+    { appId: 'bag-filter', role: 'viewer', equipment: [] },
+    { appId: 'compressed-air', role: 'viewer', areas: [] },
+  ];
+  assert.equal(workspaceNavigation({ ...identity, grants: emptyScope }).modules.length, 0);
+});
 test('six equipment have 18,784 unique positions and reversible field labels', () => {
   let total = 0;
   for (const eq of equipment) {
@@ -213,6 +253,15 @@ test('login return destination cannot become an external redirect', () => {
     safeReturnTo('/bag-filter/equipment/561-BF1?tab=history'),
     '/bag-filter/equipment/561-BF1?tab=history',
   );
+});
+test('mandatory password change preserves a safe deep link and rejects external destinations', () => {
+  const deepLink = '/drawings/tasks?search=gear%20box&status=pending#assigned';
+  const change = new URL(passwordChangePath(deepLink), 'https://plant.invalid');
+  assert.equal(change.pathname, '/auth/change-password');
+  assert.equal(change.searchParams.get('returnTo'), deepLink);
+  for (const value of [undefined, '/', '//evil.test', 'https://evil.test', '/.//evil.test', '/auth/login']) {
+    assert.equal(passwordChangePath(value), '/auth/change-password');
+  }
 });
 test('appCatalog includes icon on every entry and portalSummary on active apps', () => {
   for (const app of appCatalog) {

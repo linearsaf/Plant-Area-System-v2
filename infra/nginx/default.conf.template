@@ -1,6 +1,7 @@
 map $login_target $login_destination {
     default /auth/login;
     /auth/change-password /auth/change-password;
+    ~^/auth/change-password\?returnTo= $login_target;
     ~^/auth/login\?returnTo= $login_target;
 }
 map $uri $drawings_referrer_policy {

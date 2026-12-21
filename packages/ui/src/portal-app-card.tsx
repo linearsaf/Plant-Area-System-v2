@@ -5,6 +5,7 @@ import {
   formatDate,
   formatRelativeWib,
   wibWeekStarts,
+  workspaceNavigation,
   type AppId,
   type Identity,
   type PortalSummary,
@@ -835,17 +836,17 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
   const catalog: readonly PortalCatalogApp[] = fixture?.catalog ?? appCatalog;
   const grants = fixture?.grants ?? identity.grants;
 
-  const activeApps = useMemo(
-    () =>
-      catalog.filter(
-        (app): app is PortalCatalogApp & { path: string; portalSummary: string } =>
-          app.status === 'active' &&
-          Boolean(app.path) &&
-          Boolean(app.portalSummary) &&
-          grants.some((g) => g.appId === app.id),
-      ),
-    [catalog, grants],
-  );
+  const activeApps = useMemo(() => {
+    const moduleIds = new Set<string>(
+      fixture
+        ? grants.map((grant) => grant.appId)
+        : workspaceNavigation(identity).modules.map((app) => app.id),
+    );
+    return catalog.filter(
+      (app): app is PortalCatalogApp & { path: string; portalSummary: string } =>
+        app.status === 'active' && Boolean(app.path) && Boolean(app.portalSummary) && moduleIds.has(app.id),
+    );
+  }, [catalog, grants, fixture, identity]);
 
   const fetchAppSummary = useCallback(
     (app: PortalCatalogApp & { portalSummary: string }, force = false) => {
@@ -964,7 +965,14 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
             </div>
           ) : (
             <div className="panel empty portal-no-access">
-              Belum ada akses aplikasi. Hubungi admin sistem untuk menentukan peran dan cakupan Anda.
+              <h2>Belum ada akses aplikasi</h2>
+              <p>
+                Akun Anda belum memiliki akses modul operasional. Hubungi admin sistem untuk menentukan peran
+                dan cakupan Anda.
+              </p>
+              <a href="/profile" className="secondary small">
+                Profil saya
+              </a>
             </div>
           )}
         </div>

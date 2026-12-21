@@ -59,6 +59,7 @@ export const specAreas: Record<string, Area[]> = {
   'tests/e2e/drawings.spec.ts': ['drawings'],
   'tests/e2e/compressed-air.spec.ts': ['compressed-air'],
   'tests/e2e/search.spec.ts': ['consumables', 'drawings'],
+  'tests/e2e/workspace-home.spec.ts': ['bag-filter', 'consumables', 'drawings', 'compressed-air'],
 };
 
 export type Selection =

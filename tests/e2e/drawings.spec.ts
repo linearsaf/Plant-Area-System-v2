@@ -73,8 +73,9 @@ async function login(page: Page, person: Person, theme: 'light' | 'dark' = 'ligh
   await page.getByLabel('Email').fill(person.email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: /^Masuk/ }).click();
-  await page.waitForURL((u) => u.pathname === '/');
-  // Let the Portal finish its summary/activity requests; WebKit reports requests cut off by the next
+  const home = person.id === people.admin?.id || person.id === people.outsider?.id ? '/' : '/drawings';
+  await page.waitForURL((u) => u.pathname === home);
+  // Let the home page finish its summary/activity requests; WebKit reports requests cut off by the next
   // navigation as page errors, which watchCsp would count as violations.
   await page.waitForLoadState('networkidle');
 }

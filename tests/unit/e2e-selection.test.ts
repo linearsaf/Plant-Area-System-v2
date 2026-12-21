@@ -19,6 +19,7 @@ test('a drawings-only change runs the drawings spec and the cross-app audit', ()
     'tests/e2e/drawings.spec.ts',
     'tests/e2e/search.spec.ts',
     'tests/e2e/ui-audit.spec.ts',
+    'tests/e2e/workspace-home.spec.ts',
   ]);
 });
 
@@ -32,6 +33,7 @@ test('a drawings-renderer sidecar change runs only the drawings spec and the cro
     'tests/e2e/drawings.spec.ts',
     'tests/e2e/search.spec.ts',
     'tests/e2e/ui-audit.spec.ts',
+    'tests/e2e/workspace-home.spec.ts',
   ]);
 });
 
@@ -92,13 +94,13 @@ test('a spec added without a mapping is never skipped', () => {
   assert.ok(!s.specs.includes('tests/e2e/drawings.spec.ts'));
 });
 
-test('a Compressed Air Supply or consumables change runs only its own spec', () => {
+test('a Compressed Air Supply change runs its own spec and the workspace home spec', () => {
   const s = selectE2e(
     ['apps/compressed-air/app/inspection/page.tsx', 'packages/compressed-air-core/src/inspection.ts'],
     specs,
   );
   assert.equal(s.mode, 'partial');
-  assert.deepEqual(s.specs, ['tests/e2e/compressed-air.spec.ts']);
+  assert.deepEqual(s.specs, ['tests/e2e/compressed-air.spec.ts', 'tests/e2e/workspace-home.spec.ts']);
 
   const workerChange = selectE2e(['services/plant-worker/src/services/pdf_report.rs'], specs);
   assert.equal(workerChange.mode, 'partial');

@@ -5,6 +5,7 @@ import {
   buildMeiliIndexSettings,
   compileSynonymsToMeiliMap,
   createCircuitBreaker,
+  createOutboxFlusher,
   decodeSearchCursor,
   defaultSearchSettings,
   drawingRequestsVisibilityFilter,
@@ -94,4 +95,37 @@ test('circuit breaker opens after threshold and search cursor round-trips', () =
   const cur = encodeSearchCursor(50);
   assert.equal(decodeSearchCursor(cur), 50);
   assert.equal(decodeSearchCursor('not-valid'), null);
+});
+
+test('scheduled outbox claim errors are logged, and flushNow still rejects or retries', async (t) => {
+  const error = new Error('Database unavailable');
+  const logs = t.mock.method(console, 'error', () => {});
+  let attempts = 0;
+  const flusher = createOutboxFlusher({
+    domain: 'fixture',
+    debounceMs: 1,
+    intervalMs: 0,
+    async claimBatch() {
+      attempts++;
+      if (attempts <= 2) throw error;
+      return attempts === 3
+        ? [{ id: 1, entityType: 'material', entityId: 'mat', op: 'upsert', attempts: 0 }]
+        : [];
+    },
+    async processBatch() {},
+    async deleteProcessed() {},
+    async markFailed() {},
+  });
+  t.after(flusher.stop);
+
+  flusher.scheduleFlush();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(logs.mock.callCount(), 1);
+  assert.deepEqual(JSON.parse(String(logs.mock.calls[0].arguments[0])), {
+    event: 'search.outbox.flush_failed',
+    domain: 'fixture',
+    message: 'Database unavailable',
+  });
+  await assert.rejects(flusher.flushNow(), error);
+  assert.equal(await flusher.flushNow(), 1);
 });

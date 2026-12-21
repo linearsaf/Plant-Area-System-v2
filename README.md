@@ -32,6 +32,8 @@ Dibangun dengan Node.js 26, Next.js 16, React 19, Better Auth, PostgreSQL 18, Dr
 
 Tidak ada registrasi publik. Akun dibuat admin melalui **Kelola akses**, dan migrasi tidak membuat transaksi demo.
 
+Akun dengan tepat satu modul operasional langsung masuk ke ringkasan modul tersebut setelah login atau saat membuka `/`. Akun multi-modul dan Admin sistem tetap memakai Beranda. Akun tanpa akses modul melihat petunjuk untuk menghubungi admin sistem dan membuka Profil saya.
+
 Antarmuka semua aplikasi memakai design system yang sama (`@plant/ui`):
 
 - Tombol tema di topbar dan form Auth: satu klik berganti **Terang/Gelap**. Pengunjung baru mengikuti tema perangkat; pilihan tersimpan di browser untuk seluruh aplikasi. Kembali ke **Sistem** melalui Profil → Preferensi tema.

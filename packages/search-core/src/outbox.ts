@@ -53,9 +53,7 @@ export function createOutboxFlusher(options: OutboxFlusherOptions): OutboxFlushe
 
   const ensureSweeper = () => {
     if (stopped || sweepTimer || intervalMs <= 0) return;
-    sweepTimer = setInterval(() => {
-      void flushNow();
-    }, intervalMs);
+    sweepTimer = setInterval(flushInBackground, intervalMs);
     sweepTimer.unref();
   };
 
@@ -100,13 +98,25 @@ export function createOutboxFlusher(options: OutboxFlusherOptions): OutboxFlushe
     return inFlight;
   };
 
+  const flushInBackground = () => {
+    void flushNow().catch((error) => {
+      console.error(
+        JSON.stringify({
+          event: 'search.outbox.flush_failed',
+          domain: options.domain,
+          message: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+        }),
+      );
+    });
+  };
+
   const scheduleFlush = () => {
     if (stopped) return;
     ensureSweeper();
     if (debounceTimer) return;
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
-      void flushNow();
+      flushInBackground();
     }, debounceMs);
     debounceTimer.unref();
   };

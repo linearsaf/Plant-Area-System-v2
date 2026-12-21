@@ -1,5 +1,13 @@
 import { identityForCookie } from '@plant/auth-core';
-import { AppError, hasPermission, canCas, canConsume, canDraw, safeReturnTo } from '@plant/contracts';
+import {
+  AppError,
+  hasPermission,
+  canCas,
+  canConsume,
+  canDraw,
+  safeReturnTo,
+  passwordChangePath,
+} from '@plant/contracts';
 import { failure, verifyInternal } from '@plant/server';
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
@@ -26,7 +34,10 @@ export async function GET(request: Request) {
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     if (e instanceof AppError && e.code === 'PASSWORD_CHANGE_REQUIRED')
-      return new Response(null, { status: 401, headers: { 'X-Auth-Redirect': '/auth/change-password' } });
+      return new Response(null, {
+        status: 401,
+        headers: { 'X-Auth-Redirect': passwordChangePath(request.headers.get('x-original-uri')) },
+      });
     if (e instanceof AppError && e.status === 401)
       return new Response(null, {
         status: 401,

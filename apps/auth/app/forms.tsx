@@ -33,7 +33,7 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
             throw new Error(fallback);
           });
           await checkAuthResponse(response, fallback);
-          window.location.assign(safeReturnTo(returnTo));
+          window.location.replace(safeReturnTo(returnTo));
         } catch (err) {
           setError(err instanceof Error ? err.message : fallback);
           setBusy(false);
@@ -73,7 +73,7 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
     </form>
   );
 }
-export function PasswordForm({ temporary }: { temporary: boolean }) {
+export function PasswordForm({ temporary, returnTo }: { temporary: boolean; returnTo: string }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   return (
@@ -101,7 +101,10 @@ export function PasswordForm({ temporary }: { temporary: boolean }) {
             throw new Error(fallback);
           });
           await checkAuthResponse(response, fallback);
-          window.location.assign('/auth/login?changed=1');
+          const target = safeReturnTo(returnTo);
+          const params = new URLSearchParams({ changed: '1' });
+          if (target !== '/') params.set('returnTo', target);
+          window.location.replace(`/auth/login?${params}`);
         } catch (err) {
           setError(err instanceof Error ? err.message : fallback);
           setBusy(false);

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { canConsume } from './consumables';
+import { canDraw } from './drawings';
+import { canCas, casAreaScope } from './compressed-air';
 
 export const equipmentCodes = ['561-BF1', '562-BF1', '421-BF1', '422-BF1', 'L61-BF1', 'L62-BF1'] as const;
 export type EquipmentCode = (typeof equipmentCodes)[number];
@@ -394,6 +397,14 @@ export function safeReturnTo(value: string | null | undefined) {
     return '/';
   }
 }
+
+export function passwordChangePath(value: string | null | undefined) {
+  const returnTo = safeReturnTo(value);
+  return returnTo === '/'
+    ? '/auth/change-password'
+    : `/auth/change-password?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
 export class AppError extends Error {
   /** Protocol or setup detail: `failure()` logs the message and sends users a generic one. */
   technical = false;
@@ -469,6 +480,27 @@ export const appCatalog = [
 ] as const;
 
 export type AppId = (typeof appCatalog)[number]['id'];
+type OperationalApp = Extract<(typeof appCatalog)[number], { status: 'active' }>;
+
+/** Identity already contains the effective grants of active applications. */
+export function workspaceNavigation(identity: Identity) {
+  const readable: Record<Grant['appId'], boolean> = {
+    'bag-filter': hasPermission(identity, 'read'),
+    consumables: canConsume(identity, 'read'),
+    drawings: canDraw(identity, 'read'),
+    'compressed-air': canCas(identity, 'read') && casAreaScope(identity).length > 0,
+  };
+  const modules = appCatalog.filter(
+    (app): app is OperationalApp => app.status === 'active' && readable[app.id],
+  );
+  const singleModule = !identity.portalAdmin && modules.length === 1 ? modules[0] : undefined;
+  return {
+    modules,
+    homeHref: singleModule?.path ?? '/',
+    homeLabel: singleModule?.name ?? 'Beranda',
+  };
+}
+
 export type PortalIconName =
   | 'box'
   | 'receipt'
