@@ -8,6 +8,7 @@ import {
   AppError,
   canManageApplicationStatus,
   safeReturnTo,
+  passwordChangePath,
   hasPermission,
   isYoloAdmin,
   type Identity,
@@ -225,7 +226,7 @@ export async function pageIdentity(
     if (e instanceof AppError && e.status === 401)
       redirect(auth(`/auth/login?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`));
     if (e instanceof AppError && e.code === 'PASSWORD_CHANGE_REQUIRED')
-      redirect(auth('/auth/change-password'));
+      redirect(auth(passwordChangePath(returnTo)));
     throw e;
   }
 }

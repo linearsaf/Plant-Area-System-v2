@@ -70,7 +70,14 @@ export function sortQuickSearchResults<T extends { group: string }>(items: reado
   );
 }
 
-export function quickSearchScope(access: { drawings: boolean; materials: boolean; equipment: boolean }) {
+export function quickSearchScope(access: {
+  drawings: boolean;
+  materials: boolean;
+  equipment: boolean;
+  compressedAir?: boolean;
+}) {
+  const equipment = access.equipment || access.compressedAir;
+  const equipmentLabel = access.equipment ? 'kode equipment' : 'kode SEC';
   const list = (items: string[]) => {
     if (items.length <= 1) return items[0];
     const separator = items.length > 2 ? ', atau ' : ' atau ';
@@ -78,24 +85,26 @@ export function quickSearchScope(access: { drawings: boolean; materials: boolean
   };
   const categories = [
     ...(access.drawings
-      ? access.materials || access.equipment
+      ? access.materials || equipment
         ? ['drawing']
         : ['nomor drawing', 'judul', 'HAC']
       : []),
     ...(access.materials ? ['MMID material'] : []),
-    ...(access.equipment ? ['kode equipment'] : []),
+    ...(equipment ? [equipmentLabel] : []),
     'halaman',
   ];
   const examples = [
     ...(access.drawings ? ['nomor atau judul drawing', 'SAC/HAC'] : []),
     ...(access.materials ? ['MMID material'] : []),
-    ...(access.equipment ? ['kode equipment'] : []),
+    ...(equipment ? [equipmentLabel] : []),
     'nama halaman',
   ];
   const mobileCategories = [
     ...(access.drawings ? ['drawing'] : []),
     ...(access.materials ? ['MMID'] : []),
-    ...(access.equipment ? [access.drawings && access.materials ? 'aset' : 'equipment'] : []),
+    ...(equipment
+      ? [access.drawings && access.materials ? 'aset' : access.equipment ? 'equipment' : 'SEC']
+      : []),
   ];
   if (mobileCategories.length < 2) mobileCategories.push('halaman');
   return {

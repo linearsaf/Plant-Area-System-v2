@@ -45,7 +45,9 @@ async function login(page: Page, person: Person, theme: 'light' | 'dark' = 'ligh
   await page.getByLabel('Email').fill(person.email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: /^Masuk/ }).click();
-  await page.waitForURL((u) => u.pathname === '/');
+  const home =
+    person.id === people.inspector?.id || person.id === people.outsider?.id ? '/' : '/compressed-air';
+  await page.waitForURL((u) => u.pathname === home);
   await page.waitForLoadState('networkidle');
 }
 // The Select menu is a modal <dialog> until its close animation ends; typing earlier is lost.

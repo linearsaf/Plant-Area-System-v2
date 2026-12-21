@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { canConsume, type Identity } from '@plant/contracts';
+import type { Identity } from '@plant/contracts';
 import { Icon, type IconName } from './icon';
 import { WorkspaceLink } from './workspace-link';
 
@@ -65,6 +65,7 @@ function Collapsible({ open, children }: { open: boolean; children: ReactNode })
 
 export function SidebarNavigation({
   identity,
+  showPortalHome,
   activeHref,
   context,
   compact,
@@ -75,6 +76,7 @@ export function SidebarNavigation({
   onNavigate,
 }: {
   identity: Identity;
+  showPortalHome: boolean;
   activeHref: string;
   context: string;
   compact: boolean;
@@ -403,7 +405,7 @@ export function SidebarNavigation({
     casLinks.length,
   ]);
 
-  const bagGrant = identity.grants.find((g) => g.appId === 'bag-filter');
+  const bagGrant = equipmentLinks.length ? identity.grants.find((g) => g.appId === 'bag-filter') : undefined;
   const apps: { id: App; label: string; icon: IconName; items: Item[] }[] = [
     ...(bagGrant
       ? [
@@ -418,7 +420,7 @@ export function SidebarNavigation({
           },
         ]
       : []),
-    ...(canConsume(identity, 'read')
+    ...(stockLinks.length
       ? [{ id: 'consumables' as const, label: 'Consumable Room', icon: 'box' as const, items: stockLinks }]
       : []),
     ...(drawingLinks.length
@@ -476,20 +478,22 @@ export function SidebarNavigation({
         onScroll={updateFade}
         onTransitionEnd={updateFade}
       >
-        <a
-          href="/"
-          aria-current={activeHref === '/' ? 'page' : undefined}
-          title={compact ? 'Beranda' : undefined}
-          onClick={(e) => {
-            if (e.detail > 0) e.currentTarget.blur();
-            closeFlyout();
-          }}
-        >
-          <span className="nav-icon">
-            <Icon name="home" />
-          </span>
-          <span className="sidebar-label">Beranda</span>
-        </a>
+        {showPortalHome && (
+          <a
+            href="/"
+            aria-current={activeHref === '/' ? 'page' : undefined}
+            title={compact ? 'Beranda' : undefined}
+            onClick={(e) => {
+              if (e.detail > 0) e.currentTarget.blur();
+              closeFlyout();
+            }}
+          >
+            <span className="nav-icon">
+              <Icon name="home" />
+            </span>
+            <span className="sidebar-label">Beranda</span>
+          </a>
+        )}
         {apps.map((app) => {
           const current = context === app.id,
             hasItems = app.items.length > 0,

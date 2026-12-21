@@ -88,11 +88,13 @@ export default function BagMonitor({
   initial,
   writable,
   cancellable,
+  showPortalHome,
   initialBatch = '',
 }: {
   initial: Snapshot;
   writable: boolean;
   cancellable: boolean;
+  showPortalHome: boolean;
   initialBatch?: string;
 }) {
   const [data, setData] = useState(initial),
@@ -573,12 +575,16 @@ export default function BagMonitor({
   );
   return (
     <>
-      <nav className="breadcrumbs">
-        <a href="/">Beranda</a>
-        <span>/</span>
+      <nav className="breadcrumbs" aria-label="Lokasi halaman">
+        {showPortalHome && (
+          <>
+            <a href="/">Beranda</a>
+            <span aria-hidden="true">/</span>
+          </>
+        )}
         <WorkspaceLink href="/bag-filter">Bag Filter</WorkspaceLink>
-        <span>/</span>
-        <strong>{eq.code}</strong>
+        <span aria-hidden="true">/</span>
+        <strong aria-current="page">{eq.code}</strong>
       </nav>
       <Heading
         eyebrow="Equipment process / Bag Filter"

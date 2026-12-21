@@ -1,7 +1,14 @@
 'use client';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { equipment, canConsume, casNavigation, drawingsNavigation, type Identity } from '@plant/contracts';
+import {
+  equipment,
+  canConsume,
+  casNavigation,
+  drawingsNavigation,
+  workspaceNavigation,
+  type Identity,
+} from '@plant/contracts';
 import { Icon, type IconName } from './icon';
 import { Overlay } from './overlay';
 import { NotificationCenter } from './notification-center';
@@ -151,9 +158,13 @@ function WorkspaceInner({
     commandInput = useRef<HTMLInputElement>(null),
     list = useRef<HTMLDivElement>(null),
     topbar = useRef<HTMLElement>(null);
-  const grant = identity.grants.find((g) => g.appId === 'bag-filter');
-  const bagGrant = !!grant;
-  const stockGrant = canConsume(identity, 'read');
+  const navigation = workspaceNavigation(identity);
+  const showPortalHome = navigation.homeHref === '/';
+  const bagGrant = navigation.modules.some((app) => app.id === 'bag-filter');
+  const grant = bagGrant ? identity.grants.find((g) => g.appId === 'bag-filter') : undefined;
+  const stockGrant = navigation.modules.some((app) => app.id === 'consumables');
+  const drawingsGrant = navigation.modules.some((app) => app.id === 'drawings');
+  const casGrant = navigation.modules.some((app) => app.id === 'compressed-air');
   const [cartCounts, setCartCounts] = useState<Record<string, number>>({});
   useEffect(() => {
     const update = () =>
@@ -187,7 +198,7 @@ function WorkspaceInner({
           count: cartCounts[path],
         }))
     : [];
-  const drawingNavigation = drawingsNavigation(identity);
+  const drawingNavigation = drawingsGrant ? drawingsNavigation(identity) : [];
   const hasDrawingTasks = drawingNavigation.some((n) => n.key === 'tasks');
   const [drawingTasks, setDrawingTasks] = useState(0);
   const drawingLinks: LinkItem[] = drawingNavigation.map(({ key, label, href }) => ({
@@ -197,14 +208,12 @@ function WorkspaceInner({
     group: 'Drawing Control',
     ...(key === 'tasks' ? { count: drawingTasks, countLabel: `${drawingTasks} tugas menunggu` } : {}),
   }));
-  const drawingsGrant = drawingLinks.length > 0;
-  const casLinks: LinkItem[] = casNavigation(identity).map(({ label, href }) => ({
+  const casLinks: LinkItem[] = (casGrant ? casNavigation(identity) : []).map(({ label, href }) => ({
     label,
     href,
     icon: 'air',
     group: 'Compressed Air Supply',
   }));
-  const casGrant = casLinks.length > 0;
   const sourceIds = useMemo<NotificationSource[]>(
     () => [
       ...(bagGrant ? (['bag-filter'] as const) : []),
@@ -216,19 +225,13 @@ function WorkspaceInner({
   );
   const [materialResults, setMaterialResults] = useState<LinkItem[]>([]);
   const links: LinkItem[] = [
-    { label: 'Beranda', href: '/', icon: 'home', group: 'Halaman' },
-    ...(grant
-      ? [{ label: 'Bag Filter', href: '/bag-filter', icon: 'filter' as const, group: 'Halaman' }]
-      : []),
-    ...(stockGrant
-      ? [{ label: 'Consumable Room', href: '/consumables', icon: 'box' as const, group: 'Halaman' }]
-      : []),
-    ...(drawingLinks.length
-      ? [{ label: 'Drawing Control', href: '/drawings', icon: 'drawing' as const, group: 'Halaman' }]
-      : []),
-    ...(casGrant
-      ? [{ label: 'Compressed Air Supply', href: '/compressed-air', icon: 'air' as const, group: 'Halaman' }]
-      : []),
+    ...(showPortalHome ? [{ label: 'Beranda', href: '/', icon: 'home' as const, group: 'Halaman' }] : []),
+    ...navigation.modules.map((app) => ({
+      label: app.name,
+      href: app.path,
+      icon: app.icon,
+      group: 'Halaman',
+    })),
     { label: 'Profil saya', href: '/profile', icon: 'user', group: 'Halaman' },
     ...(identity.portalAdmin
       ? [{ label: 'Kelola akses', href: '/admin', icon: 'settings' as const, group: 'Halaman' }]
@@ -247,7 +250,8 @@ function WorkspaceInner({
   const scope = quickSearchScope({
     drawings: drawingsGrant,
     materials: stockGrant,
-    equipment: equipmentLinks.length > 0 || casGrant,
+    equipment: bagGrant,
+    compressedAir: casGrant,
   });
   const qTrim = query.trim();
   const hasQuery = qTrim.length > 0;
@@ -743,7 +747,7 @@ function WorkspaceInner({
   const side = (
     <aside ref={sidebar} className="sidebar" aria-label="Sidebar">
       <div className="sidebar-brand-row">
-        {collapsed && !mobile ? (
+        {collapsed && !mobile && showPortalHome ? (
           <button
             type="button"
             className="brand brand-expand-trigger"
@@ -762,10 +766,15 @@ function WorkspaceInner({
             </span>
           </button>
         ) : (
-          <a href="/" className="brand" aria-label="TQ-CMMS · Kembali ke Beranda">
+          <WorkspaceLink
+            href={navigation.homeHref}
+            className="brand"
+            aria-label={`TQ-CMMS · Kembali ke ${navigation.homeLabel}`}
+            onNavigate={() => setDrawer(false)}
+          >
             <BrandLogo />
             <BrandLogo compact />
-          </a>
+          </WorkspaceLink>
         )}
         {!collapsed && !mobile && (
           <button
@@ -796,6 +805,7 @@ function WorkspaceInner({
       <p className="nav-label sidebar-label">Ruang kerja</p>
       <SidebarNavigation
         identity={identity}
+        showPortalHome={showPortalHome}
         activeHref={activeHref}
         context={active}
         compact={collapsed && !mobile}
@@ -866,9 +876,15 @@ function WorkspaceInner({
           >
             <Icon name="menu" />
           </button>
-          <a className="mobile-brand" href="/" aria-label="Beranda Portal TQ-CMMS">
+          <WorkspaceLink
+            className="mobile-brand"
+            href={navigation.homeHref}
+            aria-label={
+              showPortalHome ? 'Beranda Portal TQ-CMMS' : `TQ-CMMS · Kembali ke ${navigation.homeLabel}`
+            }
+          >
             <BrandLogo />
-          </a>
+          </WorkspaceLink>
           <button type="button" className="search-trigger" aria-label="Pencarian cepat" onClick={openCommand}>
             <Icon name="search" />
             <span>Pencarian cepat</span>

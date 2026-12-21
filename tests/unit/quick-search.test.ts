@@ -68,6 +68,15 @@ test('quick search describes only the categories permitted by the current grants
   assert.match(drawing.placeholder, /nomor drawing.*HAC.*halaman/);
   assert.doesNotMatch(drawing.description, /MMID|equipment/);
 
+  const air = quickSearchScope({ drawings: false, materials: false, equipment: false, compressedAir: true });
+  assert.equal(air.placeholder, 'Cari kode SEC atau halaman…');
+  assert.equal(air.description, 'Kode SEC atau nama halaman');
+  assert.equal(air.mobilePlaceholder, 'Cari SEC, halaman…');
+
+  const material = quickSearchScope({ drawings: false, materials: true, equipment: false });
+  assert.equal(material.placeholder, 'Cari MMID material atau halaman…');
+  assert.equal(material.description, 'MMID material atau nama halaman');
+
   const pages = quickSearchScope({ drawings: false, materials: false, equipment: false });
   assert.equal(pages.placeholder, 'Cari halaman…');
   assert.equal(pages.description, 'Nama halaman');

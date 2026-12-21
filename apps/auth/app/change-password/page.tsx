@@ -1,9 +1,16 @@
 import { pageIdentity } from '@plant/server';
+import { safeReturnTo } from '@plant/contracts';
 import { PasswordForm } from '../forms';
 import { BrandLogo, LogoutButton, ThemeToggle } from '@plant/ui';
 export const dynamic = 'force-dynamic';
-export default async function ChangePassword() {
-  const identity = await pageIdentity('/', true);
+export default async function ChangePassword({
+  searchParams,
+}: {
+  searchParams: Promise<{ returnTo?: string | string[] }>;
+}) {
+  const query = await searchParams;
+  const returnTo = safeReturnTo(typeof query.returnTo === 'string' ? query.returnTo : '/');
+  const identity = await pageIdentity(returnTo, true);
   return (
     <main className="narrow">
       <div className="auth-theme">
@@ -20,7 +27,7 @@ export default async function ChangePassword() {
             ? 'Ganti password sementara sebelum membuka aplikasi.'
             : 'Gunakan password yang hanya Anda ketahui.'}
         </p>
-        <PasswordForm temporary={identity.mustChangePassword} />
+        <PasswordForm temporary={identity.mustChangePassword} returnTo={returnTo} />
       </section>
       <LogoutButton />
     </main>
