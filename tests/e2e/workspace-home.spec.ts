@@ -162,7 +162,10 @@ for (const { grant, label, deepLink, placeholder } of singleModules) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(deepLink);
     await expect(page).toHaveURL(`${origin}${deepLink}`);
-    const mobileLogo = page.locator('.mobile-brand');
+    const mobileLogo = page.getByRole('banner').getByRole('link', {
+      name: `TQ-CMMS · Kembali ke ${label}`,
+      exact: true,
+    });
     await expect(mobileLogo).toHaveAttribute('href', home);
     await page.getByRole('button', { name: 'Buka navigasi' }).click();
     const drawer = page.getByRole('dialog', { name: 'Navigasi', exact: true });
