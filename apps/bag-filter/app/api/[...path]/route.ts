@@ -11,6 +11,8 @@ import {
   activity,
   activityPage,
   portalSummary,
+  bagPortalTrend,
+  bagPortalAgeTrend,
   yoloPreviewDeleteBatches,
   yoloDeleteBatches,
   yoloUpdateBatch,
@@ -46,10 +48,17 @@ export async function GET(request: Request, context: Context) {
       }
       throw new AppError(404, 'Endpoint tidak ditemukan.');
     }
-    if (['dashboard', 'portal-summary', 'activity', 'discovery'].includes(path.join('/'))) {
+    if (['dashboard', 'portal-summary', 'portal-trend', 'activity', 'discovery'].includes(path.join('/'))) {
       const actor = await apiIdentity(request, 'read');
       const codes = actor.grants.find((g) => g.appId === 'bag-filter')!.equipment;
-      if (path[0] === 'portal-summary') return json(await portalSummary(actor));
+      if (path[0] === 'portal-summary')
+        return json(await portalSummary(actor, undefined, undefined, params.get('briefing') === '1'));
+      if (path[0] === 'portal-trend')
+        return json(
+          params.get('metric') === 'age'
+            ? await bagPortalAgeTrend(actor, params.get('unit'), params.get('range'))
+            : await bagPortalTrend(actor, params.get('unit'), params.get('range')),
+        );
       if (path[0] === 'dashboard') {
         const now = Date.now();
         const year = params.has('year')

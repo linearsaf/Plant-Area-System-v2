@@ -522,9 +522,9 @@ export async function equipmentDetail(actor: Identity, id: string, dateInput: st
 }
 
 // Dipakai summary Portal: availability plant hari ini.
-export async function plantAvailabilityToday(actor: Identity) {
+export async function plantAvailabilityToday(actor: Identity, dateInput: string | null = null) {
   const scope = casAreaScope(actor);
-  const { date, at } = dashboardDate(null);
+  const { date, at } = dashboardDate(dateInput);
   const units = (await unitsOn(scope, date)).filter((u) => u.kind === 'compressor');
   const ids = units.map((u) => u.id);
   const [events, latest] = await Promise.all([activeEvents(ids, at), latestReadings(ids, { to: date }, 1)]);
@@ -534,7 +534,12 @@ export async function plantAvailabilityToday(actor: Identity) {
       events.some((e) => e.equipmentId === u.id),
     ),
   );
-  return { availability: casAvailability(states), activeBreakdowns: events.length };
+  return {
+    availability: casAvailability(states),
+    activeBreakdowns: events.length,
+    unknown: states.filter((state) => state === 'unknown').length,
+    breakdown: states.filter((state) => state === 'breakdown').length,
+  };
 }
 export type PlantDashboard = Awaited<ReturnType<typeof plantDashboard>>;
 export type AreaDetail = Awaited<ReturnType<typeof areaDetail>>;

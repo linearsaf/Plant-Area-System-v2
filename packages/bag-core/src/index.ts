@@ -32,7 +32,14 @@ import {
 export { cancelReplacement } from './cancellation';
 export { getBagDb, getBagPool, closeBagDb } from './database';
 export * as bagSchema from './postgres-schema';
-export { dashboard, activity, activityPage, portalSummary } from './insights';
+export {
+  dashboard,
+  activity,
+  activityPage,
+  portalSummary,
+  bagPortalTrend,
+  bagPortalAgeTrend,
+} from './insights';
 export { encodeCursor } from './cursor';
 export {
   bagRustAnalyticsEnabled,

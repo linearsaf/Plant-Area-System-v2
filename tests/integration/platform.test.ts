@@ -15,6 +15,8 @@ import {
   dashboard,
   activity,
   portalSummary,
+  bagPortalTrend,
+  bagPortalAgeTrend,
 } from '@plant/bag-core';
 import {
   getAuthDb,
@@ -127,6 +129,25 @@ test('dashboard and activity use current installations and exact equipment scope
   assert.equal(viewerSummary.metrics[1].key, 'neverInstalled');
   assert.equal(viewerSummary.activity.weeks.length, 12);
   assert.equal(viewerSummary.activity.unitSingular, 'catatan');
+  assert.equal(viewerSummary.health.total, state.recorded);
+  assert.equal(
+    viewerSummary.health.segments?.reduce((sum, segment) => sum + segment.value, 0),
+    state.recorded,
+  );
+  assert.equal((await portalSummary(viewerActor, now, undefined, true)).activity.weeks.length, 0);
+  assert.equal((await bagPortalTrend(viewerActor, 'L61-BF1', '4', now)).dates.length, 4);
+  const ages = await bagPortalAgeTrend(viewerActor, 'L61-BF1', '12', now);
+  assert.equal(ages.dates.length, 12);
+  assert.equal(ages.unit, 'hari');
+  assert.equal(ages.bagAge?.recorded, state.recorded);
+  await assert.rejects(
+    bagPortalAgeTrend(viewerActor, 'L62-BF1', '12', now),
+    (e) => e instanceof AppError && e.status === 403,
+  );
+  await assert.rejects(
+    bagPortalTrend(viewerActor, 'L62-BF1', '4', now),
+    (e) => e instanceof AppError && e.status === 403,
+  );
   assert.ok(viewerSummary.recent.length <= 5);
   assert.ok(viewerSummary.recent.every((r) => r.title === 'Penggantian L61-BF1'));
   assert.ok(viewerSummary.recent.every((r) => r.unit === 'bag'));

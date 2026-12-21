@@ -15,6 +15,7 @@ import {
   listMovements,
   stockDashboard,
   stockPortalSummary,
+  stockPortalTrend,
   reconcile,
   getConsumablesDb,
   closeConsumablesDb,
@@ -368,6 +369,18 @@ test('portal summary returns lightweight R22 metrics, signal and role-filtered a
   assert.equal(viewerSummary.metrics[1].key, 'uncounted');
   assert.equal(viewerSummary.activity.weeks.length, 12);
   assert.equal(viewerSummary.activity.unitSingular, 'dokumen');
+  assert.equal(viewerSummary.health.value, d.available);
+  assert.deepEqual(
+    viewerSummary.health.segments?.map((s) => s.value),
+    [d.available, d.empty, d.uncounted],
+  );
+  assert.equal((await stockPortalSummary(viewer, undefined, true)).activity.weeks.length, 0);
+  const trend = await stockPortalTrend(viewer);
+  assert.equal(trend.dates.length, 12);
+  assert.deepEqual(
+    trend.series.map((s) => s.key),
+    ['picklist', 'consume'],
+  );
   const operatorSummary = await stockPortalSummary({
     ...actor,
     grants: [{ appId: 'consumables', role: 'operator' }],

@@ -26,6 +26,8 @@ pub struct BagPortalSummaryRequest {
     #[serde(default)]
     pub read_only: bool,
     #[serde(default)]
+    pub briefing: bool,
+    #[serde(default)]
     pub now_ms: Option<i64>,
 }
 
@@ -213,6 +215,8 @@ pub struct PortalAttentionItemDto {
     pub value: i64,
     pub severity: &'static str,
     pub href: String,
+    pub context: String,
+    pub action_label: &'static str,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -239,6 +243,8 @@ pub struct PortalSummaryRecentDto {
     pub href: String,
     pub value: i32,
     pub unit: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anomaly: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -255,6 +261,7 @@ pub struct BagPortalSummaryDto {
     pub app_id: &'static str,
     pub updated_at: String,
     pub headline: PortalSummaryHeadlineDto,
+    pub health: serde_json::Value,
     pub metrics: Vec<PortalSummaryMetricDto>,
     pub attention: Vec<PortalAttentionItemDto>,
     pub activity: PortalSummaryActivityDto,

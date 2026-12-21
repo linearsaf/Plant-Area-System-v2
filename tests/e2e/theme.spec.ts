@@ -266,8 +266,8 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await login(page);
   await page.goto('/');
-  await expect(page.getByRole('region', { name: 'Ringkasan Bag Filter', exact: true })).toBeVisible();
-  await expect(page.locator('.portal-hub .bar-chart')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Buka Bag Filter', exact: true })).toBeVisible();
+  await expect(page.locator('.portal-hub .line-chart')).toHaveCount(1);
   await expect(page.locator('[data-route-progress]')).toHaveCount(0);
 
   let progressSample: [number, string | null] | undefined;
@@ -301,7 +301,7 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
   );
   const openBagFilter = page.getByRole('link', { name: 'Buka Bag Filter', exact: true }).click();
   try {
-    await expect.poll(() => progressSample).toEqual([2, 'Ringkasan pekerjaan']);
+    await expect.poll(() => progressSample).toEqual([2, 'Ringkasan operasional']);
   } finally {
     releaseNavigation();
     await openBagFilter;
@@ -425,7 +425,7 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
       }
       if (['/', '/bag-filter/equipment/l61-bf1', '/auth/change-password'].includes(path)) {
         if (path === '/')
-          await expect(page.getByRole('region', { name: 'Ringkasan Bag Filter', exact: true })).toBeVisible();
+          await expect(page.getByRole('link', { name: 'Buka Bag Filter', exact: true })).toBeVisible();
         await page.screenshot({
           path: 'test-results/refresh-' + theme + '-' + path.replaceAll('/', '_') + '-desktop.png',
           fullPage: true,

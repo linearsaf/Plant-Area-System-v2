@@ -27,7 +27,6 @@ const WIB_OFFSET_MS: i64 = 7 * 3_600_000;
 pub const BAG_AGE_INTERVAL_DAYS: i64 = 210;
 pub const BAG_AGE_SCALE_DAYS: i64 = 6 * BAG_AGE_INTERVAL_DAYS;
 pub const BAG_WARNING_DAYS: i64 = BAG_AGE_SCALE_DAYS - BAG_AGE_INTERVAL_DAYS;
-const BAG_AGE_SCALE_LABEL: &str = "1.260";
 const EQUIPMENT_CODES: [&str; 6] = [
     "561-BF1", "562-BF1", "421-BF1", "422-BF1", "L61-BF1", "L62-BF1",
 ];
@@ -554,7 +553,10 @@ pub fn compute_portal_summary_from_data(
     let priority = pick_priority(&per_equipment);
     let primary_equipment = priority
         .code
+        .clone()
         .or_else(|| per_equipment.first().map(|e| e.code.clone()));
+    let warning: i64 = per_equipment.iter().map(|e| e.warning).sum();
+    let safe = installed - older1260 - warning;
 
     let weeks = wib_week_starts(input.now_ms, 12);
     let mut counts = vec![0_i64; weeks.len()];
@@ -576,25 +578,61 @@ pub fn compute_portal_summary_from_data(
         .map(|r| iso_millis(r.created_at))
         .unwrap_or_else(|| iso_millis_from_ms(input.now_ms));
 
-    let attention = per_equipment
-        .iter()
-        .filter(|e| e.older1260 > 0)
-        .map(|e| PortalAttentionItemDto {
-            key: format!("bag-age-{}", e.code),
+    let mut attention = Vec::new();
+    if let Some(code) = priority.code.as_ref().filter(|_| older1260 > 0) {
+        attention.push(PortalAttentionItemDto {
+            key: "bag-age".into(),
             group: PortalAttentionGroupDto {
                 key: "bag-age",
-                label: "Bag ≥ 1.260 hari",
+                label: "Bag melewati batas umur",
                 unit: "bag",
             },
-            label: format!("{} · bag ≥ {BAG_AGE_SCALE_LABEL} hari", e.code),
-            value: e.older1260,
+            label: "Bag melewati batas umur".into(),
+            value: older1260,
             severity: "danger",
             href: format!(
                 "/bag-filter/equipment/{}?age={BAG_AGE_SCALE_DAYS}",
-                e.code.to_lowercase()
+                code.to_lowercase()
             ),
-        })
-        .collect();
+            context: format!("Unit paling kritis {code} · {} bag", priority.count),
+            action_label: "Buka peta",
+        });
+    }
+    if warning > 0 {
+        attention.push(PortalAttentionItemDto {
+            key: "bag-warning".into(),
+            group: PortalAttentionGroupDto {
+                key: "bag-warning",
+                label: "Bag mendekati batas umur",
+                unit: "bag",
+            },
+            label: "Bag mendekati batas umur".into(),
+            value: warning,
+            severity: "warning",
+            href: "/bag-filter".into(),
+            context: format!(
+                "{} unit terdampak",
+                per_equipment.iter().filter(|e| e.warning > 0).count()
+            ),
+            action_label: "Lihat unit",
+        });
+    }
+    if total > installed {
+        attention.push(PortalAttentionItemDto {
+            key: "bag-unrecorded".into(),
+            group: PortalAttentionGroupDto {
+                key: "bag-unrecorded",
+                label: "Posisi bag belum tercatat",
+                unit: "posisi",
+            },
+            label: "Posisi bag belum tercatat".into(),
+            value: total - installed,
+            severity: "warning",
+            href: "/bag-filter".into(),
+            context: "Umur pemasangan belum diketahui".into(),
+            action_label: "Lihat unit",
+        });
+    }
 
     let recent = input
         .recent
@@ -623,6 +661,7 @@ pub fn compute_portal_summary_from_data(
                 ),
                 value: item.position_count,
                 unit: "bag",
+                anomaly: (!item.wo.chars().any(char::is_alphanumeric)).then_some("Tanpa WO"),
             }
         })
         .collect();
@@ -654,6 +693,20 @@ pub fn compute_portal_summary_from_data(
             },
             href: Some("/bag-filter"),
         },
+        health: serde_json::json!({
+            "label": "Bag di bawah batas umur", "value": installed - older1260, "total": installed, "format": "percent",
+            "caption": format!("{installed} bag tercatat dari {total} posisi"),
+            "warning": (total > installed).then(|| format!("{} posisi belum tercatat", total - installed)),
+            "segments": [
+                {"label": "Aman", "value": safe, "tone": "accent"},
+                {"label": "Mendekati batas", "value": warning, "tone": "warning"},
+                {"label": "Kritis", "value": older1260, "tone": "danger"}
+            ],
+            "metrics": [
+                {"label": "Bag ≥ 1.260 hari", "value": older1260, "tone": if older1260 > 0 { "danger" } else { "neutral" }},
+                {"label": "Unit prioritas umur", "value": priority.code, "tone": if older1260 > 0 { "danger" } else if warning > 0 { "warning" } else { "neutral" }}
+            ]
+        }),
         metrics: vec![
             PortalSummaryMetricDto {
                 key: "older1260",
@@ -820,16 +873,18 @@ pub async fn query_portal_summary(
     let now_ms = req.now_ms.unwrap_or(now_default_ms);
     let catalog = allowed_catalog(&req.codes);
     if catalog.is_empty() {
-        return Ok(compute_portal_summary_from_data(
-            PortalSummaryComputationInput {
-                catalog: &catalog,
-                read_only: req.read_only,
-                now_ms,
-                current_installs: &[],
-                recent: &[],
-                weekly_times: &[],
-            },
-        ));
+        let mut summary = compute_portal_summary_from_data(PortalSummaryComputationInput {
+            catalog: &catalog,
+            read_only: req.read_only,
+            now_ms,
+            current_installs: &[],
+            recent: &[],
+            weekly_times: &[],
+        });
+        if req.briefing {
+            summary.activity.weeks.clear();
+        }
+        return Ok(summary);
     }
 
     let codes: Vec<String> = catalog.iter().map(|e| e.code.clone()).collect();
@@ -844,23 +899,31 @@ pub async fn query_portal_summary(
     let (current_installs, recent, weekly_times) = tokio::try_join!(
         fetch_current_installations_for_codes(pool, &codes),
         fetch_recent_batches(pool, &codes, 5),
-        fetch_weekly_batch_times(pool, &codes, week_start, week_end, max_installed),
+        async {
+            if req.briefing {
+                Ok(Vec::new())
+            } else {
+                fetch_weekly_batch_times(pool, &codes, week_start, week_end, max_installed).await
+            }
+        },
     )
     .map_err(|err| {
         tracing::error!(error = %err, "bag_filter portal summary SQL query failed");
         AppError::internal("Gagal membaca ringkasan portal Bag Filter.")
     })?;
 
-    Ok(compute_portal_summary_from_data(
-        PortalSummaryComputationInput {
-            catalog: &catalog,
-            read_only: req.read_only,
-            now_ms,
-            current_installs: &current_installs,
-            recent: &recent,
-            weekly_times: &weekly_times,
-        },
-    ))
+    let mut summary = compute_portal_summary_from_data(PortalSummaryComputationInput {
+        catalog: &catalog,
+        read_only: req.read_only,
+        now_ms,
+        current_installs: &current_installs,
+        recent: &recent,
+        weekly_times: &weekly_times,
+    });
+    if req.briefing {
+        summary.activity.weeks.clear();
+    }
+    Ok(summary)
 }
 
 #[cfg(test)]
@@ -1051,6 +1114,13 @@ mod tests {
             weekly_times: &[ts(1), ts(10)],
         });
         assert_eq!(summary_ro.headline.value, 3);
+        assert_eq!(summary_ro.health["value"], 2);
+        assert_eq!(summary_ro.health["total"], 3);
+        assert_eq!(summary_ro.health["segments"][0]["value"], 1);
+        assert_eq!(summary_ro.health["segments"][1]["value"], 1);
+        assert_eq!(summary_ro.health["segments"][2]["value"], 1);
+        assert_eq!(summary_ro.attention[0].value, 1);
+        assert_eq!(summary_ro.attention[0].severity, "danger");
         assert_eq!(
             summary_ro.headline.caption,
             "0,1% posisi mempunyai catatan pemasangan aktif"

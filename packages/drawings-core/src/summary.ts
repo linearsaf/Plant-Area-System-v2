@@ -11,6 +11,7 @@ import {
   type DrawingsDashboard,
   type Identity,
   type PortalSummary,
+  type PortalTrend,
 } from '@plant/contracts';
 import { disciplines, drawings, requests, revisions } from './postgres-schema';
 import { db, likeEscape } from './support';
@@ -138,12 +139,15 @@ export async function drawingsPortalSummary(
   actor: Identity,
   people: DirectoryPerson[] | null,
   now = Date.now(),
+  briefing = false,
 ): Promise<PortalSummary> {
   if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
-  const weeks = wibWeekStarts(now, 12);
+  const weeks = briefing ? [] : wibWeekStarts(now, 12);
   const [c, rows, recent, tasks] = await Promise.all([
     counts(actor),
-    releases(new Date(weeks[0].startMs), new Date(Math.min(weeks[11].endMs, now + 60_000))),
+    weeks.length
+      ? releases(new Date(weeks[0].startMs), new Date(Math.min(weeks[11].endMs, now + 60_000)))
+      : Promise.resolve([]),
     recentReleases(5),
     listTasks(actor, people),
   ]);
@@ -201,6 +205,19 @@ export async function drawingsPortalSummary(
       value: c.rejected,
       severity: 'warning',
       href: '/drawings/tasks',
+      context: 'Revisi ditolak dalam cakupan Anda',
+      actionLabel: 'Buka Tugas saya',
+    });
+  if (tasks.length)
+    attention.push({
+      key: 'my-tasks',
+      group: { key: 'drawing-tasks', label: 'Tugas saya', unit: 'tugas' },
+      label: 'Tugas menunggu tindakan Anda',
+      value: tasks.length,
+      severity: 'personal',
+      href: '/drawings/tasks',
+      context: 'Antrean Drawing Control sesuai peran Anda',
+      actionLabel: 'Buka Tugas saya',
     });
   const inactive = tasks.filter((t) => t.kind === 'inactive_approver').length;
   if (inactive)
@@ -211,12 +228,21 @@ export async function drawingsPortalSummary(
       value: inactive,
       severity: 'danger',
       href: '/drawings/tasks',
+      context: 'Penugasan pemeriksaan atau approval perlu diperbarui',
+      actionLabel: 'Buka Tugas saya',
     });
   const action = canDraw(actor, 'drawing.create')
     ? { label: 'Buat drawing', href: '/drawings/new', icon: 'plus' as const }
     : canDraw(actor, 'request.create')
       ? { label: 'Drawing Request', href: '/drawings/requests/new', icon: 'drawing' as const }
-      : undefined;
+      : canDraw(actor, 'tasks')
+        ? {
+            label: 'Tugas saya',
+            href: '/drawings/tasks',
+            icon: 'drawing' as const,
+            context: `${tasks.length} tugas`,
+          }
+        : undefined;
   return {
     appId: 'drawings',
     updatedAt: (recent[0]?.d.releasedAt ?? new Date(now)).toISOString(),
@@ -234,17 +260,52 @@ export async function drawingsPortalSummary(
             : 'Tidak ada drawing dalam proses di cakupan Anda',
       href: '/drawings/library',
     },
+    health: {
+      label: canDraw(actor, 'tasks') ? 'Tugas menunggu tindakan Anda' : 'Tugas menunggu tindakan',
+      value: canDraw(actor, 'tasks') ? tasks.length : null,
+      caption: recent[0]?.d.releasedAt
+        ? `Rilis terakhir ${new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(recent[0].d.releasedAt)}`
+        : 'Belum ada rilis',
+      metrics: [
+        { label: 'Released', value: c.final },
+        { label: 'Dalam proses', value: c.inProgress === null ? null : c.inProgress - (c.rejected ?? 0) },
+        { label: 'Ditolak', value: c.rejected, tone: c.rejected ? 'warning' : 'neutral' },
+      ],
+    },
     metrics: metrics.slice(0, 2),
     attention,
     activity: { unitSingular: 'drawing', weeks: weekCounts },
     recent: recent.map(({ d, revisionNo }) => ({
       id: d.id,
-      title: d.number ?? 'Drawing',
-      meta: `${d.title ?? ''} · Rev ${revisionNo}`,
+      title: d.title || d.number || 'Drawing',
+      meta: `${d.number ?? 'Drawing'} · Rev ${revisionNo}`,
       at: d.releasedAt!.toISOString(),
       href: `/drawings/library/${d.id}`,
     })),
     ...(action ? { action } : {}),
+  };
+}
+
+export async function drawingsPortalTrend(actor: Identity, now = Date.now()): Promise<PortalTrend> {
+  if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
+  const year = wibYear(now);
+  const dates = [1, 4, 7, 10].map((month) => `${year}-${String(month).padStart(2, '0')}-01`);
+  const rows = await releases(yearStart(year), new Date(now));
+  return {
+    dates,
+    unit: 'drawing',
+    series: [false, true].map((legacy) => ({
+      key: legacy ? 'legacy' : 'released',
+      label: legacy ? 'Legacy Drawing' : 'Released Drawing',
+      values: dates.map(
+        (_, quarter) =>
+          rows.filter(
+            (r) =>
+              r.legacy === legacy &&
+              Math.floor(new Date(r.completedAt!.getTime() + WIB).getUTCMonth() / 3) === quarter,
+          ).length,
+      ),
+    })),
   };
 }
 

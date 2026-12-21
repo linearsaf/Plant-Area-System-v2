@@ -23,6 +23,7 @@ import {
   drawingDetail,
   drawingTimeline,
   drawingsPortalSummary,
+  drawingsPortalTrend,
   fileNameFromHeader,
   hacSuggestions,
   listDrawings,
@@ -127,7 +128,11 @@ export async function GET(request: Request, context: Context) {
         role: drawingsRole(actor),
         navigation: drawingsNavigation(actor),
       });
-    if (path === 'portal-summary') return json(await drawingsPortalSummary(actor, await peopleOrNull()));
+    if (path === 'portal-summary')
+      return json(
+        await drawingsPortalSummary(actor, await peopleOrNull(), undefined, params.get('briefing') === '1'),
+      );
+    if (path === 'portal-trend') return json(await drawingsPortalTrend(actor));
     if (path === 'dashboard')
       return json(
         await drawingsDashboard(

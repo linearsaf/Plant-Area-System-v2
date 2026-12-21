@@ -17,6 +17,7 @@ import {
   wibWeekStarts,
   type Identity,
   type PortalSummary,
+  type PortalTrend,
   type StockAction,
   type Material,
   type InventoryItem,
@@ -652,7 +653,11 @@ export async function stockDashboard(
     recent: (await listDocuments(actor, new URLSearchParams({ limit: '8' }))).items,
   };
 }
-export async function stockPortalSummary(actor: Identity, now = Date.now()): Promise<PortalSummary> {
+export async function stockPortalSummary(
+  actor: Identity,
+  now = Date.now(),
+  briefing = false,
+): Promise<PortalSummary> {
   const { operational, available, empty, criticalEmpty, uncounted } = await stockCounts(actor);
   const action = canConsume(actor, 'issue')
     ? { label: 'Consume Order', href: '/consumables/consume', icon: 'issue' as const }
@@ -661,14 +666,16 @@ export async function stockPortalSummary(actor: Identity, now = Date.now()): Pro
       : undefined;
   const docs = (await listDocuments(actor, new URLSearchParams({ limit: '5' }))).items;
 
-  const weeks = wibWeekStarts(now, 12);
+  const weeks = briefing ? [] : wibWeekStarts(now, 12);
   const weekCounts: Record<string, number> = Object.fromEntries(weeks.map((w) => [w.start, 0]));
-  const docRows = await rows<{ createdAt: string }>(
-    db(),
-    sql`SELECT v.created_at AS "createdAt" FROM stock_documents v
+  const docRows = weeks.length
+    ? await rows<{ createdAt: string }>(
+        db(),
+        sql`SELECT v.created_at AS "createdAt" FROM stock_documents v
       WHERE ${scope(actor, sql`v.location_id`)} AND v.created_at >= ${new Date(weeks[0].startMs)}
         AND v.created_at < ${new Date(weeks[11].endMs)} AND v.created_at <= ${new Date(now + 60000)}`,
-  );
+      )
+    : [];
   for (const d of docRows) {
     const t = Date.parse(d.createdAt);
     const targetWeek = weeks.find((w) => t >= w.startMs && t < w.endMs);
@@ -687,6 +694,22 @@ export async function stockPortalSummary(actor: Identity, now = Date.now()): Pro
       unit: 'material',
       caption: operational > 0 ? `${pct}% material dikelola mempunyai stok` : 'Belum ada material dikelola',
       href: '/consumables/stock',
+    },
+    health: {
+      label: 'Material tersedia',
+      value: available,
+      total: operational,
+      format: 'percent',
+      caption: `${available.toLocaleString('id-ID')} dari ${operational.toLocaleString('id-ID')} material dikelola`,
+      segments: [
+        { label: 'Tersedia', value: available, tone: 'accent' },
+        { label: 'Stok nol', value: empty, tone: 'danger' },
+        { label: 'Belum dihitung', value: uncounted, tone: 'neutral' },
+      ],
+      metrics: [
+        { label: 'Stok nol', value: empty, tone: criticalEmpty ? 'danger' : empty ? 'warning' : 'neutral' },
+        { label: 'Saldo awal belum dihitung', value: uncounted, tone: uncounted ? 'warning' : 'neutral' },
+      ],
     },
     metrics: [
       {
@@ -718,6 +741,22 @@ export async function stockPortalSummary(actor: Identity, now = Date.now()): Pro
               value: criticalEmpty,
               severity: 'danger' as const,
               href: '/consumables/stock?availability=critical',
+              context: 'Material kritis tanpa persediaan',
+              actionLabel: 'Lihat stok nol',
+            },
+          ]
+        : []),
+      ...(empty > criticalEmpty
+        ? [
+            {
+              key: 'r22-empty',
+              group: { key: 'r22-empty', label: 'Stok nol', unit: 'material' },
+              label: 'Material stok nol',
+              value: empty - criticalEmpty,
+              severity: 'warning' as const,
+              href: '/consumables/stock?availability=empty',
+              context: 'Material nonkritis tanpa persediaan',
+              actionLabel: 'Lihat stok nol',
             },
           ]
         : []),
@@ -734,6 +773,8 @@ export async function stockPortalSummary(actor: Identity, now = Date.now()): Pro
               value: uncounted,
               severity: 'warning' as const,
               href: '/consumables/stock?availability=uncounted',
+              context: 'Saldo awal belum dihitung',
+              actionLabel: 'Lihat material',
             },
           ]
         : []),
@@ -752,6 +793,26 @@ export async function stockPortalSummary(actor: Identity, now = Date.now()): Pro
       unit: 'item',
     })),
     ...(action ? { action } : {}),
+  };
+}
+export async function stockPortalTrend(actor: Identity, now = Date.now()): Promise<PortalTrend> {
+  const weeks = wibWeekStarts(now, 12);
+  const moves = await rows<{ week: string; type: string; count: string }>(
+    db(),
+    sql`
+    SELECT to_char(date_trunc('week', v.created_at AT TIME ZONE 'Asia/Jakarta'), 'YYYY-MM-DD') AS week,
+      v.type, COUNT(*) AS count FROM stock_documents v
+    WHERE ${scope(actor, sql`v.location_id`)} AND v.type IN ('picklist', 'consume')
+      AND v.created_at >= ${new Date(weeks[0].startMs)} AND v.created_at <= ${new Date(now)} GROUP BY 1,2`,
+  );
+  return {
+    dates: weeks.map((w) => w.start),
+    unit: 'dokumen',
+    series: ['picklist', 'consume'].map((key) => ({
+      key,
+      label: key === 'picklist' ? 'Picklist' : 'Consume',
+      values: weeks.map((w) => Number(moves.find((m) => m.week === w.start && m.type === key)?.count ?? 0)),
+    })),
   };
 }
 export async function discovery(actor: Identity, q: string) {

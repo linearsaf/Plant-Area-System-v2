@@ -10,11 +10,13 @@ import {
   displayCompartment,
   formatPercent,
   hasPermission,
+  hasWorkOrder,
   pickPriority,
   wibWeekStarts,
   type EquipmentCode,
   type Identity,
   type PortalSummary,
+  type PortalTrend,
   type PortalTone,
   type Position,
 } from '@plant/contracts';
@@ -262,6 +264,7 @@ export async function portalSummary(
   actor: Identity,
   now = Date.now(),
   env: BagWorkerEnv = process.env,
+  briefing = false,
 ): Promise<PortalSummary> {
   if (!hasPermission(actor, 'read')) throw new AppError(403, 'Akses Bag Filter belum diberikan.');
   const grant = actor.grants.find(
@@ -270,10 +273,11 @@ export async function portalSummary(
   const codes = grant.equipment;
   if (bagRustAnalyticsEnabled(env) && plantWorkerBaseUrl(env) && env.SERVICE_TOKEN) {
     try {
-      return await fetchBagPortalSummaryViaWorker(
-        { codes, readOnly: grant.role === 'viewer', nowMs: now },
+      const summary = await fetchBagPortalSummaryViaWorker(
+        { codes, readOnly: grant.role === 'viewer', nowMs: now, ...(briefing ? { briefing } : {}) },
         env,
       );
+      if (!briefing || summary.health) return summary;
     } catch (err) {
       if (!(err instanceof AppError) || err.status !== 503) throw err;
       console.warn(
@@ -320,12 +324,15 @@ export async function portalSummary(
     installed = perEquipment.reduce((sum, e) => sum + e.installed, 0),
     older1260 = perEquipment.reduce((sum, e) => sum + e.older1260, 0);
   const readOnly = grant.role === 'viewer';
-  const primaryEquipment = pickPriority(perEquipment).code ?? perEquipment[0]?.code;
+  const priority = pickPriority(perEquipment);
+  const primaryEquipment = priority.code ?? perEquipment[0]?.code;
+  const warning = perEquipment.reduce((sum, e) => sum + e.warning, 0);
+  const safe = installed - older1260 - warning;
   const recentRows = await activity(codes, '', 5);
 
-  const weeks = wibWeekStarts(now, 12);
+  const weeks = briefing ? [] : wibWeekStarts(now, 12);
   const weekCounts: Record<string, number> = Object.fromEntries(weeks.map((w) => [w.start, 0]));
-  if (catalog.length) {
+  if (catalog.length && weeks.length) {
     const list = scope(catalog.map((e) => e.code));
     const { rows: batches } = await getBagDb().execute<{ installedAt: Date | string }>(
       sql`SELECT installed_at AS "installedAt" FROM replacement_batches b WHERE equipment_code IN (${list})
@@ -354,6 +361,30 @@ export async function portalSummary(
         total > 0 ? `${pct} posisi mempunyai catatan pemasangan aktif` : 'Belum ada posisi bag tercatat',
       href: '/bag-filter',
     },
+    health: {
+      label: 'Bag di bawah batas umur',
+      value: installed - older1260,
+      total: installed,
+      format: 'percent',
+      caption: `${installed.toLocaleString('id-ID')} bag tercatat dari ${total.toLocaleString('id-ID')} posisi`,
+      ...(total > installed
+        ? { warning: `${(total - installed).toLocaleString('id-ID')} posisi belum tercatat` }
+        : {}),
+      segments: [
+        { label: 'Aman', value: safe, tone: 'accent' },
+        { label: 'Mendekati batas', value: warning, tone: 'warning' },
+        { label: 'Kritis', value: older1260, tone: 'danger' },
+      ],
+      metrics: [
+        { label: 'Bag ≥ 1.260 hari', value: older1260, tone: older1260 ? 'danger' : 'neutral' },
+        {
+          label: 'Unit prioritas umur',
+          value: priority.code,
+          tone:
+            priority.level === 'critical' ? 'danger' : priority.level === 'warning' ? 'warning' : 'neutral',
+        },
+      ],
+    },
     metrics: [
       {
         key: 'older1260',
@@ -372,20 +403,50 @@ export async function portalSummary(
         href: '/bag-filter',
       },
     ],
-    attention: perEquipment
-      .filter((e) => e.older1260 > 0)
-      .map((e) => ({
-        key: `bag-age-${e.code}`,
-        group: {
-          key: 'bag-age',
-          label: `Bag ≥ ${bagAgeScaleDays.toLocaleString('id-ID')} hari`,
-          unit: 'bag',
-        },
-        label: `${e.code} · bag ≥ ${bagAgeScaleDays.toLocaleString('id-ID')} hari`,
-        value: e.older1260,
-        severity: 'danger' as const,
-        href: `/bag-filter/equipment/${e.code.toLowerCase()}?age=${bagAgeScaleDays}`,
-      })),
+    attention: [
+      ...(older1260 && priority.code
+        ? [
+            {
+              key: 'bag-age',
+              group: { key: 'bag-age', label: 'Bag melewati batas umur', unit: 'bag' },
+              label: 'Bag melewati batas umur',
+              value: older1260,
+              severity: 'danger' as const,
+              context: `Unit paling kritis ${priority.code} · ${priority.count.toLocaleString('id-ID')} bag`,
+              href: `/bag-filter/equipment/${priority.code.toLowerCase()}?age=${bagAgeScaleDays}`,
+              actionLabel: 'Buka peta',
+            },
+          ]
+        : []),
+      ...(warning
+        ? [
+            {
+              key: 'bag-warning',
+              group: { key: 'bag-warning', label: 'Bag mendekati batas umur', unit: 'bag' },
+              label: 'Bag mendekati batas umur',
+              value: warning,
+              severity: 'warning' as const,
+              context: `${perEquipment.filter((e) => e.warning > 0).length} unit terdampak`,
+              href: '/bag-filter',
+              actionLabel: 'Lihat unit',
+            },
+          ]
+        : []),
+      ...(total > installed
+        ? [
+            {
+              key: 'bag-unrecorded',
+              group: { key: 'bag-unrecorded', label: 'Posisi bag belum tercatat', unit: 'posisi' },
+              label: 'Posisi bag belum tercatat',
+              value: total - installed,
+              severity: 'warning' as const,
+              context: 'Umur pemasangan belum diketahui',
+              href: '/bag-filter',
+              actionLabel: 'Lihat unit',
+            },
+          ]
+        : []),
+    ],
     activity: {
       unitSingular: 'catatan',
       weeks: weeks.map((w) => ({ start: w.start, count: weekCounts[w.start] })),
@@ -398,6 +459,7 @@ export async function portalSummary(
       href: `/bag-filter/equipment/${item.equipmentCode.toLowerCase()}?batch=${encodeURIComponent(item.id)}`,
       value: item.positionCount,
       unit: 'bag',
+      ...(!hasWorkOrder(item.wo) ? { anomaly: 'Tanpa WO' } : {}),
     })),
     ...(readOnly || !primaryEquipment
       ? {}
@@ -408,5 +470,106 @@ export async function portalSummary(
             icon: 'plus',
           },
         }),
+  };
+}
+
+export async function bagPortalTrend(
+  actor: Identity,
+  unit: string | null,
+  range: string | null,
+  now = Date.now(),
+): Promise<PortalTrend> {
+  if (!hasPermission(actor, 'read')) throw new AppError(403, 'Akses Bag Filter belum diberikan.');
+  const codes = actor.grants.find((g) => g.appId === 'bag-filter')!.equipment;
+  if (unit && !codes.includes(unit as EquipmentCode))
+    throw new AppError(403, 'Akses equipment belum diberikan.');
+  const count = range === '4' ? 4 : range === '26' ? 26 : 12;
+  const weeks = wibWeekStarts(now, count);
+  const selected = unit ? [unit] : codes;
+  const rows = selected.length
+    ? (
+        await getBagDb().execute<{ week: string; count: string }>(sql`
+    SELECT to_char(date_trunc('week', installed_at AT TIME ZONE 'Asia/Jakarta'), 'YYYY-MM-DD') AS week,
+      SUM(position_count) AS count FROM replacement_batches b
+    WHERE equipment_code IN (${scope(selected)}) AND installed_at >= ${new Date(weeks[0].startMs)}
+      AND installed_at <= ${new Date(now)} AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id)
+    GROUP BY 1`)
+      ).rows
+    : [];
+  return {
+    dates: weeks.map((w) => w.start),
+    unit: 'bag',
+    series: [
+      {
+        key: 'replacements',
+        label: 'Bag diganti',
+        values: weeks.map((w) => Number(rows.find((r) => r.week === w.start)?.count ?? 0)),
+      },
+    ],
+  };
+}
+
+/** Umur bag pada akhir bulan WIB berdasarkan pemasangan terakhir yang masih berlaku di setiap posisi. */
+export async function bagPortalAgeTrend(
+  actor: Identity,
+  unit: string | null,
+  range: string | null,
+  now = Date.now(),
+): Promise<PortalTrend> {
+  if (!hasPermission(actor, 'read')) throw new AppError(403, 'Akses Bag Filter belum diberikan.');
+  const codes = actor.grants.find((g) => g.appId === 'bag-filter')!.equipment;
+  if (unit && !codes.includes(unit as EquipmentCode))
+    throw new AppError(403, 'Akses equipment belum diberikan.');
+  const selected = unit ? [unit] : codes;
+  const count = range === '3' ? 3 : range === '6' ? 6 : 12;
+  const wib = 7 * 3_600_000;
+  const today = new Date(now + wib);
+  const points = Array.from({ length: count }, (_, i) => {
+    const month = today.getUTCMonth() - count + 1 + i;
+    const end = Date.UTC(today.getUTCFullYear(), month + 1, 1) - wib - 1;
+    const at = new Date(Math.min(end, now));
+    return { date: new Date(at.getTime() + wib).toISOString().slice(0, 10), at };
+  });
+  const rows = selected.length
+    ? (
+        await getBagDb().execute<{
+          date: string;
+          mean: string | null;
+          recorded: string;
+          critical: string;
+        }>(sql`
+    WITH snapshots(date, at) AS (VALUES ${sql.join(
+      points.map((point) => sql`(${point.date}::text, ${point.at}::timestamptz)`),
+      sql`, `,
+    )}),
+    history AS (
+      SELECT i.installed_at, LEAD(i.installed_at) OVER (
+        PARTITION BY i.equipment_code, i.side, i.compartment, i.col, i.row_no ORDER BY i.installed_at, i.id
+      ) AS next_at FROM installations i
+      WHERE i.equipment_code IN (${scope(selected)}) AND i.installed_at <= ${new Date(now)}
+        AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id = i.batch_id)
+    )
+    SELECT s.date, AVG(EXTRACT(EPOCH FROM (s.at - h.installed_at)) / 86400) AS mean,
+      COUNT(h.installed_at) AS recorded,
+      COUNT(h.installed_at) FILTER (WHERE s.at - h.installed_at >= ${bagAgeScaleDays} * INTERVAL '1 day') AS critical
+    FROM snapshots s LEFT JOIN history h ON h.installed_at <= s.at AND (h.next_at IS NULL OR h.next_at > s.at)
+    GROUP BY s.date ORDER BY s.date`)
+      ).rows
+    : [];
+  const last = rows.at(-1);
+  return {
+    dates: points.map((p) => p.date),
+    unit: 'hari',
+    series: [
+      {
+        key: 'age',
+        label: 'Rata-rata umur bag',
+        values: points.map((p) => {
+          const row = rows.find((r) => r.date === p.date);
+          return row?.mean == null ? null : Math.round(Number(row.mean));
+        }),
+      },
+    ],
+    bagAge: { recorded: Number(last?.recorded ?? 0), critical: Number(last?.critical ?? 0) },
   };
 }

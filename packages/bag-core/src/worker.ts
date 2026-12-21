@@ -159,7 +159,7 @@ export function fetchBagDashboardViaWorker(
 }
 
 export function fetchBagPortalSummaryViaWorker(
-  payload: { codes: EquipmentCode[]; readOnly: boolean; nowMs?: number },
+  payload: { codes: EquipmentCode[]; readOnly: boolean; nowMs?: number; briefing?: boolean },
   env: BagWorkerEnv = process.env,
 ): Promise<PortalSummary> {
   return postWorkerJson<PortalSummary>('/internal/bag-filter/portal-summary', payload, env);
