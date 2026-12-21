@@ -390,8 +390,9 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
   ).toHaveAttribute('aria-current', 'page');
   for (const path of ['/profile', '/admin']) {
     await page.goto(path);
-    await expect(page.locator('.sidebar .nav-collapse[data-open="true"]')).toHaveCount(0);
-    await expect(page.locator('.sidebar-account a[aria-current="page"]')).toHaveAttribute('href', path);
+    const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
+    await expect(sidebar.locator('.sidebar-account a[aria-current="page"]')).toHaveAttribute('href', path);
+    await expect(sidebar.locator('.nav-collapse[data-open="true"]')).toHaveCount(0);
   }
   await page.goto('/bag-filter');
   await page.keyboard.press('Control+b');
