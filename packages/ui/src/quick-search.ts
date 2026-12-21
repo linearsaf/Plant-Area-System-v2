@@ -47,6 +47,65 @@ export type QuickSearchStockDocumentItem = Pick<
   note?: string | null;
 };
 
+const groupPriority = new Map(
+  [
+    'Drawing',
+    'Material',
+    'Equipment',
+    'Aset udara tekan',
+    'Drawing Request',
+    'Transaksi material',
+    'Penggantian bag',
+    'Halaman',
+    'Drawing Control',
+    'Consumable Room',
+    'Compressed Air Supply',
+  ].map((group, index) => [group, index]),
+);
+
+export function sortQuickSearchResults<T extends { group: string }>(items: readonly T[]): T[] {
+  return [...items].sort(
+    (a, b) =>
+      (groupPriority.get(a.group) ?? groupPriority.size) - (groupPriority.get(b.group) ?? groupPriority.size),
+  );
+}
+
+export function quickSearchScope(access: { drawings: boolean; materials: boolean; equipment: boolean }) {
+  const list = (items: string[]) => {
+    if (items.length <= 1) return items[0];
+    const separator = items.length > 2 ? ', atau ' : ' atau ';
+    return `${items.slice(0, -1).join(', ')}${separator}${items.at(-1)}`;
+  };
+  const categories = [
+    ...(access.drawings
+      ? access.materials || access.equipment
+        ? ['drawing']
+        : ['nomor drawing', 'judul', 'HAC']
+      : []),
+    ...(access.materials ? ['MMID material'] : []),
+    ...(access.equipment ? ['kode equipment'] : []),
+    'halaman',
+  ];
+  const examples = [
+    ...(access.drawings ? ['nomor atau judul drawing', 'SAC/HAC'] : []),
+    ...(access.materials ? ['MMID material'] : []),
+    ...(access.equipment ? ['kode equipment'] : []),
+    'nama halaman',
+  ];
+  const mobileCategories = [
+    ...(access.drawings ? ['drawing'] : []),
+    ...(access.materials ? ['MMID'] : []),
+    ...(access.equipment ? [access.drawings && access.materials ? 'aset' : 'equipment'] : []),
+  ];
+  if (mobileCategories.length < 2) mobileCategories.push('halaman');
+  return {
+    placeholder: `Cari ${list(categories)}…`,
+    mobilePlaceholder: `Cari ${mobileCategories.join(', ')}…`,
+    description: list(examples).replace(/^./, (letter) => letter.toUpperCase()),
+    examples: list(examples),
+  };
+}
+
 export function queryTokens(query: string): string[] {
   const unique = new Set<string>();
   for (const part of query.trim().toLowerCase().split(/\s+/)) {
@@ -140,28 +199,48 @@ export function buildMaterialSummary(
   m: QuickSearchMaterialItem,
   query: string,
 ): { label: string; detail: string } {
-  const common = m.commonName?.trim() || '';
-  const desc = m.description?.trim() || '';
-  const mainTitle = common || desc || m.mmid;
-  const label = `${m.mmid} · ${mainTitle}`;
+  const common = cleanMaterialName(m.commonName);
+  const desc = cleanMaterialName(m.description);
+  const mainTitle = common || desc;
+  const label = mainTitle ? `${m.mmid} · ${mainTitle}` : m.mmid;
+  const category = m.category?.trim() || '';
+  const normalize = (value: string) => value.replace(/\s+/g, ' ').toLowerCase();
+
+  if (!common || normalize(common) === normalize(desc)) {
+    return { label, detail: category };
+  }
 
   const tokens = queryTokens(query);
   const detailParts: string[] = [];
-  if (common && desc && common.toLowerCase() !== desc.toLowerCase()) {
+  if (desc) {
     detailParts.push(truncateText(desc, 72));
   }
-  const aliases = m.aliases?.trim();
-  if (aliases && (matchesAnyToken(aliases, tokens) || detailParts.length === 0)) {
+  const aliases = cleanMaterialName(m.aliases);
+  if (
+    aliases &&
+    normalize(aliases) !== normalize(common) &&
+    normalize(aliases) !== normalize(desc) &&
+    (matchesAnyToken(aliases, tokens) || detailParts.length === 0)
+  ) {
     detailParts.push(`Alias: ${truncateText(aliases, 48)}`);
   }
   if (m.rack?.trim()) {
     detailParts.push(`Rak ${m.rack.trim()}`);
   }
-  if (m.category?.trim()) {
-    detailParts.push(m.category.trim());
+  if (category) {
+    detailParts.push(category);
   }
 
   return { label, detail: detailParts.join(' · ') };
+}
+
+function cleanMaterialName(value: string | null | undefined): string {
+  return (
+    value
+      ?.trim()
+      .replace(/^komponen\s*\/\s*material\s*:\s*/i, '')
+      .trim() || ''
+  );
 }
 
 export function buildStockDocumentSummary(

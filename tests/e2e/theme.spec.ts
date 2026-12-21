@@ -320,9 +320,30 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
   );
   await select(page, 'Tahun grafik', String(api.currentYear));
   await page.keyboard.press('Control+k');
-  await expect(page.getByRole('dialog', { name: 'Pencarian cepat' })).toBeVisible();
-  await page.getByLabel('Cari di aplikasi Anda').fill('L61');
-  await expect(page.locator('.command-result').filter({ hasText: 'L61-BF1' }).first()).toBeVisible();
+  const search = page.getByRole('dialog', { name: 'Pencarian cepat' });
+  const searchInput = search.getByLabel('Cari di aplikasi Anda');
+  await expect(search).toBeVisible();
+  await expect(searchInput).toHaveAttribute('placeholder', 'Cari kode equipment atau halaman…');
+  await expect(search.getByText('Mulai mengetik untuk mencari')).toBeVisible();
+  await expect(search.locator('.command-result')).toHaveCount(0);
+  const searchFooter = search.locator('.command-footer');
+  await expect(searchFooter.locator('kbd')).toHaveCount(4);
+  const footerHeight = await searchFooter.evaluate((element) => (element as HTMLElement).offsetHeight);
+  expect(footerHeight).toBeGreaterThanOrEqual(43);
+  await expect(search.getByRole('button', { name: 'Hapus kata kunci' })).toBeHidden();
+  await searchInput.fill('L61');
+  await expect(search.locator('.command-result').filter({ hasText: 'L61-BF1' }).first()).toBeVisible();
+  await expect
+    .poll(() => searchFooter.evaluate((element) => (element as HTMLElement).offsetHeight))
+    .toBe(footerHeight);
+  const missing = 'missing-' + randomUUID();
+  await searchInput.fill(missing);
+  await expect(search.getByText(`Tidak ada hasil untuk “${missing}”`)).toBeVisible();
+  await expect(search.locator('.command-empty')).not.toContainText(/drawing|MMID/i);
+  await search.getByRole('button', { name: 'Hapus kata kunci' }).click();
+  await expect(searchInput).toHaveValue('');
+  await expect(searchInput).toBeFocused();
+  await expect(search.getByText('Mulai mengetik untuk mencari')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Notifikasi', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Notifikasi', exact: true })).toBeVisible();
