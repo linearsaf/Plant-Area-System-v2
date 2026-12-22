@@ -51,21 +51,14 @@ import {
   type RevisionRow,
 } from './drawings';
 import { db, idempotent, lockDrawing, parse, writeAudit, type Tx } from './support';
-import { getPage1VisualSize, parsePdfDocument, serialPdfJob, stampPdf } from './pdf';
 import { readStampSource, resolveStampPlacement } from './stamp';
-import { pdfCompressionEnabled, rustPdfPipelineEnabled } from './config';
-import { optimizePdfWithQpdf } from './pdf-compress';
+import { pdfCompressionEnabled } from './config';
 import { storageKey, withStorage } from './storage';
-import {
-  rendererBaseUrl,
-  requestQrMatrix,
-  stampPdfViaRenderer,
-  warmRendererPreview,
-} from './renderer';
+import { fetchPage1VisualSizeViaRenderer, stampPdfViaRenderer, warmRendererPreview } from './renderer';
 import { notify, taskNotifications, type TaskEntry } from './notifications';
 import { closeRequestForDrawing, requestTaskEntriesWithMeta } from './requests';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -388,7 +381,10 @@ export async function checkRevision(
         requireNotMaker(actor, d, rev);
         const [file] = await db().select().from(files).where(eq(files.id, rev.workingFileId));
         if (!file) throw new AppError(409, 'File kerja tidak ditemukan.', 'FILE_REQUIRED');
-        const visual = await serialPdfJob(async () => getPage1VisualSize(await readStampSource(file)));
+        const visual = await fetchPage1VisualSizeViaRenderer(file);
+        if (!visual) {
+          throw AppError.technical(503, 'Layanan pratinjau drawing tidak tersedia.', 'RENDERER_UNAVAILABLE');
+        }
         const placement = data.stampPlacement === undefined ? storedStampPlacement(rev) : data.stampPlacement;
         if (placement) return clampStampPlacement(placement, visual.widthPt, visual.heightPt);
         const { x, y, scale } = await resolveStampPlacement(file, visual, 'md');
@@ -446,28 +442,12 @@ async function requirePriorApprovals(rev: RevisionRow, level: 1 | 2) {
     throw new AppError(409, 'Keputusan tahap sebelumnya tidak lengkap.', 'INVALID_TRANSITION');
 }
 
-type QrProvider = (url: string) => Promise<boolean[][]> | boolean[][];
-
-async function issueQr(url: string, testProvider?: QrProvider) {
-  if (process.env.DRAWINGS_RENDERER_URL?.trim() || process.env.NODE_ENV === 'production')
-    return requestQrMatrix(url);
-  // The deterministic placeholder is restricted to test processes without a sidecar.
-  if (process.env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT) {
-    return (
-      testProvider?.(url) ??
-      Array.from({ length: 29 }, (_, y) => Array.from({ length: 29 }, (_, x) => (x * 3 + y * 5) % 7 < 3))
-    );
-  }
-  return requestQrMatrix(url);
-}
-
 /** Membuat file issued berstempel di storage sebelum transaksi (PRD §6.4). File asli tidak diubah. */
 async function prepareIssued(
   actor: Identity,
   level: 1 | 2,
   revisionId: string,
   approve: boolean,
-  testProvider?: QrProvider,
 ): Promise<Issued> {
   if (!approve) return null;
   const [rev] = await db().select().from(revisions).where(eq(revisions.id, revisionId));
@@ -497,98 +477,36 @@ async function prepareIssued(
   const directory = await mkdtemp(join(tmpdir(), 'plant-issued-'));
   try {
     const path = join(directory, 'issued.pdf');
-    if (rustPdfPipelineEnabled() && rendererBaseUrl() && process.env.SERVICE_TOKEN && !testProvider) {
-      try {
-        const stamped = await stampPdfViaRenderer(source, {
-          approvedBy: actor.name,
-          approvedAt: at.toISOString(),
-          revisionNo: rev.revisionNo,
-          verifyUrl,
-          placement: stored ?? null,
-          autoSlot: false,
-          compress: pdfCompressionEnabled(),
-        });
-        await writeFile(path, stamped.bytes);
-        await withStorage((s) =>
-          s.put(key, path, {
-            size: stamped.bytes.length,
-            contentType: 'application/pdf',
-            sha256: stamped.sha256,
-          }),
-        );
-        void warmRendererPreview({ storageKey: key, size: stamped.bytes.length, sha256: stamped.sha256 });
-        return {
-          fileId,
-          key,
-          size: stamped.bytes.length,
-          sha256: stamped.sha256,
-          pageCount: working.pageCount,
-          at,
-          cycle: rev.cycle,
-          workingFileId: working.id,
-          verifyToken,
-          placement: stamped.placement,
-        };
-      } catch (e) {
-        if (!(e instanceof AppError) || e.status !== 503) throw e;
-        console.warn(
-          JSON.stringify({
-            level: 'warn',
-            event: 'drawings.stamp_rust_fallback',
-            code: e.code,
-            reason: e.message,
-          }),
-        );
-      }
-    }
-
-    const qrMatrix = await issueQr(verifyUrl, testProvider);
-    const visual = await serialPdfJob(() => getPage1VisualSize(source));
-    const { x, y, scale } = stored
-      ? clampStampPlacement(stored, visual.widthPt, visual.heightPt)
-      : // In-flight approvals from before the QR migration use the same default as their preview.
-        await resolveStampPlacement(working, visual, 'md', false);
-    const placement = { x, y, scale };
-    const optPath = join(directory, 'issued.qpdf.pdf');
-    const finalFile = await serialPdfJob(async () => {
-      const issued = Buffer.from(
-        await stampPdf(source, {
-          approvedBy: actor.name,
-          approvedAt: at,
-          revisionNo: rev.revisionNo,
-          qrMatrix,
-          placement,
-        }),
-      );
-      await writeFile(path, issued);
-      if (pdfCompressionEnabled() && (await optimizePdfWithQpdf(path, optPath))) {
-        const optBytes = await readFile(optPath).catch(() => null);
-        if (optBytes && optBytes.length > 0 && optBytes.length <= issued.length) {
-          try {
-            const check = await parsePdfDocument(optBytes);
-            if (check.pageCount === working.pageCount) return { path: optPath, bytes: optBytes };
-          } catch {}
-        }
-      }
-      return { path, bytes: issued };
+    const stamped = await stampPdfViaRenderer(source, {
+      approvedBy: actor.name,
+      approvedAt: at.toISOString(),
+      revisionNo: rev.revisionNo,
+      verifyUrl,
+      placement: stored ?? null,
+      autoSlot: false,
+      compress: pdfCompressionEnabled(),
     });
-    const sha256 = createHash('sha256').update(finalFile.bytes).digest('hex');
+    await writeFile(path, stamped.bytes);
     await withStorage((s) =>
-      s.put(key, finalFile.path, { size: finalFile.bytes.length, contentType: 'application/pdf', sha256 }),
+      s.put(key, path, {
+        size: stamped.bytes.length,
+        contentType: 'application/pdf',
+        sha256: stamped.sha256,
+      }),
     );
-    // The stamped PDF is what the Library shows once Completed; a rolled-back approval only wastes a render.
-    void warmRendererPreview({ storageKey: key, size: finalFile.bytes.length, sha256 });
+    // The stamped PDF is what the Library shows once Released; a rolled-back approval only wastes a render.
+    void warmRendererPreview({ storageKey: key, size: stamped.bytes.length, sha256: stamped.sha256 });
     return {
       fileId,
       key,
-      size: finalFile.bytes.length,
-      sha256,
+      size: stamped.bytes.length,
+      sha256: stamped.sha256,
       pageCount: working.pageCount,
       at,
       cycle: rev.cycle,
       workingFileId: working.id,
       verifyToken,
-      placement,
+      placement: stamped.placement,
     };
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -601,7 +519,6 @@ export async function decideApproval(
   revisionId: string,
   input: unknown,
   key: string | null,
-  { testQrProvider }: { testQrProvider?: QrProvider } = {},
 ) {
   if (!canDraw(actor, level === 1 ? 'revision.approve_l1' : 'revision.approve_l2'))
     throw new AppError(403, 'Anda tidak dapat memutus tahap approval ini.', 'NOT_ASSIGNEE');
@@ -739,7 +656,7 @@ export async function decideApproval(
       return done(d, { id: rev.id, status: to, version });
     },
     {
-      prepare: () => prepareIssued(actor, level, revisionId, approve, testQrProvider),
+      prepare: () => prepareIssued(actor, level, revisionId, approve),
       rollback: async (issued) => {
         if (issued) await withStorage((s) => s.delete(issued.key));
       },

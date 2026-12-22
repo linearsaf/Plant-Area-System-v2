@@ -29,8 +29,6 @@ jobs:
           python3 .agents/skills/tq-cmms-ops/scripts/notify.py --self-test
       - name: Verify generated brand assets
         run: node scripts/generate-brand.mjs --check
-      - name: Install qpdf for Drawing Database PDF optimization tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf
       - run: pnpm typecheck && pnpm test
       # cargo test --locked for Rust workspace services runs inside their builder stages.
       - name: Drawing renderer unit tests (Rust)

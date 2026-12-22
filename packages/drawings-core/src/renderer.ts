@@ -143,10 +143,7 @@ function ensureDocumentInRenderer(
   return pending;
 }
 
-async function tryEnsureViaOrigin(
-  file: RendererFile,
-  { base, token }: Sidecar,
-): Promise<'ok' | 'fallback'> {
+async function tryEnsureViaOrigin(file: RendererFile, { base, token }: Sidecar): Promise<'ok' | 'fallback'> {
   const response = await call(
     `${base}/internal/documents/${file.sha256}/ensure`,
     {
@@ -347,10 +344,7 @@ export type OptimizedImageResult = {
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
-function decodeOptimizedVariant(
-  raw: unknown,
-  requireBytes: boolean,
-): OptimizedImageVariantResult | null {
+function decodeOptimizedVariant(raw: unknown, requireBytes: boolean): OptimizedImageVariantResult | null {
   if (!raw || typeof raw !== 'object') return null;
   const v = raw as Record<string, unknown>;
   if (
@@ -381,8 +375,7 @@ function decodeOptimizedVariant(
 
 /**
  * Mengirim gambar mentah ke sidecar Rust untuk validasi, orientasi EXIF, resize ≤ 2560 px,
- * dan konversi WebP + thumbnail ≤ 480 px. Kegagalan operasional melempar `503 RENDERER_UNAVAILABLE`
- * agar pemanggil dapat fallback ke `sharp`.
+ * dan konversi WebP + thumbnail ≤ 480 px. Kegagalan operasional melempar `503 RENDERER_UNAVAILABLE`.
  */
 export async function optimizeImageViaRenderer(
   inputPath: string,

@@ -7,16 +7,16 @@ import { join } from 'node:path';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { AppError } from '@plant/contracts';
 import {
+  pdfCompressionEnabled,
   processPdf,
   processPdfViaRenderer,
-  rustPdfPipelineEnabled,
   stampPdfViaRenderer,
+  validatePdf,
 } from '@plant/drawings-core';
 
 const env = {
   DRAWINGS_RENDERER_URL: 'http://renderer.test:8080/',
   SERVICE_TOKEN: 'x'.repeat(40),
-  DRAWINGS_RUST_PDF_PIPELINE: 'on',
 };
 const realFetch = globalThis.fetch;
 
@@ -46,14 +46,14 @@ async function createSimplePdf(): Promise<Buffer> {
   return Buffer.from(await doc.save());
 }
 
-test('rustPdfPipelineEnabled validates kill-switch values', () => {
-  assert.equal(rustPdfPipelineEnabled({}), true);
-  assert.equal(rustPdfPipelineEnabled({ DRAWINGS_RUST_PDF_PIPELINE: 'on' }), true);
-  assert.equal(rustPdfPipelineEnabled({ DRAWINGS_RUST_PDF_PIPELINE: 'off' }), false);
-  assert.throws(() => rustPdfPipelineEnabled({ DRAWINGS_RUST_PDF_PIPELINE: 'invalid' }));
+test('pdfCompressionEnabled reads DRAWINGS_PDF_COMPRESSION and rejects invalid values', () => {
+  assert.equal(pdfCompressionEnabled({}), true);
+  assert.equal(pdfCompressionEnabled({ DRAWINGS_PDF_COMPRESSION: 'on' }), true);
+  assert.equal(pdfCompressionEnabled({ DRAWINGS_PDF_COMPRESSION: 'OFF' }), false);
+  assert.throws(() => pdfCompressionEnabled({ DRAWINGS_PDF_COMPRESSION: 'maybe' }));
 });
 
-test('processPdf offloads to renderer and falls back safely on kill-switch or 503', async () => {
+test('processPdf and validatePdf offload to renderer and fail closed on 503 or unconfigured env', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'drawings-pdf-pipe-'));
   try {
     const srcBytes = await createSimplePdf();
@@ -88,8 +88,8 @@ test('processPdf offloads to renderer and falls back safely on kill-switch or 50
     assert.equal(compressed.file.path, inputPath + '.rust.pdf');
     assert.deepEqual(await readFile(compressed.file.path), compressedBytes);
 
-    // 2. 204 No Content keeps original file.
-    stubFetch(
+    // 2. 204 No Content keeps original file; DRAWINGS_PDF_COMPRESSION=off sends compress=false.
+    const keptCalls = stubFetch(
       () =>
         new Response(null, {
           status: 204,
@@ -102,11 +102,19 @@ test('processPdf offloads to renderer and falls back safely on kill-switch or 50
           },
         }),
     );
-    const kept = await processPdf(input, { compress: true, env });
+    const kept = await processPdf(input, {
+      compress: true,
+      env: { ...env, DRAWINGS_PDF_COMPRESSION: 'off' },
+    });
+    assert.equal(keptCalls[0].url, 'http://renderer.test:8080/internal/pdf/process?compress=false');
     assert.equal(kept.compressed, false);
     assert.equal(kept.file.path, inputPath);
 
-    // 3. 422 FILE_INVALID propagates without fallback.
+    // 3. validatePdf delegates with compress=false and returns pageCount.
+    const valRes = await validatePdf(inputPath, { env });
+    assert.deepEqual(valRes, { pageCount: 1 });
+
+    // 4. 422 FILE_INVALID propagates cleanly.
     stubFetch(
       () =>
         new Response(JSON.stringify({ error: 'PDF terenkripsi', code: 'FILE_INVALID' }), {
@@ -119,26 +127,22 @@ test('processPdf offloads to renderer and falls back safely on kill-switch or 50
       (e: unknown) => e instanceof AppError && e.status === 422 && e.code === 'FILE_INVALID',
     );
 
-    // 4. 503 PDF_PIPELINE_FALLBACK or kill-switch off falls back seamlessly to local Node validator.
-    const callsOff = stubFetch(() => {
-      throw new Error('must not call renderer when off');
-    });
-    const fallbackOff = await processPdf(input, {
-      compress: false,
-      env: { ...env, DRAWINGS_RUST_PDF_PIPELINE: 'off' },
-    });
-    assert.equal(callsOff.length, 0);
-    assert.equal(fallbackOff.pageCount, 1);
-
-    stubFetch(() =>
-      new Response(JSON.stringify({ error: 'fallback', code: 'PDF_PIPELINE_FALLBACK' }), {
-        status: 503,
-        headers: { 'content-type': 'application/json' },
-      }),
+    // 5. 503 outage or unconfigured sidecar fails closed with 503 RENDERER_UNAVAILABLE (no Node fallback).
+    stubFetch(
+      () =>
+        new Response(JSON.stringify({ error: 'Sibuk', code: 'PDF_PIPELINE_BUSY' }), {
+          status: 503,
+          headers: { 'content-type': 'application/json' },
+        }),
     );
-    const fallback503 = await processPdf(input, { compress: false, env });
-    assert.equal(fallback503.pageCount, 1);
-
+    await assert.rejects(
+      processPdf(input, { compress: false, env }),
+      (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'RENDERER_UNAVAILABLE',
+    );
+    await assert.rejects(
+      processPdf(input, { compress: false, env: {} }),
+      (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'RENDERER_UNAVAILABLE',
+    );
     await assert.rejects(
       processPdfViaRenderer(inputPath, srcBytes.length, { env }),
       (e: unknown) => e instanceof AppError && e.status === 503,

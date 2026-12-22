@@ -14,7 +14,6 @@ import {
   rendererBaseUrl,
   requestQrMatrix,
   rustDirectStorageEnabled,
-  rustMediaEnabled,
   rustWarmerEnabled,
   suggestStampSlot,
   rendererEtag,
@@ -228,9 +227,7 @@ test('preview warm-up runs one at a time, uploads on a miss, never throws and dr
     return stored ? webp() : new Response('{}', { status: 404 });
   });
   const legacyEnv = { ...env, DRAWINGS_RUST_DIRECT_STORAGE: 'off' };
-  await Promise.all(
-    Array.from({ length: 3 }, () => warmRendererPreview(file, { storage, env: legacyEnv })),
-  );
+  await Promise.all(Array.from({ length: 3 }, () => warmRendererPreview(file, { storage, env: legacyEnv })));
   assert.equal(maxActive, 1);
   assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
   assert.ok(calls.every((c) => c.method === 'PUT' || c.url.endsWith(`/${file.sha256}/pages/1/preview`)));
@@ -299,15 +296,7 @@ test('stamp slot retries one cache miss and returns null when unavailable', asyn
   assert.equal(await suggestStampSlot(file, 176, 64, { env: {} }), null);
 });
 
-test('rustMediaEnabled defaults to true and validates on/off kill-switch', () => {
-  assert.equal(rustMediaEnabled({}), true);
-  assert.equal(rustMediaEnabled({ DRAWINGS_RUST_MEDIA: 'on' }), true);
-  assert.equal(rustMediaEnabled({ DRAWINGS_RUST_MEDIA: 'off' }), false);
-  assert.equal(rustMediaEnabled({ DRAWINGS_RUST_MEDIA: ' OFF ' }), false);
-  assert.throws(() => rustMediaEnabled({ DRAWINGS_RUST_MEDIA: 'maybe' }));
-});
-
-test('processImageOffloaded delegates to sidecar, handles passthrough, kill-switch, fallback, and hard errors', async () => {
+test('processImageOffloaded delegates to sidecar, handles passthrough, and fails closed on errors', async () => {
   const sha = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
   const pngInput = await sharp({
     create: { width: 64, height: 48, channels: 3, background: '#3a6' },
@@ -387,30 +376,20 @@ test('processImageOffloaded delegates to sidecar, handles passthrough, kill-swit
   assert.equal(passthrough.full.path, webpInputPath);
   assert.equal(passthrough.full.sha256, webpInputFile.sha256);
 
-  // 3. Kill-switch DRAWINGS_RUST_MEDIA=off skips fetch and processes locally with sharp.
-  const killCalls = stubFetch(() => {
-    throw new Error('should not fetch');
-  });
-  const localOut = await processImageOffloaded(inputFile, 'image/png', {
-    env: { ...env, DRAWINGS_RUST_MEDIA: 'off' },
-  });
-  assert.equal(killCalls.length, 0);
-  assert.equal(localOut.converted, true);
-  assert.equal((await sharp(localOut.full.path).metadata()).format, 'webp');
-
-  // 4. Fallback to sharp on 503 IMAGE_MEMORY_LIMIT or network outage.
+  // 3. Outages and memory-limit 503 fail closed with 503 RENDERER_UNAVAILABLE (no local sharp fallback).
   for (const stub of [
     () => Response.json({ error: 'Mem limit', code: 'IMAGE_MEMORY_LIMIT' }, { status: 503 }),
     () => new Response(null, { status: 502 }),
     () => Promise.reject(new TypeError('fetch failed')),
   ]) {
     stubFetch(stub);
-    const fallbackOut = await processImageOffloaded(inputFile, 'image/png', { env });
-    assert.equal(fallbackOut.converted, true);
-    assert.equal((await sharp(fallbackOut.full.path).metadata()).format, 'webp');
+    await assert.rejects(
+      processImageOffloaded(inputFile, 'image/png', { env }),
+      (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'RENDERER_UNAVAILABLE',
+    );
   }
 
-  // 5. Hard errors (422 FILE_INVALID and 503 IMAGE_BUSY) propagate without falling back to sharp.
+  // 4. Hard errors (422 FILE_INVALID and 503 IMAGE_BUSY) propagate cleanly.
   stubFetch(() => Response.json({ error: 'Gambar korup', code: 'FILE_INVALID' }, { status: 422 }));
   await assert.rejects(
     processImageOffloaded(inputFile, 'image/png', { env }),
@@ -422,7 +401,11 @@ test('processImageOffloaded delegates to sidecar, handles passthrough, kill-swit
     (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'IMAGE_BUSY',
   );
 
-  // 6. Direct client throws RENDERER_UNAVAILABLE when unconfigured.
+  // 5. Fails closed with RENDERER_UNAVAILABLE when unconfigured.
+  await assert.rejects(
+    processImageOffloaded(inputFile, 'image/png', { env: {} }),
+    (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'RENDERER_UNAVAILABLE',
+  );
   await assert.rejects(
     optimizeImageViaRenderer(imgPath, pngInput.length, 'image/png', { env: {} }),
     (e: unknown) => e instanceof AppError && e.status === 503 && e.code === 'RENDERER_UNAVAILABLE',
@@ -478,10 +461,12 @@ test('direct storage ensure shares a single POST for concurrent misses', async (
   assert.equal(ensureCalls.filter((c) => c.method === 'PUT').length, 0);
   assert.deepEqual(JSON.parse(ensures[0].body!.toString()), { storageKey: file.storageKey });
   assert.equal(ensures[0].headers.get('x-plant-service-token'), env.SERVICE_TOKEN);
-
 });
 
-for (const [status, code] of [[501, 'DIRECT_STORAGE_DISABLED'], [503, 'STORAGE_UNAVAILABLE']] as const) {
+for (const [status, code] of [
+  [501, 'DIRECT_STORAGE_DISABLED'],
+  [503, 'STORAGE_UNAVAILABLE'],
+] as const) {
   test(`direct storage ensure streams the authorized PDF on ${code}`, async () => {
     let uploaded = false;
     const calls = stubFetch(async (call) => {

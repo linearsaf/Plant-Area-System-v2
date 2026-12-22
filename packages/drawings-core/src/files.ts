@@ -215,14 +215,9 @@ export async function stageUpload(
     };
   } finally {
     await Promise.all(
-      [
-        body.path,
-        body.path + '.webp',
-        body.path + '.thumb.webp',
-        body.path + '.reimg.pdf',
-        body.path + '.qpdf.pdf',
-        body.path + '.rust.pdf',
-      ].map((path) => rm(path, { force: true })),
+      [body.path, body.path + '.webp', body.path + '.thumb.webp', body.path + '.rust.pdf'].map((path) =>
+        rm(path, { force: true }),
+      ),
     );
   }
 }

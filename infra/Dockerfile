@@ -6,7 +6,6 @@ COPY . .
 RUN pnpm install --frozen-lockfile
 
 FROM dependencies AS tools
-RUN apt-get update && apt-get install -y --no-install-recommends qpdf && rm -rf /var/lib/apt/lists/*
 ENTRYPOINT ["pnpm"]
 
 FROM dependencies AS builder
@@ -22,7 +21,6 @@ COPY --from=builder --chown=node:node /workspace/apps/${APP}/.next/static ./apps
 COPY --from=builder --chown=node:node /workspace/apps/${APP}/public ./apps/${APP}/public
 # Named volumes copy ownership from the image path on first use; the app runs as node.
 RUN if [ "$APP" = drawings ]; then \
-  apt-get update && apt-get install -y --no-install-recommends qpdf && rm -rf /var/lib/apt/lists/* && \
   mkdir -p /data/drawings && chown node:node /data/drawings && chmod 755 /data/drawings; \
 fi
 USER node

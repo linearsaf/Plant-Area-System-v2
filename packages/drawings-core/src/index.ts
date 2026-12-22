@@ -14,49 +14,19 @@ export {
 export {
   maxPdfBytes,
   pdfCompressionEnabled,
-  rustMediaEnabled,
-  rustPdfPipelineEnabled,
   rustDirectStorageEnabled,
   rustWarmerEnabled,
   inAppStagedCleanupEnabled,
   storageConfig,
   IMAGE_MAX_BYTES,
-  IMAGE_MAX_SIDE,
-  THUMB_MAX_SIDE,
-  IMAGE_PASSTHROUGH_MAX_BYTES,
-  IMAGE_MAX_INPUT_PIXELS,
   STAGED_TTL_MS,
-  PDF_IMAGE_MIN_BYTES,
-  PDF_IMAGE_MIN_SIDE,
-  PDF_IMAGE_MAX_PIXELS,
-  PDF_IMAGE_MAX_RAW_BYTES,
-  PDF_IMAGE_TARGET_DPI,
-  PDF_IMAGE_MIN_MAX_SIDE,
-  PDF_IMAGE_MAX_MAX_SIDE,
-  PDF_COMPRESS_MIN_SAVING_BYTES,
-  PDF_COMPRESS_MIN_SAVING_RATIO,
-  PDF_QPDF_TIMEOUT_MS,
   type StorageConfig,
 } from './config';
+export { processPdf, type ProcessedPdf } from './pdf-compress';
 export {
-  maxRasterSideForPages,
-  shouldKeepCompressed,
-  inspectImageXObject,
-  recompressPdfImages,
-  optimizePdfWithQpdf,
-  processPdf,
-  type ImageXObjectCandidate,
-  type ProcessedPdf,
-} from './pdf-compress';
-export {
-  needsConversion,
   isCleanWebp,
   webpName,
-  processImage,
   processImageOffloaded,
-  createImageSlots,
-  withImageSlot,
-  type ImageFacts,
   type ProcessedFile,
   type ProcessedImage,
 } from './images';
@@ -73,18 +43,7 @@ export {
   type Storage,
   type ByteRange,
 } from './storage';
-export {
-  validatePdf,
-  stampPdf,
-  stampPlacementToPdf,
-  getPage1VisualSize,
-  formatStampTime,
-  winAnsiSafe,
-  normalizeRotation,
-  detectImage,
-  serialPdfJob,
-  type QrStampInput,
-} from './pdf';
+export { validatePdf, detectImage } from './pdf';
 export {
   stageUpload,
   stagedFileForOwner,

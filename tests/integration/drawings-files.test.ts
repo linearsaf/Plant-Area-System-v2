@@ -304,8 +304,7 @@ test('staged raster PDF is compressed, audited with uploadedSize, and cleans tem
   assert.ok(staged.size < bytes.length * 0.5);
   assert.equal(staged.pageCount, 1);
   await assert.rejects(access(input.path));
-  await assert.rejects(access(input.path + '.reimg.pdf'));
-  await assert.rejects(access(input.path + '.qpdf.pdf'));
+  await assert.rejects(access(input.path + '.rust.pdf'));
   const [event] = await getDrawingsDb()
     .select()
     .from(drawingsSchema.audit)
