@@ -25,6 +25,13 @@ Portal memproksi `/api/admin/*` ke `/auth/manage/admin/*` dan `/api/profile` ke 
 
 Internal saja: `/auth/internal/session` mengembalikan `{identity}`, `/auth/internal/verify` mengembalikan 204, 401, 403, atau 503. Keduanya memerlukan `X-Plant-Service-Token`; verify juga memerlukan `X-Plant-App`. Gateway memblokir prefix internal, menghapus header layanan dari browser, lalu memasang token sendiri untuk subrequest. Layanan internal tidak membuka port host.
 
+## Beranda (Portal)
+
+Beranda memakai endpoint setiap modul sesuai grant serta cakupan akun. Seluruh ringkasan diambil secara independen.
+
+- `GET /{modul}/api/portal-summary?briefing=1` mengembalikan `PortalSummary` dengan `health` (metrik kesehatan, proporsi dan sub-metrik risiko), `attention` (isu dengan severity `danger`, `warning` atau `personal`, konteks dan tautan tindakan), `recent` (aktivitas terbaru), serta `action` jika berizin. `activity.weeks` kosong dalam mode briefing; pemanggilan tanpa `briefing=1` tetap menyertakan 12 minggu catatan untuk kompatibilitas.
+- `GET /{modul}/api/portal-trend` mengembalikan `PortalTrend` berupa `dates`, `unit`, dan `series` (key, label, values). Bag Filter dengan `metric=age` menghitung rata-rata umur bag pada akhir bulan WIB (`range=3|6|12` bulan) serta jumlah bag tercatat dan kritis pada titik waktu terakhir (`bagAge`). Parameter `unit` dibatasi grant. Tanpa `metric=age`, endpoint tetap mengembalikan penggantian per minggu (`range=4|12|26`). Consumable Room menghitung dokumen Picklist dan Consume per minggu; Drawing Control memisahkan Released Drawing reguler dan Legacy Drawing per kuartal tahun WIB berjalan; Compressed Air Supply menghitung jumlah area yang mengirim inspeksi per tanggal WIB selama 14 hari dengan `capacity` sebagai cakupan area. Portal mengambil tren saat tab dipilih.
+
 ## Bag Filter
 
 | Method | Path setelah `/bag-filter/api`                                       | Respons                                                                        |

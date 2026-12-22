@@ -12,6 +12,7 @@ import {
   compressedAirAudit,
   compressedAirDiscovery,
   compressedAirPortalSummary,
+  compressedAirPortalTrend,
   correctInspection,
   createEquipment,
   createMeterEvent,
@@ -68,7 +69,9 @@ export async function GET(request: Request, context: Context) {
         areas: casAreaScope(actor),
         navigation: casNavigation(actor),
       });
-    if (path === 'portal-summary') return json(await compressedAirPortalSummary(actor));
+    if (path === 'portal-summary')
+      return json(await compressedAirPortalSummary(actor, undefined, params.get('briefing') === '1'));
+    if (path === 'portal-trend') return json(await compressedAirPortalTrend(actor));
     if (path === 'activity') return json(await compressedAirActivity(actor, params.get('cursor')));
     if (path === 'discovery') return json(await compressedAirDiscovery(actor, params.get('q') || ''));
     if (path === 'audit')

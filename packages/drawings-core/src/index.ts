@@ -183,4 +183,10 @@ export {
   requestDetail,
   requestImage,
 } from './requests';
-export { drawingsDashboard, drawingsPortalSummary, drawingsActivity, drawingsDiscovery } from './summary';
+export {
+  drawingsDashboard,
+  drawingsPortalSummary,
+  drawingsPortalTrend,
+  drawingsActivity,
+  drawingsDiscovery,
+} from './summary';

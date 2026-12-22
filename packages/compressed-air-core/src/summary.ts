@@ -14,6 +14,7 @@ import {
   type CasAuditGroup,
   type Identity,
   type PortalSummary,
+  type PortalTrend,
 } from '@plant/contracts';
 import { audit, breakdowns, equipment, sessions } from './schema';
 import { dateParam, db, decodeCursor, encodeCursor, likeEscape, requireArea, requireCas } from './support';
@@ -24,23 +25,29 @@ const PAGE = 50;
 const n = (v: unknown) => Number(v ?? 0);
 
 /** Kartu Portal: availability kompresor hari ini, breakdown aktif, PV rendah, aktivitas 12 minggu. */
-export async function compressedAirPortalSummary(actor: Identity, now = Date.now()): Promise<PortalSummary> {
+export async function compressedAirPortalSummary(
+  actor: Identity,
+  now = Date.now(),
+  briefing = false,
+): Promise<PortalSummary> {
   requireCas(actor);
   const scope = casAreaScope(actor);
-  const weeks = wibWeekStarts(now, 12);
+  const weeks = briefing ? [] : wibWeekStarts(now, 12);
   const [overview, plant, submitted, recent] = await Promise.all([
     areasOverview(actor, wibDate(now)),
-    plantAvailabilityToday(actor),
-    db()
-      .select({ submittedAt: sessions.submittedAt })
-      .from(sessions)
-      .where(
-        and(
-          inArray(sessions.areaId, scope),
-          eq(sessions.status, 'submitted'),
-          gte(sessions.submittedAt, new Date(weeks[0].startMs)),
-        ),
-      ),
+    plantAvailabilityToday(actor, wibDate(now)),
+    weeks.length
+      ? db()
+          .select({ submittedAt: sessions.submittedAt })
+          .from(sessions)
+          .where(
+            and(
+              inArray(sessions.areaId, scope),
+              eq(sessions.status, 'submitted'),
+              gte(sessions.submittedAt, new Date(weeks[0].startMs)),
+            ),
+          )
+      : Promise.resolve([]),
     db()
       .select()
       .from(sessions)
@@ -51,6 +58,7 @@ export async function compressedAirPortalSummary(actor: Identity, now = Date.now
   const done = overview.areas.filter((a) => a.session?.status === 'submitted').length;
   const active = overview.areas.reduce((sum, a) => sum + a.activeBreakdowns, 0);
   const low = overview.areas.filter((a) => a.pressure?.low).length;
+  const remaining = overview.areas.length - done;
   const attention: PortalSummary['attention'] = [];
   const group = { key: 'compressed-air', label: 'Compressed Air perlu perhatian', unit: 'item' };
   if (low)
@@ -59,8 +67,43 @@ export async function compressedAirPortalSummary(actor: Identity, now = Date.now
       group,
       label: 'Tekanan PV di bawah minimum hari ini',
       value: low,
-      severity: 'warning',
+      severity: 'danger',
       href: '/compressed-air/inspection',
+      context: `${low} area dengan tekanan terukur di bawah minimum`,
+      actionLabel: 'Lihat tekanan',
+    });
+  if (active || plant.breakdown)
+    attention.push({
+      key: 'active-breakdown',
+      group,
+      label: 'Breakdown aktif',
+      value: active || plant.breakdown,
+      severity: 'danger',
+      context: `${plant.breakdown} kompresor berstatus Breakdown`,
+      href: '/compressed-air/breakdowns?status=active',
+      actionLabel: 'Lihat breakdown',
+    });
+  if (remaining)
+    attention.push({
+      key: 'inspection-pending',
+      group,
+      label: 'Area belum diinspeksi hari ini',
+      value: remaining,
+      severity: 'warning',
+      context: `${done}/${overview.areas.length} area selesai`,
+      href: '/compressed-air/inspection',
+      actionLabel: canCas(actor, 'inspect') ? 'Mulai inspeksi' : 'Lihat inspeksi',
+    });
+  if (plant.unknown)
+    attention.push({
+      key: 'compressor-unknown',
+      group,
+      label: 'Kompresor berstatus Unknown',
+      value: plant.unknown,
+      severity: 'warning',
+      context: 'Status kompresor hari ini belum diketahui',
+      href: '/compressed-air',
+      actionLabel: 'Lihat kompresor',
     });
   return {
     appId: 'compressed-air',
@@ -72,6 +115,23 @@ export async function compressedAirPortalSummary(actor: Identity, now = Date.now
       unit: 'unit',
       caption: `${plant.availability.percent === null ? 'N/A' : formatPercent(plant.availability.percent, 2)} · ${done}/${overview.areas.length} area sudah diinspeksi`,
       href: '/compressed-air',
+    },
+    health: {
+      label: 'Kepatuhan inspeksi hari ini',
+      value: done,
+      total: overview.areas.length,
+      format: 'percent',
+      caption: `${done}/${overview.areas.length} area sudah diinspeksi`,
+      ...(remaining ? { warning: 'Inspeksi belum lengkap' } : {}),
+      segments: [
+        { label: 'Selesai', value: done, tone: 'accent' },
+        { label: 'Belum inspeksi', value: remaining, tone: 'neutral' },
+      ],
+      metrics: [
+        { label: 'Unknown', value: plant.unknown, tone: plant.unknown ? 'warning' : 'neutral' },
+        { label: 'Breakdown', value: plant.breakdown, tone: plant.breakdown ? 'danger' : 'neutral' },
+        { label: 'PV rendah', value: low, tone: low ? 'danger' : 'neutral' },
+      ],
     },
     metrics: [
       {
@@ -107,8 +167,45 @@ export async function compressedAirPortalSummary(actor: Identity, now = Date.now
       href: `/compressed-air/inspection/${s.areaId}?date=${s.businessDate}`,
     })),
     ...(canCas(actor, 'inspect')
-      ? { action: { label: 'Daily Inspection', href: '/compressed-air/inspection', icon: 'air' as const } }
+      ? {
+          action: {
+            label: 'Daily Inspection',
+            href: '/compressed-air/inspection',
+            icon: 'air' as const,
+            context: `${done}/${overview.areas.length} area`,
+          },
+        }
       : {}),
+  };
+}
+
+export async function compressedAirPortalTrend(actor: Identity, now = Date.now()): Promise<PortalTrend> {
+  requireCas(actor);
+  const scope = casAreaScope(actor);
+  const dates = Array.from({ length: 14 }, (_, i) => wibDate(now - (13 - i) * 86_400_000));
+  const rows = await db()
+    .select({ date: sessions.businessDate, count: sql<number>`COUNT(DISTINCT ${sessions.areaId})` })
+    .from(sessions)
+    .where(
+      and(
+        inArray(sessions.areaId, scope),
+        eq(sessions.status, 'submitted'),
+        gte(sessions.businessDate, dates[0]),
+        lt(sessions.businessDate, wibDate(now + 86_400_000)),
+      ),
+    )
+    .groupBy(sessions.businessDate);
+  return {
+    dates,
+    unit: 'area',
+    capacity: scope.length,
+    series: [
+      {
+        key: 'inspection',
+        label: 'Kepatuhan inspeksi',
+        values: dates.map((date) => (scope.length ? n(rows.find((r) => r.date === date)?.count) : null)),
+      },
+    ],
   };
 }
 

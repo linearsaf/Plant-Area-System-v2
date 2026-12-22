@@ -121,7 +121,7 @@ for (const { grant, label, deepLink, placeholder } of singleModules) {
     expect(root.status()).toBe(307);
     expect(new URL(root.headers().location, origin).pathname).toBe(home);
     expect(root.headers()['cache-control']).toContain('no-store');
-    expect(await root.text()).not.toContain('Ringkasan pekerjaan');
+    expect(await root.text()).not.toContain('Ringkasan operasional');
 
     await page.goto('/profile');
     await expect(page).toHaveURL(`${origin}/profile`);
@@ -214,7 +214,7 @@ for (const key of ['multi', 'system-admin', 'zero']) {
     await page.goto('/auth/login');
     await signIn(page, key);
     await expect(page).toHaveURL(`${origin}/`);
-    await expect(page.getByRole('heading', { name: 'Ringkasan pekerjaan' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Ringkasan operasional' })).toBeVisible();
     await expect(
       page
         .getByRole('navigation', { name: 'Navigasi utama' })

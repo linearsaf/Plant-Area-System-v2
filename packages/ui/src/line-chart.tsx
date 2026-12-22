@@ -1,5 +1,5 @@
 'use client';
-import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useId, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { valueScale } from './chart-scale';
 
 export type LineSeries = {
@@ -17,7 +17,7 @@ export type LineSeries = {
   /** Bisa disorot lewat legend (butuh `onSelect`). */
   selectable?: boolean;
 };
-export type LineReference = { label: string; values: (number | null)[] };
+export type LineReference = { label: string; values: (number | null)[]; color?: string };
 
 const W = 1000;
 const isNum = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -40,6 +40,9 @@ export function LineChart({
   onSelect,
   format = number,
   empty = 'Belum ada bacaan pada rentang ini.',
+  compact = false,
+  fill = false,
+  dateLabel,
 }: {
   dates: string[];
   series: LineSeries[];
@@ -52,7 +55,12 @@ export function LineChart({
   onSelect?: (key: string | null) => void;
   format?: (n: number) => string;
   empty?: string;
+  /** Tampilan ringkas dengan sumbu nol, titik lengkap, dan tanpa legend bawaan. */
+  compact?: boolean;
+  fill?: boolean;
+  dateLabel?: (date: string) => string;
 }) {
+  const fillId = useId();
   const n = dates.length;
   const values = [...series.flatMap((s) => s.values), ...(reference?.values ?? [])].filter(isNum);
   const lastWithData = (() => {
@@ -65,7 +73,12 @@ export function LineChart({
     hi = Math.max(...values),
     pad = (hi - lo) / 20;
   // Jeda kecil agar garis tidak menempel di tepi plot; nilai non-negatif tidak didorong di bawah 0.
-  const scale = values.length ? valueScale(lo >= 0 ? Math.max(0, lo - pad) : lo - pad, hi + pad) : null;
+  const scale = values.length
+    ? valueScale(
+        compact ? 0 : lo >= 0 ? Math.max(0, lo - pad) : lo - pad,
+        compact ? Math.max(1, hi + pad) : hi + pad,
+      )
+    : null;
   const x = (i: number) => (n <= 1 ? W / 2 : (i / (n - 1)) * W);
   const y = (v: number) => (scale ? ((scale.maximum - v) / (scale.maximum - scale.minimum)) * W : W / 2);
   const pct = (v: number) => `${v / 10}%`;
@@ -90,6 +103,23 @@ export function LineChart({
       d += `${open ? 'L' : 'M'}${a.toFixed(1)} ${y(v).toFixed(1)}L${b.toFixed(1)} ${y(v).toFixed(1)}`;
       open = true;
     });
+    return d;
+  };
+  const area = (vals: (number | null)[]) => {
+    let d = '';
+    let start: number | null = null;
+    for (let i = 0; i <= vals.length; i++) {
+      const value = vals[i];
+      if (isNum(value)) {
+        if (start === null) {
+          start = i;
+          d += `M${x(i)} ${W} L${x(i)} ${y(value)}`;
+        } else d += `L${x(i)} ${y(value)}`;
+      } else if (start !== null) {
+        d += `L${x(i - 1)} ${W} Z`;
+        start = null;
+      }
+    }
     return d;
   };
   // Titik tunggal tidak punya garis: digambar sebagai titik agar tetap terlihat; estimasi selalu ditandai.
@@ -139,13 +169,15 @@ export function LineChart({
         ].join('; ')
       : '';
   const xTicks =
-    n <= 7
-      ? dates.map((_, i) => i)
-      : [...new Set([0, Math.round((n - 1) / 3), Math.round(((n - 1) * 2) / 3), n - 1])];
+    compact && n > 7
+      ? [...new Set([...Array.from({ length: Math.ceil(n / 2) }, (_, i) => i * 2), n - 1])]
+      : n <= 7
+        ? dates.map((_, i) => i)
+        : [...new Set([0, Math.round((n - 1) / 3), Math.round(((n - 1) * 2) / 3), n - 1])];
 
   return (
-    <div className="line-chart">
-      {series.length + (reference ? 1 : 0) > 1 && (
+    <div className={`line-chart${compact ? ' line-chart-compact' : ''}`}>
+      {!compact && series.length + (reference ? 1 : 0) > 1 && (
         <div className="chart-legend" role="group" aria-label={`Seri ${label}`}>
           {series.map((s) => {
             const key = (
@@ -173,7 +205,7 @@ export function LineChart({
               <i
                 className="line-key"
                 data-dashed=""
-                style={{ '--key': 'var(--line-reference)' } as CSSProperties}
+                style={{ '--key': reference.color ?? 'var(--line-reference)' } as CSSProperties}
                 aria-hidden="true"
               />
               {reference.label}
@@ -181,7 +213,7 @@ export function LineChart({
           )}
         </div>
       )}
-      <div className="line-unit">{unit}</div>
+      {!compact && <div className="line-unit">{unit}</div>}
       <div className="line-plot">
         <div className="line-ticks" aria-hidden="true">
           {scale?.ticks.map((t) => (
@@ -191,10 +223,21 @@ export function LineChart({
           ))}
         </div>
         <svg viewBox={`0 0 ${W} ${W}`} preserveAspectRatio="none" aria-hidden="true">
+          {fill && ordered[0] && (
+            <>
+              <defs>
+                <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor={ordered[0].color} stopOpacity=".24" />
+                  <stop offset="1" stopColor={ordered[0].color} stopOpacity=".025" />
+                </linearGradient>
+              </defs>
+              <path d={area(ordered[0].values)} style={{ fill: `url(#${fillId})`, stroke: 'none' }} />
+            </>
+          )}
           {reference && (
             <path
               d={steps(reference.values)}
-              stroke="var(--line-reference)"
+              stroke={reference.color ?? 'var(--line-reference)'}
               strokeWidth={1.5}
               strokeDasharray="6 4"
               vectorEffect="non-scaling-stroke"
@@ -210,9 +253,17 @@ export function LineChart({
             />
           ))}
         </svg>
+        {compact && reference && isNum(reference.values[0]) && (
+          <span
+            className="line-reference-label"
+            style={{ top: pct(y(reference.values[0])), color: reference.color ?? 'var(--line-reference)' }}
+          >
+            {reference.label} {format(reference.values[0])} {unit}
+          </span>
+        )}
         {ordered.flatMap((s) =>
           s.values.map((v, i) =>
-            isNum(v) && (lone(s.values, i) || s.estimated?.[i]) && i !== active ? (
+            isNum(v) && (compact || lone(s.values, i) || s.estimated?.[i]) && i !== active ? (
               <i
                 key={`${s.key}:${i}`}
                 className="line-dot"
@@ -259,7 +310,7 @@ export function LineChart({
       <div className="line-x" aria-hidden="true">
         {xTicks.map((i) => (
           <span key={i} style={{ left: pct(x(i)) }}>
-            {day(dates[i])}
+            {dateLabel ? dateLabel(dates[i]) : day(dates[i])}
           </span>
         ))}
       </div>
@@ -282,7 +333,7 @@ export function LineChart({
               <i
                 className="line-key"
                 data-dashed=""
-                style={{ '--key': 'var(--line-reference)' } as CSSProperties}
+                style={{ '--key': reference.color ?? 'var(--line-reference)' } as CSSProperties}
                 aria-hidden="true"
               />
               {reference.label}

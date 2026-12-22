@@ -82,6 +82,7 @@ export {
 } from './worker';
 export {
   compressedAirPortalSummary,
+  compressedAirPortalTrend,
   compressedAirActivity,
   compressedAirDiscovery,
   compressedAirAudit,

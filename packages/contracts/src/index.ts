@@ -532,7 +532,7 @@ export type PortalIconName =
   | 'logout';
 export type PortalTone = 'neutral' | 'accent' | 'warning' | 'danger';
 export type PortalMetricTone = 'neutral' | 'warning' | 'danger';
-export type PortalAttentionSeverity = 'warning' | 'danger';
+export type PortalAttentionSeverity = 'warning' | 'danger' | 'personal';
 
 export type PortalAttentionGroup = {
   key: string;
@@ -547,6 +547,8 @@ export type PortalAttentionItem = {
   value: number;
   severity: PortalAttentionSeverity;
   href: string;
+  context?: string;
+  actionLabel?: string;
 };
 
 export type PortalSummaryHeadline = {
@@ -574,7 +576,7 @@ export type PortalSummaryActivityWeek = {
 
 export type PortalSummaryActivity = {
   unitSingular: string; // 'batch' | 'dokumen'
-  weeks: PortalSummaryActivityWeek[]; // tepat 12, lama → baru
+  weeks: PortalSummaryActivityWeek[]; // 12 (lama → baru), kosong pada permintaan briefing
 };
 
 export type PortalSummaryRecent = {
@@ -585,15 +587,39 @@ export type PortalSummaryRecent = {
   href: string;
   value?: number;
   unit?: string;
+  anomaly?: string;
+};
+
+/** Operational measures, independent of the legacy activity-count summary. */
+export type PortalHealth = {
+  label: string;
+  value: number | null;
+  total?: number;
+  format?: 'percent' | 'ratio';
+  caption: string;
+  warning?: string;
+  segments?: { label: string; value: number; tone: PortalTone }[];
+  metrics: { label: string; value: number | string | null; tone?: PortalMetricTone }[];
+};
+
+export type PortalTrend = {
+  dates: string[];
+  unit: string;
+  series: { key: string; label: string; values: (number | null)[] }[];
+  /** Kapasitas area untuk grafik inspeksi harian. */
+  capacity?: number;
+  /** Cakupan bag pada titik waktu terakhir dalam tren umur. */
+  bagAge?: { recorded: number; critical: number };
 };
 
 export type PortalSummary = {
   appId: AppId;
   updatedAt: string;
   headline: PortalSummaryHeadline;
+  health: PortalHealth;
   metrics: PortalSummaryMetric[]; // maks 2
   attention: PortalAttentionItem[];
   activity: PortalSummaryActivity;
   recent: PortalSummaryRecent[]; // maks 5
-  action?: { label: string; href: string; icon: PortalIconName };
+  action?: { label: string; href: string; icon: PortalIconName; context?: string };
 };

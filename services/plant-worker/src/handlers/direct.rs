@@ -163,9 +163,15 @@ pub async fn bag_dashboard(
     Ok(with_direct_headers(res))
 }
 
+#[derive(Deserialize)]
+pub struct BagPortalSummaryQuery {
+    pub briefing: Option<String>,
+}
+
 pub async fn bag_portal_summary(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(query): Query<BagPortalSummaryQuery>,
 ) -> Result<Response, AppError> {
     let actor = fetch_identity(&state, &headers).await?;
     let (codes, read_only) = bag_read_scope(&actor, None)?;
@@ -176,6 +182,7 @@ pub async fn bag_portal_summary(
         &BagPortalSummaryRequest {
             codes,
             read_only,
+            briefing: query.briefing.as_deref() == Some("1"),
             now_ms: None,
         },
         now_ms,

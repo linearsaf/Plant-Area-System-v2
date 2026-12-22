@@ -9,6 +9,7 @@ import {
   closeCompressedAirDb,
   closeWatch,
   compressedAirPortalSummary,
+  compressedAirPortalTrend,
   createMeterEvent,
   createEquipment,
   createThreshold,
@@ -220,6 +221,17 @@ test('dashboard is as-of the selected date and sums availability from counts (UA
   const summary = await compressedAirPortalSummary(u.admin);
   assert.equal(summary.headline.label, 'Availability kompresor hari ini');
   assert.equal(summary.headline.total, now.totals.availability.total);
+  const briefing = await compressedAirPortalSummary(u.admin, undefined, true);
+  assert.equal(briefing.activity.weeks.length, 0);
+  assert.equal(briefing.health.total, now.areas.length);
+  assert.equal(
+    briefing.health.metrics.find((m) => m.label === 'Unknown')?.value,
+    now.areas.flatMap((a) => a.compressors).filter((c) => c.state === 'unknown').length,
+  );
+  const trend = await compressedAirPortalTrend(u.scoped);
+  assert.equal(trend.dates.length, 14);
+  assert.equal(trend.unit, 'area');
+  assert.ok(trend.series[0].values.every((v) => v !== null && v >= 0 && v <= trend.capacity!));
 });
 
 test('area scope applies to every visibility endpoint (UAT-34)', async () => {

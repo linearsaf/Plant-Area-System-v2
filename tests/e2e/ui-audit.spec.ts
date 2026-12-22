@@ -100,319 +100,231 @@ async function start(page: Page, motion: 'reduce' | 'no-preference' = 'reduce') 
   await page.emulateMedia({ reducedMotion: motion });
   await page.addInitScript(() => localStorage.setItem('plant-ui-theme', 'light'));
 }
-test('portal uses symmetric summaries, a contextual badge and no full dashboard', async ({ page }) => {
+test('portal uses operational summaries and fetches only the selected trend', async ({ page }) => {
   await start(page);
   await page.setViewportSize({ width: 1280, height: 800 });
-  const dashboardRequests: string[] = [];
+  const trendRequests: string[] = [];
   const summaryRequests: string[] = [];
-  page.on('request', (req) => {
-    const u = req.url();
-    if (u.includes('/api/dashboard')) dashboardRequests.push(u);
-    if (u.includes('/api/portal-summary')) summaryRequests.push(u);
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/api/portal-summary')) summaryRequests.push(path);
+    if (path.endsWith('/api/portal-trend')) trendRequests.push(path);
   });
-  const bag = await (await client.get('/bag-filter/api/portal-summary')).json();
-  await page.route('**/bag-filter/api/portal-summary*', (route) =>
-    route.fulfill({
-      json: {
-        ...bag,
-        recent: [
-          {
-            id: randomUUID(),
-            title: 'W'.repeat(100),
-            meta: 'L61-BF1 · 500 bag',
-            at: new Date().toISOString(),
-            href: '/bag-filter/equipment/l61-bf1',
-          },
-        ],
-      },
-    }),
-  );
   await page.goto('/');
   await expect(page.locator('.application-summary')).toHaveCount(2);
-  await expect(page.locator('.portal-hub .feature-widget')).toHaveCount(1);
-  await expect(page.locator('.portal-hub .bar-chart')).toHaveCount(1);
-  await expect(page.locator('.portal-hub .quarter-chart')).toHaveCount(0);
-  await expect(page.locator('.portal-heading .eyebrow')).toHaveText('TQ-CMMS / Beranda');
-  await expect(page.locator('.portal-date-slot')).toContainText(/\d{4}/);
-  await expect(page.locator('.portal-date-slot')).not.toContainText('WIB');
+  await expect(page.getByRole('region', { name: 'Perlu tindakan sekarang' })).toBeVisible();
+  await expect(page.locator('.portal-triage-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.portal-alert-row')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Kesehatan modul' })).toBeVisible();
+  await expect(page.locator('.portal-hub .hero-chart-card')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Buka Bag Filter', exact: true })).toBeVisible();
   await expect(page.getByText('Hanya lihat', { exact: true })).toBeVisible();
   await expect(page.locator('.portal-quick-actions')).toContainText('Consume Order');
-  expect(dashboardRequests).toHaveLength(0);
-  expect(summaryRequests).toHaveLength(2);
+  await expect(page.locator('.portal-date-slot')).toContainText(/\d{4}/);
+  await expect(page.locator('.portal-trends .line-chart')).toBeVisible();
+  expect(trendRequests).toEqual(['/bag-filter/api/portal-trend']);
+  expect(summaryRequests.sort()).toEqual([
+    '/bag-filter/api/portal-summary',
+    '/consumables/api/portal-summary',
+  ]);
+  const trend = page.getByRole('region', { name: 'Tren operasional' });
+  await trend.getByRole('button', { name: 'Consumable Room', exact: true }).click();
+  await expect(trend.getByText('Total Picklist', { exact: true })).toBeVisible();
+  expect(trendRequests).toEqual(['/bag-filter/api/portal-trend', '/consumables/api/portal-trend']);
+  await trend.getByRole('button', { name: 'Bag Filter', exact: true }).click();
+  await expect(trend.getByRole('group', { name: 'Unit Bag Filter' })).toBeVisible();
+  expect(trendRequests).toHaveLength(2);
   const cards = await page
     .locator('.application-summary')
-    .evaluateAll((els) =>
-      els.map((e) => ({ top: e.getBoundingClientRect().top, height: e.getBoundingClientRect().height })),
-    );
-  expect(Math.abs(cards[0].top - cards[1].top)).toBeLessThan(1);
-  expect(Math.abs(cards[0].height - cards[1].height)).toBeLessThan(1);
-  const fit1280x800 = await page.evaluate(() => {
-    const hero = document.querySelector('.portal-hub .hero-chart-card')?.getBoundingClientRect();
-    const widget = document.querySelector('.portal-quick-actions')?.getBoundingClientRect();
-    const cardList = Array.from(document.querySelectorAll('.application-summary'));
-    const lastCard = cardList[cardList.length - 1]?.getBoundingClientRect();
-    return {
-      heroBottom: hero ? hero.bottom : 9999,
-      widgetBottom: widget ? widget.bottom : 9999,
-      cardsBottom: lastCard ? lastCard.bottom : 9999,
-    };
-  });
-  expect(fit1280x800.heroBottom).toBeLessThanOrEqual(800);
-  expect(fit1280x800.widgetBottom).toBeLessThanOrEqual(800);
-  expect(fit1280x800.cardsBottom).toBeLessThanOrEqual(1220);
-  await page.setViewportSize({ width: 375, height: 900 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top));
+  expect(Math.abs(cards[0] - cards[1])).toBeLessThan(1);
 });
 
-test('portal renders 0, 1, 2, 3 and 5 active apps from catalog, isolates errors and preserves >=3:1 signal contrast', async ({
-  page,
-}) => {
+test('portal adapts to grants, urgency, read-only, API failures and mobile order', async ({ page }) => {
+  const { appCatalog } = await import('@plant/contracts');
+  const catalog = appCatalog.filter((app) => app.status === 'active');
+  const severity = ['danger', 'warning', 'personal'] as const;
+  let fixtureGrants: { appId: string; role: 'viewer' | 'admin' }[] = [];
+  let shouldFail = false;
+  let allClear = false;
+  const summaryRequests: string[] = [];
+  const trendRequests: string[] = [];
   await start(page);
-  await page.setViewportSize({ width: 1280, height: 800 });
-
-  const mockCatalog = [
-    {
-      id: 'bag-filter',
-      icon: 'filter',
-      name: 'Bag Filter',
-      description: 'Peta umur bag.',
-      path: '/bag-filter',
-      portalSummary: '/bag-filter/api/portal-summary',
-      status: 'active',
-    },
-    {
-      id: 'consumables',
-      icon: 'box',
-      name: 'Consumable Room',
-      description: 'Stok material R22.',
-      path: '/consumables',
-      portalSummary: '/consumables/api/portal-summary',
-      status: 'active',
-    },
-    {
-      id: 'drawings',
-      icon: 'drawing',
-      name: 'Drawing Control',
-      description: 'Request, pemeriksaan, dan revisi drawing.',
-      path: '/drawings',
-      portalSummary: '/drawings/api/portal-summary',
-      status: 'active',
-    },
-    {
-      id: 'rca',
-      icon: 'rca',
-      name: 'Root Cause Analysis',
-      description: 'Analisis penyebab dan tindak lanjut perbaikan.',
-      path: '/rca',
-      portalSummary: '/rca/api/portal-summary',
-      status: 'active',
-    },
-    {
-      id: 'part-cost',
-      icon: 'cost',
-      name: 'Part Cost',
-      description: 'Estimasi biaya pembuatan sparepart.',
-      path: '/part-cost',
-      portalSummary: '/part-cost/api/portal-summary',
-      status: 'active',
-    },
-  ] as const;
-
-  let rcaShouldFail = true;
-  await page.route('**/drawings/api/portal-summary', (route) =>
-    route.fulfill({
+  await page.addInitScript(() => {
+    const value = document.cookie.split('; ').find((cookie) => cookie.startsWith('portal-test-grants='));
+    if (value)
+      window.__PORTAL_TEST_FIXTURE__ = { grants: JSON.parse(decodeURIComponent(value.split('=')[1])) };
+  });
+  await page.route('**/api/portal-summary?*', (route) => {
+    const app = catalog.find((a) => a.portalSummary === new URL(route.request().url()).pathname)!;
+    summaryRequests.push(app.id);
+    if (app.id === 'compressed-air' && shouldFail)
+      return route.fulfill({ status: 503, json: { error: 'API sedang pemeliharaan' } });
+    const count = allClear ? 0 : 2;
+    const alerts = allClear
+      ? []
+      : severity.slice(0, 2).map((s, index) => ({
+          key: `${app.id}-${s}`,
+          severity: s,
+          group: { key: s, label: s, unit: 'item' },
+          label: `${app.name} ${s}`,
+          value: count + index,
+          href: app.path,
+          context: 'Cakupan uji',
+          actionLabel: 'Lihat detail',
+        }));
+    return route.fulfill({
       json: {
-        appId: 'drawings',
-        updatedAt: '2026-11-08T10:00:00.000Z',
-        headline: {
-          label: 'Revisi aktif',
-          value: 14,
-          total: 20,
-          unit: 'drawing',
-          caption: '14 dari 20 revisi aktif sedang diproses.',
-          href: '/drawings',
+        appId: app.id,
+        updatedAt: new Date().toISOString(),
+        headline: { label: app.name, value: 8, total: 10, unit: 'item', caption: 'Data uji' },
+        health: {
+          label: app.name,
+          value: allClear ? 10 : 8,
+          total: 10,
+          format: 'percent',
+          caption: 'Data uji',
+          ...(app.id === 'drawings'
+            ? {}
+            : {
+                segments: [
+                  { label: 'Aman', value: allClear ? 10 : 8, tone: 'accent' },
+                  { label: 'Kritis', value: count, tone: 'danger' },
+                ],
+              }),
+          metrics: [{ label: 'Risiko', value: count, tone: 'danger' }],
         },
-        metrics: [{ key: 'revisions', label: 'Revisi aktif', value: 14, tone: 'neutral' }],
-        attention: [],
-        activity: {
-          unitSingular: 'revisi',
-          weeks: Array.from({ length: 12 }, (_, i) => ({
-            start: `2026-11-${String(i + 1).padStart(2, '0')}`,
-            count: 2,
-          })),
-        },
+        metrics: [],
+        attention: alerts,
+        activity: { unitSingular: 'item', weeks: [] },
         recent: [
           {
-            id: 'drw-1',
-            title: 'DWG-561-04',
-            meta: 'Revisi B · Disetujui',
-            at: '2026-11-08T09:30:00.000Z',
-            href: '/drawings',
-            value: 1,
-            unit: 'revisi',
+            id: app.id,
+            title: app.id === 'drawings' ? 'Housing Bearing' : app.name,
+            meta: 'DWG-123 · Rev A',
+            at: new Date().toISOString(),
+            href: app.path,
+            ...(app.id === 'bag-filter' ? { anomaly: 'Tanpa WO', value: 4, unit: 'bag' } : {}),
           },
         ],
+        ...(fixtureGrants.some((g) => g.appId === app.id && g.role === 'admin')
+          ? { action: { label: `Aksi ${app.name}`, href: app.path, icon: app.icon } }
+          : {}),
       },
-    }),
-  );
-  await page.route('**/rca/api/portal-summary', (route) =>
-    rcaShouldFail
-      ? route.fulfill({ status: 503, json: { error: 'Layanan RCA sedang pemeliharaan.' } })
-      : route.fulfill({
-          json: {
-            appId: 'rca',
-            updatedAt: '2026-11-08T10:00:00.000Z',
-            headline: {
-              label: 'Investigasi aktif',
-              value: 2,
-              total: 11,
-              unit: 'kasus',
-              caption: '2 dari 11 kasus memerlukan investigasi.',
-              href: '/rca',
-            },
-            metrics: [
-              { key: 'open', label: 'Investigasi aktif', value: 2, tone: 'warning' },
-              { key: 'closed', label: 'Selesai bulan ini', value: 9, tone: 'neutral' },
-            ],
-            attention: [],
-            activity: {
-              unitSingular: 'kasus',
-              weeks: Array.from({ length: 12 }, (_, i) => ({
-                start: `2026-11-${String(i + 1).padStart(2, '0')}`,
-                count: 1,
-              })),
-            },
-            recent: [],
-          },
-        }),
-  );
-  await page.route('**/part-cost/api/portal-summary', (route) =>
-    route.fulfill({
-      json: {
-        appId: 'part-cost',
-        updatedAt: '2026-11-08T10:00:00.000Z',
-        headline: {
-          label: 'Estimasi aktif',
-          value: 7,
-          total: 8,
-          unit: 'part',
-          caption: '7 dari 8 estimasi selesai.',
-          href: '/part-cost',
-        },
-        metrics: [
-          { key: 'estimates', label: 'Estimasi minggu ini', value: 7, tone: 'neutral' },
-          { key: 'pending', label: 'Menunggu review', value: 1, tone: 'warning' },
-        ],
-        attention: [
-          {
-            key: 'cost-review',
-            group: { key: 'cost-review', label: 'Estimasi review', unit: 'part' },
-            label: 'Estimasi menunggu review',
-            value: 1,
-            severity: 'warning' as const,
-            href: '/part-cost',
-          },
-        ],
-        activity: {
-          unitSingular: 'part',
-          weeks: Array.from({ length: 12 }, (_, i) => ({
-            start: `2026-11-${String(i + 1).padStart(2, '0')}`,
-            count: 3,
-          })),
-        },
-        recent: [],
-        action: { label: 'Buat estimasi', href: '/part-cost', icon: 'cost' },
-      },
-    }),
-  );
-
-  for (const activeCount of [0, 1, 2, 3, 5]) {
-    const catalog = mockCatalog.map((item, i) =>
-      i < activeCount
-        ? item
-        : {
-            id: item.id,
-            icon: item.icon,
-            name: item.name,
-            description: item.description,
-            status: 'planned' as const,
-          },
-    );
-    const grants = mockCatalog.slice(0, activeCount).map((item, i) => ({
-      appId: item.id,
-      role: (i === 0 ? 'viewer' : 'operator') as 'viewer' | 'operator',
-    }));
-    await page.addInitScript(
-      (fx) => {
-        window.__PORTAL_TEST_FIXTURE__ = fx;
-      },
-      { catalog, grants },
-    );
-    await page.goto('/');
-    if (activeCount === 0) {
-      await expect(page.locator('.portal-no-access')).toBeVisible();
-      await expect(page.locator('.application-summary')).toHaveCount(0);
-    } else {
-      await expect(page.locator('.application-summary')).toHaveCount(activeCount);
-      await expect(page.locator('.portal-feed-filters')).toHaveCount(activeCount >= 3 ? 1 : 0);
-    }
-    if (activeCount === 3) {
-      await expect(page.locator('[data-app-id="drawings"] .app-card-metric')).toHaveCount(1);
-      await expect(page.locator('[data-app-id="drawings"] .progress-track')).toBeVisible();
-    }
-    if (activeCount === 5) {
-      const rcaCard = page.locator('[data-app-id="rca"]');
-      await expect(rcaCard.locator('.portal-card-error')).toContainText('Layanan RCA sedang pemeliharaan.');
-      await expect(page.locator('[data-app-id="part-cost"] .app-card-metric')).toHaveCount(2);
-      await expect(page.locator('.chart-panel').getByText('Data sebagian')).toBeVisible();
-      await expect(page.locator('.kpi-rail').getByText('Ringkasan sebagian')).toBeVisible();
-      const feed = page.getByRole('region', { name: 'Aktivitas terbaru' });
-      await feed.getByRole('button', { name: 'Root Cause Analysis' }).click();
-      await expect(feed.getByText('Aktivitas Root Cause Analysis belum dapat dimuat.')).toBeVisible();
-      rcaShouldFail = false;
-      await rcaCard.getByRole('button', { name: 'Coba lagi' }).click();
-      await expect(rcaCard.locator('.app-card-metric')).toHaveCount(2);
-      await expect(page.locator('.chart-panel').getByText('Data sebagian')).toHaveCount(0);
-      await expect(page.locator('.kpi-rail').getByText('Ringkasan sebagian')).toHaveCount(0);
-    }
-  }
-
-  for (const theme of ['light', 'dark'] as const) {
-    await page.evaluate((t) => {
-      document.documentElement.dataset.theme = t;
-    }, theme);
-    const contrastCheck = await page.evaluate(() => {
-      const parse = (value: string) => {
-        const m = value.match(/\d+(\.\d+)?/g)?.map(Number) ?? [0, 0, 0];
-        return m.slice(0, 3);
-      };
-      const lum = ([r, g, b]: number[]) => {
-        const c = [r, g, b].map((v) => {
-          const s = v / 255;
-          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-      };
-      const ratio = (a: number[], b: number[]) => {
-        const l1 = lum(a),
-          l2 = lum(b);
-        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-      };
-      const card = document.querySelector('.portal-app-card') as HTMLElement;
-      const track = card.querySelector('.progress-track') as HTMLElement;
-      const hatched = track.querySelector('i.hatched') as HTMLElement;
-      const surfaceRgb = parse(getComputedStyle(card).backgroundColor);
-      const trackRgb = parse(getComputedStyle(track).backgroundColor);
-      const hatchedRgb = parse(getComputedStyle(hatched).backgroundColor);
-      return {
-        trackHeight: getComputedStyle(track).height,
-        hatchedContrast: ratio(hatchedRgb, surfaceRgb),
-      };
     });
-    expect(contrastCheck.trackHeight).toBe('14px');
-    expect(contrastCheck.hatchedContrast).toBeGreaterThanOrEqual(1.5);
+  });
+  await page.route('**/api/portal-trend*', (route) => {
+    trendRequests.push(new URL(route.request().url()).pathname);
+    return route.fulfill({
+      json: {
+        dates: ['2026-11-02', '2026-11-09'],
+        unit: 'item',
+        series: [
+          { key: 'released', label: 'Released Drawing', values: [1, 2] },
+          { key: 'legacy', label: 'Legacy Drawing', values: [100, 200] },
+        ],
+      },
+    });
+  });
+  const scenarios = [
+    { count: 4, readonly: false },
+    { count: 3, readonly: false },
+    { count: 2, readonly: false },
+    { count: 3, readonly: true },
+  ];
+  for (const { count, readonly } of scenarios) {
+    allClear = readonly;
+    fixtureGrants = (
+      count === 3 ? catalog.filter((app) => app.id !== 'drawings') : catalog.slice(0, count)
+    ).map((app) => ({ appId: app.id, role: readonly ? 'viewer' : 'admin' }));
+    await page.context().addCookies([
+      {
+        name: 'portal-test-grants',
+        value: encodeURIComponent(JSON.stringify(fixtureGrants)),
+        url: process.env.PUBLIC_ORIGIN!,
+      },
+    ]);
+    summaryRequests.length = 0;
+    trendRequests.length = 0;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('a.portal-app-card')).toHaveCount(count);
+    await expect(page.locator('.portal-trends .line-chart')).toBeVisible();
+    expect(summaryRequests.sort()).toEqual(fixtureGrants.map((g) => g.appId).sort());
+    expect(trendRequests).toHaveLength(1);
+    await expect(
+      page.getByRole('region', { name: readonly ? 'Prioritas tertinggi' : 'Aksi cepat' }),
+    ).toBeVisible();
+    await expect(page.locator('.portal-quick-actions')).toHaveCount(readonly ? 0 : 1);
+    await expect(page.locator('.portal-feed-filters button')).toHaveCount(count + 1);
+    await expect(page.locator('.portal-trend-tabs button')).toHaveCount(count);
+    if (count === 4) {
+      await expect(page.locator('[data-app-id="drawings"] .progress-track')).toHaveCount(0);
+      await expect(page.getByText('Tanpa WO', { exact: true })).toBeVisible();
+      const triage = page.getByRole('region', { name: 'Perlu tindakan sekarang' });
+      await expect(triage.locator('.portal-alert-row')).toHaveCount(0);
+      await triage.getByRole('button', { name: 'Lihat detail (8)' }).click();
+      await expect(triage.locator('.portal-alert-row')).toHaveCount(6);
+      await triage.getByRole('button', { name: /Lihat semua/ }).click();
+      await expect(triage.locator('.portal-alert-row')).toHaveCount(8);
+      await triage.getByRole('button', { name: 'Kritis 4' }).click();
+      await expect(triage.locator('.portal-alert-row[data-severity="danger"]')).toHaveCount(4);
+      await triage.getByRole('button', { name: 'Semua 8' }).click();
+      shouldFail = true;
+      await page.getByRole('button', { name: 'Muat ulang semua modul' }).click();
+      const failed = page.locator('[data-app-id="compressed-air"]');
+      await expect(failed.getByRole('alert')).toContainText('API sedang pemeliharaan');
+      await expect(page.locator('a.portal-app-card')).toHaveCount(3);
+      await expect(triage.getByRole('status')).toContainText('Ringkasan sebagian');
+      shouldFail = false;
+      await failed.getByRole('button', { name: 'Muat ulang' }).click();
+      await expect(page.locator('a.portal-app-card')).toHaveCount(4);
+      const trend = page.getByRole('region', { name: 'Tren operasional' });
+      await trend.getByRole('button', { name: 'Drawing Control' }).click();
+      await expect(trend.getByLabel('Sembunyikan Legacy Drawing')).toBeVisible();
+      await expect(trend.locator('.portal-column-chart')).toBeVisible();
+      await trend.getByLabel('Sembunyikan Legacy Drawing').check();
+      await expect(trend.getByText(/Legacy Drawing disembunyikan/)).toBeVisible();
+      expect(trendRequests).toHaveLength(3);
+      await triage.getByRole('button', { name: 'Tutup', exact: true }).click();
+    }
+    if (readonly) await expect(page.getByText('0 tindakan tertunda')).toBeVisible();
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.theme = value;
+      }, theme);
+      for (const width of [1920, 1280, 375]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+        if (width >= 1280) {
+          const railWidth = await page
+            .locator('.portal-rail')
+            .evaluate((rail) => rail.getBoundingClientRect().width);
+          expect(railWidth).toBe(width >= 1536 ? 360 : 300);
+        }
+        if (width === 375) {
+          const positions = await page.evaluate(() =>
+            [
+              '.portal-quick-actions, .portal-priority',
+              '.portal-triage',
+              '.portal-trends',
+              '.portal-health',
+              '.portal-activity',
+            ].map((selector) => document.querySelector(selector)!.getBoundingClientRect().top),
+          );
+          expect(positions).toEqual([...positions].sort((a, b) => a - b));
+          await expect(page.locator('.portal-triage .portal-alert-row')).toHaveCount(0);
+          if (!readonly) {
+            await page.locator('.portal-triage-toggle').click();
+            await expect(page.locator('.portal-triage .portal-alert-row')).toHaveCount(3);
+            await page.locator('.portal-triage-toggle').click();
+          }
+        }
+      }
+    }
   }
 });
+
 test('filters and pagination fetch while browser timers are paused, retaining the current rows', async ({
   page,
 }) => {
