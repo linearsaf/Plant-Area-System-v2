@@ -7,14 +7,12 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import {
   FsStorage,
-  inAppStagedCleanupEnabled,
   optimizeImageViaRenderer,
   parseRendererTarget,
   processImageOffloaded,
   rendererBaseUrl,
   requestQrMatrix,
   rustDirectStorageEnabled,
-  rustWarmerEnabled,
   suggestStampSlot,
   rendererEtag,
   serveRendererResponse,
@@ -209,40 +207,6 @@ test('missing configuration, network errors, timeouts and 5xx become 503 RENDERE
     serveRendererResponse(request(), file, tile, { storage, env }),
     (e: unknown) => e instanceof AppError && e.status === 400,
   );
-});
-
-test('preview warm-up runs one at a time, uploads on a miss, never throws and drops past the queue cap', async () => {
-  let stored = false,
-    active = 0,
-    maxActive = 0;
-  const calls = stubFetch(async (call) => {
-    if (call.method === 'PUT') {
-      stored = true;
-      return new Response(null, { status: 201 });
-    }
-    active++;
-    maxActive = Math.max(maxActive, active);
-    await new Promise((r) => setTimeout(r, 5));
-    active--;
-    return stored ? webp() : new Response('{}', { status: 404 });
-  });
-  const legacyEnv = { ...env, DRAWINGS_RUST_DIRECT_STORAGE: 'off' };
-  await Promise.all(Array.from({ length: 3 }, () => warmRendererPreview(file, { storage, env: legacyEnv })));
-  assert.equal(maxActive, 1);
-  assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
-  assert.ok(calls.every((c) => c.method === 'PUT' || c.url.endsWith(`/${file.sha256}/pages/1/preview`)));
-  // Renderer down or unconfigured: settles quietly.
-  stubFetch(() => Promise.reject(new TypeError('fetch failed')));
-  await warmRendererPreview(file, { storage, env });
-  await warmRendererPreview(file, { storage, env: {} });
-  // Past 20 queued, further warm-ups are dropped without contacting the sidecar.
-  let release!: () => void;
-  const gate = new Promise<void>((r) => (release = r));
-  const slow = stubFetch(async () => (await gate, webp()));
-  const queued = Array.from({ length: 25 }, () => warmRendererPreview(file, { storage, env }));
-  release();
-  await Promise.all(queued);
-  assert.equal(slow.length, 20);
 });
 
 test('QR requests use the internal token and reject invalid responses or outages', async () => {
@@ -486,15 +450,7 @@ for (const [status, code] of [
   });
 }
 
-test('rustWarmerEnabled and inAppStagedCleanupEnabled validate on/off switches and persistent warmer handles >20 items', async () => {
-  assert.equal(rustWarmerEnabled({}), true);
-  assert.equal(rustWarmerEnabled({ DRAWINGS_RUST_WARMER: 'off' }), false);
-  assert.throws(() => rustWarmerEnabled({ DRAWINGS_RUST_WARMER: 'maybe' }));
-
-  assert.equal(inAppStagedCleanupEnabled({}), true);
-  assert.equal(inAppStagedCleanupEnabled({ DRAWINGS_IN_APP_CLEANUP: 'off' }), false);
-  assert.throws(() => inAppStagedCleanupEnabled({ DRAWINGS_IN_APP_CLEANUP: 'invalid' }));
-
+test('warmRendererPreview enqueues >20 items to plant-worker and settles quietly on outage or missing config', async () => {
   const workerEnv = { ...env, PLANT_WORKER_URL: 'http://worker.test:8080/' };
 
   // 1. Over 20 items all enqueue to plant-worker without dropping or calling drawings-renderer.
@@ -518,22 +474,21 @@ test('rustWarmerEnabled and inAppStagedCleanupEnabled validate on/off switches a
   );
   assert.equal(calls.length, 25);
 
-  // 2. Fallback to in-app preview warm when worker answers 503 or kill-switch is off.
-  const fallbackCalls = stubFetch((call) => {
-    if (call.url.endsWith('/internal/jobs/preview-warm')) {
-      return Response.json({ error: 'Disabled', code: 'WARMER_UNAVAILABLE' }, { status: 503 });
-    }
-    return webp();
-  });
+  // 2. Worker outage (503 / network error) settles quietly without calling drawings-renderer.
+  const outageCalls = stubFetch(() =>
+    Response.json({ error: 'Disabled', code: 'WARMER_UNAVAILABLE' }, { status: 503 }),
+  );
   await warmRendererPreview(file, { storage, env: workerEnv });
-  assert.ok(fallbackCalls.some((c) => c.url.endsWith('/internal/jobs/preview-warm')));
-  assert.ok(fallbackCalls.some((c) => c.url.endsWith(`/internal/documents/${file.sha256}/pages/1/preview`)));
+  assert.equal(outageCalls.length, 1);
+  assert.equal(outageCalls[0].url, 'http://worker.test:8080/internal/jobs/preview-warm');
 
-  const killCalls = stubFetch(() => webp());
-  await warmRendererPreview(file, {
-    storage,
-    env: { ...workerEnv, DRAWINGS_RUST_WARMER: 'off' },
+  stubFetch(() => Promise.reject(new TypeError('fetch failed')));
+  await warmRendererPreview(file, { storage, env: workerEnv });
+
+  // 3. Unconfigured PLANT_WORKER_URL is a silent no-op.
+  const noOpCalls = stubFetch(() => {
+    throw new Error('must not call fetch when PLANT_WORKER_URL is unset');
   });
-  assert.equal(killCalls.length, 1);
-  assert.ok(killCalls[0].url.endsWith(`/internal/documents/${file.sha256}/pages/1/preview`));
+  await warmRendererPreview(file, { storage, env });
+  assert.equal(noOpCalls.length, 0);
 });

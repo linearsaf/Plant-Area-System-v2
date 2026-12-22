@@ -10,7 +10,6 @@ import {
   readSearchConfig,
   reindexAtomic,
   searchCircuitBreaker,
-  searchOutboxInAppEnabled,
   type SearchSettingsConfig,
 } from '@plant/search-core';
 import { postgresResultRows } from '@plant/server/postgres';
@@ -341,11 +340,6 @@ const flusher = createOutboxFlusher({
     `);
   },
 });
-
-export function scheduleDrawingsSearchFlush() {
-  if (!readSearchConfig() || !searchOutboxInAppEnabled()) return;
-  flusher.scheduleFlush();
-}
 
 export async function flushDrawingsSearchOutbox(): Promise<number> {
   if (!readSearchConfig()) return 0;

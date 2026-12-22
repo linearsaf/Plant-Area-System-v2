@@ -32,22 +32,6 @@ export function rustDirectStorageEnabled(env: Record<string, string | undefined>
   throw Error('DRAWINGS_RUST_DIRECT_STORAGE harus on atau off.');
 }
 
-/** Kill-switch antrean persisten preview warmer via plant-worker (`DRAWINGS_RUST_WARMER=on|off`, default `on`). */
-export function rustWarmerEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  const raw = env.DRAWINGS_RUST_WARMER?.trim().toLowerCase();
-  if (!raw || raw === 'on') return true;
-  if (raw === 'off') return false;
-  throw Error('DRAWINGS_RUST_WARMER harus on atau off.');
-}
-
-/** Switch pembersihan file staged oportunistik di dalam app (`DRAWINGS_IN_APP_CLEANUP=on|off`, default `on`). */
-export function inAppStagedCleanupEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  const raw = env.DRAWINGS_IN_APP_CLEANUP?.trim().toLowerCase();
-  if (!raw || raw === 'on') return true;
-  if (raw === 'off') return false;
-  throw Error('DRAWINGS_IN_APP_CLEANUP harus on atau off.');
-}
-
 export function maxPdfBytes(env: NodeJS.ProcessEnv = process.env) {
   const raw = env.DRAWINGS_MAX_PDF_MB?.trim();
   const mb = raw ? Number(raw) : 25;

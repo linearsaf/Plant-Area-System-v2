@@ -7,7 +7,6 @@ export * from './yolo';
 export {
   enqueueDrawingsSearch,
   flushDrawingsSearchOutbox,
-  scheduleDrawingsSearchFlush,
   drawingsOutboxStats,
   reindexDrawingsSearch,
 } from './search';
@@ -15,8 +14,6 @@ export {
   maxPdfBytes,
   pdfCompressionEnabled,
   rustDirectStorageEnabled,
-  rustWarmerEnabled,
-  inAppStagedCleanupEnabled,
   storageConfig,
   IMAGE_MAX_BYTES,
   STAGED_TTL_MS,

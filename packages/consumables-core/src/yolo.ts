@@ -34,7 +34,7 @@ import {
   movements,
 } from './postgres-schema';
 import { code, db, entry, parse, positive, recordId, stockLedgerDifferences } from './support';
-import { enqueueConsumablesSearch, scheduleConsumablesSearchFlush } from './search';
+import { enqueueConsumablesSearch } from './search';
 
 export function requireConsumablesYolo(actor: Identity) {
   if (!actor.yoloAdmin || !isYoloAdmin(actor, process.env.YOLO_ADMIN_EMAILS)) {
@@ -333,61 +333,57 @@ export async function yoloPreviewDeleteMaterials(
 export async function yoloDeleteMaterials(actor: Identity, rawIds: unknown) {
   requireConsumablesYolo(actor);
   const ids = normalizeIds(rawIds);
-  try {
-    return await db().transaction(async (tx) => {
-      const mats = await tx.select().from(materials).where(inArray(materials.id, ids)).for('update');
-      if (mats.length !== ids.length) throw new AppError(404, 'Sebagian material tidak ditemukan.');
-      const invRows = await tx
-        .select({ id: inventory.id, quantity: inventory.quantity })
-        .from(inventory)
-        .where(inArray(inventory.materialId, ids))
-        .for('update');
-      const moveRows = await tx
-        .select({ id: movements.id, documentId: movements.documentId })
-        .from(movements)
-        .where(inArray(movements.materialId, ids))
-        .for('update');
+  return db().transaction(async (tx) => {
+    const mats = await tx.select().from(materials).where(inArray(materials.id, ids)).for('update');
+    if (mats.length !== ids.length) throw new AppError(404, 'Sebagian material tidak ditemukan.');
+    const invRows = await tx
+      .select({ id: inventory.id, quantity: inventory.quantity })
+      .from(inventory)
+      .where(inArray(inventory.materialId, ids))
+      .for('update');
+    const moveRows = await tx
+      .select({ id: movements.id, documentId: movements.documentId })
+      .from(movements)
+      .where(inArray(movements.materialId, ids))
+      .for('update');
 
-      const moveIds = moveRows.map((m) => m.id);
-      if (moveIds.length) {
-        await tx.delete(idempotency).where(inArray(idempotency.movementId, moveIds));
-        await tx.delete(movements).where(inArray(movements.id, moveIds));
-      }
-      const docIds = moveRows.map((m) => m.documentId).filter((v): v is string => !!v);
-      const docRes = await trimOrDeleteDocuments(tx, docIds);
-      if (invRows.length) {
-        await tx.delete(inventory).where(
-          inArray(
-            inventory.id,
-            invRows.map((i) => i.id),
-          ),
-        );
-      }
-      await tx.delete(materials).where(inArray(materials.id, ids));
-      await enqueueConsumablesSearch(
-        tx,
-        ids.map((id) => ({ entityType: 'material', entityId: id, op: 'delete' })),
+    const moveIds = moveRows.map((m) => m.id);
+    if (moveIds.length) {
+      await tx.delete(idempotency).where(inArray(idempotency.movementId, moveIds));
+      await tx.delete(movements).where(inArray(movements.id, moveIds));
+    }
+    const docIds = moveRows.map((m) => m.documentId).filter((v): v is string => !!v);
+    const docRes = await trimOrDeleteDocuments(tx, docIds);
+    if (invRows.length) {
+      await tx.delete(inventory).where(
+        inArray(
+          inventory.id,
+          invRows.map((i) => i.id),
+        ),
       );
+    }
+    await tx.delete(materials).where(inArray(materials.id, ids));
+    await enqueueConsumablesSearch(
+      tx,
+      ids.map((id) => ({ entityType: 'material', entityId: id, op: 'delete' })),
+    );
 
-      await tx.insert(audit).values(
-        entry(actor, 'yolo.material.deleted', ids[0], {
-          count: mats.length,
-          materials: mats.map((m) => ({ id: m.id, mmid: m.mmid, description: m.description, unit: m.unit })),
-          deletedInventoryCount: invRows.length,
-          deletedMovementCount: moveIds.length,
-          ...docRes,
-        }),
-      );
-      return {
-        deletedCount: mats.length,
+    await tx.insert(audit).values(
+      entry(actor, 'yolo.material.deleted', ids[0], {
+        count: mats.length,
+        materials: mats.map((m) => ({ id: m.id, mmid: m.mmid, description: m.description, unit: m.unit })),
         deletedInventoryCount: invRows.length,
         deletedMovementCount: moveIds.length,
         ...docRes,
-      };
-    });
-  } finally {
-    scheduleConsumablesSearchFlush();
-  }
+      }),
+    );
+    return {
+      deletedCount: mats.length,
+      deletedInventoryCount: invRows.length,
+      deletedMovementCount: moveIds.length,
+      ...docRes,
+    };
+  });
 }
 
 export async function yoloPreviewDeleteInventory(
@@ -430,42 +426,38 @@ export async function yoloPreviewDeleteInventory(
 export async function yoloDeleteInventory(actor: Identity, rawInventoryIds: unknown) {
   requireConsumablesYolo(actor);
   const ids = normalizeIds(rawInventoryIds);
-  try {
-    return await db().transaction(async (tx) => {
-      const invRows = await tx.select().from(inventory).where(inArray(inventory.id, ids)).for('update');
-      if (invRows.length !== ids.length) throw new AppError(404, 'Sebagian stok R22 tidak ditemukan.');
-      const moveRows = await tx
-        .select({ id: movements.id, documentId: movements.documentId })
-        .from(movements)
-        .where(inArray(movements.inventoryId, ids))
-        .for('update');
-      const moveIds = moveRows.map((m) => m.id);
-      if (moveIds.length) {
-        await tx.delete(idempotency).where(inArray(idempotency.movementId, moveIds));
-        await tx.delete(movements).where(inArray(movements.id, moveIds));
-      }
-      const docRes = await trimOrDeleteDocuments(
-        tx,
-        moveRows.map((m) => m.documentId).filter((v): v is string => !!v),
-      );
-      await tx.delete(inventory).where(inArray(inventory.id, ids));
-      await enqueueConsumablesSearch(
-        tx,
-        invRows.map((inv) => ({ entityType: 'material', entityId: inv.materialId, op: 'upsert' })),
-      );
-      await tx.insert(audit).values(
-        entry(actor, 'yolo.inventory.deleted', ids[0], {
-          count: invRows.length,
-          inventoryIds: ids,
-          deletedMovementCount: moveIds.length,
-          ...docRes,
-        }),
-      );
-      return { deletedCount: invRows.length, deletedMovementCount: moveIds.length, ...docRes };
-    });
-  } finally {
-    scheduleConsumablesSearchFlush();
-  }
+  return db().transaction(async (tx) => {
+    const invRows = await tx.select().from(inventory).where(inArray(inventory.id, ids)).for('update');
+    if (invRows.length !== ids.length) throw new AppError(404, 'Sebagian stok R22 tidak ditemukan.');
+    const moveRows = await tx
+      .select({ id: movements.id, documentId: movements.documentId })
+      .from(movements)
+      .where(inArray(movements.inventoryId, ids))
+      .for('update');
+    const moveIds = moveRows.map((m) => m.id);
+    if (moveIds.length) {
+      await tx.delete(idempotency).where(inArray(idempotency.movementId, moveIds));
+      await tx.delete(movements).where(inArray(movements.id, moveIds));
+    }
+    const docRes = await trimOrDeleteDocuments(
+      tx,
+      moveRows.map((m) => m.documentId).filter((v): v is string => !!v),
+    );
+    await tx.delete(inventory).where(inArray(inventory.id, ids));
+    await enqueueConsumablesSearch(
+      tx,
+      invRows.map((inv) => ({ entityType: 'material', entityId: inv.materialId, op: 'upsert' })),
+    );
+    await tx.insert(audit).values(
+      entry(actor, 'yolo.inventory.deleted', ids[0], {
+        count: invRows.length,
+        inventoryIds: ids,
+        deletedMovementCount: moveIds.length,
+        ...docRes,
+      }),
+    );
+    return { deletedCount: invRows.length, deletedMovementCount: moveIds.length, ...docRes };
+  });
 }
 
 const forceMaterialSchema = z
@@ -546,8 +538,6 @@ export async function yoloForceUpdateMaterial(actor: Identity, id: string, body:
   } catch (e) {
     if (code(e) === '23505') throw new AppError(409, 'MMID sudah dipakai material lain.');
     throw e;
-  } finally {
-    scheduleConsumablesSearchFlush();
   }
 }
 
@@ -601,49 +591,45 @@ export async function yoloDeleteDocuments(
   requireConsumablesYolo(actor);
   const ids = normalizeIds(rawIds);
   const forceClampZero = optionalYoloFlag(options.forceClampZero);
-  try {
-    return await db().transaction(async (tx) => {
-      const docs = await tx.select().from(documents).where(inArray(documents.id, ids)).for('update');
-      if (docs.length !== ids.length) throw new AppError(404, 'Sebagian dokumen tidak ditemukan.');
-      const moveRows = await tx
-        .select()
-        .from(movements)
-        .where(inArray(movements.documentId, ids))
-        .for('update');
-      const moveIds = moveRows.map((m) => m.id);
-      const invIds = Array.from(new Set(moveRows.map((m) => m.inventoryId)));
+  return db().transaction(async (tx) => {
+    const docs = await tx.select().from(documents).where(inArray(documents.id, ids)).for('update');
+    if (docs.length !== ids.length) throw new AppError(404, 'Sebagian dokumen tidak ditemukan.');
+    const moveRows = await tx
+      .select()
+      .from(movements)
+      .where(inArray(movements.documentId, ids))
+      .for('update');
+    const moveIds = moveRows.map((m) => m.id);
+    const invIds = Array.from(new Set(moveRows.map((m) => m.inventoryId)));
 
-      await tx.delete(idempotency).where(inArray(idempotency.documentId, ids));
-      if (moveIds.length) {
-        await tx.delete(idempotency).where(inArray(idempotency.movementId, moveIds));
-        await tx.delete(movements).where(inArray(movements.id, moveIds));
-      }
-      await tx.delete(documents).where(inArray(documents.id, ids));
-      await enqueueConsumablesSearch(
-        tx,
-        ids.map((id) => ({ entityType: 'document', entityId: id, op: 'delete' })),
-      );
+    await tx.delete(idempotency).where(inArray(idempotency.documentId, ids));
+    if (moveIds.length) {
+      await tx.delete(idempotency).where(inArray(idempotency.movementId, moveIds));
+      await tx.delete(movements).where(inArray(movements.id, moveIds));
+    }
+    await tx.delete(documents).where(inArray(documents.id, ids));
+    await enqueueConsumablesSearch(
+      tx,
+      ids.map((id) => ({ entityType: 'document', entityId: id, op: 'delete' })),
+    );
 
-      const recalc = await recalculateInventoryLedger(tx, actor, invIds, { forceClampZero });
-      await tx.insert(audit).values(
-        entry(actor, 'yolo.document.deleted', ids[0], {
-          count: docs.length,
-          documents: docs.map((d) => ({ id: d.id, number: d.number, type: d.type })),
-          deletedMovementCount: moveIds.length,
-          forceClampZero,
-          clampedItems: recalc.clampedItems,
-        }),
-      );
-      return {
-        deletedCount: docs.length,
+    const recalc = await recalculateInventoryLedger(tx, actor, invIds, { forceClampZero });
+    await tx.insert(audit).values(
+      entry(actor, 'yolo.document.deleted', ids[0], {
+        count: docs.length,
+        documents: docs.map((d) => ({ id: d.id, number: d.number, type: d.type })),
         deletedMovementCount: moveIds.length,
-        recalculatedCount: recalc.updatedCount,
+        forceClampZero,
         clampedItems: recalc.clampedItems,
-      };
-    });
-  } finally {
-    scheduleConsumablesSearchFlush();
-  }
+      }),
+    );
+    return {
+      deletedCount: docs.length,
+      deletedMovementCount: moveIds.length,
+      recalculatedCount: recalc.updatedCount,
+      clampedItems: recalc.clampedItems,
+    };
+  });
 }
 
 export async function yoloPreviewDeleteMovements(
@@ -705,44 +691,39 @@ export async function yoloDeleteMovements(
   requireConsumablesYolo(actor);
   const ids = normalizeIds(rawIds);
   const forceClampZero = optionalYoloFlag(options.forceClampZero);
-  try {
-    return await db().transaction(async (tx) => {
-      const moveRows = await tx.select().from(movements).where(inArray(movements.id, ids)).for('update');
-      if (moveRows.length !== ids.length)
-        throw new AppError(404, 'Sebagian baris pergerakan tidak ditemukan.');
-      const invIds = Array.from(new Set(moveRows.map((m) => m.inventoryId)));
-      const docIds = moveRows.map((m) => m.documentId).filter((v): v is string => !!v);
+  return db().transaction(async (tx) => {
+    const moveRows = await tx.select().from(movements).where(inArray(movements.id, ids)).for('update');
+    if (moveRows.length !== ids.length) throw new AppError(404, 'Sebagian baris pergerakan tidak ditemukan.');
+    const invIds = Array.from(new Set(moveRows.map((m) => m.inventoryId)));
+    const docIds = moveRows.map((m) => m.documentId).filter((v): v is string => !!v);
 
-      await tx.delete(idempotency).where(inArray(idempotency.movementId, ids));
-      await tx.delete(movements).where(inArray(movements.id, ids));
-      const docRes = await trimOrDeleteDocuments(tx, docIds);
-      const recalc = await recalculateInventoryLedger(tx, actor, invIds, { forceClampZero });
+    await tx.delete(idempotency).where(inArray(idempotency.movementId, ids));
+    await tx.delete(movements).where(inArray(movements.id, ids));
+    const docRes = await trimOrDeleteDocuments(tx, docIds);
+    const recalc = await recalculateInventoryLedger(tx, actor, invIds, { forceClampZero });
 
-      await tx.insert(audit).values(
-        entry(actor, 'yolo.movement.deleted', ids[0], {
-          count: moveRows.length,
-          movements: moveRows.map((m) => ({
-            id: m.id,
-            mmid: m.mmid,
-            type: m.type,
-            quantity: m.quantity,
-            documentId: m.documentId,
-          })),
-          ...docRes,
-          forceClampZero,
-          clampedItems: recalc.clampedItems,
-        }),
-      );
-      return {
-        deletedCount: moveRows.length,
+    await tx.insert(audit).values(
+      entry(actor, 'yolo.movement.deleted', ids[0], {
+        count: moveRows.length,
+        movements: moveRows.map((m) => ({
+          id: m.id,
+          mmid: m.mmid,
+          type: m.type,
+          quantity: m.quantity,
+          documentId: m.documentId,
+        })),
         ...docRes,
-        recalculatedCount: recalc.updatedCount,
+        forceClampZero,
         clampedItems: recalc.clampedItems,
-      };
-    });
-  } finally {
-    scheduleConsumablesSearchFlush();
-  }
+      }),
+    );
+    return {
+      deletedCount: moveRows.length,
+      ...docRes,
+      recalculatedCount: recalc.updatedCount,
+      clampedItems: recalc.clampedItems,
+    };
+  });
 }
 
 const overrideBalanceSchema = z
@@ -1067,37 +1048,33 @@ export async function consumablesYoloUpdateTableRow(
   input: { key: unknown; patch: unknown },
 ) {
   requireConsumablesYolo(actor);
-  try {
-    return await db().transaction(async (tx) => {
-      const result = await updateWorkbenchRow(
-        consumablesWorkbenchTables,
-        postgresWorkbenchExecutor(tx),
-        table,
-        input,
-      );
-      if (table === 'materials' && typeof input.key === 'string') {
-        await enqueueConsumablesSearch(tx, [{ entityType: 'material', entityId: input.key, op: 'upsert' }]);
-      } else if (table === 'stock_documents' && typeof input.key === 'string') {
-        await enqueueConsumablesSearch(tx, [{ entityType: 'document', entityId: input.key, op: 'upsert' }]);
-      } else if (table === 'inventory' && typeof input.key === 'string') {
-        const [inv] = await tx
-          .select({ materialId: inventory.materialId })
-          .from(inventory)
-          .where(eq(inventory.id, input.key));
-        if (inv) {
-          await enqueueConsumablesSearch(tx, [
-            { entityType: 'material', entityId: inv.materialId, op: 'upsert' },
-          ]);
-        }
+  return db().transaction(async (tx) => {
+    const result = await updateWorkbenchRow(
+      consumablesWorkbenchTables,
+      postgresWorkbenchExecutor(tx),
+      table,
+      input,
+    );
+    if (table === 'materials' && typeof input.key === 'string') {
+      await enqueueConsumablesSearch(tx, [{ entityType: 'material', entityId: input.key, op: 'upsert' }]);
+    } else if (table === 'stock_documents' && typeof input.key === 'string') {
+      await enqueueConsumablesSearch(tx, [{ entityType: 'document', entityId: input.key, op: 'upsert' }]);
+    } else if (table === 'inventory' && typeof input.key === 'string') {
+      const [inv] = await tx
+        .select({ materialId: inventory.materialId })
+        .from(inventory)
+        .where(eq(inventory.id, input.key));
+      if (inv) {
+        await enqueueConsumablesSearch(tx, [
+          { entityType: 'material', entityId: inv.materialId, op: 'upsert' },
+        ]);
       }
-      await tx
-        .insert(audit)
-        .values(entry(actor, 'yolo.table.updated', table, { table, key: input.key, patch: input.patch }));
-      return result;
-    });
-  } finally {
-    scheduleConsumablesSearchFlush();
-  }
+    }
+    await tx
+      .insert(audit)
+      .values(entry(actor, 'yolo.table.updated', table, { table, key: input.key, patch: input.patch }));
+    return result;
+  });
 }
 
 export async function consumablesYoloDeleteTableRows(
@@ -1106,57 +1083,53 @@ export async function consumablesYoloDeleteTableRows(
   input: { keys: unknown },
 ) {
   requireConsumablesYolo(actor);
-  try {
-    return await db().transaction(async (tx) => {
-      const invMaterialIds =
-        table === 'inventory' && Array.isArray(input.keys)
-          ? (
-              await tx
-                .select({ materialId: inventory.materialId })
-                .from(inventory)
-                .where(
-                  inArray(
-                    inventory.id,
-                    input.keys.filter((k): k is string => typeof k === 'string'),
-                  ),
-                )
-            ).map((r) => r.materialId)
-          : [];
-      const result = await deleteWorkbenchRows(
-        consumablesWorkbenchTables,
-        postgresWorkbenchExecutor(tx),
+  return db().transaction(async (tx) => {
+    const invMaterialIds =
+      table === 'inventory' && Array.isArray(input.keys)
+        ? (
+            await tx
+              .select({ materialId: inventory.materialId })
+              .from(inventory)
+              .where(
+                inArray(
+                  inventory.id,
+                  input.keys.filter((k): k is string => typeof k === 'string'),
+                ),
+              )
+          ).map((r) => r.materialId)
+        : [];
+    const result = await deleteWorkbenchRows(
+      consumablesWorkbenchTables,
+      postgresWorkbenchExecutor(tx),
+      table,
+      input,
+    );
+    const deletedKeys = (result.keys as unknown[]).filter((k): k is string => typeof k === 'string');
+    if (table === 'materials') {
+      await enqueueConsumablesSearch(
+        tx,
+        deletedKeys.map((id) => ({ entityType: 'material', entityId: id, op: 'delete' })),
+      );
+    } else if (table === 'stock_documents') {
+      await enqueueConsumablesSearch(
+        tx,
+        deletedKeys.map((id) => ({ entityType: 'document', entityId: id, op: 'delete' })),
+      );
+    } else if (table === 'inventory' && invMaterialIds.length) {
+      await enqueueConsumablesSearch(
+        tx,
+        invMaterialIds.map((id) => ({ entityType: 'material', entityId: id, op: 'upsert' })),
+      );
+    }
+    await tx.insert(audit).values(
+      entry(actor, 'yolo.table.deleted', table, {
         table,
-        input,
-      );
-      const deletedKeys = (result.keys as unknown[]).filter((k): k is string => typeof k === 'string');
-      if (table === 'materials') {
-        await enqueueConsumablesSearch(
-          tx,
-          deletedKeys.map((id) => ({ entityType: 'material', entityId: id, op: 'delete' })),
-        );
-      } else if (table === 'stock_documents') {
-        await enqueueConsumablesSearch(
-          tx,
-          deletedKeys.map((id) => ({ entityType: 'document', entityId: id, op: 'delete' })),
-        );
-      } else if (table === 'inventory' && invMaterialIds.length) {
-        await enqueueConsumablesSearch(
-          tx,
-          invMaterialIds.map((id) => ({ entityType: 'material', entityId: id, op: 'upsert' })),
-        );
-      }
-      await tx.insert(audit).values(
-        entry(actor, 'yolo.table.deleted', table, {
-          table,
-          deletedCount: result.deletedCount,
-          keys: result.keys,
-        }),
-      );
-      return result;
-    });
-  } finally {
-    scheduleConsumablesSearchFlush();
-  }
+        deletedCount: result.deletedCount,
+        keys: result.keys,
+      }),
+    );
+    return result;
+  });
 }
 
 export async function consumablesYoloRunUtility(

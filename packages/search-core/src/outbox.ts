@@ -25,13 +25,10 @@ export type OutboxFlusherOptions = {
   processBatch: (rows: SearchOutboxRow[]) => Promise<void>;
   deleteProcessed: (ids: number[]) => Promise<void>;
   markFailed: (ids: number[], backoffSeconds: number, errorMessage: string) => Promise<void>;
-  debounceMs?: number;
-  intervalMs?: number;
   batchSize?: number;
 };
 
 export type OutboxFlusher = {
-  scheduleFlush(): void;
   flushNow(): Promise<number>;
   stop(): void;
 };
@@ -41,21 +38,12 @@ function backoffForAttempt(attempt: number): number {
   return table[Math.min(Math.max(attempt - 1, 0), table.length - 1)] ?? 300;
 }
 
+/** On-demand outbox drainer (background polling runs exclusively in services/plant-worker). */
 export function createOutboxFlusher(options: OutboxFlusherOptions): OutboxFlusher {
-  const debounceMs = options.debounceMs ?? 150;
-  const intervalMs = options.intervalMs ?? 30_000;
   const batchSize = options.batchSize ?? 100;
 
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  let sweepTimer: ReturnType<typeof setInterval> | null = null;
   let inFlight: Promise<number> | null = null;
   let stopped = false;
-
-  const ensureSweeper = () => {
-    if (stopped || sweepTimer || intervalMs <= 0) return;
-    sweepTimer = setInterval(flushInBackground, intervalMs);
-    sweepTimer.unref();
-  };
 
   const drainOnce = async (): Promise<number> => {
     let total = 0;
@@ -98,40 +86,9 @@ export function createOutboxFlusher(options: OutboxFlusherOptions): OutboxFlushe
     return inFlight;
   };
 
-  const flushInBackground = () => {
-    void flushNow().catch((error) => {
-      console.error(
-        JSON.stringify({
-          event: 'search.outbox.flush_failed',
-          domain: options.domain,
-          message: (error instanceof Error ? error.message : String(error)).slice(0, 500),
-        }),
-      );
-    });
-  };
-
-  const scheduleFlush = () => {
-    if (stopped) return;
-    ensureSweeper();
-    if (debounceTimer) return;
-    debounceTimer = setTimeout(() => {
-      debounceTimer = null;
-      flushInBackground();
-    }, debounceMs);
-    debounceTimer.unref();
-  };
-
   const stop = () => {
     stopped = true;
-    if (debounceTimer) {
-      clearTimeout(debounceTimer);
-      debounceTimer = null;
-    }
-    if (sweepTimer) {
-      clearInterval(sweepTimer);
-      sweepTimer = null;
-    }
   };
 
-  return { scheduleFlush, flushNow, stop };
+  return { flushNow, stop };
 }

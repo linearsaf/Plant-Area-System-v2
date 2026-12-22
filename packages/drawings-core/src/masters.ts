@@ -13,7 +13,7 @@ import {
 } from '@plant/contracts';
 import { disciplines, drawings } from './postgres-schema';
 import { db, parse, writeAudit, type Tx } from './support';
-import { enqueueDrawingsSearch, scheduleDrawingsSearchFlush } from './search';
+import { enqueueDrawingsSearch } from './search';
 
 export type MasterKind = 'disciplines';
 const tables = { disciplines } as const;
@@ -61,7 +61,6 @@ export async function updateMaster(actor: Identity, kind: MasterKind, id: string
   requireAdmin(actor);
   const { expectedVersion, ...changes } = parse(masterUpdateSchema, input);
   const table = tables[kind];
-  let renamed = false;
   try {
     return await db().transaction(async (tx) => {
       const [row] = await tx.select().from(table).where(eq(table.id, id)).for('update');
@@ -80,7 +79,6 @@ export async function updateMaster(actor: Identity, kind: MasterKind, id: string
           .from(drawings)
           .where(eq(drawings.disciplineId, id));
         if (affected.length) {
-          renamed = true;
           await enqueueDrawingsSearch(
             tx,
             affected.map((d) => ({ entityType: 'drawing', entityId: d.id, op: 'upsert' })),
@@ -97,8 +95,6 @@ export async function updateMaster(actor: Identity, kind: MasterKind, id: string
     if (databaseErrorCode(e) === '23505')
       throw new AppError(409, `${labels[kind]} dengan nama itu sudah ada.`, 'DUPLICATE');
     throw e;
-  } finally {
-    if (renamed) scheduleDrawingsSearchFlush();
   }
 }
 

@@ -234,7 +234,6 @@ test('Approval queues the preview when the renderer has cached the Released Draw
   const worker = 'http://worker.example.test';
   const testEnv = {
     DRAWINGS_RENDERER_URL: renderer,
-    DRAWINGS_RUST_WARMER: 'on',
     PLANT_WORKER_URL: worker,
     SERVICE_TOKEN: 'integration-fixture',
     PUBLIC_ORIGIN: 'https://plant.example.test',
