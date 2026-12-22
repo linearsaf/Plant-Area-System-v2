@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AppError } from '@plant/contracts';
 import {
-  bagRustAnalyticsEnabled,
   fetchBagDashboardViaWorker,
   fetchBagPortalSummaryViaWorker,
   fetchBagSnapshotViaWorker,
@@ -14,17 +13,13 @@ const env = {
   SERVICE_TOKEN: 'test-token-with-sufficient-length-32chars',
 };
 
-test('bagRustAnalyticsEnabled and plantWorkerBaseUrl parse env and kill-switch', () => {
+test('plantWorkerBaseUrl parses HTTP(S) env URLs and rejects invalid ones', () => {
   assert.equal(plantWorkerBaseUrl({}), null);
   assert.equal(plantWorkerBaseUrl({ PLANT_WORKER_URL: 'ftp://bad' }), null);
   assert.equal(plantWorkerBaseUrl(env), 'http://plant-worker:8080');
-  assert.equal(bagRustAnalyticsEnabled({}), true);
-  assert.equal(bagRustAnalyticsEnabled({ BAG_RUST_ANALYTICS: 'on' }), true);
-  assert.equal(bagRustAnalyticsEnabled({ BAG_RUST_ANALYTICS: 'off' }), false);
-  assert.equal(bagRustAnalyticsEnabled({ BAG_RUST_ANALYTICS: 'false' }), false);
 });
 
-test('fetchBagSnapshotViaWorker sends request, handles 404, and maps 503 for fallback', async () => {
+test('fetchBagSnapshotViaWorker sends request, handles 404, and fails closed on 503 or unconfigured env', async () => {
   const originalFetch = globalThis.fetch;
   try {
     globalThis.fetch = async (input, init) => {
@@ -46,6 +41,11 @@ test('fetchBagSnapshotViaWorker sends request, handles 404, and maps 503 for fal
       Response.json({ error: 'DB unavailable', code: 'BAG_DB_UNAVAILABLE' }, { status: 503 });
     await assert.rejects(
       () => fetchBagSnapshotViaWorker({ code: '561-BF1' }, env),
+      (err: unknown) => err instanceof AppError && err.status === 503 && err.code === 'WORKER_UNAVAILABLE',
+    );
+
+    await assert.rejects(
+      () => fetchBagSnapshotViaWorker({ code: '561-BF1' }, {}),
       (err: unknown) => err instanceof AppError && err.status === 503 && err.code === 'WORKER_UNAVAILABLE',
     );
   } finally {

@@ -23,12 +23,7 @@ import {
   batchCancellations,
 } from './postgres-schema';
 import { cancellationMetadata, type CancellationColumns } from './cancellation';
-import {
-  bagRustAnalyticsEnabled,
-  fetchBagSnapshotViaWorker,
-  plantWorkerBaseUrl,
-  type BagWorkerEnv,
-} from './worker';
+import { fetchBagSnapshotViaWorker, type BagSnapshotResult, type BagWorkerEnv } from './worker';
 export { cancelReplacement } from './cancellation';
 export { getBagDb, getBagPool, closeBagDb } from './database';
 export * as bagSchema from './postgres-schema';
@@ -42,7 +37,6 @@ export {
 } from './insights';
 export { encodeCursor } from './cursor';
 export {
-  bagRustAnalyticsEnabled,
   plantWorkerBaseUrl,
   fetchBagSnapshotViaWorker,
   fetchBagDashboardViaWorker,
@@ -179,75 +173,14 @@ export type SnapshotPosition = Position & {
   installedAt: string;
   brand: string | null;
 };
-export async function snapshot(code: string, now = Date.now(), env: BagWorkerEnv = process.env) {
+export async function snapshot(
+  code: string,
+  now = Date.now(),
+  env: BagWorkerEnv = process.env,
+): Promise<BagSnapshotResult> {
   const config = getEquipment(code);
   if (!config) throw new AppError(404, 'Equipment tidak ditemukan.');
-  if (bagRustAnalyticsEnabled(env) && plantWorkerBaseUrl(env) && env.SERVICE_TOKEN) {
-    try {
-      return await fetchBagSnapshotViaWorker({ code, nowMs: now }, env);
-    } catch (err) {
-      if (!(err instanceof AppError) || err.status !== 503) throw err;
-      console.warn(
-        JSON.stringify({
-          event: 'bag.snapshot.worker_fallback',
-          code: err.code,
-          reason: err.message,
-        }),
-      );
-    }
-  }
-  const year = new Date(now + 7 * 3600000).getUTCFullYear();
-  const previousStart = new Date(`${year - 1}-01-01T00:00:00+07:00`);
-  const currentStart = new Date(`${year}-01-01T00:00:00+07:00`);
-  const nextStart = new Date(`${year + 1}-01-01T00:00:00+07:00`);
-  const { rows: result } = await getBagDb().execute<
-    Position & {
-      id: string;
-      batchId: string;
-      installedAt: Date | string;
-      brand: string | null;
-    }
-  >(sql`
-    SELECT r.id::text AS id, r.batch_id AS "batchId", r.side, r.compartment, r.col AS "column", r.row_no AS "row", r.installed_at AS "installedAt", b.brand
-    FROM (SELECT i.*, ROW_NUMBER() OVER (PARTITION BY side,compartment,col,row_no ORDER BY installed_at DESC,id DESC) AS rn
-      FROM installations i WHERE equipment_code=${code}
-      AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=i.batch_id)) r INNER JOIN replacement_batches b ON b.id=r.batch_id WHERE r.rn=1
-    ORDER BY r.side,r.compartment,r.col,r.row_no`);
-  const positions = result.map((p) => ({ ...p, installedAt: dateString(p.installedAt) }));
-  // Count every recorded bag replacement, not just each position's current installation.
-  // Keep the year boundaries and future tolerance identical to the dashboard (WIB).
-  const {
-    rows: [counts],
-  } = await getBagDb().execute<{ total: number | string; previousTotal: number | string }>(sql`
-    SELECT
-      COALESCE(SUM(CASE WHEN installed_at>=${currentStart} THEN position_count ELSE 0 END),0) AS total,
-      COALESCE(SUM(CASE WHEN installed_at<${currentStart} THEN position_count ELSE 0 END),0) AS "previousTotal"
-    FROM replacement_batches b
-    WHERE equipment_code=${code} AND installed_at>=${previousStart} AND installed_at<${nextStart}
-      AND installed_at<=${new Date(now + 60000)}
-      AND NOT EXISTS (SELECT 1 FROM batch_cancellations c WHERE c.batch_id=b.id)`);
-  const {
-    rows: [lastUpdate],
-  } = await getBagDb().execute<{
-    updatedAt: Date | string | null;
-  }>(sql`SELECT MAX(changed_at) AS "updatedAt" FROM (
-    SELECT created_at AS changed_at FROM replacement_batches WHERE equipment_code=${code}
-    UNION ALL SELECT c.cancelled_at FROM batch_cancellations c JOIN replacement_batches b ON b.id=c.batch_id WHERE b.equipment_code=${code}
-  ) changes`);
-  return {
-    equipment: config,
-    positions,
-    recorded: positions.length,
-    total: config.compartments * config.bagsPerCompartment,
-    serverTime: new Date(now).toISOString(),
-    updatedAt: lastUpdate?.updatedAt ? dateString(lastUpdate.updatedAt) : null,
-    yearlyReplacements: {
-      year,
-      total: Number(counts?.total || 0),
-      previousYear: year - 1,
-      previousTotal: Number(counts?.previousTotal || 0),
-    },
-  };
+  return fetchBagSnapshotViaWorker({ code, nowMs: now }, env);
 }
 const likeText = (value: string) => `%${value.replace(/[\\%_]/g, '\\$&')}%`;
 export async function batchHistory(code: string, query = '', after: string | null = null) {

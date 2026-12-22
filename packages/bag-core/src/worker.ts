@@ -102,13 +102,6 @@ export function plantWorkerBaseUrl(env: BagWorkerEnv = process.env): string | nu
   }
 }
 
-/** Kill-switch BAG_RUST_ANALYTICS=on|off (default on when unset or not explicitly disabled). */
-export function bagRustAnalyticsEnabled(env: BagWorkerEnv = process.env): boolean {
-  const raw = env.BAG_RUST_ANALYTICS?.trim().toLowerCase();
-  if (!raw) return true;
-  return !['off', '0', 'false', 'no'].includes(raw);
-}
-
 async function postWorkerJson<T>(path: string, payload: unknown, env: BagWorkerEnv): Promise<T> {
   const base = plantWorkerBaseUrl(env);
   const token = env.SERVICE_TOKEN;

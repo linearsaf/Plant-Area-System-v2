@@ -121,7 +121,6 @@ services:
       <<: *app-env
       BAG_DATABASE_URL: *bag-url
       PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
-      BAG_RUST_ANALYTICS: ${BAG_RUST_ANALYTICS:-on}
     depends_on:
       auth: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -221,9 +220,6 @@ services:
       <<: *app-env
       COMPRESSED_AIR_DATABASE_URL: *compressed-air-url
       PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
-      CAS_RUST_EXPORT: ${CAS_RUST_EXPORT:-on}
-      CAS_RUST_DIRECT_EXPORT: ${CAS_RUST_DIRECT_EXPORT:-on}
-      CAS_RUST_ANALYTICS: ${CAS_RUST_ANALYTICS:-on}
     depends_on:
       auth: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }

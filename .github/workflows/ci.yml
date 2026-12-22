@@ -51,6 +51,8 @@ jobs:
           docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --build --wait postgres mysql-legacy s3 meilisearch drawings-renderer
           node --env-file=.test-runtime/host.env --import tsx scripts/postgres-baseline.ts --seed
           node --env-file=.test-runtime/host.env --import tsx scripts/bootstrap.ts
+          WORKER_SEARCH_OUTBOX_ENABLED=off WORKER_PREVIEW_WARMER_ENABLED=off WORKER_HOUSEKEEPING_ENABLED=off \
+            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --build --no-deps --wait plant-worker
       - name: Database integration tests
         run: node --env-file=.test-runtime/host.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts
       - name: Build independent containers and start HTTPS gateway
