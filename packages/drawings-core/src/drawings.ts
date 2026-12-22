@@ -55,7 +55,7 @@ import {
 import { decodeSearchCursor, encodeSearchCursor } from '@plant/search-core';
 import { withStorage } from './storage';
 import { closeRequestForDrawing } from './requests';
-import { enqueueDrawingsSearch, scheduleDrawingsSearchFlush, searchDrawingIdsViaMeili } from './search';
+import { enqueueDrawingsSearch, searchDrawingIdsViaMeili } from './search';
 
 export type DirectoryPerson = { id: string; name: string; position: string; role: string };
 export type DrawingRow = typeof drawings.$inferSelect;
@@ -400,7 +400,6 @@ export async function updateDrawing(actor: Identity, id: string, input: unknown)
       );
       return { id: d.id, version, changed: true };
     });
-    if (result.changed) scheduleDrawingsSearchFlush();
     const orphan = cleanup as { id: string; storageKey: string } | null;
     if (orphan) await withStorage((s) => s.delete(orphan.storageKey)).catch(() => undefined);
     return result;

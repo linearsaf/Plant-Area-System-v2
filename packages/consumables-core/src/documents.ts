@@ -52,7 +52,6 @@ import {
 import {
   enqueueConsumablesSearch,
   pageByRankedIds,
-  scheduleConsumablesSearchFlush,
   searchDocumentIdsViaMeili,
   searchMaterialIdsViaMeili,
   type ConsumablesOutboxItem,
@@ -198,52 +197,66 @@ export async function createDocument(
   }
   const previous = await replay(db());
   if (previous) return previous;
-  let created = false;
-  try {
-    for (let attempt = 0; attempt < 3; attempt++)
-      try {
-        const result = await db().transaction(async (tx) => {
-          const outboxItems: ConsumablesOutboxItem[] = [];
-          const [location] = await tx
-            .select()
-            .from(locations)
-            .where(eq(locations.id, input.locationId))
-            .for('update');
-          if (!location) throw AppError.technical(404, 'Konfigurasi R22 belum tersedia. Jalankan migrasi.');
-          const uniqueMaterialIds = Array.from(new Set(input.lines.map((l) => l.materialId))).sort();
-          // One round trip per table; ORDER BY keeps a stable lock order (rows are locked after the sort).
-          const lockedMaterials = new Map(
-            (
-              await tx
-                .select()
-                .from(materials)
-                .where(inArray(materials.id, uniqueMaterialIds))
-                .orderBy(asc(materials.id))
-                .for('update')
-            ).map((m) => [m.id, m]),
-          );
-          if (lockedMaterials.size !== uniqueMaterialIds.length)
-            throw new AppError(404, 'MMID tidak ada pada master. Admin perlu menambahkan material.');
-          // Location lock also serializes creation of missing inventory rows.
-          const stocks = new Map(
-            (
-              await tx
-                .select()
-                .from(inventory)
-                .where(
-                  and(
-                    eq(inventory.locationId, input.locationId),
-                    inArray(inventory.materialId, uniqueMaterialIds),
-                  ),
-                )
-                .orderBy(asc(inventory.materialId))
-                .for('update')
-            ).map((i) => [i.materialId, i]),
-          );
-          const again = await replay(tx, true);
-          if (again) return again;
+  for (let attempt = 0; attempt < 3; attempt++)
+    try {
+      const result = await db().transaction(async (tx) => {
+        const outboxItems: ConsumablesOutboxItem[] = [];
+        const [location] = await tx
+          .select()
+          .from(locations)
+          .where(eq(locations.id, input.locationId))
+          .for('update');
+        if (!location) throw AppError.technical(404, 'Konfigurasi R22 belum tersedia. Jalankan migrasi.');
+        const uniqueMaterialIds = Array.from(new Set(input.lines.map((l) => l.materialId))).sort();
+        // One round trip per table; ORDER BY keeps a stable lock order (rows are locked after the sort).
+        const lockedMaterials = new Map(
+          (
+            await tx
+              .select()
+              .from(materials)
+              .where(inArray(materials.id, uniqueMaterialIds))
+              .orderBy(asc(materials.id))
+              .for('update')
+          ).map((m) => [m.id, m]),
+        );
+        if (lockedMaterials.size !== uniqueMaterialIds.length)
+          throw new AppError(404, 'MMID tidak ada pada master. Admin perlu menambahkan material.');
+        // Location lock also serializes creation of missing inventory rows.
+        const stocks = new Map(
+          (
+            await tx
+              .select()
+              .from(inventory)
+              .where(
+                and(
+                  eq(inventory.locationId, input.locationId),
+                  inArray(inventory.materialId, uniqueMaterialIds),
+                ),
+              )
+              .orderBy(asc(inventory.materialId))
+              .for('update')
+          ).map((i) => [i.materialId, i]),
+        );
+        const again = await replay(tx, true);
+        if (again) return again;
 
-          const converted: Array<{
+        const converted: Array<{
+          quantity: string;
+          sapUnit: string | null;
+          sapQuantity: string | null;
+          packSize: string | null;
+          unit: string;
+          updateMasterUnit: boolean;
+          decimalAllowed: boolean;
+        }> = [];
+        const conflicts: StockLineConflict[] = [];
+
+        for (const [idx, line] of input.lines.entries()) {
+          const m = lockedMaterials.get(line.materialId)!;
+          const i = stocks.get(line.materialId);
+          let error = '';
+
+          let resolved: {
             quantity: string;
             sapUnit: string | null;
             sapQuantity: string | null;
@@ -251,308 +264,287 @@ export async function createDocument(
             unit: string;
             updateMasterUnit: boolean;
             decimalAllowed: boolean;
-          }> = [];
-          const conflicts: StockLineConflict[] = [];
-
-          for (const [idx, line] of input.lines.entries()) {
-            const m = lockedMaterials.get(line.materialId)!;
-            const i = stocks.get(line.materialId);
-            let error = '';
-
-            let resolved: {
-              quantity: string;
-              sapUnit: string | null;
-              sapQuantity: string | null;
-              packSize: string | null;
-              unit: string;
-              updateMasterUnit: boolean;
-              decimalAllowed: boolean;
-            } = {
-              quantity: line.quantity || line.sapQuantity || '0',
-              sapUnit: null,
-              sapQuantity: null,
-              packSize: null,
-              unit: m.unit,
-              updateMasterUnit: false,
-              decimalAllowed: m.decimalAllowed,
-            };
-            if (!location.active || !m.active || (i && !i.active))
-              error = 'Material atau daftar stok tidak aktif.';
-            else if (!i && type !== 'picklist') error = 'Material belum terdaftar dalam stok R22.';
-            else if (i && !i.initialized) error = 'Belum dihitung. Admin perlu mengonfirmasi saldo awal.';
-            else if (line.materialVersion !== undefined && line.materialVersion !== m.version)
-              error = 'Konfigurasi material berubah. Hapus baris dan pilih ulang material.';
-            if (!error) {
-              try {
-                if (line.sapQuantity) {
-                  const hasOverride =
-                    line.sapUnit !== undefined || line.packSize !== undefined || line.r22Unit !== undefined;
-                  if (hasOverride) {
-                    if (!line.sapUnit || !line.packSize)
-                      throw new Error('Satuan kemasan SAP dan faktor konversi harus diisi bersamaan.');
-                    const targetUnit = line.r22Unit ?? m.unit;
-                    const changingR22Unit = targetUnit !== m.unit;
-                    if (changingR22Unit) {
-                      const [used] = await tx
-                        .select({ id: movements.id })
-                        .from(movements)
-                        .where(eq(movements.materialId, m.id))
-                        .limit(1);
-                      if (used)
-                        error = 'Satuan R22 terkunci setelah transaksi pertama. Muat ulang baris material.';
-                    }
-                    if (!error) {
-                      const targetDecimalAllowed = changingR22Unit
-                        ? allowsDecimals(targetUnit)
-                        : m.decimalAllowed;
-                      resolved = {
-                        quantity: sapToR22(line.sapQuantity, {
-                          unit: targetUnit,
-                          sapUnit: line.sapUnit,
-                          packSize: line.packSize,
-                          decimalAllowed: targetDecimalAllowed,
-                        }),
-                        sapUnit: line.sapUnit,
-                        sapQuantity: line.sapQuantity,
-                        packSize: line.packSize,
-                        unit: targetUnit,
-                        updateMasterUnit: changingR22Unit,
-                        decimalAllowed: targetDecimalAllowed,
-                      };
-                    }
-                  } else if (!m.conversionReviewed)
-                    error =
-                      'Konversi lama perlu ditinjau admin; gunakan satuan R22 atau isi konversi kemasan.';
-                  else
+          } = {
+            quantity: line.quantity || line.sapQuantity || '0',
+            sapUnit: null,
+            sapQuantity: null,
+            packSize: null,
+            unit: m.unit,
+            updateMasterUnit: false,
+            decimalAllowed: m.decimalAllowed,
+          };
+          if (!location.active || !m.active || (i && !i.active))
+            error = 'Material atau daftar stok tidak aktif.';
+          else if (!i && type !== 'picklist') error = 'Material belum terdaftar dalam stok R22.';
+          else if (i && !i.initialized) error = 'Belum dihitung. Admin perlu mengonfirmasi saldo awal.';
+          else if (line.materialVersion !== undefined && line.materialVersion !== m.version)
+            error = 'Konfigurasi material berubah. Hapus baris dan pilih ulang material.';
+          if (!error) {
+            try {
+              if (line.sapQuantity) {
+                const hasOverride =
+                  line.sapUnit !== undefined || line.packSize !== undefined || line.r22Unit !== undefined;
+                if (hasOverride) {
+                  if (!line.sapUnit || !line.packSize)
+                    throw new Error('Satuan kemasan SAP dan faktor konversi harus diisi bersamaan.');
+                  const targetUnit = line.r22Unit ?? m.unit;
+                  const changingR22Unit = targetUnit !== m.unit;
+                  if (changingR22Unit) {
+                    const [used] = await tx
+                      .select({ id: movements.id })
+                      .from(movements)
+                      .where(eq(movements.materialId, m.id))
+                      .limit(1);
+                    if (used)
+                      error = 'Satuan R22 terkunci setelah transaksi pertama. Muat ulang baris material.';
+                  }
+                  if (!error) {
+                    const targetDecimalAllowed = changingR22Unit
+                      ? allowsDecimals(targetUnit)
+                      : m.decimalAllowed;
                     resolved = {
-                      quantity: sapToR22(line.sapQuantity, m),
-                      sapUnit: m.sapUnit,
+                      quantity: sapToR22(line.sapQuantity, {
+                        unit: targetUnit,
+                        sapUnit: line.sapUnit,
+                        packSize: line.packSize,
+                        decimalAllowed: targetDecimalAllowed,
+                      }),
+                      sapUnit: line.sapUnit,
                       sapQuantity: line.sapQuantity,
-                      packSize: m.packSize || '1.000000',
-                      unit: m.unit,
-                      updateMasterUnit: false,
-                      decimalAllowed: m.decimalAllowed,
+                      packSize: line.packSize,
+                      unit: targetUnit,
+                      updateMasterUnit: changingR22Unit,
+                      decimalAllowed: targetDecimalAllowed,
                     };
-                } else {
+                  }
+                } else if (!m.conversionReviewed)
+                  error = 'Konversi lama perlu ditinjau admin; gunakan satuan R22 atau isi konversi kemasan.';
+                else
                   resolved = {
-                    quantity: validateStockQuantity(line.quantity!, m.decimalAllowed),
-                    sapUnit: null,
-                    sapQuantity: null,
-                    packSize: null,
+                    quantity: sapToR22(line.sapQuantity, m),
+                    sapUnit: m.sapUnit,
+                    sapQuantity: line.sapQuantity,
+                    packSize: m.packSize || '1.000000',
                     unit: m.unit,
                     updateMasterUnit: false,
                     decimalAllowed: m.decimalAllowed,
                   };
-                }
-              } catch (e) {
-                throw new AppError(400, `Baris ${idx + 1} (${m.mmid}): ${(e as Error).message}`);
+              } else {
+                resolved = {
+                  quantity: validateStockQuantity(line.quantity!, m.decimalAllowed),
+                  sapUnit: null,
+                  sapQuantity: null,
+                  packSize: null,
+                  unit: m.unit,
+                  updateMasterUnit: false,
+                  decimalAllowed: m.decimalAllowed,
+                };
               }
-            }
-            const q = resolved.quantity;
-            if (!error && type === 'consume' && decimalUnits(q) > decimalUnits(i!.quantity))
-              error = 'Stok tidak mencukupi.';
-            if (!error && type !== 'consume')
-              try {
-                decimalString(decimalUnits(i?.quantity || '0') + decimalUnits(q));
-              } catch {
-                throw new AppError(400, `Baris ${idx + 1}: saldo melampaui kapasitas.`);
-              }
-
-            converted.push(resolved);
-            if (error) {
-              conflicts.push({
-                lineNo: idx + 1,
-                materialId: m.id,
-                mmid: m.mmid,
-                available: i?.quantity || '0.000000',
-                requested: q,
-                error,
-              });
+            } catch (e) {
+              throw new AppError(400, `Baris ${idx + 1} (${m.mmid}): ${(e as Error).message}`);
             }
           }
+          const q = resolved.quantity;
+          if (!error && type === 'consume' && decimalUnits(q) > decimalUnits(i!.quantity))
+            error = 'Stok tidak mencukupi.';
+          if (!error && type !== 'consume')
+            try {
+              decimalString(decimalUnits(i?.quantity || '0') + decimalUnits(q));
+            } catch {
+              throw new AppError(400, `Baris ${idx + 1}: saldo melampaui kapasitas.`);
+            }
 
-          if (conflicts.length) throw new DocumentConflict(conflicts);
+          converted.push(resolved);
+          if (error) {
+            conflicts.push({
+              lineNo: idx + 1,
+              materialId: m.id,
+              mmid: m.mmid,
+              available: i?.quantity || '0.000000',
+              requested: q,
+              error,
+            });
+          }
+        }
 
-          const now = new Date(Date.now()),
-            year = new Date(now.getTime() + 7 * 3600000).getUTCFullYear();
-          const number = await nextSequenceNumber(
-            tx,
-            type,
-            { consume: 'CO', return: 'RO', picklist: 'PL' }[type],
-            year,
-          );
-          const extracted = normalizeHec(input.functionalLocation?.split(/\s/)[0] || '');
-          const doc: typeof documents.$inferInsert = {
-            id: randomUUID(),
-            number,
-            type,
+        if (conflicts.length) throw new DocumentConflict(conflicts);
+
+        const now = new Date(Date.now()),
+          year = new Date(now.getTime() + 7 * 3600000).getUTCFullYear();
+        const number = await nextSequenceNumber(
+          tx,
+          type,
+          { consume: 'CO', return: 'RO', picklist: 'PL' }[type],
+          year,
+        );
+        const extracted = normalizeHec(input.functionalLocation?.split(/\s/)[0] || '');
+        const doc: typeof documents.$inferInsert = {
+          id: randomUUID(),
+          number,
+          type,
+          locationId: location.id,
+          locationName: location.name,
+          hec: type === 'picklist' ? (HEC_PATTERN.test(extracted) ? extracted : '') : input.hec,
+          wo: input.wo,
+          note: type === 'picklist' ? input.woDescription : input.note,
+          channel: input.requester ? 'cashier' : 'self',
+          requesterName: input.requester?.name || actor.name,
+          requesterNik: input.requester?.nik || '',
+          sourceRef: input.sourceRef || '',
+          reservationNo: input.reservationNo || '',
+          equipmentNo: input.equipmentNo || '',
+          functionalLocation: input.functionalLocation || '',
+          costCenter: input.costCenter || '',
+          requiredDate: input.requiredDate || null,
+          lineCount: input.lines.length,
+          actorId: actor.id,
+          actorName: actor.name,
+          createdAt: now,
+        };
+        await tx.insert(documents).values(doc);
+
+        for (const [idx, line] of input.lines.entries()) {
+          const m = lockedMaterials.get(line.materialId)!,
+            resolved = converted[idx],
+            q = resolved.quantity;
+          let i = stocks.get(line.materialId);
+          const base = {
+            materialId: m.id,
             locationId: location.id,
+            mmid: m.mmid,
+            description: m.description,
+            commonName: m.commonName,
+            unit: resolved.unit,
             locationName: location.name,
-            hec: type === 'picklist' ? (HEC_PATTERN.test(extracted) ? extracted : '') : input.hec,
-            wo: input.wo,
-            note: type === 'picklist' ? input.woDescription : input.note,
-            channel: input.requester ? 'cashier' : 'self',
-            requesterName: input.requester?.name || actor.name,
-            requesterNik: input.requester?.nik || '',
-            sourceRef: input.sourceRef || '',
-            reservationNo: input.reservationNo || '',
-            equipmentNo: input.equipmentNo || '',
-            functionalLocation: input.functionalLocation || '',
-            costCenter: input.costCenter || '',
-            requiredDate: input.requiredDate || null,
-            lineCount: input.lines.length,
+            packs: null,
+            packSize: null,
+            reference: doc.reservationNo || doc.sourceRef || '',
+            wo: doc.wo || '',
+            job: doc.hec || '',
+            reason: '',
             actorId: actor.id,
             actorName: actor.name,
             createdAt: now,
+            documentId: doc.id,
           };
-          await tx.insert(documents).values(doc);
-
-          for (const [idx, line] of input.lines.entries()) {
-            const m = lockedMaterials.get(line.materialId)!,
-              resolved = converted[idx],
-              q = resolved.quantity;
-            let i = stocks.get(line.materialId);
-            const base = {
-              materialId: m.id,
-              locationId: location.id,
-              mmid: m.mmid,
-              description: m.description,
-              commonName: m.commonName,
-              unit: resolved.unit,
-              locationName: location.name,
-              packs: null,
-              packSize: null,
-              reference: doc.reservationNo || doc.sourceRef || '',
-              wo: doc.wo || '',
-              job: doc.hec || '',
-              reason: '',
-              actorId: actor.id,
-              actorName: actor.name,
-              createdAt: now,
-              documentId: doc.id,
-            };
-            if (resolved.updateMasterUnit) {
-              await tx
-                .update(materials)
-                .set({
-                  unit: resolved.unit,
-                  sapUnit: resolved.sapUnit!,
-                  packSize: resolved.packSize,
-                  decimalAllowed: resolved.decimalAllowed,
-                  conversionReviewed: true,
-                  version: m.version + 1,
-                  updatedAt: now,
-                })
-                .where(eq(materials.id, m.id));
-              await tx.insert(audit).values(
-                entry(actor, 'material.saved', m.id, {
-                  source: 'picklist-first-unit',
-                  documentId: doc.id,
-                  unit: resolved.unit,
-                  sapUnit: resolved.sapUnit,
-                  packSize: resolved.packSize,
-                  decimalAllowed: resolved.decimalAllowed,
-                }),
-              );
-            }
-            if (!i) {
-              i = {
-                id: randomUUID(),
-                materialId: m.id,
-                locationId: location.id,
-                rack: '',
-                quantity: '0.000000',
-                initialized: true,
-                active: true,
-                version: 1,
-              };
-              await tx.insert(inventory).values(i);
-              outboxItems.push({ entityType: 'material', entityId: m.id, op: 'upsert' });
-              const openingId = randomUUID();
-              await tx.insert(movements).values({
-                ...base,
-                id: openingId,
-                inventoryId: i.id,
-                type: 'opening',
-                quantity: '0.000000',
-                balanceAfter: '0.000000',
-                reason: `Auto-daftar dari picklist ${number}`,
-              });
-              await tx.insert(audit).values(
-                entry(actor, 'stock.opening', openingId, {
-                  documentId: doc.id,
-                  inventoryId: i.id,
-                  quantity: '0.000000',
-                  balanceAfter: '0.000000',
-                }),
-              );
-            }
-            const delta = type === 'consume' ? -decimalUnits(q) : decimalUnits(q),
-              after = decimalString(decimalUnits(i.quantity) + delta),
-              moveId = randomUUID();
+          if (resolved.updateMasterUnit) {
             await tx
-              .update(inventory)
-              .set({ quantity: after, version: i.version + 1 })
-              .where(eq(inventory.id, i.id));
-            const kind = type === 'consume' ? 'issue' : type === 'picklist' ? 'receipt' : 'return';
-            await tx.insert(movements).values({
-              ...base,
-              id: moveId,
-              inventoryId: i.id,
-              type: kind,
-              lineNo: idx + 1,
-              quantity: decimalString(delta),
-              balanceAfter: after,
-              sapUnit: resolved.sapUnit,
-              sapQuantity: resolved.sapQuantity,
-              packSize: resolved.packSize,
-            });
+              .update(materials)
+              .set({
+                unit: resolved.unit,
+                sapUnit: resolved.sapUnit!,
+                packSize: resolved.packSize,
+                decimalAllowed: resolved.decimalAllowed,
+                conversionReviewed: true,
+                version: m.version + 1,
+                updatedAt: now,
+              })
+              .where(eq(materials.id, m.id));
             await tx.insert(audit).values(
-              entry(actor, `stock.${kind}`, moveId, {
+              entry(actor, 'material.saved', m.id, {
+                source: 'picklist-first-unit',
                 documentId: doc.id,
-                inventoryId: i.id,
-                before: i.quantity,
-                quantity: decimalString(delta),
-                balanceAfter: after,
-                ...(resolved.sapQuantity
-                  ? {
-                      sapUnit: resolved.sapUnit,
-                      sapQuantity: resolved.sapQuantity,
-                      packSize: resolved.packSize,
-                    }
-                  : {}),
+                unit: resolved.unit,
+                sapUnit: resolved.sapUnit,
+                packSize: resolved.packSize,
+                decimalAllowed: resolved.decimalAllowed,
               }),
             );
           }
+          if (!i) {
+            i = {
+              id: randomUUID(),
+              materialId: m.id,
+              locationId: location.id,
+              rack: '',
+              quantity: '0.000000',
+              initialized: true,
+              active: true,
+              version: 1,
+            };
+            await tx.insert(inventory).values(i);
+            outboxItems.push({ entityType: 'material', entityId: m.id, op: 'upsert' });
+            const openingId = randomUUID();
+            await tx.insert(movements).values({
+              ...base,
+              id: openingId,
+              inventoryId: i.id,
+              type: 'opening',
+              quantity: '0.000000',
+              balanceAfter: '0.000000',
+              reason: `Auto-daftar dari picklist ${number}`,
+            });
+            await tx.insert(audit).values(
+              entry(actor, 'stock.opening', openingId, {
+                documentId: doc.id,
+                inventoryId: i.id,
+                quantity: '0.000000',
+                balanceAfter: '0.000000',
+              }),
+            );
+          }
+          const delta = type === 'consume' ? -decimalUnits(q) : decimalUnits(q),
+            after = decimalString(decimalUnits(i.quantity) + delta),
+            moveId = randomUUID();
           await tx
-            .insert(idempotency)
-            .values({ id: randomUUID(), actorId: actor.id, key: key!, hash, documentId: doc.id });
-          await tx
-            .insert(audit)
-            .values(entry(actor, `document.${type}`, doc.id, { ...doc, lines: input.lines.length }));
-          outboxItems.push({ entityType: 'document', entityId: doc.id, op: 'upsert' });
-          await enqueueConsumablesSearch(tx, outboxItems);
-          const prior =
-            type === 'picklist' && doc.reservationNo
-              ? await rows<StockDocument>(
-                  tx,
-                  sql`SELECT ${docCols} FROM stock_documents d WHERE d.type='picklist' AND d.reservation_no=${doc.reservationNo} AND d.id<>${doc.id} AND ${scope(actor, sql`d.location_id`)} ORDER BY d.created_at DESC,d.id DESC LIMIT 50`,
-                )
-              : [];
-          return { ...(await readResult(tx, doc.id)), replayed: false, previousDocuments: prior };
-        });
-        created = true;
-        return result;
-      } catch (e) {
-        if (code(e) === '23505') {
-          const value = await replay(db());
-          if (value) return value;
+            .update(inventory)
+            .set({ quantity: after, version: i.version + 1 })
+            .where(eq(inventory.id, i.id));
+          const kind = type === 'consume' ? 'issue' : type === 'picklist' ? 'receipt' : 'return';
+          await tx.insert(movements).values({
+            ...base,
+            id: moveId,
+            inventoryId: i.id,
+            type: kind,
+            lineNo: idx + 1,
+            quantity: decimalString(delta),
+            balanceAfter: after,
+            sapUnit: resolved.sapUnit,
+            sapQuantity: resolved.sapQuantity,
+            packSize: resolved.packSize,
+          });
+          await tx.insert(audit).values(
+            entry(actor, `stock.${kind}`, moveId, {
+              documentId: doc.id,
+              inventoryId: i.id,
+              before: i.quantity,
+              quantity: decimalString(delta),
+              balanceAfter: after,
+              ...(resolved.sapQuantity
+                ? {
+                    sapUnit: resolved.sapUnit,
+                    sapQuantity: resolved.sapQuantity,
+                    packSize: resolved.packSize,
+                  }
+                : {}),
+            }),
+          );
         }
-        if (!retryableStockError(e)) throw e;
+        await tx
+          .insert(idempotency)
+          .values({ id: randomUUID(), actorId: actor.id, key: key!, hash, documentId: doc.id });
+        await tx
+          .insert(audit)
+          .values(entry(actor, `document.${type}`, doc.id, { ...doc, lines: input.lines.length }));
+        outboxItems.push({ entityType: 'document', entityId: doc.id, op: 'upsert' });
+        await enqueueConsumablesSearch(tx, outboxItems);
+        const prior =
+          type === 'picklist' && doc.reservationNo
+            ? await rows<StockDocument>(
+                tx,
+                sql`SELECT ${docCols} FROM stock_documents d WHERE d.type='picklist' AND d.reservation_no=${doc.reservationNo} AND d.id<>${doc.id} AND ${scope(actor, sql`d.location_id`)} ORDER BY d.created_at DESC,d.id DESC LIMIT 50`,
+              )
+            : [];
+        return { ...(await readResult(tx, doc.id)), replayed: false, previousDocuments: prior };
+      });
+      return result;
+    } catch (e) {
+      if (code(e) === '23505') {
+        const value = await replay(db());
+        if (value) return value;
       }
-  } finally {
-    if (created) scheduleConsumablesSearchFlush();
-  }
+      if (!retryableStockError(e)) throw e;
+    }
   throw new AppError(503, 'Transaksi sedang sibuk. Coba kirim ulang dengan data yang sama.');
 }
 export async function documentDetail(actor: Identity, id: string) {

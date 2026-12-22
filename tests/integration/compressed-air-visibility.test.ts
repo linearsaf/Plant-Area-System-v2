@@ -488,7 +488,7 @@ test('running hours trend uses meter intervals and meter events (UAT-22/35)', as
       to: d1,
     }),
   );
-  assert.equal(areaUtilization.series[0].utilization, (120 / (144 + 168)) * 100);
+  assert.ok(Math.abs(areaUtilization.series[0].utilization! - (120 / (144 + 168)) * 100) < 1e-12);
 
   await assert.rejects(
     createMeterEvent(u.inspector, cx.id, {

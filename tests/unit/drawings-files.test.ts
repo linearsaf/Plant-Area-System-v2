@@ -1,31 +1,24 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PDFDocument, degrees } from '@cantoo/pdf-lib';
 import {
   FsStorage,
   contentDisposition,
   detectImage,
   fileNameFromHeader,
-  formatStampTime,
   maxPdfBytes,
-  normalizeRotation,
   parseRange,
   requireContentType,
   requireUpload,
   serveFile,
   serveImage,
-  stampPdf,
-  stampPlacementToPdf,
-  getPage1VisualSize,
   storageConfig,
   storageKey,
   thumbKey,
   uploadLimit,
-  validatePdf,
   type Storage,
 } from '@plant/drawings-core';
 import {
@@ -45,18 +38,6 @@ before(async () => {
 after(async () => {
   await rm(dir, { recursive: true, force: true });
 });
-async function pdf(
-  options: { pages?: number; rotate?: number; size?: [number, number]; password?: string } = {},
-) {
-  const doc = await PDFDocument.create();
-  for (let i = 0; i < (options.pages ?? 1); i++) {
-    const page = doc.addPage(options.size ?? [841.89, 595.28]);
-    if (options.rotate) page.setRotation(degrees(options.rotate));
-  }
-  if (options.password)
-    doc.encrypt({ userPassword: options.password, ownerPassword: options.password + '-owner' });
-  return doc.save();
-}
 async function file(name: string, bytes: Uint8Array | string) {
   const path = join(dir, name);
   await writeFile(path, bytes);
@@ -124,31 +105,6 @@ test('serveFile returns 200, 206 and 416 with streaming-safe headers', async () 
   assert.equal(bad.headers.get('content-range'), `bytes */${bytes.length}`);
 });
 
-test('PDF validation accepts multi-page and rotated PDFs and rejects invalid files', async () => {
-  assert.deepEqual(await validatePdf(await file('ok.pdf', await pdf({ pages: 3 }))), { pageCount: 3 });
-  for (const rotate of [90, 180, 270])
-    assert.deepEqual(await validatePdf(await file(`r${rotate}.pdf`, await pdf({ rotate }))), {
-      pageCount: 1,
-    });
-  const reject = async (name: string, bytes: Uint8Array | string, message: RegExp) =>
-    assert.rejects(validatePdf(await file(name, bytes)), (e: Error & { code?: string; status?: number }) => {
-      assert.equal(e.code, 'FILE_INVALID');
-      assert.equal(e.status, 422);
-      assert.match(e.message, message);
-      return true;
-    });
-  await reject('svg.pdf', '<svg xmlns="http://www.w3.org/2000/svg"/>', /bukan PDF/);
-  await reject('broken.pdf', '%PDF-1.7\nnot really a pdf', /rusak|halaman/);
-  await reject('locked.pdf', await pdf({ password: 'secret-password' }), /terenkripsi/);
-});
-
-const qrTestStamp = {
-  approvedBy: 'Łukasz Šimić 李',
-  approvedAt: new Date('2026-11-14T17:30:00Z'),
-  revisionNo: '1',
-  qrMatrix: Array.from({ length: 29 }, (_, y) => Array.from({ length: 29 }, (_, x) => (x + y) % 2 === 0)),
-};
-
 test('QR badge fits A4–A0 at each scale and clamps to the visual margins', () => {
   assert.deepEqual(computeStampDimensions(1191, 842), { widthPt: 176, heightPt: 64, marginPt: 16.84 });
   for (const [w, h] of [
@@ -169,59 +125,6 @@ test('QR badge fits A4–A0 at each scale and clamps to the visual margins', () 
       assert.equal(defaultStampPlacement(w, h, scale).x, marginPt / w);
     }
   }
-});
-
-test('stamp uses the visible part of a crop box that extends beyond the media box', async () => {
-  const doc = await PDFDocument.create();
-  const page = doc.addPage([595, 842]);
-  page.setCropBox(10, 12, 800, 1000);
-  const source = await doc.save();
-  assert.deepEqual(await getPage1VisualSize(source), { widthPt: 585, heightPt: 830, rotation: 0 });
-});
-
-test('vector badge preserves the source and crop offsets and stays upright for every rotation', async () => {
-  const box = { x: 19, y: 41, width: 595, height: 842 };
-  const visual = (r: number, x: number, y: number) =>
-    r === 90
-      ? [y, box.width - x]
-      : r === 180
-        ? [box.width - x, box.height - y]
-        : r === 270
-          ? [box.height - y, x]
-          : [x, y];
-  for (const rotation of [0, 90, 180, 270]) {
-    const doc = await PDFDocument.create();
-    const first = doc.addPage([660, 900]);
-    first.setCropBox(box.x, box.y, box.width, box.height);
-    first.setRotation(degrees(rotation));
-    doc.addPage([600, 200]);
-    const source = await doc.save();
-    const before = sha(source);
-    const { widthPt, heightPt } = await getPage1VisualSize(source);
-    assert.equal(widthPt, rotation % 180 ? box.height : box.width);
-    const placement = { x: 0.24, y: 0.52, scale: 'lg' } as const;
-    const at = stampPlacementToPdf(box, rotation, placement);
-    const [vx, vy] = visual(rotation, at.x - box.x, at.y - box.y);
-    assert.ok(Math.abs(vx - placement.x * widthPt) < 1e-9);
-    assert.ok(Math.abs(vy + at.height - (1 - placement.y) * heightPt) < 1e-9);
-    const angle = (at.rotate * Math.PI) / 180;
-    const [dx, dy] = visual(rotation, at.x - box.x + Math.cos(angle), at.y - box.y + Math.sin(angle));
-    assert.ok(Math.abs(dx - vx - 1) < 1e-9 && Math.abs(dy - vy) < 1e-9);
-    const issued = await stampPdf(source, { ...qrTestStamp, placement });
-    assert.equal(sha(source), before);
-    assert.notEqual(sha(issued), before);
-    const loaded = await PDFDocument.load(issued);
-    assert.equal(loaded.getPageCount(), 2);
-    assert.deepEqual(loaded.getPage(0).getCropBox(), box);
-    assert.equal(loaded.getPage(0).getRotation().angle, rotation);
-  }
-  assert.equal(normalizeRotation(-90), 270);
-  assert.equal(normalizeRotation(450), 90);
-});
-
-test('stamp time is written in WIB regardless of container time zone', () => {
-  assert.equal(formatStampTime(new Date('2026-11-14T17:30:00Z')), '15/11/2026 00:30');
-  assert.equal(formatStampTime(new Date('2026-12-31T16:59:00Z')), '31/12/2026 23:59');
 });
 
 test('image detection uses magic bytes and rejects SVG', () => {
@@ -264,11 +167,6 @@ test('storage and size configuration validate environment', () => {
   });
   assert.equal(s3.driver === 's3' && s3.endpoint, 'https://s3.example.test');
   assert.equal(s3.driver === 's3' && s3.forcePathStyle, true);
-});
-
-test('stamp output can be read back from disk', async () => {
-  const path = await file('read.pdf', await stampPdf(await pdf(), qrTestStamp));
-  assert.equal((await readFile(path)).subarray(0, 5).toString(), '%PDF-');
 });
 
 test('upload kinds follow the role matrix; SVG is never an accepted image type', () => {

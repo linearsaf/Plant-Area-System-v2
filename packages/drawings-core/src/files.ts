@@ -5,7 +5,7 @@ import { and, eq, lt } from 'drizzle-orm';
 import { AppError, canDraw, type Identity } from '@plant/contracts';
 import { getDrawingsDb } from './database';
 import { files, audit } from './postgres-schema';
-import { IMAGE_MAX_BYTES, STAGED_TTL_MS, inAppStagedCleanupEnabled, maxPdfBytes } from './config';
+import { IMAGE_MAX_BYTES, STAGED_TTL_MS, maxPdfBytes } from './config';
 import { detectImage } from './pdf';
 import { processPdf } from './pdf-compress';
 import { processImageOffloaded, webpName, type ProcessedFile } from './images';
@@ -98,7 +98,6 @@ export function requireContentType(kind: UploadKind, header: string | null) {
   return type;
 }
 
-let lastCleanup = 0;
 /**
  * Menyimpan body yang sudah dialirkan ke file sementara sebagai file `staged` milik actor.
  * Urutan: validasi → simpan ke storage → catat database. Gagal mencatat → objek dibersihkan.
@@ -199,10 +198,6 @@ export async function stageUpload(
       throw e;
     }
     if (kind === 'pdf') void warmRendererPreview(row);
-    if (inAppStagedCleanupEnabled() && Date.now() - lastCleanup > 3_600_000) {
-      lastCleanup = Date.now();
-      void cleanupStagedFiles().catch(() => undefined);
-    }
     return {
       fileId: id,
       kind,
@@ -215,14 +210,9 @@ export async function stageUpload(
     };
   } finally {
     await Promise.all(
-      [
-        body.path,
-        body.path + '.webp',
-        body.path + '.thumb.webp',
-        body.path + '.reimg.pdf',
-        body.path + '.qpdf.pdf',
-        body.path + '.rust.pdf',
-      ].map((path) => rm(path, { force: true })),
+      [body.path, body.path + '.webp', body.path + '.thumb.webp', body.path + '.rust.pdf'].map((path) =>
+        rm(path, { force: true }),
+      ),
     );
   }
 }

@@ -152,7 +152,7 @@ async function ownerOf(id: string) {
   return Object.values(u).find((p) => p.id === ownerId)!;
 }
 
-test('a failed QR request leaves Final Approval pending and the same request can retry', async (t) => {
+test('a failed stamp request leaves Final Approval pending and the same request can retry', async (t) => {
   const d = await draft();
   await submitRevision(u.drafter, d.revisionId, { expectedVersion: await v(d.id) }, key());
   await checkRevision(
@@ -181,13 +181,26 @@ test('a failed QR request leaves Final Approval pending and the same request can
   process.env.DRAWINGS_RENDERER_URL = renderer;
   process.env.SERVICE_TOKEN = 'integration-fixture';
   process.env.PUBLIC_ORIGIN = 'https://plant.example.test';
-  let qrRequests = 0;
+  const stampedDoc = await PDFDocument.create();
+  stampedDoc.addPage([842, 595]);
+  const stampedBytes = Buffer.from(await stampedDoc.save());
+  const stampedSha = createHash('sha256').update(stampedBytes).digest('hex');
+  let stampRequests = 0;
   const originalFetch = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    if (String(input) === `${renderer}/internal/qr`) {
-      qrRequests += 1;
-      if (qrRequests === 1) return new Response(null, { status: 503 });
-      return Response.json({ size: 21, rows: Array(21).fill('10'.repeat(10) + '1') });
+    if (String(input) === `${renderer}/internal/pdf/stamp`) {
+      stampRequests += 1;
+      if (stampRequests === 1) return new Response(null, { status: 503 });
+      return new Response(stampedBytes, {
+        headers: {
+          'x-plant-pdf-cached': '1',
+          'x-plant-pdf-sha256': stampedSha,
+          'x-plant-page-count': '1',
+          'x-plant-stamp-x': '0.05',
+          'x-plant-stamp-y': '0.9',
+          'x-plant-stamp-scale': 'md',
+        },
+      });
     }
     if (String(input).startsWith(`${renderer}/`)) return new Response(null, { status: 503 });
     return originalFetch(input, init);
@@ -207,7 +220,7 @@ test('a failed QR request leaves Final Approval pending and the same request can
   await decideApproval(u.approver, 1, d.revisionId, request, approvalKey);
   await decideApproval(u.approver, 1, d.revisionId, request, approvalKey);
   const released = await drawingDetail(u.admin, d.id);
-  assert.equal(qrRequests, 2);
+  assert.equal(stampRequests, 2);
   assert.equal(released.released?.id, d.revisionId);
   assert.match(released.released?.verifyToken ?? '', /^[A-Za-z0-9_-]{32}$/);
   assert.equal(released.workflow.actions.length, pending.workflow.actions.length + 1);
@@ -221,8 +234,6 @@ test('Approval queues the preview when the renderer has cached the Released Draw
   const worker = 'http://worker.example.test';
   const testEnv = {
     DRAWINGS_RENDERER_URL: renderer,
-    DRAWINGS_RUST_PDF_PIPELINE: 'on',
-    DRAWINGS_RUST_WARMER: 'on',
     PLANT_WORKER_URL: worker,
     SERVICE_TOKEN: 'integration-fixture',
     PUBLIC_ORIGIN: 'https://plant.example.test',
@@ -257,6 +268,9 @@ test('Approval queues the preview when the renderer has cached the Released Draw
     if (String(input) === `${worker}/internal/jobs/preview-warm`) {
       queued.push(JSON.parse(String(init?.body)));
       return new Response(null, { status: 202 });
+    }
+    if (String(input).startsWith(`${renderer}/internal/documents/`) && String(input).endsWith('/pages')) {
+      return Response.json({ pages: [{ widthPt: 842, heightPt: 595 }] });
     }
     if (String(input).startsWith(`${renderer}/`)) return new Response(null, { status: 503 });
     return fetchBeforeMock(input, init);

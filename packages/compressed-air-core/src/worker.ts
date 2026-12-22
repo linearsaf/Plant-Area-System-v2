@@ -1,27 +1,7 @@
-// Internal HTTP client for services/plant-worker (spreadsheet export & parsing).
+// Internal HTTP client for services/plant-worker (spreadsheet parsing, direct DB-to-XLSX export, & analytics).
 import { AppError } from '@plant/contracts';
 
 export type WorkerEnv = Record<string, string | undefined>;
-
-export type WorkerExportCell =
-  | { t: 'empty' }
-  | { t: 'string'; v: string }
-  | { t: 'boldString'; v: string }
-  | { t: 'number'; v: number }
-  | { t: 'date'; v: string }
-  | { t: 'dateTimeWib'; v: string };
-
-export type WorkerExportSheet = {
-  name: string;
-  headers: string[];
-  widths: number[];
-  stickyRows: number;
-  rows: WorkerExportCell[][];
-};
-
-export type WorkerExportPayload = {
-  sheets: WorkerExportSheet[];
-};
 
 export type ParsedExcelSheet = {
   sheetName: string;
@@ -111,6 +91,9 @@ const exportUnavailable = () =>
 const parseUnavailable = () =>
   AppError.technical(503, 'Layanan parsing Excel sementara tidak tersedia.', 'WORKER_UNAVAILABLE');
 
+const analyticsUnavailable = () =>
+  AppError.technical(503, 'Layanan analitik sementara tidak tersedia.', 'WORKER_UNAVAILABLE');
+
 /** Base URL without trailing slash, or null when unset or not http(s). */
 export function plantWorkerBaseUrl(env: WorkerEnv = process.env): string | null {
   const raw = env.PLANT_WORKER_URL?.trim();
@@ -122,27 +105,6 @@ export function plantWorkerBaseUrl(env: WorkerEnv = process.env): string | null 
   } catch {
     return null;
   }
-}
-
-/** Kill-switch CAS_RUST_EXPORT=on|off (default on when unset or not explicitly disabled). */
-export function casRustExportEnabled(env: WorkerEnv = process.env): boolean {
-  const raw = env.CAS_RUST_EXPORT?.trim().toLowerCase();
-  if (!raw) return true;
-  return !['off', '0', 'false', 'no'].includes(raw);
-}
-
-/** Kill-switch CAS_RUST_DIRECT_EXPORT=on|off (default on). */
-export function casRustDirectExportEnabled(env: WorkerEnv = process.env): boolean {
-  const raw = env.CAS_RUST_DIRECT_EXPORT?.trim().toLowerCase();
-  if (!raw) return true;
-  return !['off', '0', 'false', 'no'].includes(raw);
-}
-
-/** Kill-switch CAS_RUST_ANALYTICS=on|off (default on). */
-export function casRustAnalyticsEnabled(env: WorkerEnv = process.env): boolean {
-  const raw = env.CAS_RUST_ANALYTICS?.trim().toLowerCase();
-  if (!raw) return true;
-  return !['off', '0', 'false', 'no'].includes(raw);
 }
 
 function workerConfig(env: WorkerEnv, unavailableFn: () => AppError) {
@@ -158,42 +120,6 @@ async function readErrorPayload(response: Response): Promise<{ error?: string; c
   } catch {
     return {};
   }
-}
-
-export async function exportXlsxViaWorker(
-  payload: WorkerExportPayload,
-  env: WorkerEnv = process.env,
-): Promise<Buffer> {
-  const { base, token } = workerConfig(env, exportUnavailable);
-  let response: Response;
-  try {
-    response = await fetch(`${base}/internal/excel/compressed-air/export`, {
-      method: 'POST',
-      headers: {
-        'x-plant-service-token': token,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-  } catch {
-    throw exportUnavailable();
-  }
-
-  if (!response.ok) {
-    const body = await readErrorPayload(response);
-    await response.body?.cancel().catch(() => undefined);
-    if (response.status === 413) {
-      throw new AppError(413, body.error || 'Export melebihi batas ukuran.', body.code || 'PAYLOAD_TOO_LARGE');
-    }
-    if (response.status === 400) {
-      throw new AppError(400, body.error || 'Permintaan export tidak valid.', body.code || 'BAD_REQUEST');
-    }
-    throw exportUnavailable();
-  }
-
-  return Buffer.from(await response.arrayBuffer());
 }
 
 export async function parseExcelViaWorker(
@@ -249,9 +175,6 @@ export function parsedSheetToCsv(sheet: ParsedExcelSheet): string {
   const lines = [sheet.headers, ...sheet.rows].map((row) => row.map(escapeCsvCell).join(','));
   return lines.join('\r\n');
 }
-
-const analyticsUnavailable = () =>
-  AppError.technical(503, 'Layanan analitik sementara tidak tersedia.', 'WORKER_UNAVAILABLE');
 
 export async function exportDirectXlsxViaWorker(
   payload: DirectExportRequestPayload,
@@ -325,7 +248,11 @@ export async function fetchTrendsViaWorker(
       throw new AppError(404, body.error || 'Aset atau area tidak ditemukan.');
     }
     if (response.status === 413) {
-      throw new AppError(413, body.error || 'Rentang tanggal terlalu lebar.', body.code || 'PAYLOAD_TOO_LARGE');
+      throw new AppError(
+        413,
+        body.error || 'Rentang tanggal terlalu lebar.',
+        body.code || 'PAYLOAD_TOO_LARGE',
+      );
     }
     throw analyticsUnavailable();
   }
@@ -358,10 +285,18 @@ export async function fetchPressureMarginsViaWorker(
     const body = await readErrorPayload(response);
     await response.body?.cancel().catch(() => undefined);
     if (response.status === 400) {
-      throw new AppError(400, body.error || 'Parameter margin tekanan tidak valid.', body.code || 'BAD_REQUEST');
+      throw new AppError(
+        400,
+        body.error || 'Parameter margin tekanan tidak valid.',
+        body.code || 'BAD_REQUEST',
+      );
     }
     if (response.status === 413) {
-      throw new AppError(413, body.error || 'Rentang tanggal terlalu lebar.', body.code || 'PAYLOAD_TOO_LARGE');
+      throw new AppError(
+        413,
+        body.error || 'Rentang tanggal terlalu lebar.',
+        body.code || 'PAYLOAD_TOO_LARGE',
+      );
     }
     throw analyticsUnavailable();
   }

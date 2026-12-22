@@ -121,7 +121,6 @@ services:
       <<: *app-env
       BAG_DATABASE_URL: *bag-url
       PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
-      BAG_RUST_ANALYTICS: ${BAG_RUST_ANALYTICS:-on}
     depends_on:
       auth: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -147,7 +146,6 @@ services:
       CONSUMABLES_DATABASE_URL: *consumables-url
       PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
       CONSUMABLES_RUST_PDF: ${CONSUMABLES_RUST_PDF:-on}
-      SEARCH_OUTBOX_IN_APP: ${SEARCH_OUTBOX_IN_APP:-off}
       MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
       MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-}
       MEILISEARCH_TIMEOUT_MS: ${MEILISEARCH_TIMEOUT_MS:-800}
@@ -184,12 +182,7 @@ services:
       DRAWINGS_S3_FORCE_PATH_STYLE: ${DRAWINGS_S3_FORCE_PATH_STYLE:-true}
       DRAWINGS_MAX_PDF_MB: ${DRAWINGS_MAX_PDF_MB:-25}
       DRAWINGS_PDF_COMPRESSION: ${DRAWINGS_PDF_COMPRESSION:-on}
-      DRAWINGS_RUST_MEDIA: ${DRAWINGS_RUST_MEDIA:-on}
-      DRAWINGS_RUST_PDF_PIPELINE: ${DRAWINGS_RUST_PDF_PIPELINE:-on}
       DRAWINGS_RUST_DIRECT_STORAGE: ${DRAWINGS_RUST_DIRECT_STORAGE:-on}
-      DRAWINGS_RUST_WARMER: ${DRAWINGS_RUST_WARMER:-on}
-      DRAWINGS_IN_APP_CLEANUP: ${DRAWINGS_IN_APP_CLEANUP:-off}
-      SEARCH_OUTBOX_IN_APP: ${SEARCH_OUTBOX_IN_APP:-off}
       PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
       # Mobile tile viewer sidecar; empty disables it and phones fall back to PDF.js.
       DRAWINGS_RENDERER_URL: ${DRAWINGS_RENDERER_URL-http://drawings-renderer:8080}
@@ -223,9 +216,6 @@ services:
       <<: *app-env
       COMPRESSED_AIR_DATABASE_URL: *compressed-air-url
       PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
-      CAS_RUST_EXPORT: ${CAS_RUST_EXPORT:-on}
-      CAS_RUST_DIRECT_EXPORT: ${CAS_RUST_DIRECT_EXPORT:-on}
-      CAS_RUST_ANALYTICS: ${CAS_RUST_ANALYTICS:-on}
     depends_on:
       auth: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -332,6 +322,9 @@ services:
       DRAWINGS_S3_SECRET_ACCESS_KEY: ${DRAWINGS_S3_SECRET_ACCESS_KEY:-}
       DRAWINGS_S3_FORCE_PATH_STYLE: ${DRAWINGS_S3_FORCE_PATH_STYLE:-true}
       DRAWINGS_PDF_COMPRESSION: ${DRAWINGS_PDF_COMPRESSION:-on}
+      DRAWINGS_RENDERER_URL: ${DRAWINGS_RENDERER_URL-http://drawings-renderer:8080}
+      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
     volumes:
       - drawings-files:/data/drawings:ro
     networks: [private]

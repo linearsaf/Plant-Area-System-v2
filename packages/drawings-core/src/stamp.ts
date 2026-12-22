@@ -8,15 +8,8 @@ import {
   type StampSlotSuggestion,
 } from '@plant/contracts';
 import { revisionFile } from './drawings';
-import { rustPdfPipelineEnabled } from './config';
 import { stagedFileForOwner } from './files';
-import { getPage1VisualSize, serialPdfJob } from './pdf';
-import {
-  fetchPage1VisualSizeViaRenderer,
-  rendererBaseUrl,
-  suggestStampSlot,
-  type RendererFile,
-} from './renderer';
+import { fetchPage1VisualSizeViaRenderer, suggestStampSlot, type RendererFile } from './renderer';
 import { withStorage, type Storage } from './storage';
 
 export async function readStampSource(file: RendererFile, storage?: Storage) {
@@ -64,9 +57,9 @@ export async function suggestStampPlacementForFile(
       ? await stagedFileForOwner(actor, target.id)
       : (await revisionFile(actor, target.id, 'view')).file;
   if (file.kind !== 'pdf') throw new AppError(404, 'PDF tidak ditemukan.');
-  const visual =
-    (rustPdfPipelineEnabled() && rendererBaseUrl() && process.env.SERVICE_TOKEN
-      ? await fetchPage1VisualSizeViaRenderer(file)
-      : null) ?? (await serialPdfJob(async () => getPage1VisualSize(await readStampSource(file))));
+  const visual = await fetchPage1VisualSizeViaRenderer(file);
+  if (!visual) {
+    throw AppError.technical(503, 'Layanan pratinjau drawing tidak tersedia.', 'RENDERER_UNAVAILABLE');
+  }
   return resolveStampPlacement(file, visual, scale, search);
 }

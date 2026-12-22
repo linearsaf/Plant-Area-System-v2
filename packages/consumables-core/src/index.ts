@@ -30,16 +30,10 @@ import { materials, locations, inventory, movements, idempotency, audit } from '
 export { getConsumablesDb, getConsumablesPool, closeConsumablesDb } from './database';
 export * as consumablesSchema from './postgres-schema';
 export * from './yolo';
-import {
-  enqueueConsumablesSearch,
-  pageByRankedIds,
-  scheduleConsumablesSearchFlush,
-  searchMaterialIdsViaMeili,
-} from './search';
+import { enqueueConsumablesSearch, pageByRankedIds, searchMaterialIdsViaMeili } from './search';
 export {
   enqueueConsumablesSearch,
   flushConsumablesSearchOutbox,
-  scheduleConsumablesSearchFlush,
   consumablesOutboxStats,
   reindexConsumablesSearch,
 } from './search';
@@ -176,8 +170,6 @@ export async function saveMaterial(actor: Identity, body: unknown, id?: string) 
   } catch (e) {
     if (code(e) === '23505') throw new AppError(409, 'SAP/MMID sudah terdaftar.');
     throw e;
-  } finally {
-    scheduleConsumablesSearchFlush();
   }
 }
 export async function saveInventory(actor: Identity, body: unknown, id?: string) {
@@ -215,8 +207,6 @@ export async function saveInventory(actor: Identity, body: unknown, id?: string)
   } catch (e) {
     if (code(e) === '23505') throw new AppError(409, 'Material sudah terdaftar dalam stok R22.');
     throw e;
-  } finally {
-    scheduleConsumablesSearchFlush();
   }
 }
 const common = { materialId: recordId };

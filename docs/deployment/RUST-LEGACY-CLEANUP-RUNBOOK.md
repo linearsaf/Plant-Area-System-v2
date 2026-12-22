@@ -209,3 +209,15 @@ Setiap PR Wave cleanup **wajib** lulus seluruh pemeriksaan berikut sebelum merge
    - Ikuti runbook rilis standar `tq-cmms-ops` (backup pra-rilis, maintenance window, build image **satu per satu**).
    - **Wajib pertahankan tag image `$OLD_TAG` (yang masih membawa fallback TS)** minimal sampai Wave cleanup lulus smoke test operasi nyata + 1 siklus backup harian sukses. Jangan menjalankan `housekeeping deep` penuh sebelum periode konfirmasi tersebut selesai.
    - Jika terjadi regresi pasca-cleanup (mis. format PDF CAD tak terduga gagal di `lopdf`), rollback dilakukan dengan mengembalikan image layanan terdampak ke `$OLD_TAG` (kompatibel skema karena Wave cleanup tidak mengubah skema database).
+
+---
+
+## 7. Status Eksekusi & Tindak Lanjut Pasca-Deploy
+
+- **Wave 0, Wave 1, Wave 2 (2A + 2B), dan Wave 3:** selesai dieksekusi di cabang `feat/rust-cleanup-wave-0-1`.
+  - Seluruh jalur fallback TS lama (`sharp`, `@cantoo/pdf-lib`, `qpdf`, `write-excel-file`, duplikasi `trends.ts` & `bag-core`, in-app outbox sweeper `setInterval`, cleanup oportunistik upload, dan antrean warmer in-memory 20 item) telah dihapus dan digantikan perilaku *fail-closed* `503`.
+  - Yang sengaja **dipertahankan**: `PUT /internal/documents/{sha256}` + `DRAWINGS_RUST_DIRECT_STORAGE` (hingga transisi `fs` → `s3` final), `cleanupStagedFiles` + `/drawings/internal/housekeeping/staged-files` (dipanggil `plant-worker`), `enqueue*Search` + on-demand `flush*SearchOutbox`, `CONSUMABLES_RUST_PDF` + `window.print()`, impor `.csv` Compressed Air, dan jalur Portal `/api/search` cadangan.
+- **Tindak lanjut terpisah setelah rilis cleanup stabil 3–7 hari di VPS:**
+  1. Turunkan `mem_limit` container `drawings` di `infra/deploy/compose.vps.yaml` dari `1536m` / `cpus: 1.5` / `NODE_OPTIONS=--max-old-space-size=512` → `*app-budget` (`512m` / `0.75` / `320`) setelah observasi RSS pasca-Wave 1.
+  2. Hapus endpoint legacy `POST /internal/excel/compressed-air/export` dari `services/plant-worker` pada rilis berikutnya setelah seluruh container `compressed-air` hanya memanggil Direct DB-to-XLSX.
+

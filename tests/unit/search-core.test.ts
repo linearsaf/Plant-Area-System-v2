@@ -97,18 +97,15 @@ test('circuit breaker opens after threshold and search cursor round-trips', () =
   assert.equal(decodeSearchCursor('not-valid'), null);
 });
 
-test('scheduled outbox claim errors are logged, and flushNow still rejects or retries', async (t) => {
+test('on-demand outbox flushNow rejects claim errors and drains batches on retry', async (t) => {
   const error = new Error('Database unavailable');
-  const logs = t.mock.method(console, 'error', () => {});
   let attempts = 0;
   const flusher = createOutboxFlusher({
     domain: 'fixture',
-    debounceMs: 1,
-    intervalMs: 0,
     async claimBatch() {
       attempts++;
-      if (attempts <= 2) throw error;
-      return attempts === 3
+      if (attempts <= 1) throw error;
+      return attempts === 2
         ? [{ id: 1, entityType: 'material', entityId: 'mat', op: 'upsert', attempts: 0 }]
         : [];
     },
@@ -118,14 +115,8 @@ test('scheduled outbox claim errors are logged, and flushNow still rejects or re
   });
   t.after(flusher.stop);
 
-  flusher.scheduleFlush();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(logs.mock.callCount(), 1);
-  assert.deepEqual(JSON.parse(String(logs.mock.calls[0].arguments[0])), {
-    event: 'search.outbox.flush_failed',
-    domain: 'fixture',
-    message: 'Database unavailable',
-  });
   await assert.rejects(flusher.flushNow(), error);
   assert.equal(await flusher.flushNow(), 1);
+  flusher.stop();
+  assert.equal(await flusher.flushNow(), 0);
 });

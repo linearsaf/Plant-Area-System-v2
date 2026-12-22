@@ -29,8 +29,6 @@ jobs:
           python3 .agents/skills/tq-cmms-ops/scripts/notify.py --self-test
       - name: Verify generated brand assets
         run: node scripts/generate-brand.mjs --check
-      - name: Install qpdf for Drawing Database PDF optimization tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf
       - run: pnpm typecheck && pnpm test
       # cargo test --locked for Rust workspace services runs inside their builder stages.
       - name: Drawing renderer unit tests (Rust)
@@ -50,9 +48,11 @@ jobs:
       - name: Prepare isolated PostgreSQL and legacy MySQL fixtures
         run: |
           node --import tsx scripts/prepare-test.ts
-          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --wait postgres mysql-legacy s3 meilisearch
+          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --build --wait postgres mysql-legacy s3 meilisearch drawings-renderer
           node --env-file=.test-runtime/host.env --import tsx scripts/postgres-baseline.ts --seed
           node --env-file=.test-runtime/host.env --import tsx scripts/bootstrap.ts
+          WORKER_SEARCH_OUTBOX_ENABLED=off WORKER_PREVIEW_WARMER_ENABLED=off WORKER_HOUSEKEEPING_ENABLED=off \
+            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --build --no-deps --wait plant-worker
       - name: Database integration tests
         run: node --env-file=.test-runtime/host.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts
       - name: Build independent containers and start HTTPS gateway

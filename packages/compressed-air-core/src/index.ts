@@ -49,20 +49,9 @@ export {
   type WatchlistView,
   type WatchDetail,
 } from './watchlist';
-export {
-  historyReadings,
-  exportWorkbook,
-  buildWorkbookBuffer,
-  type ExportCellValue,
-  type ExportSheetData,
-  type HistoryPage,
-} from './history';
+export { historyReadings, exportWorkbook, type HistoryPage } from './history';
 export {
   plantWorkerBaseUrl,
-  casRustExportEnabled,
-  casRustDirectExportEnabled,
-  casRustAnalyticsEnabled,
-  exportXlsxViaWorker,
   exportDirectXlsxViaWorker,
   fetchTrendsViaWorker,
   fetchPressureMarginsViaWorker,
@@ -75,9 +64,6 @@ export {
   type WorkerTrendResult,
   type WorkerTrendSeries,
   type WorkerEnv,
-  type WorkerExportCell,
-  type WorkerExportSheet,
-  type WorkerExportPayload,
   type ParsedExcelSheet,
 } from './worker';
 export {

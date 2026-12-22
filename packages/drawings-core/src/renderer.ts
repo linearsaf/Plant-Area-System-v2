@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { AppError, type StampPlacement } from '@plant/contracts';
-import { rustDirectStorageEnabled, rustWarmerEnabled } from './config';
+import { rustDirectStorageEnabled } from './config';
 import { matchesEtag, type FileRow } from './files';
 import { getStorage, withStorage, type Storage } from './storage';
 
@@ -143,10 +143,7 @@ function ensureDocumentInRenderer(
   return pending;
 }
 
-async function tryEnsureViaOrigin(
-  file: RendererFile,
-  { base, token }: Sidecar,
-): Promise<'ok' | 'fallback'> {
+async function tryEnsureViaOrigin(file: RendererFile, { base, token }: Sidecar): Promise<'ok' | 'fallback'> {
   const response = await call(
     `${base}/internal/documents/${file.sha256}/ensure`,
     {
@@ -321,15 +318,6 @@ export async function serveRendererResponse(
   return new Response(response.body, { status: 200, headers });
 }
 
-const WARM_QUEUE_MAX = 20;
-let warming: Promise<void> = Promise.resolve(),
-  warmQueued = 0;
-
-/**
- * Best-effort: renders page 1 into the sidecar cache so the first Library visitor gets a cached
- * thumbnail. One warm-up at a time, so the single PDFium worker keeps room for real viewers; never
- * throws. The returned promise settles when this warm-up is done (or dropped).
- */
 export type OptimizedImageVariantResult = {
   width: number;
   height: number;
@@ -347,10 +335,7 @@ export type OptimizedImageResult = {
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
-function decodeOptimizedVariant(
-  raw: unknown,
-  requireBytes: boolean,
-): OptimizedImageVariantResult | null {
+function decodeOptimizedVariant(raw: unknown, requireBytes: boolean): OptimizedImageVariantResult | null {
   if (!raw || typeof raw !== 'object') return null;
   const v = raw as Record<string, unknown>;
   if (
@@ -381,8 +366,7 @@ function decodeOptimizedVariant(
 
 /**
  * Mengirim gambar mentah ke sidecar Rust untuk validasi, orientasi EXIF, resize ≤ 2560 px,
- * dan konversi WebP + thumbnail ≤ 480 px. Kegagalan operasional melempar `503 RENDERER_UNAVAILABLE`
- * agar pemanggil dapat fallback ke `sharp`.
+ * dan konversi WebP + thumbnail ≤ 480 px. Kegagalan operasional melempar `503 RENDERER_UNAVAILABLE`.
  */
 export async function optimizeImageViaRenderer(
   inputPath: string,
@@ -648,44 +632,31 @@ export function plantWorkerBaseUrl(env: RendererEnv = process.env): string | nul
   }
 }
 
+/**
+ * Best-effort: enqueues page-1 preview warming into the persistent PostgreSQL queue owned by
+ * `plant-worker`. Never throws so uploads and approvals stay fast even if the worker is busy.
+ */
 export async function warmRendererPreview(
   file: RendererFile,
   options: { storage?: Storage; env?: RendererEnv } = {},
 ): Promise<void> {
   const env = options.env ?? process.env;
-  if (rustWarmerEnabled(env)) {
-    const workerBase = plantWorkerBaseUrl(env);
-    const token = env.SERVICE_TOKEN;
-    if (workerBase && token) {
-      try {
-        const res = await fetch(`${workerBase}/internal/jobs/preview-warm`, {
-          method: 'POST',
-          headers: {
-            'x-plant-service-token': token,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({ sha256: file.sha256, storageKey: file.storageKey }),
-          cache: 'no-store',
-          signal: AbortSignal.timeout(5_000),
-        });
-        await discard(res);
-        if (res.status === 200 || res.status === 201 || res.status === 202) return;
-      } catch {
-        // Worker unavailable -> fall back seamlessly to the in-memory preview queue below.
-      }
-    }
+  const workerBase = plantWorkerBaseUrl(env);
+  const token = env.SERVICE_TOKEN;
+  if (!workerBase || !token) return;
+  try {
+    const res = await fetch(`${workerBase}/internal/jobs/preview-warm`, {
+      method: 'POST',
+      headers: {
+        'x-plant-service-token': token,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ sha256: file.sha256, storageKey: file.storageKey }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5_000),
+    });
+    await discard(res);
+  } catch {
+    // Best-effort enqueue: ignore transient worker unavailability.
   }
-
-  // Fallback when PLANT_WORKER_URL / persistent queue is off or unreachable.
-  if (warmQueued >= WARM_QUEUE_MAX) return;
-  warmQueued++;
-  warming = warming
-    .then(() =>
-      serveRendererResponse(new Request('http://warm.invalid/'), file, { kind: 'preview', page: 1 }, options),
-    )
-    // The sidecar caches the image before answering; the bytes are not needed here.
-    .then((response) => response.body?.cancel())
-    .catch(() => undefined)
-    .finally(() => void warmQueued--);
-  return warming;
 }
