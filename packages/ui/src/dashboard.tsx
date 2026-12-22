@@ -278,6 +278,7 @@ export function Dashboard({ equipmentCodes }: { equipmentCodes: EquipmentCode[] 
   const heading = (
     <Heading
       eyebrow="Equipment process / Bag Filter"
+      breadcrumbs={[{ label: 'Bag Filter' }]}
       title="Bag Filter"
       description="Pantau umur bag dan telusuri penggantian di setiap koordinat."
     >

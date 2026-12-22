@@ -10,6 +10,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
     <Shell identity={identity} active="compressed-air" activePath="/compressed-air/inspection">
       <Heading
         eyebrow="Utilities / Compressed Air Supply"
+        breadcrumbs={[
+          { label: 'Compressed Air Supply', href: '/compressed-air' },
+          { label: 'Daily Inspection' },
+        ]}
         title="Daily Inspection"
         description="Pilih area untuk mengisi atau melihat inspeksi harian: tekanan PV, kompresor dan air dryer."
       />

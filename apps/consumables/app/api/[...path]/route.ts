@@ -113,7 +113,20 @@ export async function GET(request: Request, context: Context) {
       if (cursor) params.set('cursor', cursor);
       return json(await listDocuments(a, params));
     }
-    if (s === 'discovery') return json(await discovery(a, p.get('q') || ''));
+    if (s === 'discovery') {
+      const rawScope = p.get('scope');
+      const scope =
+        rawScope === 'material'
+          ? 'material'
+          : rawScope
+            ? (() => {
+                throw new AppError(400, 'Scope pencarian tidak valid.');
+              })()
+            : undefined;
+      const rawLimit = p.get('limit');
+      const limit = rawLimit !== null && rawLimit !== '' ? Number(rawLimit) : undefined;
+      return json(await discovery(a, p.get('q') || '', { scope, limit }));
+    }
     throw new AppError(404, 'Endpoint tidak ditemukan.');
   } catch (e) {
     return failure(e);

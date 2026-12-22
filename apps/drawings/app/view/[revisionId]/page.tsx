@@ -25,13 +25,19 @@ export default async function Page({ params }: { params: Promise<{ revisionId: s
     <Shell identity={identity} active="drawings" activePath="/drawings/library">
       <Heading
         eyebrow="Drawing Library"
+        breadcrumbs={[
+          { label: 'Drawing Control', href: '/drawings' },
+          { label: 'Drawing Library', href: '/drawings/library' },
+          {
+            label: context.number || context.title || 'Detail drawing',
+            href: `/drawings/library/${context.drawingId}`,
+            code: !!context.number,
+          },
+          { label: `Rev ${context.revisionNo}` },
+        ]}
         title={`${context.number ?? 'Drawing'} · Rev ${context.revisionNo}`}
         description={context.title ?? ''}
-      >
-        <a className="button secondary" href={`/drawings/library/${context.drawingId}`}>
-          Kembali ke detail
-        </a>
-      </Heading>
+      />
       <PdfViewer
         url={context.hasFile ? url('view') : null}
         tileBaseUrl={context.hasFile ? `/drawings/api/revisions/${revisionId}` : null}

@@ -82,7 +82,12 @@ export default async function Page({
   const actor = { id: identity.id, name: identity.name };
   return (
     <Shell identity={identity} active="drawings" activePath={`/drawings/${section}`}>
-      <Heading eyebrow="Drawing Control" title={page.title} description={description}>
+      <Heading
+        eyebrow="Drawing Control"
+        breadcrumbs={[{ label: 'Drawing Control', href: '/drawings' }, { label: page.title }]}
+        title={page.title}
+        description={description}
+      >
         {section === 'requests' && allowed && canDraw(identity, 'request.create') && (
           <a className="button primary request-create" href="/drawings/requests/new">
             Request baru

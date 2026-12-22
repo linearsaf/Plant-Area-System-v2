@@ -465,7 +465,7 @@ export function UserDetailSheet({
                   <div className="admin-grant-head">
                     <div className="admin-grant-title">
                       <span className="admin-app-icon-sm">
-                        <Icon name="filter" />
+                        <Icon name="bagFilter" />
                       </span>
                       <div>
                         <h3>Bag Filter</h3>
@@ -590,7 +590,7 @@ export function UserDetailSheet({
                   <div className="admin-grant-head">
                     <div className="admin-grant-title">
                       <span className="admin-app-icon-sm">
-                        <Icon name="box" />
+                        <Icon name="handTruck" />
                       </span>
                       <div>
                         <h3>Consumable Room</h3>

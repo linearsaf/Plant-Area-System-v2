@@ -150,6 +150,16 @@ pub fn can_consume_read(identity: &Identity) -> bool {
     })
 }
 
+pub fn can_consume_manage(identity: &Identity) -> bool {
+    if identity.must_change_password {
+        return false;
+    }
+    identity
+        .grants
+        .iter()
+        .any(|g| matches!(g, Grant::Consumables { role } if role == "admin"))
+}
+
 pub fn drawings_role(identity: &Identity) -> Option<&str> {
     if identity.must_change_password {
         return None;
@@ -272,9 +282,22 @@ mod tests {
 
         assert!(bag_read_scope(&actor, Some("561-BF1")).is_err());
         assert!(!can_consume_read(&actor));
+        assert!(!can_consume_manage(&actor));
         assert!(!can_draw_read(&actor));
         assert!(request_scopes(&actor).is_empty());
         assert!(cas_area_scope(&actor).is_err());
+
+        actor.must_change_password = false;
+        assert!(can_consume_manage(&actor));
+        let op = base_identity(vec![Grant::Consumables {
+            role: "operator".into(),
+        }]);
+        assert!(can_consume_read(&op));
+        assert!(!can_consume_manage(&op));
+        let sk = base_identity(vec![Grant::Consumables {
+            role: "storekeeper".into(),
+        }]);
+        assert!(!can_consume_manage(&sk));
     }
 
     #[test]

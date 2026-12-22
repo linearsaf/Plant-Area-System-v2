@@ -17,6 +17,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         <>
           <Heading
             eyebrow="Utilities / Compressed Air Supply"
+            breadcrumbs={[{ label: 'Compressed Air Supply' }]}
             title="Compressed Air Supply"
             description="Masalah terbuka, cadangan kompresor dan tekanan PV seluruh area dalam akses Anda."
           />

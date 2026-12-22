@@ -1820,39 +1820,6 @@
       gap: var(--space-3);
     }
   }
-  /* Back to the Library: a full-height touch target whose text still lines up with the title. */
-  .back-link {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-height: 44px;
-    margin-top: calc(var(--space-3) * -1);
-    margin-bottom: 0;
-    padding-right: var(--space-2);
-    color: var(--textSecondary);
-    text-decoration: none;
-    border-radius: var(--radius-control);
-  }
-  .back-link svg {
-    flex: none;
-    width: 18px;
-    height: 18px;
-    margin-left: -2px;
-    transform: rotate(180deg);
-    transition: transform var(--duration-fast) var(--ease-standard);
-  }
-  .back-link:hover {
-    color: var(--textPrimary);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .back-link:hover svg {
-      transform: rotate(180deg) translateX(2px);
-    }
-  }
-  .back-link:focus-visible {
-    outline: 2px solid var(--focusBorder);
-    outline-offset: 2px;
-  }
   /* Drawing Number · Rev with its copy button; the button's hit area overhangs the text line. */
   .drawing-number {
     display: flex;
@@ -2644,8 +2611,7 @@
     .pdf-page input,
     .pdf-zoom,
     .library-filters summary,
-    .filter-toggle,
-    .back-link {
+    .filter-toggle {
       min-height: 40px;
     }
   }

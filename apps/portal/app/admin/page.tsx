@@ -20,6 +20,7 @@ export default async function Admin() {
         <>
           <Heading
             eyebrow="Administrasi"
+            breadcrumbs={[{ label: 'Admin sistem' }]}
             title="Pengguna & hak akses"
             description="Kelola akun, peran aplikasi, dan status akses operasional."
           />

@@ -161,7 +161,20 @@ export async function GET(request: Request, context: Context) {
         ),
       );
     }
-    if (path === 'discovery') return json(await drawingsDiscovery(actor, params.get('q') || ''));
+    if (path === 'discovery') {
+      const rawScope = params.get('scope');
+      const scope =
+        rawScope === 'drawing' || rawScope === 'request'
+          ? rawScope
+          : rawScope
+            ? (() => {
+                throw new AppError(400, 'Scope pencarian tidak valid.');
+              })()
+            : undefined;
+      const rawLimit = params.get('limit');
+      const limit = rawLimit !== null && rawLimit !== '' ? Number(rawLimit) : undefined;
+      return json(await drawingsDiscovery(actor, params.get('q') || '', { scope, limit }));
+    }
     if (path === 'notifications/actionable')
       return json(
         await actionableNotifications(

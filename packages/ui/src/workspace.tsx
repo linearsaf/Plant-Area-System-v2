@@ -1,11 +1,23 @@
 'use client';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import {
+  casAreas,
+  casAreaScope,
   equipment,
   canConsume,
   casNavigation,
   drawingsNavigation,
+  requestScopes,
   workspaceNavigation,
   type Identity,
 } from '@plant/contracts';
@@ -23,6 +35,7 @@ import {
   sidebarTabletQuery,
   type SidebarPreference,
 } from './sidebar-preference';
+import { WorkspaceHomeProvider } from './workspace-home-context';
 import { WorkspaceLink } from './workspace-link';
 import { BrandLogo } from './brand';
 import { cartCount } from './r22-cart';
@@ -32,12 +45,17 @@ import {
   buildDrawingSummary,
   buildMaterialSummary,
   buildStockDocumentSummary,
+  dedupeQuickSearchItems,
   highlightTextSegments,
+  parseQuickSearchPrefix,
   quickSearchScope,
+  quickSearchTips,
   sortQuickSearchResults,
+  splitQuickSearchLabel,
   type QuickSearchDrawingItem,
   type QuickSearchDrawingRequestItem,
   type QuickSearchMaterialItem,
+  type QuickSearchScopeId,
   type QuickSearchStockDocumentItem,
 } from './quick-search';
 
@@ -70,11 +88,19 @@ type LinkItem = {
 };
 type SearchTotals = {
   materials?: number;
+  masterMaterials?: number;
   documents?: number;
   drawings?: number;
   requests?: number;
 };
+const MASTER_MATERIAL_GROUP = 'Master material (belum di R22)';
+const SCOPED_R22_GROUP = 'Stok R22';
 const quickResultLimit = 5;
+const scopedResultLimit = 15;
+const QuickSearchContext = createContext<((scope?: QuickSearchScopeId) => void) | null>(null);
+export function useQuickSearch() {
+  return useContext(QuickSearchContext);
+}
 function searchResultKey(link: LinkItem) {
   return JSON.stringify([link.group, link.href, link.label]);
 }
@@ -146,11 +172,13 @@ function WorkspaceInner({
     [drawer, setDrawer] = useState(false);
   const [command, setCommand] = useState(false),
     [query, setQuery] = useState(''),
+    [activeScope, setActiveScope] = useState<QuickSearchScopeId | null>(null),
+    [selectedTipId, setSelectedTipId] = useState<QuickSearchScopeId | null>(null),
+    [scopedTotal, setScopedTotal] = useState<number | null>(null),
     [results, setResults] = useState<Activity[]>([]),
     [completedSearch, setCompletedSearch] = useState<string | null>(null),
     [searchError, setSearchError] = useState(''),
-    [selectedResult, setSelectedResult] = useState<string | null>(null),
-    [recent, setRecent] = useState<LinkItem[]>([]);
+    [selectedResult, setSelectedResult] = useState<string | null>(null);
   const [account, setAccount] = useState(false);
   const sidebar = useRef<HTMLElement>(null),
     mobileMenuButton = useRef<HTMLButtonElement>(null),
@@ -163,6 +191,7 @@ function WorkspaceInner({
   const bagGrant = navigation.modules.some((app) => app.id === 'bag-filter');
   const grant = bagGrant ? identity.grants.find((g) => g.appId === 'bag-filter') : undefined;
   const stockGrant = navigation.modules.some((app) => app.id === 'consumables');
+  const canManageStock = stockGrant && canConsume(identity, 'manage');
   const drawingsGrant = navigation.modules.some((app) => app.id === 'drawings');
   const casGrant = navigation.modules.some((app) => app.id === 'compressed-air');
   const [cartCounts, setCartCounts] = useState<Record<string, number>>({});
@@ -193,7 +222,7 @@ function WorkspaceInner({
         .map(([path, label]) => ({
           label,
           href: '/consumables/' + path,
-          icon: 'box' as const,
+          icon: 'handTruck' as const,
           group: 'Consumable Room',
           count: cartCounts[path],
         }))
@@ -242,11 +271,40 @@ function WorkspaceInner({
     .map((e) => ({
       label: e.code,
       href: `/bag-filter/equipment/${e.code.toLowerCase()}`,
-      icon: 'filter',
+      icon: 'bagFilter',
       group: 'Equipment',
       code: e.code,
       detail: 'Bag Filter',
     }));
+  const allowedCasAreas = casGrant ? casAreaScope(identity) : [];
+  const casAreaLinks: LinkItem[] = casGrant
+    ? casAreas
+        .filter((area) => allowedCasAreas.includes(area.id))
+        .map((area) => ({
+          label: area.label,
+          code: area.prefix,
+          detail: `${area.prefix} · Area · Compressed Air Supply`,
+          href: `/compressed-air/areas/${area.id}`,
+          icon: 'air' as const,
+          group: 'Aset udara tekan',
+        }))
+    : [];
+  const hasRequestAccess = drawingsGrant && requestScopes(identity).length > 0;
+  const searchTips = useMemo(
+    () =>
+      quickSearchTips({
+        drawings: drawingsGrant,
+        requests: hasRequestAccess,
+        materials: stockGrant,
+        equipment: bagGrant,
+        compressedAir: casGrant,
+      }),
+    [drawingsGrant, hasRequestAccess, stockGrant, bagGrant, casGrant],
+  );
+  const activeScopeDef = useMemo(
+    () => searchTips.find((tip) => tip.id === activeScope) ?? null,
+    [searchTips, activeScope],
+  );
   const scope = quickSearchScope({
     drawings: drawingsGrant,
     materials: stockGrant,
@@ -255,26 +313,90 @@ function WorkspaceInner({
   });
   const qTrim = query.trim();
   const hasQuery = qTrim.length > 0;
-  const canSearchData = qTrim.length >= 2 && sourceIds.length > 0;
-  const searchKey = JSON.stringify([identity.id, identity.grants, qTrim]);
+  const showingTips = !activeScopeDef && !hasQuery && searchTips.length > 0;
+  const canSearchData =
+    qTrim.length >= 2 &&
+    (activeScope === 'page'
+      ? false
+      : activeScope === 'equipment'
+        ? casGrant
+        : activeScope === 'drawing'
+          ? drawingsGrant
+          : activeScope === 'request'
+            ? hasRequestAccess
+            : activeScope === 'material'
+              ? stockGrant
+              : sourceIds.length > 0);
+  const searchKey = JSON.stringify([identity.id, identity.grants, activeScope, qTrim]);
   const remoteReady = canSearchData && completedSearch === searchKey;
   const searchBusy = canSearchData && !remoteReady;
+  const clearCommandResults = useCallback(() => {
+    setSelectedTipId(null);
+    setSelectedResult(null);
+    setScopedTotal(null);
+    setResults([]);
+    setMaterialResults([]);
+    setCompletedSearch(null);
+    setSearchError('');
+  }, []);
+  const resetCommandState = useCallback(() => {
+    setQuery('');
+    setActiveScope(null);
+    clearCommandResults();
+  }, [clearCommandResults]);
+  const activateScope = useCallback(
+    (scopeId: QuickSearchScopeId, nextQuery = '') => {
+      setActiveScope(scopeId);
+      setQuery(nextQuery);
+      clearCommandResults();
+      list.current?.scrollTo({ top: 0 });
+      commandInput.current?.focus({ preventScroll: true });
+    },
+    [clearCommandResults],
+  );
+  const clearScope = useCallback(() => {
+    setActiveScope(null);
+    clearCommandResults();
+    list.current?.scrollTo({ top: 0 });
+    commandInput.current?.focus({ preventScroll: true });
+  }, [clearCommandResults]);
   const updateSearchQuery = (value: string) => {
+    if (!activeScope) {
+      const parsed = parseQuickSearchPrefix(value, searchTips);
+      if (parsed) {
+        activateScope(parsed.scope.id, parsed.rest);
+        return;
+      }
+    }
     if (value.trim() !== qTrim) {
       setCompletedSearch(null);
       setSearchError('');
+      setScopedTotal(null);
       list.current?.scrollTo({ top: 0 });
     }
     setQuery(value);
+    if (value.trim().length > 0) setSelectedTipId(null);
     setSelectedResult(null);
   };
-  const openCommand = useCallback(() => {
-    setQuery('');
-    setCompletedSearch(null);
-    setSearchError('');
-    setSelectedResult(null);
-    setCommand(true);
-  }, []);
+  const openCommand = useCallback(
+    (initialScope?: QuickSearchScopeId) => {
+      resetCommandState();
+      if (initialScope && searchTips.some((tip) => tip.id === initialScope)) {
+        setActiveScope(initialScope);
+      }
+      setCommand(true);
+    },
+    [resetCommandState, searchTips],
+  );
+  useEffect(() => {
+    if (!command) return;
+    const frame = requestAnimationFrame(() => commandInput.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [command]);
+  const closeCommand = useCallback(() => {
+    setCommand(false);
+    resetCommandState();
+  }, [resetCommandState]);
   const activeHref =
     activePath ||
     (activeEquipment
@@ -438,10 +560,6 @@ function WorkspaceInner({
     document.addEventListener('keydown', key);
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', escape);
-    try {
-      const stored = JSON.parse(localStorage.getItem(`plant-recent-${identity.id}`) || '[]') as LinkItem[];
-      setRecent(stored.filter((item) => item && typeof item.href === 'string').slice(0, 5));
-    } catch {}
     return () => {
       document.removeEventListener('keydown', key);
       document.removeEventListener('pointerdown', outside);
@@ -449,17 +567,17 @@ function WorkspaceInner({
       document.removeEventListener('touchstart', touchStart);
       document.removeEventListener('touchend', touchEnd);
     };
-  }, [identity.id, toggleSidebar, updateCollapsed]);
+  }, [toggleSidebar, updateCollapsed]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
-      if (command) setCommand(false);
+      if (command) closeCommand();
       else openCommand();
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [command, openCommand]);
+  }, [command, closeCommand, openCommand]);
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!command || !mobile || !viewport) return;
@@ -476,6 +594,252 @@ function WorkspaceInner({
     if (!command || !canSearchData) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
+      const displayLimit = activeScope ? scopedResultLimit : quickResultLimit;
+
+      const mapDrawingItems = (items: QuickSearchDrawingItem[], total?: number): LinkItem[] => {
+        const out: LinkItem[] = items.slice(0, displayLimit).map((d) => {
+          const summary = buildDrawingSummary(d, qTrim);
+          return {
+            label: summary.label,
+            code: d.number || undefined,
+            detail: summary.detail,
+            href: '/drawings/library/' + d.id,
+            icon: 'drawing' as const,
+            group: 'Drawing',
+          };
+        });
+        if (
+          (total ?? items.length) > Math.min(items.length, displayLimit) ||
+          (total === undefined && items.length >= displayLimit)
+        ) {
+          out.push({
+            label: 'Lihat semua hasil di Drawing Library',
+            href: `/drawings/library?q=${encodeURIComponent(qTrim)}`,
+            icon: 'search' as const,
+            group: 'Drawing',
+            isAction: true,
+          });
+        }
+        return out;
+      };
+
+      const mapRequestItems = (items: QuickSearchDrawingRequestItem[], total?: number): LinkItem[] => {
+        const out: LinkItem[] = items.slice(0, displayLimit).map((req) => {
+          const summary = buildDrawingRequestSummary(req);
+          return {
+            label: summary.label,
+            code: req.number,
+            detail: summary.detail,
+            href: '/drawings/requests/' + req.id,
+            icon: 'drawingRequest' as const,
+            group: 'Drawing Request',
+          };
+        });
+        if (
+          (total ?? items.length) > Math.min(items.length, displayLimit) ||
+          (total === undefined && items.length >= displayLimit)
+        ) {
+          out.push({
+            label: 'Lihat semua hasil di Drawing Request',
+            href: `/drawings/requests?q=${encodeURIComponent(qTrim)}`,
+            icon: 'search' as const,
+            group: 'Drawing Request',
+            isAction: true,
+          });
+        }
+        return out;
+      };
+
+      const mapMaterialItems = (
+        items: QuickSearchMaterialItem[],
+        total?: number,
+        groupLabel = 'Material',
+      ): LinkItem[] => {
+        const out: LinkItem[] = items.slice(0, displayLimit).map((m) => {
+          const summary = buildMaterialSummary(m, qTrim);
+          return {
+            label: summary.label,
+            code: m.mmid,
+            detail: summary.detail,
+            href: '/consumables/stock?material=' + m.id,
+            icon: 'handTruck' as const,
+            group: groupLabel,
+          };
+        });
+        if (
+          (total ?? items.length) > Math.min(items.length, displayLimit) ||
+          (total === undefined && items.length >= displayLimit)
+        ) {
+          out.push({
+            label: 'Lihat semua hasil di Cari material',
+            href: `/consumables/stock?q=${encodeURIComponent(qTrim)}`,
+            icon: 'search' as const,
+            group: groupLabel,
+            isAction: true,
+          });
+        }
+        return out;
+      };
+
+      const mapMasterMaterialItems = (items: QuickSearchMaterialItem[], total?: number): LinkItem[] => {
+        const masterLimit = 10;
+        const out: LinkItem[] = items.slice(0, masterLimit).map((m) => {
+          const summary = buildMaterialSummary(m, qTrim);
+          return {
+            label: summary.label,
+            code: m.mmid,
+            detail: summary.detail,
+            href: '/consumables/manage?tab=materials&material=' + m.id,
+            icon: 'handTruck' as const,
+            group: MASTER_MATERIAL_GROUP,
+          };
+        });
+        if (
+          (total ?? items.length) > Math.min(items.length, masterLimit) ||
+          (total === undefined && items.length >= masterLimit)
+        ) {
+          out.push({
+            label: 'Lihat semua di Master material',
+            href: '/consumables/manage?tab=materials',
+            icon: 'search' as const,
+            group: MASTER_MATERIAL_GROUP,
+            isAction: true,
+          });
+        }
+        return out;
+      };
+
+      const mapDocumentItems = (items: QuickSearchStockDocumentItem[], total?: number): LinkItem[] => {
+        const out: LinkItem[] = items.slice(0, displayLimit).map((doc) => {
+          const summary = buildStockDocumentSummary(doc, qTrim);
+          return {
+            label: summary.label,
+            code: doc.number || undefined,
+            detail: summary.detail,
+            href: '/consumables/history?document=' + encodeURIComponent(doc.id),
+            icon: 'clock' as const,
+            group: 'Transaksi material',
+          };
+        });
+        if ((total ?? items.length) > Math.min(items.length, displayLimit)) {
+          out.push({
+            label: 'Lihat semua hasil di Riwayat',
+            href: `/consumables/history?q=${encodeURIComponent(qTrim)}`,
+            icon: 'search' as const,
+            group: 'Transaksi material',
+            isAction: true,
+          });
+        }
+        return out;
+      };
+
+      const mapCasItems = (
+        items: Array<{ id: string; sec: string; areaId: string; areaLabel: string }>,
+      ): LinkItem[] =>
+        items.map((e) => ({
+          label: e.sec,
+          code: e.sec,
+          detail: `${e.areaLabel} · Compressed Air Supply`,
+          href: '/compressed-air/inspection/' + e.areaId,
+          icon: 'air' as const,
+          group: 'Aset udara tekan',
+        }));
+
+      // Scoped search: hit ONLY the active scope's index/module.
+      if (activeScope === 'drawing' || activeScope === 'request' || activeScope === 'material') {
+        const fallbackUrl =
+          activeScope === 'material'
+            ? `/consumables/api/discovery?q=${encodeURIComponent(qTrim)}&scope=material&limit=${scopedResultLimit}`
+            : `/drawings/api/discovery?q=${encodeURIComponent(qTrim)}&scope=${activeScope}&limit=${scopedResultLimit}`;
+        const portalUrl = `/api/search?q=${encodeURIComponent(qTrim)}&scope=${activeScope}&limit=${scopedResultLimit}`;
+
+        void (async () => {
+          try {
+            let data: {
+              engine?: string;
+              materials?: QuickSearchMaterialItem[];
+              masterMaterials?: QuickSearchMaterialItem[];
+              drawings?: QuickSearchDrawingItem[];
+              requests?: QuickSearchDrawingRequestItem[];
+              totals?: SearchTotals;
+            };
+            try {
+              const r = await fetch(portalUrl, { cache: 'no-store', signal: abort.signal });
+              if (!r.ok) throw Error('fallback');
+              const parsed = (await r.json()) as typeof data;
+              if (parsed.engine !== 'meilisearch') throw Error('fallback');
+              data = parsed;
+            } catch (err) {
+              if (abort.signal.aborted) throw err;
+              const fb = await fetch(fallbackUrl, { cache: 'no-store', signal: abort.signal });
+              if (!fb.ok) throw Error('Pencarian tidak tersedia.');
+              data = (await fb.json()) as typeof data;
+            }
+            if (abort.signal.aborted) return;
+            const totals = data.totals ?? {};
+            if (activeScope === 'drawing') {
+              const items = data.drawings ?? [];
+              setMaterialResults(mapDrawingItems(items, totals.drawings));
+              setScopedTotal(totals.drawings ?? items.length);
+            } else if (activeScope === 'request') {
+              const items = data.requests ?? [];
+              setMaterialResults(mapRequestItems(items, totals.requests));
+              setScopedTotal(totals.requests ?? items.length);
+            } else {
+              const r22Items = data.materials ?? [];
+              const masterItems = canManageStock ? (data.masterMaterials ?? []) : [];
+              const r22Total = totals.materials ?? r22Items.length;
+              const masterTotal = canManageStock ? (totals.masterMaterials ?? masterItems.length) : 0;
+              setMaterialResults([
+                ...mapMaterialItems(r22Items, r22Total, SCOPED_R22_GROUP),
+                ...(masterItems.length ? mapMasterMaterialItems(masterItems, masterTotal) : []),
+              ]);
+              setScopedTotal(r22Total + masterTotal);
+            }
+            setResults([]);
+            setSearchError('');
+          } catch {
+            if (abort.signal.aborted) return;
+            setResults([]);
+            setMaterialResults([]);
+            setScopedTotal(null);
+            setSearchError('Pencarian tidak tersedia.');
+          } finally {
+            if (!abort.signal.aborted) setCompletedSearch(searchKey);
+          }
+        })();
+        return;
+      }
+
+      if (activeScope === 'equipment') {
+        void (async () => {
+          try {
+            const r = await fetch(
+              `/compressed-air/api/discovery?q=${encodeURIComponent(qTrim)}&limit=${scopedResultLimit}`,
+              { cache: 'no-store', signal: abort.signal },
+            );
+            if (!r.ok) throw Error('compressed-air: pencarian tidak tersedia.');
+            const data = (await r.json()) as {
+              equipment?: Array<{ id: string; sec: string; areaId: string; areaLabel: string }>;
+            };
+            if (abort.signal.aborted) return;
+            setResults([]);
+            setMaterialResults(mapCasItems(data.equipment ?? []));
+            setScopedTotal(null);
+            setSearchError('');
+          } catch {
+            if (abort.signal.aborted) return;
+            setResults([]);
+            setMaterialResults([]);
+            setScopedTotal(null);
+            setSearchError('Pencarian tidak tersedia.');
+          } finally {
+            if (!abort.signal.aborted) setCompletedSearch(searchKey);
+          }
+        })();
+        return;
+      }
+
       const usePortalSearch = sourceIds.includes('consumables') || sourceIds.includes('drawings');
 
       const fetchDiscovery = async (source: NotificationSource) => {
@@ -575,129 +939,31 @@ function WorkspaceInner({
             const { source, data } = r.value;
             if (source === 'bag-filter') activities.push(...data.items);
             else if (source === 'compressed-air') {
-              materials.push(
-                ...data.equipment.map(
-                  (e: { id: string; sec: string; areaId: string; areaLabel: string }) => ({
-                    label: e.sec,
-                    code: e.sec,
-                    detail: `${e.areaLabel} · Compressed Air Supply`,
-                    href: '/compressed-air/inspection/' + e.areaId,
-                    icon: 'air' as const,
-                    group: 'Aset udara tekan',
-                  }),
-                ),
-              );
+              materials.push(...mapCasItems(data.equipment));
             } else if (source === 'drawings') {
               const totals = (data.totals ?? {}) as SearchTotals;
               const drawingItems = (data.drawings ?? []) as QuickSearchDrawingItem[];
               const reqItems = (data.requests ?? []) as QuickSearchDrawingRequestItem[];
-              materials.push(
-                ...drawingItems.slice(0, quickResultLimit).map((d) => {
-                  const summary = buildDrawingSummary(d, qTrim);
-                  return {
-                    label: summary.label,
-                    code: d.number || undefined,
-                    detail: summary.detail,
-                    href: '/drawings/library/' + d.id,
-                    icon: 'drawing' as const,
-                    group: 'Drawing',
-                  };
-                }),
-              );
-              if (
-                (totals.drawings ?? drawingItems.length) > Math.min(drawingItems.length, quickResultLimit)
-              ) {
-                materials.push({
-                  label: 'Lihat semua hasil di Drawing Library',
-                  href: `/drawings/library?q=${encodeURIComponent(qTrim)}`,
-                  icon: 'search' as const,
-                  group: 'Drawing',
-                  isAction: true,
-                });
-              }
-              materials.push(
-                ...reqItems.slice(0, quickResultLimit).map((req) => {
-                  const summary = buildDrawingRequestSummary(req);
-                  return {
-                    label: summary.label,
-                    code: req.number,
-                    detail: summary.detail,
-                    href: '/drawings/requests/' + req.id,
-                    icon: 'drawingRequest' as const,
-                    group: 'Drawing Request',
-                  };
-                }),
-              );
-              if (
-                (totals.requests ?? reqItems.length) > Math.min(reqItems.length, quickResultLimit) ||
-                (totals.requests === undefined && reqItems.length >= 5)
-              ) {
-                materials.push({
-                  label: 'Lihat semua hasil di Drawing Request',
-                  href: `/drawings/requests?q=${encodeURIComponent(qTrim)}`,
-                  icon: 'search' as const,
-                  group: 'Drawing Request',
-                  isAction: true,
-                });
-              }
+              materials.push(...mapDrawingItems(drawingItems, totals.drawings));
+              materials.push(...mapRequestItems(reqItems, totals.requests));
             } else {
               const totals = (data.totals ?? {}) as SearchTotals;
               const matItems = (data.materials ?? []) as QuickSearchMaterialItem[];
               const docItems = (data.items ?? []) as QuickSearchStockDocumentItem[];
-              materials.push(
-                ...matItems.slice(0, quickResultLimit).map((m) => {
-                  const summary = buildMaterialSummary(m, qTrim);
-                  return {
-                    label: summary.label,
-                    code: m.mmid,
-                    detail: summary.detail,
-                    href: '/consumables/stock?material=' + m.id,
-                    icon: 'box' as const,
-                    group: 'Material',
-                  };
-                }),
-              );
-              if ((totals.materials ?? matItems.length) > Math.min(matItems.length, quickResultLimit)) {
-                materials.push({
-                  label: 'Lihat semua hasil di Cari material',
-                  href: `/consumables/stock?q=${encodeURIComponent(qTrim)}`,
-                  icon: 'search' as const,
-                  group: 'Material',
-                  isAction: true,
-                });
-              }
-              materials.push(
-                ...docItems.slice(0, quickResultLimit).map((doc) => {
-                  const summary = buildStockDocumentSummary(doc, qTrim);
-                  return {
-                    label: summary.label,
-                    code: doc.number || undefined,
-                    detail: summary.detail,
-                    href: '/consumables/history?document=' + encodeURIComponent(doc.id),
-                    icon: 'clock' as const,
-                    group: 'Transaksi material',
-                  };
-                }),
-              );
-              if ((totals.documents ?? docItems.length) > Math.min(docItems.length, quickResultLimit)) {
-                materials.push({
-                  label: 'Lihat semua hasil di Riwayat',
-                  href: `/consumables/history?q=${encodeURIComponent(qTrim)}`,
-                  icon: 'search' as const,
-                  group: 'Transaksi material',
-                  isAction: true,
-                });
-              }
+              materials.push(...mapMaterialItems(matItems, totals.materials));
+              materials.push(...mapDocumentItems(docItems, totals.documents));
             }
           }
           setResults(activities);
           setMaterialResults(materials);
+          setScopedTotal(null);
           setSearchError(errors.join(' '));
         })
         .catch(() => {
           if (abort.signal.aborted) return;
           setResults([]);
           setMaterialResults([]);
+          setScopedTotal(null);
           setSearchError('Pencarian tidak tersedia.');
         })
         .finally(() => {
@@ -708,38 +974,69 @@ function WorkspaceInner({
       clearTimeout(timer);
       abort.abort();
     };
-  }, [command, canSearchData, qTrim, searchKey, sourceIds]);
-  const remember = (link: LinkItem) => {
-    if (!allowedLinks.some((item) => item.href === link.href)) return;
-    try {
-      const clean: LinkItem = {
-        label: link.label,
-        href: link.href,
-        icon: link.icon,
-        group: link.group,
-      };
-      const next = [clean, ...recent.filter((r) => r.href !== link.href)].slice(0, 5);
-      setRecent(next);
-      localStorage.setItem(`plant-recent-${identity.id}`, JSON.stringify(next));
-    } catch {}
-  };
-  const allowedLinks = [...links, ...equipmentLinks, ...stockLinks, ...drawingLinks, ...casLinks];
-  const recentShortcuts = recent
-    .flatMap((item) => allowedLinks.find((link) => link.href === item.href) ?? [])
-    .slice(0, 3);
+  }, [command, canSearchData, activeScope, canManageStock, qTrim, searchKey, sourceIds]);
+  const pageLinks = [...links, ...stockLinks, ...drawingLinks, ...casLinks];
+  const allowedLinks = [
+    ...links,
+    ...equipmentLinks,
+    ...casAreaLinks,
+    ...stockLinks,
+    ...drawingLinks,
+    ...casLinks,
+  ];
+  const qLower = qTrim.toLowerCase();
   const matches: LinkItem[] = hasQuery
-    ? sortQuickSearchResults([
-        ...allowedLinks.filter((l) => l.label.toLowerCase().includes(qTrim.toLowerCase())),
-        ...(remoteReady ? materialResults : []),
-        ...(remoteReady ? results : []).map((item) => ({
-          label: `${item.wo || 'Tanpa WO'} · ${item.equipmentCode}`,
-          href: batchLink(item),
-          icon: 'clock' as const,
-          group: 'Penggantian bag',
-          detail: `${item.reason} · ${item.positionCount} ${item.unit || 'bag'}`,
-        })),
-      ])
+    ? activeScope === 'page'
+      ? pageLinks
+          .filter((l) => l.label.toLowerCase().includes(qLower) || l.group.toLowerCase().includes(qLower))
+          .slice(0, scopedResultLimit)
+      : activeScope === 'equipment'
+        ? (() => {
+            const combined = [
+              ...equipmentLinks.filter(
+                (l) =>
+                  l.label.toLowerCase().includes(qLower) ||
+                  (l.code?.toLowerCase().includes(qLower) ?? false) ||
+                  (l.detail?.toLowerCase().includes(qLower) ?? false),
+              ),
+              ...casAreaLinks.filter(
+                (l) =>
+                  l.label.toLowerCase().includes(qLower) ||
+                  (l.code?.toLowerCase().includes(qLower) ?? false) ||
+                  (l.detail?.toLowerCase().includes(qLower) ?? false) ||
+                  l.href.toLowerCase().includes(qLower),
+              ),
+              ...(remoteReady ? materialResults : []),
+            ];
+            return dedupeQuickSearchItems(combined).slice(0, scopedResultLimit);
+          })()
+        : activeScope === 'drawing' || activeScope === 'request' || activeScope === 'material'
+          ? remoteReady
+            ? materialResults
+            : []
+          : sortQuickSearchResults([
+              ...allowedLinks.filter(
+                (l) =>
+                  l.label.toLowerCase().includes(qLower) || (l.code?.toLowerCase().includes(qLower) ?? false),
+              ),
+              ...(remoteReady ? materialResults : []),
+              ...(remoteReady ? results : []).map((item) => ({
+                label: `${item.wo || 'Tanpa WO'} · ${item.equipmentCode}`,
+                href: batchLink(item),
+                icon: 'clock' as const,
+                group: 'Penggantian bag',
+                detail: `${item.reason} · ${item.positionCount} ${item.unit || 'bag'}`,
+              })),
+            ])
     : [];
+  const dataMatchCount = matches.filter((m) => !m.isAction).length;
+  const showScopedMaterialSections =
+    activeScope === 'material' && matches.some((m) => m.group === MASTER_MATERIAL_GROUP);
+  const requiresTwoCharsInScope =
+    activeScope === 'drawing' ||
+    activeScope === 'request' ||
+    activeScope === 'material' ||
+    (activeScope === 'equipment' && casGrant && !bagGrant);
   const activeIndex = Math.max(
     0,
     matches.findIndex((link) => searchResultKey(link) === selectedResult),
@@ -841,326 +1138,447 @@ function WorkspaceInner({
     </aside>
   );
   return (
-    <div
-      className={`shell${collapsed ? ' is-collapsed' : ''}`}
-      data-sidebar={sidebarReady ? (collapsed ? 'collapsed' : 'expanded') : undefined}
-    >
-      <a href="#main-content" className="skip-link">
-        Lewati ke konten utama
-      </a>
-      {!mobile ? (
-        side
-      ) : (
-        <Overlay
-          id="mobile-navigation-drawer"
-          open={drawer}
-          onClose={() => setDrawer(false)}
-          title="Navigasi"
-          kind="drawer"
-          anchor={mobileMenuButton}
-          hideTitle
+    <WorkspaceHomeProvider value={showPortalHome}>
+      <QuickSearchContext.Provider value={openCommand}>
+        <div
+          className={`shell${collapsed ? ' is-collapsed' : ''}`}
+          data-sidebar={sidebarReady ? (collapsed ? 'collapsed' : 'expanded') : undefined}
         >
-          {side}
-        </Overlay>
-      )}
-      <div className="workspace">
-        <header ref={topbar} className="topbar">
-          <button
-            ref={mobileMenuButton}
-            type="button"
-            className="icon-button mobile-menu"
-            aria-label="Buka navigasi"
-            aria-expanded={drawer}
-            aria-controls="mobile-navigation-drawer"
-            onClick={() => setDrawer(true)}
-          >
-            <Icon name="menu" />
-          </button>
-          <WorkspaceLink
-            className="mobile-brand"
-            href={navigation.homeHref}
-            aria-label={
-              showPortalHome ? 'Beranda Portal TQ-CMMS' : `TQ-CMMS · Kembali ke ${navigation.homeLabel}`
-            }
-          >
-            <BrandLogo />
-          </WorkspaceLink>
-          <button type="button" className="search-trigger" aria-label="Pencarian cepat" onClick={openCommand}>
-            <Icon name="search" />
-            <span>Pencarian cepat</span>
-            <kbd>{modifier} K</kbd>
-          </button>
-          <div className="topbar-actions">
-            <ThemeToggle />
-            {!!sourceIds.length && (
-              <NotificationCenter
-                key={identity.id}
-                activeApp={active}
-                sources={sourceIds}
-                drawingTasks={hasDrawingTasks}
-                onTaskCount={setDrawingTasks}
-              />
-            )}
-            <button
-              ref={accountButton}
-              type="button"
-              className="user-menu-trigger"
-              aria-label="Menu akun"
-              onClick={() => setAccount(true)}
+          <a href="#main-content" className="skip-link">
+            Lewati ke konten utama
+          </a>
+          {!mobile ? (
+            side
+          ) : (
+            <Overlay
+              id="mobile-navigation-drawer"
+              open={drawer}
+              onClose={() => setDrawer(false)}
+              title="Navigasi"
+              kind="drawer"
+              anchor={mobileMenuButton}
+              hideTitle
             >
-              <span className="avatar">{identity.name.slice(0, 1)}</span>
-              <span>
-                <strong>{identity.name}</strong>
-                <small>{identity.email}</small>
-              </span>
-              <Icon name="chevron" />
-            </button>
-          </div>
-        </header>
-        {yolo.active && (
-          <div className="yolo-banner" role="status">
-            <span className="yolo-banner-text">
-              <span className="yolo-badge-pill">
-                <Icon name="shield" />
-                YOLO AKTIF
-              </span>
-              <span>Hapus permanen dan edit paksa aktif pada sesi tab ini.</span>
-            </span>
-            <span className="yolo-banner-actions">
-              <a className="secondary small yolo-banner-btn" href="/admin?tab=yolo">
-                Buka Workbench
-              </a>
+              {side}
+            </Overlay>
+          )}
+          <div className="workspace">
+            <header ref={topbar} className="topbar">
+              <button
+                ref={mobileMenuButton}
+                type="button"
+                className="icon-button mobile-menu"
+                aria-label="Buka navigasi"
+                aria-expanded={drawer}
+                aria-controls="mobile-navigation-drawer"
+                onClick={() => setDrawer(true)}
+              >
+                <Icon name="menu" />
+              </button>
+              <WorkspaceLink
+                className="mobile-brand"
+                href={navigation.homeHref}
+                aria-label={
+                  showPortalHome ? 'Beranda Portal TQ-CMMS' : `TQ-CMMS · Kembali ke ${navigation.homeLabel}`
+                }
+              >
+                <BrandLogo />
+              </WorkspaceLink>
               <button
                 type="button"
-                className="secondary small yolo-banner-btn"
-                onClick={() => yolo.setActive(false)}
+                className="search-trigger"
+                aria-label="Pencarian cepat"
+                onClick={() => openCommand()}
               >
-                Matikan
+                <Icon name="search" />
+                <span>Pencarian cepat</span>
+                <kbd>{modifier} K</kbd>
               </button>
-            </span>
+              <div className="topbar-actions">
+                <ThemeToggle />
+                {!!sourceIds.length && (
+                  <NotificationCenter
+                    key={identity.id}
+                    activeApp={active}
+                    sources={sourceIds}
+                    drawingTasks={hasDrawingTasks}
+                    onTaskCount={setDrawingTasks}
+                  />
+                )}
+                <button
+                  ref={accountButton}
+                  type="button"
+                  className="user-menu-trigger"
+                  aria-label="Menu akun"
+                  onClick={() => setAccount(true)}
+                >
+                  <span className="avatar">{identity.name.slice(0, 1)}</span>
+                  <span>
+                    <strong>{identity.name}</strong>
+                    <small>{identity.email}</small>
+                  </span>
+                  <Icon name="chevron" />
+                </button>
+              </div>
+            </header>
+            {yolo.active && (
+              <div className="yolo-banner" role="status">
+                <span className="yolo-banner-text">
+                  <span className="yolo-badge-pill">
+                    <Icon name="shield" />
+                    YOLO AKTIF
+                  </span>
+                  <span>Hapus permanen dan edit paksa aktif pada sesi tab ini.</span>
+                </span>
+                <span className="yolo-banner-actions">
+                  <a className="secondary small yolo-banner-btn" href="/admin?tab=yolo">
+                    Buka Workbench
+                  </a>
+                  <button
+                    type="button"
+                    className="secondary small yolo-banner-btn"
+                    onClick={() => yolo.setActive(false)}
+                  >
+                    Matikan
+                  </button>
+                </span>
+              </div>
+            )}
+            {identity.yoloBypassedApps?.includes(active) && (
+              <div className="yolo-bypass-notice" role="status">
+                <Icon name="shield" />
+                <span>
+                  Aplikasi ini sedang nonaktif atau di luar grant reguler, diakses melalui bypass{' '}
+                  <span className="code-text">YOLO_ADMIN_EMAILS</span>.
+                </span>
+              </div>
+            )}
+            <main id="main-content" tabIndex={-1} className="page-content">
+              {children}
+            </main>
+            <footer className="footer">
+              <span>TQ-CMMS</span>
+              <span>
+                Developed by{' '}
+                <a href="https://linearsaf.com/" target="_blank" rel="noopener noreferrer">
+                  LinearSAF
+                </a>{' '}
+                • © 2026
+              </span>
+            </footer>
           </div>
-        )}
-        {identity.yoloBypassedApps?.includes(active) && (
-          <div className="yolo-bypass-notice" role="status">
-            <Icon name="shield" />
-            <span>
-              Aplikasi ini sedang nonaktif atau di luar grant reguler, diakses melalui bypass{' '}
-              <span className="code-text">YOLO_ADMIN_EMAILS</span>.
-            </span>
-          </div>
-        )}
-        <main id="main-content" tabIndex={-1} className="page-content">
-          {children}
-        </main>
-        <footer className="footer">
-          <span>TQ-CMMS</span>
-          <span>
-            Developed by{' '}
-            <a href="https://linearsaf.com/" target="_blank" rel="noopener noreferrer">
-              LinearSAF
-            </a>{' '}
-            • © 2026
-          </span>
-        </footer>
-      </div>
-      <Overlay
-        open={command}
-        onClose={() => setCommand(false)}
-        title="Pencarian cepat"
-        kind="command"
-        hideTitle
-      >
-        <div className="command-search">
-          <Icon name="search" />
-          <input
-            ref={commandInput}
-            autoFocus
-            aria-label="Cari di aplikasi Anda"
-            aria-description={scope.description}
-            placeholder={mobile ? scope.mobilePlaceholder : scope.placeholder}
-            maxLength={200}
-            value={query}
-            onChange={(e) => updateSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || !matches.length) return;
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                const next =
-                  (activeIndex + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
-                setSelectedResult(searchResultKey(matches[next]));
-                list.current?.querySelectorAll<HTMLElement>('a')[next]?.scrollIntoView({ block: 'nearest' });
-              }
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                list.current?.querySelectorAll<HTMLAnchorElement>('a')[activeIndex]?.click();
-              }
-            }}
-          />
-          {!!query.length && (
-            <button
-              type="button"
-              className="icon-button ghost command-clear"
-              aria-label="Hapus kata kunci"
-              title="Hapus kata kunci"
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={() => {
-                updateSearchQuery('');
-                commandInput.current?.focus({ preventScroll: true });
-              }}
-            >
-              <Icon name="x" />
-            </button>
-          )}
-          <button
-            type="button"
-            className="icon-button ghost command-close"
-            aria-label="Tutup pencarian"
-            onClick={() => setCommand(false)}
-          >
-            <Icon name="x" />
-          </button>
-        </div>
-        <div className="command-results" ref={list}>
-          {!hasQuery && (
-            <div className="command-empty">
-              <Icon name="search" />
-              <strong>Mulai mengetik untuk mencari</strong>
-              <p>{scope.description}</p>
-              {recentShortcuts.length > 0 && (
-                <div className="command-recent" role="group" aria-label="Terakhir dibuka">
-                  {recentShortcuts.map((link) => (
+          <Overlay open={command} onClose={closeCommand} title="Pencarian cepat" kind="command" hideTitle>
+            <div className="command-search">
+              <Icon name="search" className="command-search-icon" />
+              {activeScopeDef && (
+                <span className="command-scope-chip" data-scope={activeScopeDef.id}>
+                  <Icon name={activeScopeDef.icon} className="command-scope-chip-icon" />
+                  <span className="command-scope-chip-label">{activeScopeDef.label}</span>
+                  <button
+                    type="button"
+                    className="command-scope-chip-remove"
+                    aria-label={`Hapus filter ${activeScopeDef.label}`}
+                    title={`Hapus filter ${activeScopeDef.label}`}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={clearScope}
+                  >
+                    <Icon name="x" />
+                  </button>
+                </span>
+              )}
+              <input
+                ref={commandInput}
+                autoFocus
+                aria-label="Cari di aplikasi Anda"
+                aria-description={activeScopeDef ? activeScopeDef.description : scope.description}
+                placeholder={
+                  activeScopeDef
+                    ? mobile
+                      ? activeScopeDef.mobilePlaceholder
+                      : activeScopeDef.placeholder
+                    : mobile
+                      ? scope.mobilePlaceholder
+                      : scope.placeholder
+                }
+                maxLength={200}
+                value={query}
+                onChange={(e) => updateSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (
+                    e.key === 'Backspace' &&
+                    activeScope &&
+                    query.length === 0 &&
+                    (e.currentTarget.selectionStart ?? 0) === 0 &&
+                    (e.currentTarget.selectionEnd ?? 0) === 0
+                  ) {
+                    e.preventDefault();
+                    clearScope();
+                    return;
+                  }
+                  if (showingTips) {
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      const currentIdx = searchTips.findIndex((tip) => tip.id === selectedTipId);
+                      const nextIdx =
+                        currentIdx === -1
+                          ? e.key === 'ArrowDown'
+                            ? 0
+                            : searchTips.length - 1
+                          : (currentIdx + (e.key === 'ArrowDown' ? 1 : -1) + searchTips.length) %
+                            searchTips.length;
+                      setSelectedTipId(searchTips[nextIdx].id);
+                      list.current
+                        ?.querySelectorAll<HTMLButtonElement>('.command-tip')
+                        [nextIdx]?.scrollIntoView({ block: 'nearest' });
+                      return;
+                    }
+                    if (e.key === 'Enter' && selectedTipId) {
+                      e.preventDefault();
+                      activateScope(selectedTipId);
+                      return;
+                    }
+                    return;
+                  }
+                  if (!matches.length) return;
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const next =
+                      (activeIndex + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+                    setSelectedResult(searchResultKey(matches[next]));
+                    list.current
+                      ?.querySelectorAll<HTMLElement>('a.command-result')
+                      [next]?.scrollIntoView({ block: 'nearest' });
+                  }
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    list.current
+                      ?.querySelectorAll<HTMLAnchorElement>('a.command-result')
+                      [activeIndex]?.click();
+                  }
+                }}
+              />
+              {!!query.length && (
+                <button
+                  type="button"
+                  className="icon-button ghost command-clear"
+                  aria-label="Hapus kata kunci"
+                  title="Hapus kata kunci"
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    updateSearchQuery('');
+                    commandInput.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <Icon name="x" />
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-button ghost command-close"
+                aria-label="Tutup pencarian"
+                onClick={closeCommand}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="command-results" ref={list}>
+              {showingTips && (
+                <div className="command-tips">
+                  <p className="menu-group-label" id="command-tips-label">
+                    Tips pencarian
+                  </p>
+                  <ul
+                    className="command-tips-list"
+                    role="list"
+                    aria-labelledby="command-tips-label"
+                    onPointerLeave={() => setSelectedTipId(null)}
+                  >
+                    {searchTips.map((tip) => {
+                      const highlighted = selectedTipId === tip.id;
+                      return (
+                        <li key={tip.id}>
+                          <button
+                            type="button"
+                            className={`command-tip${highlighted ? ' is-highlighted' : ''}`}
+                            data-scope={tip.id}
+                            onPointerDown={(event) => event.preventDefault()}
+                            onPointerMove={() => setSelectedTipId(tip.id)}
+                            onFocus={() => setSelectedTipId(tip.id)}
+                            onClick={() => activateScope(tip.id)}
+                          >
+                            <Icon name={tip.icon} className="command-tip-icon" />
+                            <span className="command-tip-body">
+                              <code className="command-tip-prefix">{tip.prefix}</code>
+                              <span className="command-tip-sep" aria-hidden="true">
+                                —
+                              </span>
+                              <span className="command-tip-desc">{tip.description}</span>
+                            </span>
+                            <Icon name="arrow" className="command-tip-arrow" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+              {activeScopeDef && !hasQuery && (
+                <div className="command-empty command-empty-scoped" role="status">
+                  <Icon name={activeScopeDef.icon} />
+                  <strong>{activeScopeDef.emptyTitle}</strong>
+                  <p>{activeScopeDef.emptyExample}</p>
+                  <p className="command-empty-hint">
+                    Tekan <kbd>Backspace</kbd> untuk kembali ke pencarian global.
+                  </p>
+                </div>
+              )}
+              {matches.map((link, i) => {
+                const hlQuery = link.isAction ? '' : query;
+                const labelParts = splitQuickSearchLabel(link.label, link.code);
+                const startsNewGroup = i === 0 || matches[i - 1].group !== link.group;
+                const showGroupHeader = (!activeScopeDef || showScopedMaterialSections) && startsNewGroup;
+                const showSectionDivider = showScopedMaterialSections && startsNewGroup && i > 0;
+                return (
+                  <div key={searchResultKey(link)}>
+                    {showSectionDivider && <div className="command-section-divider" role="separator" />}
+                    {showGroupHeader && <p className="menu-group-label">{link.group}</p>}
                     <WorkspaceLink
-                      key={link.href}
+                      className={`command-result${activeIndex === i ? ' is-highlighted' : ''}${link.isAction ? ' is-action' : ''}`}
                       href={link.href}
-                      onClick={() => remember(link)}
-                      onNavigate={() => setCommand(false)}
+                      onPointerMove={() => setSelectedResult(searchResultKey(link))}
+                      onFocus={() => setSelectedResult(searchResultKey(link))}
+                      onNavigate={closeCommand}
                     >
                       <Icon name={link.icon} />
-                      {link.label}
+                      <span>
+                        {labelParts.code ? (
+                          <>
+                            <span className="command-code">
+                              {renderHighlighted(labelParts.code, hlQuery)}
+                            </span>
+                            {renderHighlighted(labelParts.rest, hlQuery)}
+                          </>
+                        ) : (
+                          renderHighlighted(labelParts.rest, hlQuery)
+                        )}
+                        {link.detail && <small>{renderHighlighted(link.detail, hlQuery)}</small>}
+                      </span>
+                      {link.isAction ? (
+                        <Icon name="arrow" className="command-action-arrow" />
+                      ) : (
+                        <span className="command-enter" aria-hidden="true">
+                          ↵
+                        </span>
+                      )}
                     </WorkspaceLink>
-                  ))}
+                  </div>
+                );
+              })}
+              {searchBusy && (
+                <p className="command-status" role="status">
+                  Mencari data…
+                </p>
+              )}
+              {remoteReady && searchError && matches.length > 0 && (
+                <p className="command-status" role="alert">
+                  Sebagian hasil tidak dapat dimuat. Coba lagi.
+                </p>
+              )}
+              {hasQuery && !matches.length && !searchBusy && (
+                <div className="command-empty" role="status">
+                  <Icon name={activeScopeDef ? activeScopeDef.icon : 'search'} />
+                  <strong>
+                    {remoteReady && searchError
+                      ? 'Pencarian tidak tersedia'
+                      : activeScopeDef
+                        ? qTrim.length === 1 && requiresTwoCharsInScope
+                          ? 'Ketik minimal 2 karakter untuk mencari data'
+                          : `Tidak ada hasil di ${activeScopeDef.label} untuk “${qTrim}”`
+                        : qTrim.length === 1 && sourceIds.length > 0
+                          ? 'Ketik minimal 2 karakter untuk mencari data'
+                          : `Tidak ada hasil untuk “${qTrim}”`}
+                  </strong>
+                  <p>
+                    {remoteReady && searchError
+                      ? 'Coba lagi sesaat nanti.'
+                      : activeScopeDef
+                        ? 'Coba kata kunci lain atau perluas pencarian ke semua modul.'
+                        : `Coba kata kunci lain, misalnya ${scope.examples}.`}
+                  </p>
+                  {activeScopeDef && (
+                    <button
+                      type="button"
+                      className="secondary small command-empty-action"
+                      onClick={clearScope}
+                    >
+                      Cari di semua modul
+                    </button>
+                  )}
                 </div>
               )}
             </div>
-          )}
-          {matches.map((link, i) => {
-            const hlQuery = link.isAction ? '' : query;
-            return (
-              <div key={searchResultKey(link)}>
-                {(i === 0 || matches[i - 1].group !== link.group) && (
-                  <p className="menu-group-label">{link.group}</p>
-                )}
-                <WorkspaceLink
-                  className={`command-result${activeIndex === i ? ' is-highlighted' : ''}${link.isAction ? ' is-action' : ''}`}
-                  href={link.href}
-                  onPointerMove={() => setSelectedResult(searchResultKey(link))}
-                  onFocus={() => setSelectedResult(searchResultKey(link))}
-                  onClick={() => remember(link)}
-                  onNavigate={() => setCommand(false)}
-                >
-                  <Icon name={link.icon} />
-                  <span>
-                    {link.code ? (
-                      <>
-                        <span className="command-code">{renderHighlighted(link.code, hlQuery)}</span>
-                        {renderHighlighted(link.label.slice(link.code.length), hlQuery)}
-                      </>
-                    ) : (
-                      renderHighlighted(link.label, hlQuery)
-                    )}
-                    {link.detail && <small>{renderHighlighted(link.detail, hlQuery)}</small>}
-                  </span>
-                  {link.isAction ? (
-                    <Icon name="arrow" className="command-action-arrow" />
-                  ) : (
-                    <span className="command-enter" aria-hidden="true">
-                      ↵
-                    </span>
-                  )}
-                </WorkspaceLink>
-              </div>
-            );
-          })}
-          {searchBusy && (
-            <p className="command-status" role="status">
-              Mencari data…
-            </p>
-          )}
-          {remoteReady && searchError && matches.length > 0 && (
-            <p className="command-status" role="alert">
-              Sebagian hasil tidak dapat dimuat. Coba lagi.
-            </p>
-          )}
-          {hasQuery && !matches.length && !searchBusy && (
-            <div className="command-empty" role="status">
-              <Icon name="search" />
-              <strong>
-                {remoteReady && searchError
-                  ? 'Pencarian tidak tersedia'
-                  : qTrim.length === 1 && sourceIds.length > 0
-                    ? 'Ketik minimal 2 karakter untuk mencari data'
-                    : `Tidak ada hasil untuk “${qTrim}”`}
-              </strong>
-              <p>
-                {remoteReady && searchError
-                  ? 'Coba lagi sesaat nanti.'
-                  : `Coba kata kunci lain, misalnya ${scope.examples}.`}
-              </p>
+            <div className="command-footer" aria-label="Pintasan keyboard">
+              <span>
+                <kbd>↑</kbd>
+                <kbd>↓</kbd> Navigasi
+              </span>
+              <span>
+                <kbd>↵</kbd> {showingTips ? 'Pilih' : 'Buka'}
+              </span>
+              <span>
+                <kbd>Esc</kbd> Tutup
+              </span>
+              {activeScopeDef && hasQuery && !searchBusy && dataMatchCount > 0 && (
+                <span className="command-footer-count">
+                  {scopedTotal !== null && scopedTotal > dataMatchCount
+                    ? `Menampilkan ${dataMatchCount} dari ${scopedTotal} hasil`
+                    : `${dataMatchCount} hasil`}
+                </span>
+              )}
             </div>
-          )}
-        </div>
-        <div className="command-footer" aria-label="Pintasan keyboard">
-          <span>
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> Navigasi
-          </span>
-          <span>
-            <kbd>↵</kbd> Buka
-          </span>
-          <span>
-            <kbd>Esc</kbd> Tutup
-          </span>
-        </div>
-      </Overlay>
-      <Overlay
-        open={account}
-        onClose={() => setAccount(false)}
-        title={identity.name}
-        kind="menu"
-        placement="bottom-end"
-        anchor={accountButton}
-        className="overlay-menu-account"
-      >
-        <p className="fine">{identity.email}</p>
-        <a href="/profile" className="menu-item">
-          <Icon name="user" />
-          Profil saya
-        </a>
-        <a href="/auth/change-password" className="menu-item">
-          <Icon name="settings" />
-          Ganti password
-        </a>
-        {yolo.eligible && (
-          <>
-            <a href="/admin?tab=yolo" className="menu-item">
-              <Icon name="database" />
-              YOLO Workbench
+          </Overlay>
+          <Overlay
+            open={account}
+            onClose={() => setAccount(false)}
+            title={identity.name}
+            kind="menu"
+            placement="bottom-end"
+            anchor={accountButton}
+            className="overlay-menu-account"
+          >
+            <p className="fine">{identity.email}</p>
+            <a href="/profile" className="menu-item">
+              <Icon name="user" />
+              Profil saya
             </a>
-            <button
-              type="button"
-              className="menu-item"
-              onClick={() => {
-                yolo.toggle();
-                setAccount(false);
-              }}
-            >
-              <Icon name="bolt" />
-              {yolo.active ? 'Matikan YOLO-MODE' : 'Aktifkan YOLO-MODE'}
-            </button>
-          </>
-        )}
-        <LogoutButton />
-      </Overlay>
-    </div>
+            <a href="/auth/change-password" className="menu-item">
+              <Icon name="settings" />
+              Ganti password
+            </a>
+            {yolo.eligible && (
+              <>
+                <a href="/admin?tab=yolo" className="menu-item">
+                  <Icon name="database" />
+                  YOLO Workbench
+                </a>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    yolo.toggle();
+                    setAccount(false);
+                  }}
+                >
+                  <Icon name="bolt" />
+                  {yolo.active ? 'Matikan YOLO-MODE' : 'Aktifkan YOLO-MODE'}
+                </button>
+              </>
+            )}
+            <LogoutButton />
+          </Overlay>
+        </div>
+      </QuickSearchContext.Provider>
+    </WorkspaceHomeProvider>
   );
 }

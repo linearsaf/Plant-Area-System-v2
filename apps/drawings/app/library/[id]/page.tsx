@@ -20,6 +20,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <Shell identity={identity} active="drawings" activePath="/drawings/library">
         <Heading
           eyebrow="Drawing Control"
+          breadcrumbs={[
+            { label: 'Drawing Control', href: '/drawings' },
+            { label: 'Drawing Library', href: '/drawings/library' },
+            { label: 'Detail drawing' },
+          ]}
           title="Akses dibatasi"
           description="Anda belum memiliki izin untuk membuka halaman ini."
         />
@@ -43,6 +48,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         name={drawing.title || null}
         number={shown ? `${number} · Rev ${shown.revisionNo}` : number}
         copyValue={drawing.number || null}
+        breadcrumbs={[
+          { label: 'Drawing Control', href: '/drawings' },
+          { label: 'Drawing Library', href: '/drawings/library', preferBack: true },
+          { label: drawing.number || drawing.title || 'Detail drawing', code: !!drawing.number },
+        ]}
       >
         <span className="detail-actions">
           {drawing.released && !drawing.voided ? (

@@ -11,6 +11,7 @@ export default async function Page() {
     <Shell identity={identity} active="compressed-air" activePath="/compressed-air/imports">
       <Heading
         eyebrow="Utilities / Compressed Air Supply"
+        breadcrumbs={[{ label: 'Compressed Air Supply', href: '/compressed-air' }, { label: 'Impor data' }]}
         title="Impor data"
         description="Unggah CSV dari Google Sheets, tinjau baris karantina, lalu impor. Hasil impor bisa dibatalkan selama data operasional belum bergantung padanya."
       />

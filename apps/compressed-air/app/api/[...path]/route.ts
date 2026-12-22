@@ -73,7 +73,11 @@ export async function GET(request: Request, context: Context) {
       return json(await compressedAirPortalSummary(actor, undefined, params.get('briefing') === '1'));
     if (path === 'portal-trend') return json(await compressedAirPortalTrend(actor));
     if (path === 'activity') return json(await compressedAirActivity(actor, params.get('cursor')));
-    if (path === 'discovery') return json(await compressedAirDiscovery(actor, params.get('q') || ''));
+    if (path === 'discovery') {
+      const rawLimit = params.get('limit');
+      const limit = rawLimit !== null && rawLimit !== '' ? Number(rawLimit) : undefined;
+      return json(await compressedAirDiscovery(actor, params.get('q') || '', limit));
+    }
     if (path === 'audit')
       return json(
         await compressedAirAudit(actor, params.get('cursor'), {

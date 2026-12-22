@@ -429,7 +429,7 @@ export function databaseErrorCode(e: unknown): string | undefined {
 export const appCatalog = [
   {
     id: 'bag-filter',
-    icon: 'filter',
+    icon: 'bagFilter',
     name: 'Bag Filter',
     description: 'Peta umur bag, pencatatan penggantian, dan riwayat per koordinat.',
     path: '/bag-filter',
@@ -438,7 +438,7 @@ export const appCatalog = [
   },
   {
     id: 'consumables',
-    icon: 'box',
+    icon: 'handTruck',
     name: 'Consumable Room',
     description: 'Stok, penerimaan, dan pemakaian material.',
     path: '/consumables',
@@ -524,6 +524,8 @@ export type PortalIconName =
   | 'plus'
   | 'calendar'
   | 'filter'
+  | 'bagFilter'
+  | 'handTruck'
   | 'drawing'
   | 'air'
   | 'rca'

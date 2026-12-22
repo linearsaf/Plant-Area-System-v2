@@ -55,6 +55,7 @@ export default async function Page() {
     <Shell identity={identity} active="drawings">
       <Heading
         eyebrow="Engineering / Drawing Control"
+        breadcrumbs={[{ label: 'Drawing Control' }]}
         title="Drawing Control"
         description={
           showsWip

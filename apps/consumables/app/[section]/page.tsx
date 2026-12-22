@@ -45,7 +45,12 @@ export default async function Page({ params }: { params: Promise<{ section: stri
                 : 'read';
   return (
     <Shell identity={identity} active="consumables" activePath={`/consumables/${section}`}>
-      <Heading eyebrow="Ruang stok R22" title={titles[section]} description={descriptions[section]}>
+      <Heading
+        eyebrow="Ruang stok R22"
+        breadcrumbs={[{ label: 'Consumable Room', href: '/consumables' }, { label: titles[section] }]}
+        title={titles[section]}
+        description={descriptions[section]}
+      >
         {section === 'history' && canConsume(identity, 'receive') && (
           <a className="button primary" href="/consumables/picklist">
             Penerimaan baru

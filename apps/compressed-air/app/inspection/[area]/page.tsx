@@ -19,13 +19,13 @@ export default async function Page({
   const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : wibDate();
   return (
     <Shell identity={identity} active="compressed-air" activePath="/compressed-air/inspection">
-      <nav className="breadcrumbs" aria-label="Lokasi halaman">
-        <a href={`/compressed-air/inspection?date=${day}`}>Daily Inspection</a>
-        <span aria-hidden="true">/</span>
-        <strong aria-current="page">{area.label}</strong>
-      </nav>
       <Heading
         eyebrow="Utilities / Compressed Air Supply"
+        breadcrumbs={[
+          { label: 'Compressed Air Supply', href: `/compressed-air?date=${day}` },
+          { label: 'Daily Inspection', href: `/compressed-air/inspection?date=${day}` },
+          { label: area.label },
+        ]}
         title={area.label}
         description={`PV ${area.vessel} · ${area.compressors.length} kompresor · ${
           area.dryers.length ? `${area.dryers.length} air dryer` : 'tanpa air dryer'

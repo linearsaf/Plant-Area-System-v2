@@ -32,13 +32,15 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <div className="r22-print-actions">
         <Heading
           eyebrow="R22 · Bukti transaksi"
+          breadcrumbs={[
+            { label: 'Consumable Room', href: '/consumables' },
+            { label: 'Riwayat material', href: `/consumables/history?document=${d.id}` },
+            { label: d.number, code: true },
+          ]}
           title={titles[d.type]}
           description="Dokumen final · jumlah dan identitas sesuai saat pencatatan"
         />
         <div className="form-actions">
-          <a href={`/consumables/history?document=${d.id}`} className="button secondary">
-            Kembali ke riwayat
-          </a>
           <DownloadPdfButton
             documentId={d.id}
             documentNumber={d.number}

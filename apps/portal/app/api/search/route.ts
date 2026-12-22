@@ -1,17 +1,25 @@
 import { AppError } from '@plant/contracts';
-import { SEARCH_INDEXES, getSearchClient, searchCircuitBreaker } from '@plant/search-core';
+import { getSearchClient, searchCircuitBreaker } from '@plant/search-core';
 import { apiIdentity, failure } from '@plant/server';
-import { buildGlobalSearchQueries } from './helpers';
+import {
+  buildGlobalSearchPlan,
+  clampSearchLimit,
+  parseGlobalSearchScope,
+  type GlobalSearchQueryKind,
+} from './helpers';
 
 export const dynamic = 'force-dynamic';
 
-const EMPTY_TOTALS = { materials: 0, documents: 0, drawings: 0, requests: 0 };
+const EMPTY_TOTALS = { materials: 0, masterMaterials: 0, documents: 0, drawings: 0, requests: 0 };
 
 export async function GET(request: Request) {
   try {
     const actor = await apiIdentity(request);
-    const raw = new URL(request.url).searchParams.get('q') || '';
+    const params = new URL(request.url).searchParams;
+    const raw = params.get('q') || '';
     if (raw.length > 200) throw new AppError(400, 'Pencarian maksimal 200 karakter.');
+    const scope = parseGlobalSearchScope(params.get('scope'));
+    const limit = clampSearchLimit(params.get('limit'), scope ? 15 : 8);
 
     const q = raw.trim();
     if (q.length < 2) {
@@ -19,6 +27,7 @@ export async function GET(request: Request) {
         {
           engine: 'meilisearch',
           materials: [],
+          masterMaterials: [],
           documents: [],
           drawings: [],
           requests: [],
@@ -28,12 +37,13 @@ export async function GET(request: Request) {
       );
     }
 
-    const queries = buildGlobalSearchQueries(actor, q);
-    if (!queries.length) {
+    const plan = buildGlobalSearchPlan(actor, q, { scope, limit });
+    if (!plan.length) {
       return Response.json(
         {
           engine: 'meilisearch',
           materials: [],
+          masterMaterials: [],
           documents: [],
           drawings: [],
           requests: [],
@@ -49,42 +59,48 @@ export async function GET(request: Request) {
     }
 
     try {
-      const response = await client.multiSearch({ queries });
+      const response = await client.multiSearch({ queries: plan.map((entry) => entry.query) });
       searchCircuitBreaker.recordSuccess();
 
-      const byIndex = new Map<string, Array<Record<string, unknown>>>();
-      const totalsByIndex = new Map<string, number>();
-      for (const result of response.results) {
+      const byKind = new Map<GlobalSearchQueryKind, Array<Record<string, unknown>>>();
+      const totalsByKind = new Map<GlobalSearchQueryKind, number>();
+      for (let i = 0; i < plan.length; i += 1) {
+        const result = response.results[i];
+        if (!result) continue;
+        const kind = plan[i].kind;
         const hits = result.hits as Array<Record<string, unknown>>;
-        byIndex.set(result.indexUid, hits);
-        totalsByIndex.set(
-          result.indexUid,
+        byKind.set(kind, hits);
+        totalsByKind.set(
+          kind,
           typeof result.estimatedTotalHits === 'number' ? result.estimatedTotalHits : hits.length,
         );
       }
 
-      const materials = byIndex.get(SEARCH_INDEXES.materials) ?? [];
-      const documents = byIndex.get(SEARCH_INDEXES.stockDocuments) ?? [];
-      const drawings = (byIndex.get(SEARCH_INDEXES.drawings) ?? []).map((d) => ({
+      const materials = byKind.get('materials') ?? [];
+      const masterMaterials = byKind.get('masterMaterials') ?? [];
+      const documents = byKind.get('documents') ?? [];
+      const drawings = (byKind.get('drawings') ?? []).map((d) => ({
         ...d,
         number: d.number || null,
         title: d.title || null,
         otherHacs: Array.isArray(d.otherHacs) ? d.otherHacs : [],
       }));
-      const requests = byIndex.get(SEARCH_INDEXES.drawingRequests) ?? [];
+      const requests = byKind.get('requests') ?? [];
 
       return Response.json(
         {
           engine: 'meilisearch',
           materials,
+          masterMaterials,
           documents,
           drawings,
           requests,
           totals: {
-            materials: totalsByIndex.get(SEARCH_INDEXES.materials) ?? materials.length,
-            documents: totalsByIndex.get(SEARCH_INDEXES.stockDocuments) ?? documents.length,
-            drawings: totalsByIndex.get(SEARCH_INDEXES.drawings) ?? drawings.length,
-            requests: totalsByIndex.get(SEARCH_INDEXES.drawingRequests) ?? requests.length,
+            materials: totalsByKind.get('materials') ?? materials.length,
+            masterMaterials: totalsByKind.get('masterMaterials') ?? masterMaterials.length,
+            documents: totalsByKind.get('documents') ?? documents.length,
+            drawings: totalsByKind.get('drawings') ?? drawings.length,
+            requests: totalsByKind.get('requests') ?? requests.length,
           },
         },
         { headers: { 'Cache-Control': 'no-store' } },

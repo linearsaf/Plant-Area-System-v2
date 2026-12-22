@@ -1385,6 +1385,66 @@
     flex: none;
     color: var(--textMuted);
   }
+  .command-scope-chip {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    max-width: 45%;
+    padding: 0 4px 0 8px;
+    border: 1px solid color-mix(in srgb, var(--accentFill) 28%, var(--borderStrong));
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--accentFill) 10%, var(--surfaceSunken));
+    color: var(--textPrimary);
+    font-size: var(--type-footnote);
+    font-weight: var(--weight-medium);
+    line-height: 1;
+    white-space: nowrap;
+  }
+  :root[data-theme='dark'] .command-scope-chip {
+    border-color: color-mix(in srgb, var(--accentFill) 32%, var(--charcoal-500));
+    background: color-mix(in srgb, var(--accentFill) 14%, var(--charcoal-650));
+  }
+  .command-scope-chip-icon {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--positiveText);
+  }
+  .command-scope-chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .command-scope-chip-remove {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 20px;
+    min-width: 20px;
+    height: 20px;
+    min-height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--textSecondary);
+    box-shadow: none;
+    cursor: pointer;
+  }
+  .command-scope-chip-remove svg {
+    width: 12px;
+    height: 12px;
+  }
+  .command-scope-chip-remove:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--textPrimary) 10%, transparent);
+    color: var(--textPrimary);
+  }
+  .command-scope-chip-remove:focus-visible {
+    outline: 2px solid var(--focusBorder);
+    outline-offset: 1px;
+  }
   .command-search input {
     flex: 1;
     width: 100%;
@@ -1487,6 +1547,114 @@
     color: var(--textSecondary);
     font-size: var(--type-footnote);
     line-height: var(--leading-footnote);
+  }
+  .command-empty-hint {
+    margin-top: var(--space-1);
+    color: var(--textMuted);
+    font-size: var(--type-caption);
+  }
+  .command-empty-hint kbd {
+    display: inline-grid;
+    place-items: center;
+    padding: 1px 6px;
+    border: 1px solid var(--divider);
+    border-radius: var(--radius-kbd);
+    background: var(--surfaceMuted);
+    color: var(--textSecondary);
+    font-size: var(--type-caption);
+  }
+  .command-empty-action {
+    margin-top: var(--space-2);
+  }
+  .command-tips {
+    padding: var(--space-1) 0;
+  }
+  .command-tips-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .command-tip {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 40px;
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: var(--radius-menuItem);
+    background: transparent;
+    color: var(--textPrimary);
+    font-size: var(--type-body);
+    font-weight: var(--weight-regular);
+    text-align: left;
+    box-shadow: none;
+    transition: none;
+    cursor: pointer;
+  }
+  .command-tip:hover:not(:disabled),
+  .command-tip.is-highlighted,
+  .command-tip:focus-visible {
+    background: var(--surfaceSunken);
+  }
+  :root[data-theme='dark'] .command-tip:hover:not(:disabled),
+  :root[data-theme='dark'] .command-tip.is-highlighted,
+  :root[data-theme='dark'] .command-tip:focus-visible {
+    background: var(--charcoal-600);
+  }
+  .command-tip:focus-visible {
+    outline: 2px solid var(--focusBorder);
+    outline-offset: -2px;
+  }
+  .command-tip-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--textSecondary);
+  }
+  .command-tip-body {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .command-tip-prefix {
+    flex: none;
+    font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+    font-size: var(--type-footnote);
+    color: var(--textSecondary);
+  }
+  .command-tip-sep {
+    flex: none;
+    color: var(--textMuted);
+  }
+  .command-tip-desc {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--textSecondary);
+    font-size: var(--type-footnote);
+  }
+  .command-tip-arrow {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--textMuted);
+    opacity: 0;
+    visibility: hidden;
+  }
+  .command-tip:hover:not(:disabled) .command-tip-arrow,
+  .command-tip.is-highlighted .command-tip-arrow,
+  .command-tip:focus-visible .command-tip-arrow {
+    opacity: 1;
+    visibility: visible;
   }
   .command-recent {
     display: flex;
@@ -1600,11 +1768,17 @@
   .command-footer {
     display: flex;
     flex: 0 0 auto;
+    align-items: center;
     gap: var(--space-4);
     padding: var(--space-3) var(--space-5);
     border-top: 1px solid var(--divider);
     color: var(--textSecondary);
     font-size: var(--type-caption);
+  }
+  .command-footer-count {
+    margin-inline-start: auto;
+    color: var(--textMuted);
+    font-variant-numeric: tabular-nums;
   }
   .command-footer > span {
     display: inline-flex;
@@ -1626,6 +1800,14 @@
   }
   .command-results > div:not(:first-child) > .menu-group-label {
     padding-top: var(--space-4);
+  }
+  .command-section-divider {
+    height: 1px;
+    margin: var(--space-2) var(--space-3) var(--space-1);
+    background: var(--divider);
+  }
+  .command-results > div > .command-section-divider + .menu-group-label {
+    padding-top: var(--space-2);
   }
   .menu-list {
     position: relative;
@@ -2204,6 +2386,31 @@
       gap: var(--space-2);
       padding: 0 var(--space-3);
     }
+    .command-search:has(.command-scope-chip) > .command-search-icon {
+      display: none;
+    }
+    .command-scope-chip {
+      height: 30px;
+      max-width: 48%;
+      padding: 0 4px 0 8px;
+    }
+    .command-scope-chip .command-scope-chip-remove {
+      width: 24px;
+      min-width: 24px;
+      height: 24px;
+      min-height: 24px;
+      padding: 0;
+    }
+    .command-scope-chip .command-scope-chip-remove::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+    }
+    .command-tip {
+      min-height: 44px;
+      gap: var(--space-2);
+      padding: var(--space-2);
+    }
     .command-search input {
       font-size: max(16px, var(--type-body));
     }
@@ -2227,6 +2434,7 @@
     .command-recent a {
       min-height: 40px;
     }
+    .command-tip-arrow,
     .command-enter,
     .command-footer {
       display: none;
@@ -2754,6 +2962,8 @@
 
     /* Pills, circles, toggle switches, and Bag Filter map cells stay true circular/capsule geometry. */
     .badge,
+    .command-scope-chip,
+    .command-scope-chip-remove,
     .priority-pill,
     .count-pill,
     .nav-count,

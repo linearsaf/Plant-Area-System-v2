@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { fetchDirectory, pageIdentity } from '@plant/server';
 import { AppError, canDraw } from '@plant/contracts';
-import { Shell, Heading, Icon } from '@plant/ui';
+import { Shell, Heading } from '@plant/ui';
 import { drawingDetail } from '@plant/drawings-core';
 import { ReviewPanel } from '../../../review-panel';
 export const dynamic = 'force-dynamic';
@@ -23,13 +23,22 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const allowed = !!drawing?.current && !!a && (a.check || a.approveL1 || a.approveL2);
   return (
     <Shell identity={identity} active="drawings" activePath="/drawings/tasks">
-      {drawing && (
-        <a className="back-link" href={`/drawings/library/${drawing.id}`}>
-          <Icon name="arrow" /> Kembali ke detail
-        </a>
-      )}
       <Heading
         eyebrow="Ruang tinjau"
+        breadcrumbs={[
+          { label: 'Drawing Control', href: '/drawings' },
+          { label: 'Drawing Library', href: '/drawings/library' },
+          ...(drawing
+            ? [
+                {
+                  label: drawing.number || drawing.title || 'Detail drawing',
+                  href: `/drawings/library/${drawing.id}`,
+                  code: !!drawing.number,
+                },
+              ]
+            : []),
+          { label: 'Ruang tinjau' },
+        ]}
         title={drawing ? (drawing.number ?? 'Drawing tanpa nomor') : 'Ruang tinjau'}
         description={drawing?.title ?? ''}
       />

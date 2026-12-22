@@ -26,6 +26,7 @@ export type QuickSearchMaterialItem = {
   aliases?: string | null;
   category?: string | null;
   rack?: string | null;
+  inStock?: boolean;
 };
 
 export type QuickSearchDrawingRequestItem = {
@@ -63,11 +64,155 @@ const groupPriority = new Map(
   ].map((group, index) => [group, index]),
 );
 
+export function splitQuickSearchLabel(label: string, code?: string): { code: string | null; rest: string } {
+  if (code && label.startsWith(code)) {
+    return { code, rest: label.slice(code.length) };
+  }
+  return { code: null, rest: label };
+}
+
+export function dedupeQuickSearchItems<T extends { group: string; href: string; label: string }>(
+  items: readonly T[],
+): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = JSON.stringify([item.group, item.href, item.label]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function sortQuickSearchResults<T extends { group: string }>(items: readonly T[]): T[] {
   return [...items].sort(
     (a, b) =>
       (groupPriority.get(a.group) ?? groupPriority.size) - (groupPriority.get(b.group) ?? groupPriority.size),
   );
+}
+
+export type QuickSearchScopeId = 'drawing' | 'request' | 'material' | 'equipment' | 'page';
+
+export type QuickSearchScopeAccess = {
+  drawings: boolean;
+  requests?: boolean;
+  materials: boolean;
+  equipment: boolean;
+  compressedAir?: boolean;
+};
+
+export type QuickSearchScopeDef = {
+  id: QuickSearchScopeId;
+  prefix: string;
+  aliases: readonly string[];
+  label: string;
+  icon: 'drawing' | 'drawingRequest' | 'handTruck' | 'bagFilter' | 'air' | 'grid';
+  description: string;
+  placeholder: string;
+  mobilePlaceholder: string;
+  emptyTitle: string;
+  emptyExample: string;
+};
+
+export function quickSearchTips(access: QuickSearchScopeAccess): QuickSearchScopeDef[] {
+  const tips: QuickSearchScopeDef[] = [];
+  if (access.drawings) {
+    tips.push({
+      id: 'drawing',
+      prefix: 'drawing:',
+      aliases: ['dwg:'],
+      label: 'Drawing',
+      icon: 'drawing',
+      description: 'Cari nomor, judul, atau SAC/HAC drawing',
+      placeholder: 'Ketik nomor, judul, atau SAC/HAC drawing…',
+      mobilePlaceholder: 'Nomor, judul, atau SAC/HAC…',
+      emptyTitle: 'Mencari khusus di Drawing',
+      emptyExample: 'Contoh: DWG-001, 561-BF1, atau judul drawing',
+    });
+    if (access.requests ?? true) {
+      tips.push({
+        id: 'request',
+        prefix: 'request:',
+        aliases: ['drq:'],
+        label: 'Request',
+        icon: 'drawingRequest',
+        description: 'Cari tiket Drawing Request',
+        placeholder: 'Ketik nomor tiket, HAC/SAC, atau deskripsi request…',
+        mobilePlaceholder: 'Nomor tiket atau HAC/SAC…',
+        emptyTitle: 'Mencari khusus di Drawing Request',
+        emptyExample: 'Contoh: DRQ-2026, 421-BF1, atau deskripsi tiket',
+      });
+    }
+  }
+  if (access.materials) {
+    tips.push({
+      id: 'material',
+      prefix: 'material:',
+      aliases: ['mat:', 'mmid:'],
+      label: 'Material',
+      icon: 'handTruck',
+      description: 'Cari MMID atau nama material di ruang stok R22',
+      placeholder: 'Ketik MMID atau nama material R22…',
+      mobilePlaceholder: 'MMID atau nama material…',
+      emptyTitle: 'Mencari khusus di Material',
+      emptyExample: 'Contoh: 1000234, bearing 6309, atau katup selenoid',
+    });
+  }
+  if (access.equipment || access.compressedAir) {
+    const hasBoth = access.equipment && !!access.compressedAir;
+    tips.push({
+      id: 'equipment',
+      prefix: 'equipment:',
+      aliases: ['eq:'],
+      label: 'Equipment',
+      icon: access.equipment ? 'bagFilter' : 'air',
+      description: hasBoth
+        ? 'Cari unit Bag Filter atau area Compressed Air'
+        : access.equipment
+          ? 'Cari unit Bag Filter'
+          : 'Cari area atau aset Compressed Air',
+      placeholder: hasBoth
+        ? 'Ketik kode unit Bag Filter atau area/SEC Compressed Air…'
+        : access.equipment
+          ? 'Ketik kode unit Bag Filter…'
+          : 'Ketik nama area atau kode SEC Compressed Air…',
+      mobilePlaceholder: hasBoth
+        ? 'Kode unit atau area/SEC…'
+        : access.equipment
+          ? 'Kode unit Bag Filter…'
+          : 'Area atau kode SEC…',
+      emptyTitle: 'Mencari khusus di Equipment',
+      emptyExample: hasBoth
+        ? 'Contoh: 561-BF1, L61-BF1, RMK1, atau D31-CX01'
+        : access.equipment
+          ? 'Contoh: 561-BF1, 421-BF1, atau L61-BF1'
+          : 'Contoh: RMK1, FMD1, atau D31-CX01',
+    });
+  }
+  tips.push({
+    id: 'page',
+    prefix: 'halaman:',
+    aliases: ['page:'],
+    label: 'Halaman',
+    icon: 'grid',
+    description: 'Lompat cepat ke menu atau halaman aplikasi',
+    placeholder: 'Ketik nama menu atau halaman aplikasi…',
+    mobilePlaceholder: 'Nama menu atau halaman…',
+    emptyTitle: 'Mencari khusus di Halaman',
+    emptyExample: 'Contoh: Profil saya, Riwayat, atau nama menu',
+  });
+  return tips;
+}
+
+export function parseQuickSearchPrefix(
+  rawInput: string,
+  allowedTips: readonly QuickSearchScopeDef[],
+): { scope: QuickSearchScopeDef; rest: string } | null {
+  const match = rawInput.match(/^\s*([a-zA-Z]+):\s(.*)$/);
+  if (!match) return null;
+  const token = `${match[1].toLowerCase()}:`;
+  const scope = allowedTips.find((tip) => tip.prefix === token || tip.aliases.includes(token));
+  if (!scope) return null;
+  return { scope, rest: match[2] };
 }
 
 export function quickSearchScope(access: {

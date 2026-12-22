@@ -19,6 +19,8 @@ import {
 import { Icon, type IconName } from './icon';
 import { FilterChipRow } from './filter-chip-row';
 import { PortalTrends } from './portal-trends';
+import { buildPortalQuickActions } from './portal-quick-access';
+import { useQuickSearch } from './workspace';
 
 export type PortalCatalogApp = {
   id: AppId;
@@ -46,20 +48,12 @@ type AppSummaryState = {
   status: 'loading' | 'ready' | 'error';
   summary?: PortalSummary;
   error?: string;
-  syncedAt?: number;
 };
 type SummaryStates = Record<string, AppSummaryState>;
 const loadingState: AppSummaryState = { status: 'loading' };
 const number = (value: number) => value.toLocaleString('id-ID');
 const metricValue = (value: number | string | null) =>
   value === null ? '—' : typeof value === 'number' ? number(value) : value;
-const timeFormatter = new Intl.DateTimeFormat('id-ID', {
-  timeZone: 'Asia/Jakarta',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
 function summaryCoverage(apps: readonly PortalCatalogApp[], states: SummaryStates) {
   const ready = apps.filter((app) => states[app.id]?.status === 'ready').length;
   const loading = apps.some((app) => (states[app.id] ?? loadingState).status === 'loading');
@@ -268,7 +262,11 @@ function Triage({ alerts, coverage }: { alerts: Alert[]; coverage: ReturnType<ty
     'my-tasks': 'tugas saya',
   };
   return (
-    <section className="panel portal-triage" aria-label="Perlu tindakan sekarang">
+    <section
+      className="panel portal-triage"
+      aria-label="Perlu tindakan sekarang"
+      data-open={open ? 'true' : 'false'}
+    >
       <div className="portal-triage-summary">
         <h2>
           <i
@@ -284,18 +282,20 @@ function Triage({ alerts, coverage }: { alerts: Alert[]; coverage: ReturnType<ty
               ? `${number(alerts.length)} perlu tindakan`
               : '0 tindakan tertunda'}
         </h2>
-        <div className="portal-triage-summary-chips">
-          {alerts.slice(0, 4).map((alert) => (
-            <span className="badge neutral" key={`${alert.app.id}:${alert.key}`} title={alert.label}>
-              {number(alert.value)} {shortLabels[alert.key] ?? alert.label}
-            </span>
-          ))}
-          {coverage.partial && (
-            <span className="fine muted">{coverage.loading ? 'Sinkronisasi…' : 'Ringkasan sebagian'}</span>
-          )}
-          {!coverage.partial && alerts.length === 0 && (
-            <span className="fine muted">Seluruh modul dalam kondisi normal</span>
-          )}
+        <div className="portal-triage-summary-chips" aria-hidden={open || undefined}>
+          <div className="portal-triage-summary-chips-row">
+            {alerts.slice(0, 4).map((alert) => (
+              <span className="badge neutral" key={`${alert.app.id}:${alert.key}`} title={alert.label}>
+                {number(alert.value)} {shortLabels[alert.key] ?? alert.label}
+              </span>
+            ))}
+            {coverage.partial && (
+              <span className="fine muted">{coverage.loading ? 'Sinkronisasi…' : 'Ringkasan sebagian'}</span>
+            )}
+            {!coverage.partial && alerts.length === 0 && (
+              <span className="fine muted">Seluruh modul dalam kondisi normal</span>
+            )}
+          </div>
         </div>
         <button
           className="portal-triage-toggle"
@@ -311,99 +311,106 @@ function Triage({ alerts, coverage }: { alerts: Alert[]; coverage: ReturnType<ty
           <Icon name="chevron" />
         </button>
       </div>
-      {open && (
-        <div className="portal-triage-details" id="portal-triage-details">
-          <FilterChipRow
-            label="Filter urgensi"
-            className="portal-triage-filters"
-            chipClassName="portal-filter-chip"
-            options={severityFilters.map((f) => ({
-              value: f.value,
-              label: `${f.label} ${number(f.value === 'all' ? alerts.length : alerts.filter((a) => a.severity === f.value).length)}`,
-            }))}
-            value={filter}
-            onChange={(value) => {
-              setFilter(value);
-              setExpanded(false);
-            }}
-          />
-          {coverage.partial && (
-            <p className="fine portal-coverage" role="status">
-              {coverage.loading
-                ? 'Memuat ringkasan modul…'
-                : coverage.ready
-                  ? 'Ringkasan sebagian'
-                  : 'Ringkasan modul belum tersedia'}
-              {coverage.ready > 0 ? ' · Isu dari modul yang sudah dimuat' : ''}
-            </p>
-          )}
-          {items.length ? (
-            <ul className="portal-alert-list">
-              {(expanded ? items : items.slice(0, limit)).map((item) => (
-                <AlertRow key={`${item.app.id}:${item.key}`} item={item} />
-              ))}
-            </ul>
-          ) : (
-            <div className="portal-triage-empty" role="status">
-              <span className="app-icon">
-                <Icon name={!coverage.partial && alerts.length === 0 ? 'check' : 'info'} />
-              </span>
-              <div>
-                <strong>
-                  {coverage.partial
-                    ? 'Menunggu ringkasan lengkap'
-                    : alerts.length === 0
-                      ? '0 tindakan tertunda'
-                      : 'Tidak ada isu pada filter ini'}
-                </strong>
-                <p className="muted">
-                  {coverage.partial
-                    ? 'Status modul yang belum dimuat tersedia di kartu kesehatan'
-                    : alerts.length === 0
-                      ? 'Seluruh modul dalam cakupan Anda dalam kondisi normal hari ini'
-                      : 'Pilih filter lain untuk melihat antrean'}
-                </p>
+      <div
+        className="portal-triage-collapse"
+        id="portal-triage-details"
+        data-open={open ? 'true' : 'false'}
+        aria-hidden={!open}
+        inert={!open}
+      >
+        <div className="portal-triage-collapse-inner">
+          <div className="portal-triage-details">
+            <FilterChipRow
+              label="Filter urgensi"
+              className="portal-triage-filters"
+              chipClassName="portal-filter-chip"
+              options={severityFilters.map((f) => ({
+                value: f.value,
+                label: `${f.label} ${number(f.value === 'all' ? alerts.length : alerts.filter((a) => a.severity === f.value).length)}`,
+              }))}
+              value={filter}
+              onChange={(value) => {
+                setFilter(value);
+                setExpanded(false);
+              }}
+            />
+            {coverage.partial && (
+              <p className="fine portal-coverage" role="status">
+                {coverage.loading
+                  ? 'Memuat ringkasan modul…'
+                  : coverage.ready
+                    ? 'Ringkasan sebagian'
+                    : 'Ringkasan modul belum tersedia'}
+                {coverage.ready > 0 ? ' · Isu dari modul yang sudah dimuat' : ''}
+              </p>
+            )}
+            {items.length ? (
+              <ul className="portal-alert-list">
+                {(expanded ? items : items.slice(0, limit)).map((item) => (
+                  <AlertRow key={`${item.app.id}:${item.key}`} item={item} />
+                ))}
+              </ul>
+            ) : (
+              <div className="portal-triage-empty" role="status">
+                <span className="app-icon">
+                  <Icon name={!coverage.partial && alerts.length === 0 ? 'check' : 'info'} />
+                </span>
+                <div>
+                  <strong>
+                    {coverage.partial
+                      ? 'Menunggu ringkasan lengkap'
+                      : alerts.length === 0
+                        ? 'Tidak ada tindakan tertunda'
+                        : 'Tidak ada isu pada filter ini'}
+                  </strong>
+                  <p className="muted">
+                    {coverage.partial
+                      ? 'Status modul yang belum dimuat tersedia di kartu kesehatan'
+                      : alerts.length === 0
+                        ? 'Seluruh modul dalam cakupan Anda dalam kondisi normal hari ini'
+                        : 'Pilih filter lain untuk melihat antrean'}
+                  </p>
+                </div>
               </div>
-            </div>
-          )}
-          {items.length > limit && (
-            <button
-              className="secondary small portal-triage-expand"
-              type="button"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? 'Ringkas' : `Lihat semua (${number(items.length)})`}
-              <Icon name="chevron" />
-            </button>
-          )}
+            )}
+            {items.length > limit && (
+              <button
+                className="secondary small portal-triage-expand"
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? 'Ringkas' : `Lihat semua (${number(items.length)})`}
+                <Icon name="chevron" />
+              </button>
+            )}
+          </div>
         </div>
-      )}
+      </div>
     </section>
   );
 }
 
 function QuickActions({
+  identity,
   apps,
   states,
   writable,
   alerts,
   coverage,
+  hasFixtureGrants = false,
 }: {
+  identity: Identity;
   apps: ActiveApp[];
   states: SummaryStates;
   writable: ReadonlySet<AppId>;
   alerts: Alert[];
   coverage: ReturnType<typeof summaryCoverage>;
+  hasFixtureGrants?: boolean;
 }) {
-  const actions = apps.flatMap((app) => {
-    const action = states[app.id]?.summary?.action;
-    return writable.has(app.id) && action ? [{ app, ...action }] : [];
-  });
-  const loading = apps.filter(
-    (app) => writable.has(app.id) && (states[app.id] ?? loadingState).status === 'loading',
-  );
-  if (!actions.length && !loading.length) {
+  const openQuickSearch = useQuickSearch();
+  const actions = buildPortalQuickActions({ identity, apps, states, writable, hasFixtureGrants });
+  if (!actions.length) {
     const priority = alerts[0];
     return (
       <section className="panel portal-priority" aria-label="Prioritas tertinggi">
@@ -426,37 +433,48 @@ function QuickActions({
     );
   }
   return (
-    <section className="feature-widget portal-quick-actions" aria-label="Aksi cepat">
-      <h2>Aksi cepat</h2>
+    <section className="feature-widget portal-quick-actions" aria-label="Quick Access">
+      <h2>Quick Access</h2>
       <div className="portal-action-list">
-        {actions.map((act) => (
-          <a key={act.app.id} href={act.href} className="portal-action-row">
-            <span className="portal-action-icon">
-              <Icon name={act.icon} />
-            </span>
-            <span className="portal-action-text">
-              <strong className="portal-action-label">{act.label}</strong>
-              <small className="portal-action-app">{act.app.name}</small>
-            </span>
-            {act.context ? (
-              <small className="portal-action-context tabular-nums">{act.context}</small>
-            ) : (
-              <span className="portal-action-arrow">
-                <Icon name="arrow" />
+        {actions.map((item) =>
+          item.kind === 'search' ? (
+            <button
+              key={item.id}
+              type="button"
+              className="portal-action-row is-search"
+              data-quick-scope={item.scope}
+              onClick={() => openQuickSearch?.(item.scope)}
+            >
+              <span className="portal-action-icon">
+                <Icon name={item.icon} />
               </span>
-            )}
-          </a>
-        ))}
-        {loading.map((app) => (
-          <div
-            key={app.id}
-            className="portal-action-row"
-            role="status"
-            aria-label={`Memuat aksi ${app.name}`}
-          >
-            <span className="skeleton portal-action-skeleton" />
-          </div>
-        ))}
+              <span className="portal-action-text">
+                <strong className="portal-action-label">{item.label}</strong>
+                <small className="portal-action-app">{item.appName}</small>
+              </span>
+              <span className="portal-action-cue" aria-hidden="true">
+                <Icon name="search" />
+              </span>
+            </button>
+          ) : (
+            <a key={item.id} href={item.href} className="portal-action-row">
+              <span className="portal-action-icon">
+                <Icon name={item.icon} />
+              </span>
+              <span className="portal-action-text">
+                <strong className="portal-action-label">{item.label}</strong>
+                <small className="portal-action-app">{item.appName}</small>
+              </span>
+              {item.context ? (
+                <small className="portal-action-context tabular-nums">{item.context}</small>
+              ) : (
+                <span className="portal-action-arrow" aria-hidden="true">
+                  <Icon name="arrow" />
+                </span>
+              )}
+            </a>
+          ),
+        )}
       </div>
     </section>
   );
@@ -563,7 +581,6 @@ function canUseQuickAction(identity: Identity, app: AppId) {
 export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLabel: string }) {
   const [fixture, setFixture] = useState<PortalTestFixture | null>(null);
   const [states, setStates] = useState<SummaryStates>({});
-  const [trendRefresh, setTrendRefresh] = useState(0);
   const controllers = useRef<Record<string, AbortController>>({});
   useEffect(() => {
     if (window.__PORTAL_TEST_FIXTURE__) setFixture(window.__PORTAL_TEST_FIXTURE__);
@@ -602,7 +619,7 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
       () => controller.abort(new Error(`Waktu muat ringkasan ${app.name} habis`)),
       5000,
     );
-    setStates((prev) => ({ ...prev, [app.id]: { status: 'loading', syncedAt: prev[app.id]?.syncedAt } }));
+    setStates((prev) => ({ ...prev, [app.id]: { status: 'loading' } }));
     const url = new URL(app.portalSummary, window.location.origin);
     url.searchParams.set('briefing', '1');
     void fetch(url, { cache: 'no-store', signal: controller.signal })
@@ -620,7 +637,7 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
         if (controllers.current[app.id] !== controller || controller.signal.aborted) return;
         setStates((prev) => ({
           ...prev,
-          [app.id]: { status: 'ready', summary: body as PortalSummary, syncedAt: Date.now() },
+          [app.id]: { status: 'ready', summary: body as PortalSummary },
         }));
       })
       .catch((error: unknown) => {
@@ -630,7 +647,6 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
           ...prev,
           [app.id]: {
             status: 'error',
-            syncedAt: prev[app.id]?.syncedAt,
             error:
               message instanceof Error && message.name !== 'AbortError' && !(message instanceof SyntaxError)
                 ? message.message
@@ -655,7 +671,6 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
       (states[app.id]?.summary?.attention ?? []).filter((a) => a.value > 0).map((a) => ({ ...a, app })),
     )
     .sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
-  const latest = Math.max(0, ...apps.map((app) => states[app.id]?.syncedAt ?? 0));
   return (
     <div className="portal-hub">
       <header className="heading portal-heading">
@@ -664,32 +679,10 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
           <time className="portal-date-slot">{dateLabel}</time>
         </div>
         <div className="portal-heading-body">
-          <div>
-            <h1>Ringkasan operasional</h1>
-            <p className="muted">
-              Kondisi kritis, antrean tindakan dan kesehatan modul dalam cakupan Anda hari ini
-            </p>
-          </div>
-          {apps.length > 0 && (
-            <div className="portal-sync">
-              <span>
-                {latest ? `Sinkron terakhir ${timeFormatter.format(latest)} WIB` : 'Menunggu sinkronisasi'}
-                {coverage.partial && ` · ${coverage.ready}/${apps.length} modul`}
-              </span>
-              <button
-                type="button"
-                className="secondary small"
-                aria-label="Muat ulang semua modul"
-                onClick={() => {
-                  apps.forEach(fetchSummary);
-                  setTrendRefresh((value) => value + 1);
-                }}
-              >
-                <Icon name="rotate" />
-                <span>Muat ulang</span>
-              </button>
-            </div>
-          )}
+          <h1>Ringkasan operasional</h1>
+          <p className="muted">
+            Kondisi kritis, antrean tindakan dan kesehatan modul dalam cakupan Anda hari ini
+          </p>
         </div>
       </header>
       {apps.length ? (
@@ -699,7 +692,6 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
             <PortalTrends
               apps={apps}
               identity={identity}
-              refreshVersion={trendRefresh}
               compressedAirHealth={states['compressed-air']?.summary?.health}
             />
             <section className="portal-health" aria-label="Kesehatan modul">
@@ -723,13 +715,15 @@ export function PortalHub({ identity, dateLabel }: { identity: Identity; dateLab
               </div>
             </section>
           </div>
-          <aside className="portal-rail" aria-label="Aksi cepat dan aktivitas">
+          <aside className="portal-rail" aria-label="Quick Access dan aktivitas">
             <QuickActions
+              identity={identity}
               apps={apps}
               states={states}
               writable={writable}
               alerts={alerts}
               coverage={coverage}
+              hasFixtureGrants={Boolean(fixture?.grants)}
             />
             <ActivityFeed apps={apps} states={states} />
           </aside>

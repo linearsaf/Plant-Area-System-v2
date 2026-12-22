@@ -34,8 +34,8 @@ function renderActivityBody(body: string) {
 }
 
 export const notificationSources = {
-  'bag-filter': { label: 'Bag Filter', shortLabel: 'Bag Filter', icon: 'grid' },
-  consumables: { label: 'Consumable Room R22', shortLabel: 'Consumable', icon: 'box' },
+  'bag-filter': { label: 'Bag Filter', shortLabel: 'Bag Filter', icon: 'bagFilter' },
+  consumables: { label: 'Consumable Room R22', shortLabel: 'Consumable', icon: 'handTruck' },
   drawings: { label: 'Drawing Control', shortLabel: 'Drawing', icon: 'drawing' },
   'compressed-air': { label: 'Compressed Air Supply', shortLabel: 'Compressed Air', icon: 'air' },
 } satisfies Record<string, { label: string; shortLabel: string; icon: IconName }>;

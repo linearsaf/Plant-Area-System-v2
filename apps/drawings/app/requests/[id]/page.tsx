@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { AppError, canDraw } from '@plant/contracts';
-import { Shell, Heading, Icon } from '@plant/ui';
+import { Shell, Heading } from '@plant/ui';
 import { requestDetail } from '@plant/drawings-core';
 import { RequestView } from '../../requests-ui';
 export const dynamic = 'force-dynamic';
@@ -20,10 +20,16 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   });
   return (
     <Shell identity={identity} active="drawings" activePath="/drawings/requests">
-      <a className="back-link" href="/drawings/requests">
-        <Icon name="arrow" /> Daftar Request
-      </a>
-      <Heading eyebrow="Drawing Request" title={request.number} description={`HAC/SAC ${request.hac}`}>
+      <Heading
+        eyebrow="Drawing Request"
+        breadcrumbs={[
+          { label: 'Drawing Control', href: '/drawings' },
+          { label: 'Drawing Request', href: '/drawings/requests' },
+          { label: request.number, code: true },
+        ]}
+        title={request.number}
+        description={`HAC/SAC ${request.hac}`}
+      >
         {request.status === 'closed' && request.drawing && request.closeReason === 'Drawing terbit' && (
           <a className="button primary" href={`/drawings/library/${request.drawing.id}`}>
             Buka Released Drawing

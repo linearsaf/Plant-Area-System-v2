@@ -11,7 +11,8 @@ use crate::models::auth::Identity;
 use crate::models::search::{GlobalSearchResponse, GlobalSearchTotals};
 use crate::services::R22_ROOM_ID;
 use crate::services::auth::{
-    can_consume_read, can_draw_read, can_see_all_wip, can_see_own_wip, request_scopes,
+    can_consume_manage, can_consume_read, can_draw_read, can_see_all_wip, can_see_own_wip,
+    request_scopes,
 };
 use crate::state::AppState;
 
@@ -75,116 +76,244 @@ pub fn quote_meili_string(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchScope {
+    All,
+    Drawing,
+    Request,
+    Material,
+}
+
+pub fn parse_search_scope(raw: Option<&str>) -> Result<SearchScope, AppError> {
+    let Some(value) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(SearchScope::All);
+    };
+    match value.to_ascii_lowercase().as_str() {
+        "drawing" => Ok(SearchScope::Drawing),
+        "request" => Ok(SearchScope::Request),
+        "material" => Ok(SearchScope::Material),
+        _ => Err(AppError::bad_request("Scope pencarian tidak valid.")),
+    }
+}
+
+pub fn clamp_search_limit(raw: Option<usize>, fallback: usize) -> usize {
+    raw.unwrap_or(fallback).clamp(1, 15)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum QueryKind {
+    Materials,
+    MasterMaterials,
+    StockDocuments,
+    Drawings,
+    DrawingRequests,
+}
+
+#[cfg(test)]
 pub fn build_global_search_queries(actor: &Identity, raw_q: &str) -> Vec<Value> {
+    build_global_search_queries_with_options(actor, raw_q, SearchScope::All, None)
+}
+
+#[cfg(test)]
+pub fn build_global_search_queries_with_options(
+    actor: &Identity,
+    raw_q: &str,
+    scope: SearchScope,
+    limit: Option<usize>,
+) -> Vec<Value> {
+    build_global_search_plan(actor, raw_q, scope, limit)
+        .into_iter()
+        .map(|(_, q)| q)
+        .collect()
+}
+
+fn build_global_search_plan(
+    actor: &Identity,
+    raw_q: &str,
+    scope: SearchScope,
+    limit: Option<usize>,
+) -> Vec<(QueryKind, Value)> {
     let term = raw_q.trim();
     if term.encode_utf16().count() < 2 {
         return Vec::new();
     }
-    let mut queries = Vec::new();
+    let scoped_limit = clamp_search_limit(
+        limit,
+        if scope == SearchScope::All { 8 } else { 15 },
+    );
+    let mut plan = Vec::new();
 
-    if can_consume_read(actor) {
-        queries.push(json!({
-            "indexUid": IDX_MATERIALS,
-            "q": term,
-            "filter": "active = true",
-            "limit": 8,
-            "attributesToRetrieve": [
-                "id",
-                "mmid",
-                "description",
-                "commonName",
-                "aliases",
-                "category",
-                "rack",
-                "inStock"
-            ]
-        }));
-        queries.push(json!({
-            "indexUid": IDX_STOCK_DOCUMENTS,
-            "q": term,
-            "filter": format!("locationId = {}", quote_meili_string(R22_ROOM_ID)),
-            "limit": 8,
-            "attributesToRetrieve": [
-                "id",
-                "number",
-                "type",
-                "hec",
-                "wo",
-                "reservationNo",
-                "costCenter",
-                "requesterName",
-                "actorName",
-                "note",
-                "lineCount"
-            ]
-        }));
-    }
-
-    if can_draw_read(actor) {
-        let drawing_filter = if can_see_all_wip(actor) {
-            "voided = false".to_string()
-        } else if can_see_own_wip(actor) {
-            format!(
-                "voided = false AND (hasReleased = true OR ownerId = {})",
-                quote_meili_string(&actor.id)
-            )
-        } else {
-            "voided = false AND hasReleased = true".to_string()
-        };
-        queries.push(json!({
-            "indexUid": IDX_DRAWINGS,
-            "q": term,
-            "filter": drawing_filter,
-            "limit": 8,
-            "attributesToRetrieve": [
-                "id",
-                "number",
-                "title",
-                "hac",
-                "otherHacs",
-                "disciplineName",
-                "releasedRevisionNo",
-                "currentRevisionNo",
-                "hasReleased",
-                "workStatus"
-            ]
-        }));
-
-        let scopes = request_scopes(actor);
-        if !scopes.is_empty() {
-            let actor_q = quote_meili_string(&actor.id);
-            let req_filter = if scopes.contains(&"all") {
-                None
-            } else if scopes.contains(&"assigned") {
-                Some(format!(
-                    "(requesterId = {actor_q} OR drafterId = {actor_q})"
-                ))
-            } else {
-                Some(format!("requesterId = {actor_q}"))
-            };
-            let mut query_obj = serde_json::Map::new();
-            query_obj.insert("indexUid".into(), json!(IDX_DRAWING_REQUESTS));
-            query_obj.insert("q".into(), json!(term));
-            if let Some(f) = req_filter {
-                query_obj.insert("filter".into(), json!(f));
+    if can_consume_read(actor) && matches!(scope, SearchScope::All | SearchScope::Material) {
+        if scope == SearchScope::Material {
+            plan.push((
+                QueryKind::Materials,
+                json!({
+                    "indexUid": IDX_MATERIALS,
+                    "q": term,
+                    "filter": "inStock = true AND inventoryActive = true",
+                    "limit": scoped_limit,
+                    "attributesToRetrieve": [
+                        "id",
+                        "mmid",
+                        "description",
+                        "commonName",
+                        "aliases",
+                        "category",
+                        "rack",
+                        "inStock"
+                    ]
+                }),
+            ));
+            if can_consume_manage(actor) {
+                plan.push((
+                    QueryKind::MasterMaterials,
+                    json!({
+                        "indexUid": IDX_MATERIALS,
+                        "q": term,
+                        "filter": "inStock = false AND active = true",
+                        "limit": scoped_limit.min(10),
+                        "attributesToRetrieve": [
+                            "id",
+                            "mmid",
+                            "description",
+                            "commonName",
+                            "aliases",
+                            "category",
+                            "rack",
+                            "inStock"
+                        ]
+                    }),
+                ));
             }
-            query_obj.insert("limit".into(), json!(5));
-            query_obj.insert(
-                "attributesToRetrieve".into(),
-                json!([
-                    "id",
-                    "number",
-                    "hac",
-                    "description",
-                    "status",
-                    "requesterName"
-                ]),
-            );
-            queries.push(Value::Object(query_obj));
+        } else {
+            plan.push((
+                QueryKind::Materials,
+                json!({
+                    "indexUid": IDX_MATERIALS,
+                    "q": term,
+                    "filter": "active = true",
+                    "limit": 8,
+                    "attributesToRetrieve": [
+                        "id",
+                        "mmid",
+                        "description",
+                        "commonName",
+                        "aliases",
+                        "category",
+                        "rack",
+                        "inStock"
+                    ]
+                }),
+            ));
+            plan.push((
+                QueryKind::StockDocuments,
+                json!({
+                    "indexUid": IDX_STOCK_DOCUMENTS,
+                    "q": term,
+                    "filter": format!("locationId = {}", quote_meili_string(R22_ROOM_ID)),
+                    "limit": 8,
+                    "attributesToRetrieve": [
+                        "id",
+                        "number",
+                        "type",
+                        "hec",
+                        "wo",
+                        "reservationNo",
+                        "costCenter",
+                        "requesterName",
+                        "actorName",
+                        "note",
+                        "lineCount"
+                    ]
+                }),
+            ));
         }
     }
 
-    queries
+    if can_draw_read(actor)
+        && matches!(
+            scope,
+            SearchScope::All | SearchScope::Drawing | SearchScope::Request
+        )
+    {
+        if matches!(scope, SearchScope::All | SearchScope::Drawing) {
+            let drawing_filter = if can_see_all_wip(actor) {
+                "voided = false".to_string()
+            } else if can_see_own_wip(actor) {
+                format!(
+                    "voided = false AND (hasReleased = true OR ownerId = {})",
+                    quote_meili_string(&actor.id)
+                )
+            } else {
+                "voided = false AND hasReleased = true".to_string()
+            };
+            plan.push((
+                QueryKind::Drawings,
+                json!({
+                    "indexUid": IDX_DRAWINGS,
+                    "q": term,
+                    "filter": drawing_filter,
+                    "limit": if scope == SearchScope::Drawing { scoped_limit } else { 8 },
+                    "attributesToRetrieve": [
+                        "id",
+                        "number",
+                        "title",
+                        "hac",
+                        "otherHacs",
+                        "disciplineName",
+                        "releasedRevisionNo",
+                        "currentRevisionNo",
+                        "hasReleased",
+                        "workStatus"
+                    ]
+                }),
+            ));
+        }
+
+        if matches!(scope, SearchScope::All | SearchScope::Request) {
+            let scopes = request_scopes(actor);
+            if !scopes.is_empty() {
+                let actor_q = quote_meili_string(&actor.id);
+                let req_filter = if scopes.contains(&"all") {
+                    None
+                } else if scopes.contains(&"assigned") {
+                    Some(format!(
+                        "(requesterId = {actor_q} OR drafterId = {actor_q})"
+                    ))
+                } else {
+                    Some(format!("requesterId = {actor_q}"))
+                };
+                let mut query_obj = serde_json::Map::new();
+                query_obj.insert("indexUid".into(), json!(IDX_DRAWING_REQUESTS));
+                query_obj.insert("q".into(), json!(term));
+                if let Some(f) = req_filter {
+                    query_obj.insert("filter".into(), json!(f));
+                }
+                query_obj.insert(
+                    "limit".into(),
+                    json!(if scope == SearchScope::Request {
+                        scoped_limit
+                    } else {
+                        5
+                    }),
+                );
+                query_obj.insert(
+                    "attributesToRetrieve".into(),
+                    json!([
+                        "id",
+                        "number",
+                        "hac",
+                        "description",
+                        "status",
+                        "requesterName"
+                    ]),
+                );
+                plan.push((QueryKind::DrawingRequests, Value::Object(query_obj)));
+            }
+        }
+    }
+
+    plan
 }
 
 #[derive(Deserialize)]
@@ -226,23 +355,36 @@ fn normalize_drawing_hit(hit: Value) -> Value {
     Value::Object(obj)
 }
 
+#[allow(dead_code)]
 pub async fn execute_global_search(
     state: &AppState,
     actor: &Identity,
     raw_q: &str,
 ) -> Result<GlobalSearchResponse, AppError> {
+    execute_global_search_scoped(state, actor, raw_q, None, None).await
+}
+
+pub async fn execute_global_search_scoped(
+    state: &AppState,
+    actor: &Identity,
+    raw_q: &str,
+    raw_scope: Option<&str>,
+    raw_limit: Option<usize>,
+) -> Result<GlobalSearchResponse, AppError> {
     if raw_q.encode_utf16().count() > 200 {
         return Err(AppError::bad_request("Pencarian maksimal 200 karakter."));
     }
+    let scope = parse_search_scope(raw_scope)?;
     let term = raw_q.trim();
     if term.encode_utf16().count() < 2 {
         return Ok(GlobalSearchResponse::empty_meilisearch());
     }
 
-    let queries = build_global_search_queries(actor, term);
-    if queries.is_empty() {
+    let plan = build_global_search_plan(actor, term, scope, raw_limit);
+    if plan.is_empty() {
         return Ok(GlobalSearchResponse::empty_meilisearch());
     }
+    let queries: Vec<Value> = plan.iter().map(|(_, q)| q.clone()).collect();
 
     let Some(base_url) = state.config.meilisearch_url.as_deref() else {
         return Ok(GlobalSearchResponse::fallback());
@@ -295,40 +437,53 @@ pub async fn execute_global_search(
         breaker.record_success();
     }
 
-    let mut by_index: HashMap<String, Vec<Value>> = HashMap::new();
-    let mut totals_by_index: HashMap<String, usize> = HashMap::new();
-    for res in multi.results {
+    let mut by_kind: HashMap<QueryKind, Vec<Value>> = HashMap::new();
+    let mut totals_by_kind: HashMap<QueryKind, usize> = HashMap::new();
+    for ((kind, _), res) in plan.into_iter().zip(multi.results) {
         let total = res.estimated_total_hits.unwrap_or(res.hits.len());
-        totals_by_index.insert(res.index_uid.clone(), total);
-        by_index.insert(res.index_uid, res.hits);
+        totals_by_kind.insert(kind, total);
+        by_kind.insert(kind, res.hits);
     }
 
-    let materials = by_index.remove(IDX_MATERIALS).unwrap_or_default();
-    let documents = by_index.remove(IDX_STOCK_DOCUMENTS).unwrap_or_default();
-    let drawings = by_index
-        .remove(IDX_DRAWINGS)
+    let materials = by_kind.remove(&QueryKind::Materials).unwrap_or_default();
+    let master_materials = by_kind
+        .remove(&QueryKind::MasterMaterials)
+        .unwrap_or_default();
+    let documents = by_kind
+        .remove(&QueryKind::StockDocuments)
+        .unwrap_or_default();
+    let drawings = by_kind
+        .remove(&QueryKind::Drawings)
         .unwrap_or_default()
         .into_iter()
         .map(normalize_drawing_hit)
         .collect::<Vec<_>>();
-    let requests = by_index.remove(IDX_DRAWING_REQUESTS).unwrap_or_default();
+    let requests = by_kind
+        .remove(&QueryKind::DrawingRequests)
+        .unwrap_or_default();
 
     let totals = GlobalSearchTotals {
-        materials: *totals_by_index
-            .get(IDX_MATERIALS)
+        materials: *totals_by_kind
+            .get(&QueryKind::Materials)
             .unwrap_or(&materials.len()),
-        documents: *totals_by_index
-            .get(IDX_STOCK_DOCUMENTS)
+        master_materials: *totals_by_kind
+            .get(&QueryKind::MasterMaterials)
+            .unwrap_or(&master_materials.len()),
+        documents: *totals_by_kind
+            .get(&QueryKind::StockDocuments)
             .unwrap_or(&documents.len()),
-        drawings: *totals_by_index.get(IDX_DRAWINGS).unwrap_or(&drawings.len()),
-        requests: *totals_by_index
-            .get(IDX_DRAWING_REQUESTS)
+        drawings: *totals_by_kind
+            .get(&QueryKind::Drawings)
+            .unwrap_or(&drawings.len()),
+        requests: *totals_by_kind
+            .get(&QueryKind::DrawingRequests)
             .unwrap_or(&requests.len()),
     };
 
     Ok(GlobalSearchResponse::Meilisearch {
         engine: "meilisearch",
         materials,
+        master_materials,
         documents,
         drawings,
         requests,
@@ -403,6 +558,88 @@ mod tests {
         let qv = build_global_search_queries(&viewer, "fan");
         assert_eq!(qv[0]["filter"], "voided = false AND hasReleased = true");
         assert_eq!(qv[1]["filter"], "requesterId = \"u-3\"");
+    }
+
+    #[test]
+    fn builds_single_index_scoped_queries_and_validates_scope() {
+        let full = actor_with(
+            "u-full",
+            vec![
+                Grant::Consumables {
+                    role: "operator".into(),
+                },
+                Grant::Drawings {
+                    role: "leader".into(),
+                },
+            ],
+        );
+
+        let mat = build_global_search_queries_with_options(&full, "bearing", SearchScope::Material, None);
+        assert_eq!(mat.len(), 1);
+        assert_eq!(mat[0]["indexUid"], IDX_MATERIALS);
+        assert_eq!(mat[0]["filter"], "inStock = true AND inventoryActive = true");
+        assert_eq!(mat[0]["limit"], 15);
+
+        let r22_admin = actor_with(
+            "u-admin",
+            vec![Grant::Consumables {
+                role: "admin".into(),
+            }],
+        );
+        let mat_admin =
+            build_global_search_queries_with_options(&r22_admin, "bearing", SearchScope::Material, None);
+        assert_eq!(mat_admin.len(), 2);
+        assert_eq!(mat_admin[0]["indexUid"], IDX_MATERIALS);
+        assert_eq!(
+            mat_admin[0]["filter"],
+            "inStock = true AND inventoryActive = true"
+        );
+        assert_eq!(mat_admin[0]["limit"], 15);
+        assert_eq!(mat_admin[1]["indexUid"], IDX_MATERIALS);
+        assert_eq!(mat_admin[1]["filter"], "inStock = false AND active = true");
+        assert_eq!(mat_admin[1]["limit"], 10);
+
+        let dwg = build_global_search_queries_with_options(&full, "561-BF1", SearchScope::Drawing, Some(99));
+        assert_eq!(dwg.len(), 1);
+        assert_eq!(dwg[0]["indexUid"], IDX_DRAWINGS);
+        assert_eq!(dwg[0]["limit"], 15);
+
+        let req = build_global_search_queries_with_options(&full, "DRQ", SearchScope::Request, Some(10));
+        assert_eq!(req.len(), 1);
+        assert_eq!(req[0]["indexUid"], IDX_DRAWING_REQUESTS);
+        assert_eq!(req[0]["limit"], 10);
+
+        let consumables_only = actor_with(
+            "u-mat",
+            vec![Grant::Consumables {
+                role: "viewer".into(),
+            }],
+        );
+        assert!(
+            build_global_search_queries_with_options(
+                &consumables_only,
+                "561-BF1",
+                SearchScope::Drawing,
+                Some(15)
+            )
+            .is_empty()
+        );
+        assert!(
+            build_global_search_queries_with_options(
+                &consumables_only,
+                "DRQ",
+                SearchScope::Request,
+                Some(15)
+            )
+            .is_empty()
+        );
+
+        assert_eq!(parse_search_scope(None).unwrap(), SearchScope::All);
+        assert_eq!(parse_search_scope(Some("  ")).unwrap(), SearchScope::All);
+        assert_eq!(parse_search_scope(Some("Drawing")).unwrap(), SearchScope::Drawing);
+        assert_eq!(parse_search_scope(Some("request")).unwrap(), SearchScope::Request);
+        assert_eq!(parse_search_scope(Some("material")).unwrap(), SearchScope::Material);
+        assert!(parse_search_scope(Some("admin")).is_err());
     }
 
     #[test]

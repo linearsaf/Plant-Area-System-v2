@@ -58,21 +58,15 @@ export function EquipmentView({ id, initialDate }: { id: string; initialDate: st
   const unit = data?.unit;
   const heading = (
     <div>
-      <nav className="breadcrumbs" aria-label="Lokasi halaman">
-        <a href={`/compressed-air?date=${date}`}>Compressed Air Supply</a>
-        {unit && (
-          <>
-            <span aria-hidden="true">/</span>
-            <a href={`/compressed-air/areas/${unit.areaId}?date=${date}`}>{unit.areaLabel}</a>
-          </>
-        )}
-        <span aria-hidden="true">/</span>
-        <strong aria-current="page" className="code-text">
-          {unit?.sec ?? 'Aset'}
-        </strong>
-      </nav>
       <Heading
         eyebrow="Utilities / Compressed Air Supply"
+        breadcrumbs={[
+          { label: 'Compressed Air Supply', href: `/compressed-air?date=${date}` },
+          ...(unit
+            ? [{ label: unit.areaLabel, href: `/compressed-air/areas/${unit.areaId}?date=${date}` }]
+            : []),
+          { label: unit?.sec ?? 'Aset', code: true },
+        ]}
         title={unit?.sec ?? 'Detail aset'}
         description={
           unit

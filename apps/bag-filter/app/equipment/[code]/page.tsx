@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { WorkspaceLink } from '@plant/ui';
-import { getEquipment, hasPermission, workspaceNavigation } from '@plant/contracts';
+import { getEquipment, hasPermission } from '@plant/contracts';
 import { snapshot } from '@plant/bag-core';
 import { bagPageIdentity } from '../../identity';
 import BagMonitor from './monitor';
@@ -23,7 +23,6 @@ export default async function EquipmentPage({
       key={JSON.stringify([code, initialBatch, age, compartment])}
       initialBatch={initialBatch}
       initial={await snapshot(code)}
-      showPortalHome={workspaceNavigation(identity).homeHref === '/'}
       writable={hasPermission(identity, 'write', code)}
       cancellable={hasPermission(identity, 'cancel', code)}
     />

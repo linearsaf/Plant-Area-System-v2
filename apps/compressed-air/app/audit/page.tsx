@@ -18,6 +18,7 @@ export default async function Page({
     <Shell identity={identity} active="compressed-air" activePath="/compressed-air/audit">
       <Heading
         eyebrow="Utilities / Compressed Air Supply"
+        breadcrumbs={[{ label: 'Compressed Air Supply', href: '/compressed-air' }, { label: 'Audit' }]}
         title="Audit"
         description="Catatan append-only: inspeksi, koreksi, breakdown dan perubahan master beserta pencatatnya."
       />

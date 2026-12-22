@@ -538,6 +538,7 @@ export function DashboardView({ initialDate }: { initialDate: string }) {
   const heading = (
     <Heading
       eyebrow="Utilities / Compressed Air Supply"
+      breadcrumbs={[{ label: 'Compressed Air Supply' }]}
       title="Compressed Air Supply"
       description="Masalah terbuka, cadangan kompresor dan tekanan PV terhadap minimumnya di seluruh area dalam akses Anda."
     >
