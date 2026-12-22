@@ -114,7 +114,8 @@ test('portal uses operational summaries and fetches only the selected trend', as
   await expect(page.locator('.application-summary')).toHaveCount(2);
   await expect(page.getByRole('region', { name: 'Perlu tindakan sekarang' })).toBeVisible();
   await expect(page.locator('.portal-triage-toggle')).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.locator('.portal-alert-row')).toHaveCount(0);
+  await expect(page.locator('#portal-triage-details')).toHaveAttribute('aria-hidden', 'true');
+  await expect(page.locator('.portal-alert-row:visible')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Kesehatan modul' })).toBeVisible();
   await expect(page.locator('.portal-hub .hero-chart-card')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Buka Bag Filter', exact: true })).toBeVisible();
