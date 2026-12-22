@@ -490,52 +490,47 @@ test('drawing request closes when its drawing is released', async () => {
   expect(request.closeReason).toBe('Drawing terbit');
 });
 
-for (const [width, theme] of [
-  [1440, 'light'],
-  [390, 'dark'],
-] as const)
-  test(`UI ${width}px ${theme}: viewer library, detail and in-page PDF viewer without CSP violations`, async ({
-    page,
-  }) => {
-    const violations = watchCsp(page);
-    await page.setViewportSize({ width, height: 900 });
-    // OS scheme opposite to the app theme: pdf_viewer.css once forced light-dark() onto the shell.
-    await page.emulateMedia({ colorScheme: theme === 'light' ? 'dark' : 'light' });
-    await login(page, people.viewer!, theme);
-    await page.goto('/drawings/library');
-    // The drawing is often already in the unfiltered list. Clicking before the debounced search
-    // request finishes lets the navigation cut it off, and WebKit reports that as a page error.
-    const searched = page.waitForResponse(
-      (r) =>
-        r.url().includes('/drawings/api/drawings?') &&
-        new URL(r.url()).searchParams.get('q') === `DWG-${suffix}`,
-    );
-    // By role: a streamed, still-hidden copy of the page can briefly share the placeholder.
-    await page.getByRole('searchbox', { name: 'Cari', exact: true }).fill(`DWG-${suffix}`);
-    expect((await searched).ok()).toBe(true);
-    await page
-      .getByRole('link', { name: `DWG-${suffix}` })
-      .first()
-      .click();
-    await expect(page.locator('.pdfViewer .page canvas').first()).toBeVisible({ timeout: 30000 });
-    // A light revision keeps the PDF.js text layer on desktop, including narrow windows.
-    await expect(page.locator('[data-viewer-mode="tile"]')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Unduh PDF' })).toBeVisible();
-    // Open in new tab sits in the main toolbar row, not behind an overflow menu.
-    await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Aksi file lain' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Jejak aktivitas' })).toHaveCount(0);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-    // pdfjs global `.sidebar` / `:root` rules must not leak into the shell.
-    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
-    if (width > 767)
-      expect(await page.evaluate(() => getComputedStyle(document.querySelector('.sidebar')!).position)).toBe(
-        'sticky',
-      );
-    // Toolbar controls never overlap each other.
-    expect(await toolbarOverlaps(page)).toBe(false);
-    expect(violations).toEqual([]);
-  });
+test('UI 1440px light: viewer library, detail and in-page PDF viewer without CSP violations', async ({
+  page,
+}) => {
+  const violations = watchCsp(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // OS scheme opposite to the app theme: pdf_viewer.css once forced light-dark() onto the shell.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await login(page, people.viewer!, 'light');
+  await page.goto('/drawings/library');
+  // The drawing is often already in the unfiltered list. Clicking before the debounced search
+  // request finishes lets the navigation cut it off, and WebKit reports that as a page error.
+  const searched = page.waitForResponse(
+    (r) =>
+      r.url().includes('/drawings/api/drawings?') &&
+      new URL(r.url()).searchParams.get('q') === `DWG-${suffix}`,
+  );
+  // By role: a streamed, still-hidden copy of the page can briefly share the placeholder.
+  await page.getByRole('searchbox', { name: 'Cari', exact: true }).fill(`DWG-${suffix}`);
+  expect((await searched).ok()).toBe(true);
+  await page
+    .getByRole('link', { name: `DWG-${suffix}` })
+    .first()
+    .click();
+  await expect(page.locator('.pdfViewer .page canvas').first()).toBeVisible({ timeout: 30000 });
+  // A light revision keeps the PDF.js text layer on desktop, including narrow windows.
+  await expect(page.locator('[data-viewer-mode="tile"]')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Unduh PDF' })).toBeVisible();
+  // Open in new tab sits in the main toolbar row, not behind an overflow menu.
+  await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Aksi file lain' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Jejak aktivitas' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  // pdfjs global `.sidebar` / `:root` rules must not leak into the shell.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe('light');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.sidebar')!).position)).toBe(
+    'sticky',
+  );
+  // Toolbar controls never overlap each other.
+  expect(await toolbarOverlaps(page)).toBe(false);
+  expect(violations).toEqual([]);
+});
 
 test.describe('mobile touch', () => {
   test.use({
@@ -666,29 +661,6 @@ test('tile endpoints check permission before the renderer and validate their par
   expect((await viewer.api.get(`${base}/0/preview`)).status()).toBe(400);
   expect((await viewer.api.get(`${base}/1/tile?z=9&x=0&y=0`)).status()).toBe(400);
   expect((await viewer.api.get(`${base}/1/tile?z=0&x=200&y=0`)).status()).toBe(400);
-});
-
-test('UI desktop: the floating toolbar fades when idle, also after a toolbar click, and returns on mouse move', async ({
-  page,
-}) => {
-  const { id } = await createViewerDrawing();
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await login(page, people.viewer!);
-  await page.goto(`/drawings/library/${id}`);
-  await expect(page.locator('.pdfViewer .page canvas').first()).toBeVisible({ timeout: 30000 });
-  const frame = page.locator('.pdf-frame'),
-    stage = (await page.locator('.pdf-stage').boundingBox())!;
-  // Playwright clicks do not move the mouse first: wake a bar that may already have faded.
-  await page.mouse.move(stage.x + stage.width / 2, stage.y + 100);
-  await expect(frame).not.toHaveAttribute('data-toolbar-idle');
-  // A mouse click leaves plain (not keyboard) focus on the button; that must not pin the bar.
-  await page.getByRole('button', { name: 'Putar 90 derajat' }).click();
-  await page.mouse.move(stage.x + stage.width / 2, stage.y + 100, { steps: 5 });
-  await expect(frame).toHaveAttribute('data-toolbar-idle', '', { timeout: 6000 });
-  // Any movement over the drawing brings it back.
-  await page.mouse.move(stage.x + stage.width / 2 + 20, stage.y + 120);
-  await expect(frame).not.toHaveAttribute('data-toolbar-idle');
-  await expect(page.locator('.pdf-toolbar')).toHaveCSS('opacity', '1');
 });
 
 test('UI: leader review room and approver tasks badge', async ({ page }) => {

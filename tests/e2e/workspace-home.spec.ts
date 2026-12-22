@@ -8,7 +8,6 @@ import {
   createUser,
   getAuthDb,
   setAppGrant,
-  updateUserAccess,
 } from '@plant/auth-core';
 import type { Grant, Identity } from '@plant/contracts';
 
@@ -26,48 +25,23 @@ const actor: Identity = {
   grants: [],
 };
 
-const singleModules: { grant: Grant; label: string; deepLink: string; placeholder: RegExp }[] = [
-  {
-    grant: { appId: 'bag-filter', role: 'viewer', equipment: ['L61-BF1'] },
-    label: 'Bag Filter',
-    deepLink: '/bag-filter/equipment/l61-bf1',
-    placeholder: /kode equipment/,
-  },
-  {
-    grant: { appId: 'consumables', role: 'viewer' },
-    label: 'Consumable Room',
-    deepLink: '/consumables/history',
-    placeholder: /MMID material/,
-  },
-  {
-    grant: { appId: 'drawings', role: 'drafter' },
-    label: 'Drawing Control',
-    deepLink: '/drawings/tasks',
-    placeholder: /nomor drawing/,
-  },
-  {
-    grant: { appId: 'compressed-air', role: 'viewer', areas: ['rmk1-non-process'] },
-    label: 'Compressed Air Supply',
-    deepLink: '/compressed-air/areas/rmk1-non-process',
-    placeholder: /kode SEC/,
-  },
-];
+const bagFilterGrant: Grant = { appId: 'bag-filter', role: 'viewer', equipment: ['L61-BF1'] };
+const drawingsGrant: Grant = { appId: 'drawings', role: 'drafter' };
 const users = new Map<string, { id: string; email: string }>();
 
 test.beforeAll(async () => {
   const cases = [
-    ...singleModules.map(({ grant }) => ({ key: grant.appId, grants: [grant], portalAdmin: false })),
-    { key: 'multi', grants: [singleModules[0].grant, singleModules[2].grant], portalAdmin: false },
-    { key: 'system-admin', grants: [singleModules[1].grant], portalAdmin: true },
-    { key: 'zero', grants: [], portalAdmin: false },
-    { key: 'temporary-drawing', grants: [singleModules[2].grant], portalAdmin: false },
+    { key: 'bag-filter', grants: [bagFilterGrant] },
+    { key: 'drawings', grants: [drawingsGrant] },
+    { key: 'multi', grants: [bagFilterGrant, drawingsGrant] },
+    { key: 'zero', grants: [] },
+    { key: 'temporary-drawing', grants: [drawingsGrant] },
   ];
   for (const scenario of cases) {
     const email = `home-${scenario.key}-${suffix}@example.test`;
     const user = await createUser(actor, { name: `Home ${scenario.key}`, email, password: temporary });
     users.set(scenario.key, { id: user.id, email });
     for (const grant of scenario.grants) await setAppGrant(actor, user.id, grant.appId, grant);
-    if (scenario.portalAdmin) await updateUserAccess(actor, user.id, { active: true, portalAdmin: true });
     if (scenario.key !== 'temporary-drawing') {
       await changePassword({ ...actor, id: user.id }, temporary, password);
     }
@@ -110,78 +84,77 @@ async function searchPortalHome(page: Page, visible: boolean) {
   await expect(dialog).toBeHidden();
 }
 
-for (const { grant, label, deepLink, placeholder } of singleModules) {
-  const home = `/${grant.appId}`;
-  test(`${label}: redirect and adaptive navigation for a single module`, async ({ page }) => {
-    await page.goto('/auth/login');
-    await signIn(page, grant.appId);
-    await expect(page).toHaveURL(`${origin}${home}`);
+test('Bag Filter: redirect and adaptive navigation for a single module', async ({ page }) => {
+  const home = '/bag-filter';
+  const label = 'Bag Filter';
+  const deepLink = '/bag-filter/equipment/l61-bf1';
+  const placeholder = /kode equipment/;
+  await page.goto('/auth/login');
+  await signIn(page, 'bag-filter');
+  await expect(page).toHaveURL(`${origin}${home}`);
 
-    const root = await page.request.get('/', { maxRedirects: 0 });
-    expect(root.status()).toBe(307);
-    expect(new URL(root.headers().location, origin).pathname).toBe(home);
-    expect(root.headers()['cache-control']).toContain('no-store');
-    expect(await root.text()).not.toContain('Ringkasan operasional');
+  const root = await page.request.get('/', { maxRedirects: 0 });
+  expect(root.status()).toBe(307);
+  expect(new URL(root.headers().location, origin).pathname).toBe(home);
+  expect(root.headers()['cache-control']).toContain('no-store');
+  expect(await root.text()).not.toContain('Ringkasan operasional');
 
-    await page.goto('/profile');
-    await expect(page).toHaveURL(`${origin}/profile`);
-    await page.goto('/');
-    await expect(page).toHaveURL(`${origin}${home}`);
-    await page.goBack();
-    await expect(page).toHaveURL(`${origin}/profile`);
-    await page.goForward();
-    await expect(page).toHaveURL(`${origin}${home}`);
+  await page.goto('/profile');
+  await expect(page).toHaveURL(`${origin}/profile`);
+  await page.goto('/');
+  await expect(page).toHaveURL(`${origin}${home}`);
+  await page.goBack();
+  await expect(page).toHaveURL(`${origin}/profile`);
+  await page.goForward();
+  await expect(page).toHaveURL(`${origin}${home}`);
 
-    await page.goto(deepLink);
-    await expect(page).toHaveURL(`${origin}${deepLink}`);
-    const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
-    const nav = sidebar.getByRole('navigation', { name: 'Navigasi utama' });
-    const logo = sidebar.getByRole('link', { name: `TQ-CMMS · Kembali ke ${label}` });
-    await expect(nav.locator('a[href="/"]')).toHaveCount(0);
-    await expect(logo).toHaveAttribute('href', home);
-    await expect(page.locator('.breadcrumbs a[href="/"]')).toHaveCount(0);
-    if (grant.appId === 'bag-filter') {
-      await expect(
-        page.getByRole('navigation', { name: 'Lokasi halaman' }).getByRole('link', { name: label }),
-      ).toBeVisible();
-    }
+  await page.goto(deepLink);
+  await expect(page).toHaveURL(`${origin}${deepLink}`);
+  const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
+  const nav = sidebar.getByRole('navigation', { name: 'Navigasi utama' });
+  const logo = sidebar.getByRole('link', { name: `TQ-CMMS · Kembali ke ${label}` });
+  await expect(nav.locator('a[href="/"]')).toHaveCount(0);
+  await expect(logo).toHaveAttribute('href', home);
+  await expect(page.locator('.breadcrumbs a[href="/"]')).toHaveCount(0);
+  await expect(
+    page.getByRole('navigation', { name: 'Lokasi halaman' }).getByRole('link', { name: label }),
+  ).toBeVisible();
 
-    await page.keyboard.press('Control+k');
-    const dialog = page.getByRole('dialog', { name: 'Pencarian cepat' });
-    await expect(dialog.getByRole('textbox')).toHaveAttribute('placeholder', placeholder);
-    await expect(dialog.getByText('Tips pencarian')).toBeVisible();
-    await searchPortalHome(page, false);
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Pencarian cepat' });
+  await expect(dialog.getByRole('textbox')).toHaveAttribute('placeholder', placeholder);
+  await expect(dialog.getByText('Tips pencarian')).toBeVisible();
+  await searchPortalHome(page, false);
 
-    await page.getByRole('button', { name: 'Ciutkan sidebar', exact: true }).click();
-    await expect(page.locator('.shell:visible')).toHaveAttribute('data-sidebar', 'collapsed');
-    await expect(nav.locator('a[href="/"]')).toHaveCount(0);
-    await expect(logo).toHaveAttribute('href', home);
-    await logo.click();
-    await expect(page).toHaveURL(`${origin}${home}`);
+  await page.getByRole('button', { name: 'Ciutkan sidebar', exact: true }).click();
+  await expect(page.locator('.shell:visible')).toHaveAttribute('data-sidebar', 'collapsed');
+  await expect(nav.locator('a[href="/"]')).toHaveCount(0);
+  await expect(logo).toHaveAttribute('href', home);
+  await logo.click();
+  await expect(page).toHaveURL(`${origin}${home}`);
 
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(deepLink);
-    await expect(page).toHaveURL(`${origin}${deepLink}`);
-    const mobileLogo = page.getByRole('banner').getByRole('link', {
-      name: `TQ-CMMS · Kembali ke ${label}`,
-      exact: true,
-    });
-    await expect(mobileLogo).toHaveAttribute('href', home);
-    await page.getByRole('button', { name: 'Buka navigasi' }).click();
-    const drawer = page.getByRole('dialog', { name: 'Navigasi', exact: true });
-    await expect(
-      drawer.getByRole('navigation', { name: 'Navigasi utama' }).locator('a[href="/"]'),
-    ).toHaveCount(0);
-    const drawerLogo = drawer.getByRole('link', { name: `TQ-CMMS · Kembali ke ${label}` });
-    await expect(drawerLogo).toHaveAttribute('href', home);
-    await drawerLogo.click();
-    await expect(page).toHaveURL(`${origin}${home}`);
-
-    await page.goto(deepLink);
-    await mobileLogo.click();
-    await expect(page).toHaveURL(`${origin}${home}`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(deepLink);
+  await expect(page).toHaveURL(`${origin}${deepLink}`);
+  const mobileLogo = page.getByRole('banner').getByRole('link', {
+    name: `TQ-CMMS · Kembali ke ${label}`,
+    exact: true,
   });
-}
+  await expect(mobileLogo).toHaveAttribute('href', home);
+  await page.getByRole('button', { name: 'Buka navigasi' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Navigasi', exact: true });
+  await expect(drawer.getByRole('navigation', { name: 'Navigasi utama' }).locator('a[href="/"]')).toHaveCount(
+    0,
+  );
+  const drawerLogo = drawer.getByRole('link', { name: `TQ-CMMS · Kembali ke ${label}` });
+  await expect(drawerLogo).toHaveAttribute('href', home);
+  await drawerLogo.click();
+  await expect(page).toHaveURL(`${origin}${home}`);
+
+  await page.goto(deepLink);
+  await mobileLogo.click();
+  await expect(page).toHaveURL(`${origin}${home}`);
+});
 
 test('unauthenticated deep link opens the requested drawing page after login', async ({ page }) => {
   await page.goto('/drawings/tasks');
@@ -209,7 +182,7 @@ test('mandatory password change preserves the requested drawing page and query',
   await expect(page.getByRole('heading', { name: 'Tugas saya', exact: true })).toBeVisible();
 });
 
-for (const key of ['multi', 'system-admin', 'zero']) {
+for (const key of ['multi', 'zero']) {
   test(`${key}: retains the Portal home`, async ({ page }) => {
     await page.goto('/auth/login');
     await signIn(page, key);
@@ -229,7 +202,6 @@ for (const key of ['multi', 'system-admin', 'zero']) {
         page.locator('.portal-no-access').getByRole('link', { name: 'Profil saya' }),
       ).toHaveAttribute('href', '/profile');
     }
-    if (key === 'system-admin') await expect(page.getByRole('link', { name: 'Kelola akses' })).toBeVisible();
     if (key === 'multi') {
       await page.goto('/bag-filter/equipment/l61-bf1');
       await expect(

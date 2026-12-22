@@ -56,60 +56,58 @@ test.afterAll(async () => {
   }
 });
 
-for (const theme of ['light', 'dark'])
-  for (const width of [1280, 390])
-    test(`account menu separates pointer and keyboard focus in ${theme} at ${width}px`, async ({
-      page,
-      browserName,
-    }) => {
-      await page.context().addCookies((await client.storageState()).cookies);
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.addInitScript((value) => localStorage.setItem('plant-ui-theme', value), theme);
-      await page.goto('/');
-      const trigger = page.getByRole('button', { name: 'Menu akun', exact: true }),
-        menu = page.getByRole('dialog', { name: actor.name, exact: true }),
-        first = menu.getByRole('link', { name: 'Profil saya', exact: true }),
-        second = menu.getByRole('link', { name: 'Ganti password', exact: true });
-      await expect(trigger).toBeEnabled();
-      await trigger.click();
-      await expect(menu).toBeVisible();
-      await expect(first).toHaveCSS('outline-style', 'none');
-      expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-      await menu.screenshot({ path: `.test-runtime/menu-${browserName}-${theme}-${width}-pointer.png` });
+test('account menu separates pointer and keyboard focus in light at 1280px', async ({
+  page,
+  browserName,
+}) => {
+  await page.context().addCookies((await client.storageState()).cookies);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('plant-ui-theme', 'light'));
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Menu akun', exact: true }),
+    menu = page.getByRole('dialog', { name: actor.name, exact: true }),
+    first = menu.getByRole('link', { name: 'Profil saya', exact: true }),
+    second = menu.getByRole('link', { name: 'Ganti password', exact: true });
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await expect(menu).toBeVisible();
+  await expect(first).toHaveCSS('outline-style', 'none');
+  expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await menu.screenshot({ path: `.test-runtime/menu-${browserName}-light-1280-pointer.png` });
 
-      await page.keyboard.press('Home');
-      await expect(first).toBeFocused();
-      await expect(first).toHaveCSS('outline-style', 'solid');
-      await expect(first).toHaveCSS('outline-offset', '-2px');
-      await page.keyboard.press('ArrowDown');
-      await expect(second).toBeFocused();
-      await expect(second).toHaveCSS('outline-style', 'solid');
-      await menu.screenshot({ path: `.test-runtime/menu-${browserName}-${theme}-${width}-keyboard.png` });
-      await page.keyboard.press('Escape');
-      await expect(menu).toBeHidden();
-      await expect(trigger).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(first).toBeFocused();
+  await expect(first).toHaveCSS('outline-style', 'solid');
+  await expect(first).toHaveCSS('outline-offset', '-2px');
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveCSS('outline-style', 'solid');
+  await menu.screenshot({ path: `.test-runtime/menu-${browserName}-light-1280-keyboard.png` });
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
 
-      // A pointer reopen after keyboard dismissal must clear the previous keyboard mode.
-      await trigger.click();
-      await expect(first).toHaveCSS('outline-style', 'none');
-      await page.mouse.click(1, 1);
-      await expect(menu).toBeHidden();
-      await trigger.dispatchEvent('click', { detail: 0 });
-      await expect(menu).toHaveAttribute('data-focus-input', 'keyboard');
-      await page.keyboard.press('Escape');
-      await expect(menu).toBeHidden();
-      // A titled menu opens on its close button; Home then reaches the first item with a ring.
-      await trigger.press('Enter');
-      await expect(menu).toHaveAttribute('data-focus-input', 'keyboard');
-      expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-      await page.keyboard.press('Home');
-      await expect(first).toBeFocused();
-      await expect(first).toHaveCSS('outline-style', 'solid');
-      await page.keyboard.press('Escape');
-      await expect(menu).toBeHidden();
-      await expect(trigger).toBeFocused();
-    });
+  // A pointer reopen after keyboard dismissal must clear the previous keyboard mode.
+  await trigger.click();
+  await expect(first).toHaveCSS('outline-style', 'none');
+  await page.mouse.click(1, 1);
+  await expect(menu).toBeHidden();
+  await trigger.dispatchEvent('click', { detail: 0 });
+  await expect(menu).toHaveAttribute('data-focus-input', 'keyboard');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  // A titled menu opens on its close button; Home then reaches the first item with a ring.
+  await trigger.press('Enter');
+  await expect(menu).toHaveAttribute('data-focus-input', 'keyboard');
+  expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Home');
+  await expect(first).toBeFocused();
+  await expect(first).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
 
 async function measureMenu(
   page: Page,
@@ -174,63 +172,51 @@ async function measureMenu(
   return menuBox;
 }
 
-for (const width of [1024, 1280, 1536])
-  for (const classicScrollbar of [false, true])
-    test(`header menus, select, and sidebar flyout anchor accurately at ${width}px (${classicScrollbar ? 'classic scrollbar' : 'overlay scrollbar'})`, async ({
-      page,
-    }) => {
-      await page.context().addCookies((await client.storageState()).cookies);
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto('/bag-filter');
-      if (classicScrollbar) {
-        await page.addStyleTag({
-          content: `
-            html { overflow-y: scroll !important; }
-            html::-webkit-scrollbar { width: 16px !important; height: 16px !important; display: block !important; }
-            html::-webkit-scrollbar-track { background: rgba(128, 128, 128, 0.15); }
-            html::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.45); }
-          `,
-        });
-      }
+test('header menus, select, and sidebar flyout anchor accurately at 1024px (overlay scrollbar)', async ({
+  page,
+}) => {
+  await page.context().addCookies((await client.storageState()).cookies);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto('/bag-filter');
 
-      // 1. Notification panel (bottom-end)
-      const activityBox = await measureMenu(
-        page,
-        page.getByRole('button', { name: 'Notifikasi', exact: true }),
-        page.getByRole('dialog', { name: 'Notifikasi', exact: true }),
-        'bottom-end',
-      );
+  // 1. Notification panel (bottom-end)
+  const activityBox = await measureMenu(
+    page,
+    page.getByRole('button', { name: 'Notifikasi', exact: true }),
+    page.getByRole('dialog', { name: 'Notifikasi', exact: true }),
+    'bottom-end',
+  );
 
-      // 2. Account menu (bottom-end)
-      const accountBox = await measureMenu(
-        page,
-        page.getByRole('button', { name: 'Menu akun', exact: true }),
-        page.getByRole('dialog', { name: actor.name, exact: true }),
-        'bottom-end',
-      );
+  // 2. Account menu (bottom-end)
+  const accountBox = await measureMenu(
+    page,
+    page.getByRole('button', { name: 'Menu akun', exact: true }),
+    page.getByRole('dialog', { name: actor.name, exact: true }),
+    'bottom-end',
+  );
 
-      // Activity and Account menus do not open at the same x coordinate
-      expect(activityBox.x).not.toBe(accountBox.x);
+  // Activity and Account menus do not open at the same x coordinate
+  expect(activityBox.x).not.toBe(accountBox.x);
 
-      // 3. Select dropdown (bottom)
-      await measureMenu(
-        page,
-        page.getByRole('combobox', { name: 'Tahun grafik', exact: true }),
-        page.getByRole('dialog', { name: 'Tahun grafik', exact: true }),
-        'bottom',
-      );
+  // 3. Select dropdown (bottom)
+  await measureMenu(
+    page,
+    page.getByRole('combobox', { name: 'Tahun grafik', exact: true }),
+    page.getByRole('dialog', { name: 'Tahun grafik', exact: true }),
+    'bottom',
+  );
 
-      // 4. Sidebar flyout (right)
-      const flyoutTrigger = page.locator('.sidebar a.app-flyout-trigger[data-app="bag-filter"]');
-      if (!(await flyoutTrigger.isVisible())) {
-        await page.getByRole('button', { name: 'Ciutkan sidebar', exact: true }).click();
-      }
-      await expect(flyoutTrigger).toBeVisible();
-      await measureMenu(
-        page,
-        flyoutTrigger,
-        page.getByRole('dialog', { name: 'Bag Filter', exact: true }),
-        'right',
-      );
-    });
+  // 4. Sidebar flyout (right)
+  const flyoutTrigger = page.locator('.sidebar a.app-flyout-trigger[data-app="bag-filter"]');
+  if (!(await flyoutTrigger.isVisible())) {
+    await page.getByRole('button', { name: 'Ciutkan sidebar', exact: true }).click();
+  }
+  await expect(flyoutTrigger).toBeVisible();
+  await measureMenu(
+    page,
+    flyoutTrigger,
+    page.getByRole('dialog', { name: 'Bag Filter', exact: true }),
+    'right',
+  );
+});

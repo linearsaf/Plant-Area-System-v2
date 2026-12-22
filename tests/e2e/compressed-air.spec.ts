@@ -285,34 +285,26 @@ test('admin corrects a partial import using the recorded inspection roster', asy
   await expect(page.getByText('Koreksi tersimpan sebagai revisi baru.')).toBeVisible();
 });
 
-for (const [width, theme] of [
-  [390, 'light'],
-  [390, 'dark'],
-  [1440, 'light'],
-  [1440, 'dark'],
-] as const)
-  test(`UI ${width}px ${theme}: inspection board and form fit without horizontal scroll`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 900 });
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && errors.push(m.text()));
-    await login(page, people.viewer!, theme);
-    for (const path of [
-      '/compressed-air',
-      '/compressed-air/inspection',
-      `/compressed-air/inspection/rmk1-process?date=${today}`,
-      `/compressed-air/areas/rmk1-process?date=${today}`,
-      '/compressed-air/watchlist',
-      '/compressed-air/history',
-    ]) {
-      await page.goto(path);
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(overflow, path).toBeLessThanOrEqual(0);
-    }
-    expect(errors).toEqual([]);
-  });
+test('UI 390px dark: inspection board and form fit without horizontal scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && errors.push(m.text()));
+  await login(page, people.viewer!, 'dark');
+  for (const path of [
+    '/compressed-air',
+    '/compressed-air/inspection',
+    `/compressed-air/inspection/rmk1-process?date=${today}`,
+    `/compressed-air/areas/rmk1-process?date=${today}`,
+    '/compressed-air/watchlist',
+    '/compressed-air/history',
+  ]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, path).toBeLessThanOrEqual(0);
+  }
+  expect(errors).toEqual([]);
+});

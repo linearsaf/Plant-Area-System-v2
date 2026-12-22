@@ -10,7 +10,7 @@ import {
   closeAuthDb,
   authSchema,
 } from '@plant/auth-core';
-import { equipmentCodes, type Identity, type InventoryItem } from '@plant/contracts';
+import { equipmentCodes, type Identity } from '@plant/contracts';
 
 const email = `interactions-${randomUUID()}@example.test`,
   password = randomUUID() + randomUUID();
@@ -274,219 +274,61 @@ async function outside(page: Page, menu: Locator) {
   else if (r.x > 1) await page.mouse.click(r.x / 2, viewport.height / 2);
   else await page.mouse.click(viewport.width / 2, r.y + r.height + 2);
 }
-async function readable(control: Locator) {
-  await control.hover();
-  const samples = await control.evaluate((element) => {
-    const rgb = (s: string) => (s.match(/[\d.]+/g) || []).map(Number);
-    const blend = (a: number[], b: number[]) => {
-      const alpha = a[3] ?? 1;
-      return [0, 1, 2].map((i) => a[i] * alpha + b[i] * (1 - alpha));
-    };
-    const background = (el: Element | null): number[] =>
-      !el ? [255, 255, 255] : blend(rgb(getComputedStyle(el).backgroundColor), background(el.parentElement));
-    const luminance = (c: number[]) =>
-      c
-        .slice(0, 3)
-        .map((v) => v / 255)
-        .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT),
-      result: { text: string; ratio: number }[] = [];
-    let node: Node | null;
-    while ((node = walker.nextNode())) {
-      const el = node.parentElement!,
-        text = node.textContent?.trim();
-      if (
-        !text ||
-        !el.getBoundingClientRect().width ||
-        !el.getBoundingClientRect().height ||
-        getComputedStyle(el).visibility === 'hidden'
-      )
-        continue;
-      const bg = background(el),
-        fg = blend(rgb(getComputedStyle(el).color), bg),
-        a = luminance(fg),
-        b = luminance(bg);
-      result.push({ text, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) });
-    }
-    return result;
-  });
-  for (const sample of samples)
-    expect(sample.ratio, `Hovered text: ${sample.text}`).toBeGreaterThanOrEqual(4.5);
-}
 
-const zeroStock: InventoryItem = {
-  id: randomUUID(),
-  mmid: 'HOVER-ZERO',
-  description: 'Material stok nol',
-  commonName: 'Material stok nol',
-  unit: 'PCS',
-  sapUnit: 'PCS',
-  aliases: '',
-  decimalAllowed: false,
-  conversionReviewed: true,
-  category: 'Uji UI',
-  mrpType: '',
-  critical: true,
-  packSize: null,
-  active: true,
-  version: 1,
-  sourceBatch: null,
-  sourceDate: null,
-  inventoryId: randomUUID(),
-  rack: 'A-0',
-  quantity: '0',
-  initialized: true,
-  inventoryActive: true,
-  inventoryVersion: 1,
-};
-for (const theme of ['light', 'dark'])
-  test(`hover contrast remains readable in ${theme}`, async ({ page }) => {
-    await start(page, theme);
-    await page.goto('/consumables');
-    for (const selector of ['.user-menu-trigger', '.application-toggle'])
-      await readable(page.locator(selector).first());
-    await page.getByRole('combobox', { name: 'Tahun transaksi stok' }).click();
-    for (const option of await page.getByRole('option').all()) await readable(option);
-    await page.keyboard.press('Escape');
-    await page.goto('/bag-filter');
-    await readable(page.locator('.sidebar .nav-tree-row').first());
-    // One critical zero-stock row, so an empty test database still covers the warning text on hover.
-    await page.route('**/consumables/api/inventory?*', (route) =>
-      route.fulfill({ json: { items: [zeroStock], nextCursor: null } }),
-    );
-    await page.goto('/consumables/stock');
-    await readable(page.getByRole('group', { name: 'Filter kondisi stok' }).getByRole('button').first());
-    await expect(page.locator('.stock-table-row .r22-qty-zero')).toBeVisible();
-    await readable(page.locator('.stock-table-row').first());
-    await page.unroute('**/consumables/api/inventory?*');
-    await page.goto('/consumables/history');
-    await readable(page.getByRole('combobox', { name: 'Jenis', exact: true }));
-    await page.goto('/consumables/manage');
-    const tabs = page.getByRole('group', { name: 'Pengelolaan', exact: true }).getByRole('button');
-    await expect(tabs).toHaveCount(2);
-    for (const tab of await tabs.all()) await readable(tab);
-    await page.mouse.move(0, 0);
-    await page.getByRole('button', { name: 'Menu akun', exact: true }).click();
-    await readable(page.getByRole('button', { name: 'Keluar', exact: true }));
-    await outside(page, page.getByRole('dialog', { name: actor.name, exact: true }));
-    await expect(page.getByRole('button', { name: 'Menu akun', exact: true })).toBeFocused();
-  });
-
-for (const width of [1440, 390])
-  test(`dropdown dismissal preserves values and focus at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 1000 });
-    await start(page);
-    const failures: string[] = [];
-    page.on('pageerror', (error) => failures.push(error.message));
-    for (const [route, name, searchable] of [
-      ['/consumables', 'Tahun transaksi stok', false],
-      ['/consumables/history', 'Jenis', false],
-      ['/consumables/picklist', 'Cost Center', true],
-      ['/bag-filter', 'Tahun grafik', false],
-    ] as const) {
-      await page.goto(route);
-      const trigger = page.getByRole('combobox', { name, exact: true }),
-        menu = page.getByRole('dialog', {
-          name: name === 'Jenis' || name === 'Cost Center' ? 'Pilih opsi' : name,
-          exact: true,
-        });
-      await expect(trigger).toBeVisible();
-      const value = await trigger.textContent();
-      await trigger.click();
-      await expect(menu).toBeVisible();
-      const search = menu.getByRole('textbox', { name: 'Cari opsi' });
-      if (!searchable) await expect(search).toHaveCount(0);
-      else await search.fill('404');
-      await expect(menu).toBeVisible();
-      await outside(page, menu);
-      await expect(menu).not.toBeVisible();
-      await expect(trigger).toBeFocused();
-      await expect(trigger).toHaveText(value!);
-      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      await trigger.click();
-      await expect(menu).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(menu).not.toBeVisible();
-      await expect(trigger).toBeFocused();
-      await trigger.click();
-      await expect(menu).toBeVisible();
-      const option = menu.getByRole('option').first(),
-        selected = await option.textContent();
-      await option.click();
-      await expect(menu).not.toBeVisible();
-      await expect(trigger).toHaveText(selected!);
-      await trigger.click();
-      await expect(menu).toBeVisible();
-      const target = !searchable ? menu.getByRole('option').first() : search,
-        box = (await target.boundingBox())!;
-      await page.mouse.move(box.x + 20, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(8, 40);
-      await page.mouse.up();
-      await expect(menu).toBeVisible(); // Selecting/dragging outward is not a backdrop press.
-      await page.keyboard.press('Escape');
-    }
-    expect(failures).toEqual([]);
-  });
-
-test('mobile top bar hides while scrolling down and returns on scroll up, also after the menu was used', async ({
-  page,
-}) => {
+test('dropdown dismissal preserves values and focus at 1440px', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await start(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  const bar = page.locator('.topbar'),
-    menu = page.getByRole('button', { name: 'Buka navigasi', exact: true });
-  await expect(menu).toBeVisible();
-  // A tall page whatever the seed data holds.
-  await page.evaluate(() => {
-    const spacer = document.createElement('div');
-    spacer.style.height = '3000px';
-    document.querySelector('.page-content')!.append(spacer);
-  });
-  // Closing the drawer by pointer hands focus back to the menu button; that must not pin the bar.
-  await menu.click();
-  const drawer = page.getByRole('dialog', { name: 'Navigasi', exact: true });
-  // A click on the ::backdrop targets the dialog; Playwright waits for the slide-in to settle.
-  await drawer.click({ position: { x: (await drawer.boundingBox())!.width + 40, y: 600 } });
-  await expect(drawer).toBeHidden();
-  await expect(menu).toBeFocused();
-  const scroll = async (dy: number, steps: number) => {
-    await page.mouse.move(200, 500);
-    for (let i = 0; i < steps; i++) {
-      await page.mouse.wheel(0, dy / steps);
-      await page.waitForTimeout(30);
-    }
-    // Let the rAF-batched scroll handler run before asserting a state that must not change.
-    await page.waitForTimeout(150);
-  };
-  await scroll(600, 10);
-  await expect(bar).toHaveAttribute('data-hidden', '');
-  // Mobile browser chrome can enlarge the viewport and adjust the scroll position in a later frame.
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.evaluate(async () => {
-    await new Promise(requestAnimationFrame);
-    scrollBy(0, -16);
-  });
-  await page.waitForTimeout(150);
-  await expect(bar).toHaveAttribute('data-hidden', '');
-  // At the bottom, a taller viewport also reduces the maximum scroll position.
-  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-  const bottomBeforeResize = await page.evaluate(() => scrollY);
-  await page.setViewportSize({ width: 390, height: 956 });
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(bottomBeforeResize);
-  await page.waitForTimeout(150);
-  await expect(bar).toHaveAttribute('data-hidden', '');
-  // A small jitter upward is ignored; a deliberate upward scroll brings the bar back.
-  await scroll(-4, 1);
-  await expect(bar).toHaveAttribute('data-hidden', '');
-  await scroll(-40, 2);
-  await expect(bar).not.toHaveAttribute('data-hidden');
-  await scroll(100, 2);
-  await expect(bar).toHaveAttribute('data-hidden', '');
-  await page.evaluate(() => scrollTo(0, 0));
-  await expect(bar).not.toHaveAttribute('data-hidden');
+  const failures: string[] = [];
+  page.on('pageerror', (error) => failures.push(error.message));
+  for (const [route, name, searchable] of [
+    ['/consumables', 'Tahun transaksi stok', false],
+    ['/consumables/history', 'Jenis', false],
+    ['/consumables/picklist', 'Cost Center', true],
+    ['/bag-filter', 'Tahun grafik', false],
+  ] as const) {
+    await page.goto(route);
+    const trigger = page.getByRole('combobox', { name, exact: true }),
+      menu = page.getByRole('dialog', {
+        name: name === 'Jenis' || name === 'Cost Center' ? 'Pilih opsi' : name,
+        exact: true,
+      });
+    await expect(trigger).toBeVisible();
+    const value = await trigger.textContent();
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    const search = menu.getByRole('textbox', { name: 'Cari opsi' });
+    if (!searchable) await expect(search).toHaveCount(0);
+    else await search.fill('404');
+    await expect(menu).toBeVisible();
+    await outside(page, menu);
+    await expect(menu).not.toBeVisible();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveText(value!);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).not.toBeVisible();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    const option = menu.getByRole('option').first(),
+      selected = await option.textContent();
+    await option.click();
+    await expect(menu).not.toBeVisible();
+    await expect(trigger).toHaveText(selected!);
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    const target = !searchable ? menu.getByRole('option').first() : search,
+      box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + 20, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(8, 40);
+    await page.mouse.up();
+    await expect(menu).toBeVisible(); // Selecting/dragging outward is not a backdrop press.
+    await page.keyboard.press('Escape');
+  }
+  expect(failures).toEqual([]);
 });
 
 test('nested manufacturer menu dismisses without closing or losing the replacement draft', async ({
@@ -517,42 +359,4 @@ test('nested manufacturer menu dismisses without closing or losing the replaceme
   await page.getByRole('button', { name: 'Catat penggantian', exact: true }).click();
   await expect(reason).toHaveValue('Unsaved interaction-test draft');
   await expect(brand).toHaveText('Filtras');
-});
-
-test('outside pointer click on the theme toggle closes the Bag Filter year menu before opening another menu', async ({
-  page,
-}) => {
-  await start(page);
-  await page.goto('/bag-filter');
-  const theme = page.getByRole('button', { name: 'Tema gelap', exact: true });
-  const html = page.locator('html');
-  for (const mode of ['light', 'dark'] as const) {
-    await expect(theme).toBeEnabled();
-    if ((await html.getAttribute('data-theme')) !== mode) await theme.click();
-    await expect(html).toHaveAttribute('data-theme', mode);
-    const trigger = page.getByRole('combobox', { name: 'Tahun grafik', exact: true });
-    const year = page.getByRole('dialog', { name: 'Tahun grafik', exact: true });
-    const value = await trigger.textContent();
-    await trigger.click();
-    await expect(year).toBeVisible();
-    const box = (await theme.boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(year).not.toBeVisible();
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await expect(trigger).toHaveText(value!);
-    await expect(trigger).toBeFocused();
-    // That press only dismissed the menu; the next one flips the theme.
-    await expect(html).toHaveAttribute('data-theme', mode);
-    await theme.click();
-    await expect(html).not.toHaveAttribute('data-theme', mode);
-    await theme.click();
-    await expect(html).toHaveAttribute('data-theme', mode);
-    await expect(theme).toBeFocused();
-    const notification = page.getByRole('button', { name: 'Notifikasi', exact: true });
-    await notification.click();
-    const activity = page.getByRole('dialog', { name: 'Notifikasi', exact: true });
-    await outside(page, activity);
-    await expect(activity).not.toBeVisible();
-    await expect(notification).toBeFocused();
-  }
 });

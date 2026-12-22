@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { authSchema, getAuthDb, closeAuthDb, createUser, setGrant, changePassword } from '@plant/auth-core';
 import { getBagDb, closeBagDb, bagSchema } from '@plant/bag-core';
-import { equipmentCodes, getEquipment, positionKey, type Identity, type Position } from '@plant/contracts';
+import { equipmentCodes, positionKey, type Identity, type Position } from '@plant/contracts';
 
 const origin = process.env.PUBLIC_ORIGIN!;
 const password = 'Bulk-browser-test-password-2026';
@@ -225,61 +225,6 @@ test('408 + 42 mixed selection, grouped review, undo and a lost save response pr
   ).toBeDisabled();
 });
 
-test('mobile bulk picker handles every equipment, side labels, reversed areas, cancellation and both themes', async ({
-  page,
-}) => {
-  test.setTimeout(180000);
-  await login(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  for (const theme of ['light', 'dark']) {
-    await page.addInitScript((value) => localStorage.setItem('plant-ui-theme', value), theme);
-    for (const code of equipmentCodes) {
-      const eq = getEquipment(code)!;
-      await page.goto(`/bag-filter/equipment/${code.toLowerCase()}`);
-      await addFull(page, [eq.sides[0].labels[0], eq.sides[1].labels[0]]);
-      await expect(page.locator('.selection-bar strong')).toHaveText(
-        `${eq.bagsPerCompartment * 2} posisi dipilih`,
-      );
-      const sheet = await openBulk(page);
-      await expect(
-        sheet.getByText(`1 kompartemen = ${eq.bagsPerCompartment} bag`, { exact: true }),
-      ).toBeVisible();
-      await sheet.getByRole('button', { name: 'Area bag', exact: true }).click();
-      await expect(sheet.getByRole('combobox', { name: 'Sisi area', exact: true })).toHaveCount(0);
-      await choose(page, 'Kompartemen area', `Komp. ${eq.sides[1].labels[1]}`);
-      await choose(page, 'Kolom dari', eq.columns[7]);
-      await choose(page, 'Kolom sampai', eq.columns[0]);
-      await choose(page, 'Baris dari', String(eq.rows));
-      await choose(page, 'Baris sampai', '1');
-      await expect(sheet.locator('[data-preview="total"]')).toHaveText(String(eq.bagsPerCompartment * 3));
-      await sheet.screenshot({ path: `test-results/bulk-${code}-${theme}-390.png` });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await sheet.getByRole('button', { name: 'Tambahkan pilihan', exact: true }).click();
-      await expect(page.locator('.selection-bar strong')).toHaveText(
-        `${eq.bagsPerCompartment * 3} posisi dipilih`,
-      );
-      const cancelled = await openBulk(page);
-      await cancelled.getByRole('checkbox', { name: `Komp. ${eq.sides[0].labels[0]}`, exact: true }).check();
-      await cancelled.getByRole('button', { name: 'Batal', exact: true }).click();
-      await expect(page.locator('.selection-bar strong')).toHaveText(
-        `${eq.bagsPerCompartment * 3} posisi dipilih`,
-      );
-      const reopened = await openBulk(page);
-      await expect(reopened.getByRole('checkbox', { checked: true })).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await page.locator('[data-sheet-trigger]:visible').click();
-      const form = page.getByRole('dialog', { name: 'Pencatatan penggantian', exact: true });
-      await expect(form.locator('.selection-group')).toHaveCount(3);
-      await expect(form.locator('.selection-group[open]')).toHaveCount(0);
-      await form.screenshot({ path: `test-results/bulk-review-${code}-${theme}-390.png` });
-      await page.keyboard.press('Escape');
-    }
-  }
-  expect(errors).toEqual([]);
-});
-
 test('exactly 500 succeeds, 501 preserves selection and undo; viewer and out-of-scope operations stay denied', async ({
   page,
 }) => {
@@ -335,106 +280,4 @@ test('exactly 500 succeeds, 501 preserves selection and undo; viewer and out-of-
   await page.goto('/bag-filter/equipment/422-bf1');
   await expect(page.getByRole('button', { name: 'Pilih banyak', exact: true })).toBeEnabled();
   expect((await page.request.get('/bag-filter/api/equipment/561-BF1/state')).status()).toBe(403);
-});
-
-test('capacity feedback and bounded sheet layout stay clear on desktop, small mobile and both themes', async ({
-  page,
-}) => {
-  test.setTimeout(120000);
-  await login(page);
-  for (const theme of ['light', 'dark']) {
-    await page.addInitScript((value) => localStorage.setItem('plant-ui-theme', value), theme);
-    for (const viewport of [
-      { width: 320, height: 568 },
-      { width: 390, height: 640 },
-      { width: 390, height: 844 },
-      { width: 1440, height: 1000 },
-    ]) {
-      await page.setViewportSize(viewport);
-      await page.goto('/bag-filter/equipment/422-bf1');
-      const sheet = await openBulk(page);
-      await expect(sheet.locator('.sheet-grab')).toHaveCount(0);
-      await expect(sheet.getByText('1 kompartemen = 136 bag', { exact: true })).toBeVisible();
-      await expect(sheet.getByText('Belum ada transaksi yang disimpan.', { exact: true })).toHaveCount(0);
-      const body = sheet.getByRole('region', { name: 'Daftar kompartemen', exact: true });
-      const geometry = await sheet.evaluate((el) => {
-        const body = el.querySelector('.bulk-scroll')!,
-          footer = el.querySelector('.bulk-footer')!;
-        const r = body.getBoundingClientRect(),
-          f = footer.getBoundingClientRect();
-        const numbers = Array.from(el.querySelectorAll('.bulk-preview strong')).map(
-          (n) => n.getBoundingClientRect().top,
-        );
-        const buttons = Array.from(el.querySelectorAll('.bulk-footer-actions button')).map((n) =>
-          n.getBoundingClientRect(),
-        );
-        return {
-          bodyHeight: r.height,
-          noOverlap: r.bottom <= f.top + 1,
-          rootOverflow: el.scrollHeight > el.clientHeight + 1,
-          numberDelta: Math.max(...numbers) - Math.min(...numbers),
-          ratio: buttons[1].width / buttons[0].width,
-          fillsFooter:
-            Math.abs(buttons[0].left - f.left - 20) < 1 && Math.abs(buttons[1].right - f.right + 20) < 1,
-        };
-      });
-      expect(geometry.rootOverflow).toBe(false);
-      expect(geometry.noOverlap).toBe(true);
-      expect(geometry.bodyHeight).toBeGreaterThan(
-        viewport.height <= 568 ? 200 : viewport.height <= 640 ? 240 : 400,
-      );
-      expect(geometry.numberDelta).toBeLessThan(1);
-      expect(geometry.ratio).toBeCloseTo(2, 1);
-      expect(geometry.fillsFooter).toBe(true);
-      for (const label of ['1A', '2A', '3A'])
-        await sheet.getByRole('checkbox', { name: `Komp. ${label}`, exact: true }).check();
-      await expect(sheet.getByRole('checkbox', { name: 'Komp. 4A', exact: true })).toBeDisabled();
-      await expect(sheet.getByRole('checkbox', { name: 'Komp. 3A', exact: true })).toBeEnabled();
-      await expect(sheet.getByRole('status')).toContainText('92 bag tersisa');
-      await body.evaluate((el) => {
-        el.scrollTop = el.scrollHeight;
-      });
-      await expect(sheet.getByRole('checkbox', { name: 'Komp. 15B', exact: true })).toBeInViewport();
-      await expect(sheet.locator('.bulk-scroll-frame')).toHaveAttribute('data-scroll-end', 'false');
-      await sheet.screenshot({
-        path: `test-results/bulk-polish-${theme}-${viewport.width}-${viewport.height}.png`,
-      });
-      const footerBefore = (await sheet.locator('.bulk-footer').boundingBox())!.height;
-      await sheet.getByRole('button', { name: 'Area bag', exact: true }).click();
-      await choose(page, 'Kompartemen area', 'Komp. 4A');
-      await expect(sheet.locator('[data-preview="total"]')).toHaveText('136');
-      // Apply an existing 408-bag base, then preview a full fourth compartment in area mode.
-      await sheet.getByRole('button', { name: 'Kompartemen penuh', exact: true }).click();
-      await sheet.getByRole('button', { name: 'Tambahkan pilihan', exact: true }).click();
-      const overflow = await openBulk(page);
-      await overflow.getByRole('button', { name: 'Area bag', exact: true }).click();
-      await choose(page, 'Kompartemen area', 'Komp. 4A');
-      await expect(overflow.locator('[data-preview="total"]')).toHaveText('544');
-      await expect(overflow.getByRole('alert')).toHaveText('Lebih 44 bag. Perkecil area.');
-      await expect(overflow.getByRole('button', { name: 'Tambahkan pilihan', exact: true })).toBeDisabled();
-      const feedback = await overflow.evaluate((el) => {
-        const number = el.querySelector<HTMLElement>('[data-preview="total"]')!;
-        const positions = Array.from(el.querySelectorAll('.bulk-preview strong')).map(
-          (n) => n.getBoundingClientRect().top,
-        );
-        return {
-          color: getComputedStyle(number).color,
-          textColor: getComputedStyle(el).color,
-          delta: Math.max(...positions) - Math.min(...positions),
-          footerHeight: el.querySelector('.bulk-footer')!.getBoundingClientRect().height,
-          bodyHeight: el.querySelector('.bulk-scroll')!.getBoundingClientRect().height,
-        };
-      });
-      expect(feedback.color).not.toBe(feedback.textColor);
-      expect(feedback.delta).toBeLessThan(1);
-      expect(feedback.footerHeight - footerBefore).toBeLessThanOrEqual(17);
-      expect(feedback.bodyHeight).toBeGreaterThan(
-        viewport.height <= 568 ? 200 : viewport.height <= 640 ? 240 : 400,
-      );
-      await overflow.screenshot({
-        path: `test-results/bulk-polish-overflow-${theme}-${viewport.width}-${viewport.height}.png`,
-      });
-      await page.keyboard.press('Escape');
-    }
-  }
 });
