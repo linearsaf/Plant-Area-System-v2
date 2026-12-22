@@ -275,7 +275,7 @@ test('portal adapts to grants, urgency, read-only, API failures and mobile order
       const failed = page.locator('[data-app-id="compressed-air"]');
       await expect(failed.getByRole('alert')).toContainText('API sedang pemeliharaan');
       await expect(page.locator('a.portal-app-card')).toHaveCount(3);
-      await expect(triage.getByText('Ringkasan sebagian', { exact: false })).toBeVisible();
+      await expect(triage.getByRole('status')).toContainText('Ringkasan sebagian');
       shouldFail = false;
       await failed.getByRole('button', { name: 'Muat ulang' }).click();
       await expect(page.locator('a.portal-app-card')).toHaveCount(4);
