@@ -71,6 +71,7 @@ await writeFile(
   // Docker requires an explicitly configured subnet for `docker run --ip`.
   'services:\n  postgres:\n    ports: ["127.0.0.1:13306:5432"]\n    networks: [private, test-host]\n' +
     '  meilisearch:\n    ports: ["127.0.0.1:17701:7700"]\n    networks: [private, test-host]\n' +
+    '  drawings-renderer:\n    ports: ["127.0.0.1:18081:8080"]\n    networks: [private, test-host]\n' +
     [
       '  mysql-legacy:',
       '    image: mysql:8.4',
@@ -153,6 +154,7 @@ const extra: Record<string, string> = {
   DRAWINGS_TEST_S3_SECRET_ACCESS_KEY: s3Secret,
   MEILISEARCH_MASTER_KEY: meiliMasterKey,
   MEILISEARCH_URL: 'http://127.0.0.1:17701',
+  DRAWINGS_RENDERER_URL: 'http://127.0.0.1:18081',
 };
 for (const [k, v] of Object.entries(extra)) if (!new RegExp(`^${k}=`, 'm').test(host)) host += `${k}=${v}\n`;
 await writeFile(hostPath, host);
