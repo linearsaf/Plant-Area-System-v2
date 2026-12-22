@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Icon } from '@plant/ui';
+import { Breadcrumbs, Icon, type BreadcrumbItem } from '@plant/ui';
 
 /**
  * Judul detail: Drawing Name sebagai judul tetap (selaras dengan daftar), Drawing Number · Rev
@@ -10,6 +10,7 @@ export function DrawingTitle({
   name,
   number,
   copyValue,
+  breadcrumbs,
   children,
 }: {
   name: string | null;
@@ -17,6 +18,7 @@ export function DrawingTitle({
   number: string;
   /** Drawing Number tanpa revisi; tombol salin hanya tampil bila ada. */
   copyValue?: string | null;
+  breadcrumbs?: readonly BreadcrumbItem[];
   children?: React.ReactNode;
 }) {
   const [copied, setCopied] = useState(false);
@@ -46,25 +48,16 @@ export function DrawingTitle({
   return (
     <div className="heading drawing-heading">
       <div>
-        <a
-          className="eyebrow back-link"
-          href="/drawings/library"
-          onClick={(e) => {
-            // Back from the Library keeps its search, tab and scroll; a direct link still navigates.
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-            try {
-              const from = new URL(document.referrer);
-              if (from.origin !== location.origin || from.pathname !== '/drawings/library') return;
-            } catch {
-              return;
-            }
-            e.preventDefault();
-            history.back();
-          }}
-        >
-          <Icon name="arrow" />
-          Drawing Library
-        </a>
+        <Breadcrumbs
+          items={
+            breadcrumbs ?? [
+              { label: 'Drawing Control', href: '/drawings' },
+              { label: 'Drawing Library', href: '/drawings/library', preferBack: true },
+              { label: copyValue || name || 'Detail drawing', code: !!copyValue },
+            ]
+          }
+          fallback={<p className="eyebrow">Drawing Control</p>}
+        />
         {name ? (
           <>
             <h1 className="drawing-title">{name}</h1>

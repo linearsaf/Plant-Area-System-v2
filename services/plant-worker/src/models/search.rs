@@ -6,6 +6,7 @@ use serde_json::Value;
 #[serde(rename_all = "camelCase")]
 pub struct GlobalSearchTotals {
     pub materials: usize,
+    pub master_materials: usize,
     pub documents: usize,
     pub drawings: usize,
     pub requests: usize,
@@ -17,6 +18,8 @@ pub enum GlobalSearchResponse {
     Meilisearch {
         engine: &'static str,
         materials: Vec<Value>,
+        #[serde(rename = "masterMaterials")]
+        master_materials: Vec<Value>,
         documents: Vec<Value>,
         drawings: Vec<Value>,
         requests: Vec<Value>,
@@ -32,6 +35,7 @@ impl GlobalSearchResponse {
         Self::Meilisearch {
             engine: "meilisearch",
             materials: Vec::new(),
+            master_materials: Vec::new(),
             documents: Vec::new(),
             drawings: Vec::new(),
             requests: Vec::new(),

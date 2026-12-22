@@ -11,7 +11,7 @@ export { SidebarScript, ThemeScript } from './theme-script';
 export { SidebarPreferenceProvider } from './sidebar-preference-context';
 export { parseSidebarPreference, sidebarPreferenceKey } from './sidebar-preference';
 export { dataTextTone } from './color';
-export { Workspace as Shell } from './workspace';
+export { Workspace as Shell, useQuickSearch } from './workspace';
 export { WorkspaceLink, WorkspaceLinkProvider } from './workspace-link';
 export { useRouteProgress } from './route-progress';
 export { DRAWING_TASKS_REFRESHED_EVENT } from './notification-center';
@@ -21,6 +21,8 @@ export { Button } from './button';
 export { Select, Input, Textarea, DateField, DateTimeField } from './fields';
 export { FilterChipRow } from './filter-chip-row';
 export { Overlay, Toast } from './overlay';
+export { Breadcrumbs } from './breadcrumbs';
+export { resolveBreadcrumbs, type BreadcrumbItem } from './breadcrumbs-model';
 export { Heading } from './heading';
 
 export { Dashboard, AnimatedNumber } from './dashboard';

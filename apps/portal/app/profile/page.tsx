@@ -10,6 +10,7 @@ export default async function Profile() {
     <Shell identity={identity} active="profile">
       <Heading
         eyebrow="Akun saya"
+        breadcrumbs={[{ label: 'Profil & keamanan' }]}
         title="Profil & keamanan"
         description="Informasi profil tidak mengubah hak akses aplikasi."
       />

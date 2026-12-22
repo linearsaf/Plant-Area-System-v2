@@ -169,17 +169,48 @@ test('Admin Search Settings tab, reindex, sandbox, RBAC 403, global Ctrl+K, and 
   await page.getByRole('dialog').getByRole('button', { name: 'Pulihkan bawaan' }).click();
   await expect(page.getByText(/dipulihkan ke bawaan/i)).toBeVisible();
 
-  // 2. Global quick search Ctrl+K
+  // 2. Global quick search Ctrl+K with Search Tips & Scope Chip
   await page.goto('/');
   await page.getByRole('button', { name: 'Pencarian cepat' }).first().click();
-  const cmdInput = page.getByRole('dialog').locator('input').first();
+  const cmdDialog = page.getByRole('dialog', { name: 'Pencarian cepat' });
+  await expect(cmdDialog.getByText('Tips pencarian')).toBeVisible();
+  await expect(cmdDialog.locator('.command-tip', { hasText: 'material:' })).toBeVisible();
+  await expect(cmdDialog.locator('.command-tip', { hasText: 'halaman:' })).toBeVisible();
+  await expect(cmdDialog.locator('.command-tips')).not.toContainText(/drawing:|request:|equipment:/i);
+
+  const cmdInput = cmdDialog.getByRole('textbox', { name: 'Cari di aplikasi Anda' });
+  // Typing alias + trailing space activates Scope Chip
+  await cmdInput.fill('mat: ');
+  await expect(cmdDialog.locator('.command-scope-chip')).toContainText('Material');
+  await expect(cmdInput).toHaveValue('');
+  await expect(cmdDialog.getByRole('button', { name: 'Hapus kata kunci' })).toBeHidden();
+  await expect(cmdDialog.getByText('Mencari khusus di Material')).toBeVisible();
+
   await cmdInput.fill(`E2E-SRCH-${suffix}`);
-  await expect(
-    page
-      .getByRole('dialog')
-      .getByText(new RegExp(`E2E-SRCH-${suffix}`))
-      .first(),
-  ).toBeVisible();
+  await expect(cmdDialog.getByText('Master material (belum di R22)')).toBeVisible();
+  const masterHit = cmdDialog.getByRole('link', { name: new RegExp(`E2E-SRCH-${suffix}`) }).first();
+  await expect(masterHit).toBeVisible();
+  await expect(masterHit).toHaveAttribute(
+    'href',
+    new RegExp('/consumables/manage\\?tab=materials&material='),
+  );
+
+  // Scoped no-results offers "Cari di semua modul" preserving query
+  const missingMat = `NO-MAT-${suffix}`;
+  await cmdInput.fill(missingMat);
+  await expect(cmdDialog.getByText(`Tidak ada hasil di Material untuk “${missingMat}”`)).toBeVisible();
+  await cmdDialog.getByRole('button', { name: 'Cari di semua modul' }).click();
+  await expect(cmdDialog.locator('.command-scope-chip')).toHaveCount(0);
+  await expect(cmdInput).toHaveValue(missingMat);
+
+  // Clear text, re-activate via click, remove via Backspace
+  await cmdDialog.getByRole('button', { name: 'Hapus kata kunci' }).click();
+  await expect(cmdDialog.getByText('Tips pencarian')).toBeVisible();
+  await cmdDialog.locator('.command-tip', { hasText: 'material:' }).click();
+  await expect(cmdDialog.locator('.command-scope-chip')).toContainText('Material');
+  await page.keyboard.press('Backspace');
+  await expect(cmdDialog.locator('.command-scope-chip')).toHaveCount(0);
+  await expect(cmdDialog.getByText('Tips pencarian')).toBeVisible();
   await page.keyboard.press('Escape');
 
   // 3. Mobile responsiveness check (390x844, 40px button minimum per repo standard)
@@ -216,9 +247,15 @@ test('Admin Search Settings tab, reindex, sandbox, RBAC 403, global Ctrl+K, and 
       })
     ).status(),
   ).toBe(403);
-  expect((await viewerCtx.get(`/api/search?q=${encodeURIComponent(`E2E-SRCH-${suffix}`)}`)).status()).toBe(
-    200,
+  const globalRes = await viewerCtx.get(`/api/search?q=${encodeURIComponent(`E2E-SRCH-${suffix}`)}`);
+  expect(globalRes.status()).toBe(200);
+  const scopedViewerRes = await viewerCtx.get(
+    `/api/search?q=${encodeURIComponent(`E2E-SRCH-${suffix}`)}&scope=material`,
   );
+  expect(scopedViewerRes.status()).toBe(200);
+  const scopedViewerBody = await scopedViewerRes.json();
+  expect(scopedViewerBody.materials).toEqual([]);
+  expect(scopedViewerBody.masterMaterials).toEqual([]);
   await viewerCtx.dispose();
 
   expect(pageErrors).toEqual([]);

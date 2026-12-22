@@ -412,7 +412,7 @@ export function SidebarNavigation({
           {
             id: 'bag-filter' as const,
             label: 'Bag Filter',
-            icon: 'filter' as const,
+            icon: 'bagFilter' as const,
             items: [
               ...equipmentLinks,
               ...(bagGrant.role === 'admin' ? [{ label: 'Audit', href: '/bag-filter/audit' }] : []),
@@ -421,7 +421,14 @@ export function SidebarNavigation({
         ]
       : []),
     ...(stockLinks.length
-      ? [{ id: 'consumables' as const, label: 'Consumable Room', icon: 'box' as const, items: stockLinks }]
+      ? [
+          {
+            id: 'consumables' as const,
+            label: 'Consumable Room',
+            icon: 'handTruck' as const,
+            items: stockLinks,
+          },
+        ]
       : []),
     ...(drawingLinks.length
       ? [

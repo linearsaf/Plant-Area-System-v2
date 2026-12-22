@@ -14,6 +14,11 @@ export default async function Page() {
     <Shell identity={identity} active="drawings" activePath="/drawings/requests">
       <Heading
         eyebrow="Drawing Request"
+        breadcrumbs={[
+          { label: 'Drawing Control', href: '/drawings' },
+          { label: 'Drawing Request', href: '/drawings/requests' },
+          { label: 'Request baru' },
+        ]}
         title="Drawing Request baru"
         description="Ajukan drawing baru. Drafting SPV meninjau lalu menugaskan ke Drafter."
       />

@@ -398,6 +398,7 @@ export async function searchMaterialIdsViaMeili(
     includeInactive?: boolean;
     category?: string | null;
     inStockOnly?: boolean;
+    masterOnly?: boolean;
     criticalOnly?: boolean;
     limit?: number;
   } = {},

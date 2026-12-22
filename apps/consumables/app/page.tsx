@@ -8,6 +8,7 @@ export default async function Page() {
     <Shell identity={identity} active="consumables">
       <Heading
         eyebrow="Material control / Ruang stok R22"
+        breadcrumbs={[{ label: 'Consumable Room' }]}
         title="Consumable Room"
         description="Stok, penerimaan, dan pemakaian material di ruang stok R22."
       />

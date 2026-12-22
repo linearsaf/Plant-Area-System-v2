@@ -258,10 +258,11 @@ export async function compressedAirActivity(actor: Identity, cursorValue: string
 }
 
 /** Pencarian cepat shell (Ctrl/Cmd+K): aset berdasarkan SEC dalam scope. */
-export async function compressedAirDiscovery(actor: Identity, q: string) {
+export async function compressedAirDiscovery(actor: Identity, q: string, limit = 8) {
   requireCas(actor);
   const term = q.trim().slice(0, 40);
   if (term.length < 2) return { equipment: [] };
+  const clampedLimit = Number.isFinite(limit) ? Math.max(1, Math.min(15, Math.floor(limit))) : 8;
   const rows = await db()
     .select({ id: equipment.id, sec: equipment.displaySec, areaId: equipment.areaId, kind: equipment.kind })
     .from(equipment)
@@ -273,7 +274,7 @@ export async function compressedAirDiscovery(actor: Identity, q: string) {
       ),
     )
     .orderBy(equipment.sortOrder)
-    .limit(8);
+    .limit(clampedLimit);
   return {
     equipment: rows.map((r) => ({ ...r, areaLabel: casArea(r.areaId)?.label ?? r.areaId })),
   };

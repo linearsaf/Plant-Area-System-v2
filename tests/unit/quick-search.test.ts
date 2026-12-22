@@ -5,10 +5,14 @@ import {
   buildDrawingSummary,
   buildMaterialSummary,
   buildStockDocumentSummary,
+  dedupeQuickSearchItems,
   formatDrawingCodes,
   highlightTextSegments,
+  parseQuickSearchPrefix,
   quickSearchScope,
+  quickSearchTips,
   sortQuickSearchResults,
+  splitQuickSearchLabel,
 } from '../../packages/ui/src/quick-search';
 
 test('quick search prioritizes data categories and preserves the relevance order within each category', () => {
@@ -202,4 +206,158 @@ test('highlightTextSegments splits case-insensitively without regex lastIndex bu
     { text: '-09 · 561-BF1', match: false },
   ]);
   assert.deepEqual(highlightTextSegments('Only 1 char', 'a'), [{ text: 'Only 1 char', match: false }]);
+});
+
+test('quickSearchTips filters and adapts descriptions strictly by RBAC access', () => {
+  const full = quickSearchTips({
+    drawings: true,
+    requests: true,
+    materials: true,
+    equipment: true,
+    compressedAir: true,
+  });
+  assert.deepEqual(
+    full.map((t) => t.prefix),
+    ['drawing:', 'request:', 'material:', 'equipment:', 'halaman:'],
+  );
+  assert.equal(full[3].description, 'Cari unit Bag Filter atau area Compressed Air');
+  assert.equal(full[3].icon, 'bagFilter');
+
+  const drawingNoReq = quickSearchTips({
+    drawings: true,
+    requests: false,
+    materials: false,
+    equipment: false,
+  });
+  assert.deepEqual(
+    drawingNoReq.map((t) => t.prefix),
+    ['drawing:', 'halaman:'],
+  );
+
+  const drawingsAll = quickSearchTips({
+    drawings: true,
+    materials: false,
+    equipment: false,
+  });
+  assert.deepEqual(
+    drawingsAll.map((t) => t.prefix),
+    ['drawing:', 'request:', 'halaman:'],
+  );
+
+  const consumablesOnly = quickSearchTips({
+    drawings: false,
+    materials: true,
+    equipment: false,
+  });
+  assert.deepEqual(
+    consumablesOnly.map((t) => t.prefix),
+    ['material:', 'halaman:'],
+  );
+
+  const bagOnly = quickSearchTips({
+    drawings: false,
+    materials: false,
+    equipment: true,
+  });
+  assert.deepEqual(
+    bagOnly.map((t) => t.prefix),
+    ['equipment:', 'halaman:'],
+  );
+  assert.equal(bagOnly[0].description, 'Cari unit Bag Filter');
+  assert.equal(bagOnly[0].icon, 'bagFilter');
+
+  const casOnly = quickSearchTips({
+    drawings: false,
+    materials: false,
+    equipment: false,
+    compressedAir: true,
+  });
+  assert.deepEqual(
+    casOnly.map((t) => t.prefix),
+    ['equipment:', 'halaman:'],
+  );
+  assert.equal(casOnly[0].description, 'Cari area atau aset Compressed Air');
+  assert.equal(casOnly[0].icon, 'air');
+
+  const zero = quickSearchTips({
+    drawings: false,
+    materials: false,
+    equipment: false,
+  });
+  assert.deepEqual(
+    zero.map((t) => t.prefix),
+    ['halaman:'],
+  );
+});
+
+test('parseQuickSearchPrefix converts allowed prefixes/aliases only after trailing space', () => {
+  const full = quickSearchTips({
+    drawings: true,
+    requests: true,
+    materials: true,
+    equipment: true,
+    compressedAir: true,
+  });
+
+  // Requires trailing space
+  assert.equal(parseQuickSearchPrefix('dwg:', full), null);
+  assert.equal(parseQuickSearchPrefix('mat:bearing', full), null);
+  assert.equal(parseQuickSearchPrefix('unknown: foo', full), null);
+
+  // Primary prefixes and aliases (case-insensitive)
+  assert.equal(parseQuickSearchPrefix('drawing: ', full)?.scope.id, 'drawing');
+  assert.equal(parseQuickSearchPrefix('drawing: ', full)?.rest, '');
+  assert.equal(parseQuickSearchPrefix('DWG: 561-BF1', full)?.scope.id, 'drawing');
+  assert.equal(parseQuickSearchPrefix('DWG: 561-BF1', full)?.rest, '561-BF1');
+  assert.equal(parseQuickSearchPrefix('drq: DRQ-2026', full)?.scope.id, 'request');
+  assert.equal(parseQuickSearchPrefix('mat: bearing', full)?.scope.id, 'material');
+  assert.equal(parseQuickSearchPrefix('mmid: 1000234', full)?.scope.id, 'material');
+  assert.equal(parseQuickSearchPrefix('eq: L61', full)?.scope.id, 'equipment');
+  assert.equal(parseQuickSearchPrefix('page: profil', full)?.scope.id, 'page');
+  assert.equal(parseQuickSearchPrefix('halaman: ', full)?.scope.id, 'page');
+
+  // Strict RBAC enforcement: unauthorized prefixes stay plain text
+  const bagOnly = quickSearchTips({
+    drawings: false,
+    materials: false,
+    equipment: true,
+  });
+  assert.equal(parseQuickSearchPrefix('dwg: 561-BF1', bagOnly), null);
+  assert.equal(parseQuickSearchPrefix('drq: ', bagOnly), null);
+  assert.equal(parseQuickSearchPrefix('mat: bearing', bagOnly), null);
+  assert.equal(parseQuickSearchPrefix('mmid: 1000234', bagOnly), null);
+  assert.equal(parseQuickSearchPrefix('eq: L61', bagOnly)?.scope.id, 'equipment');
+  assert.equal(parseQuickSearchPrefix('halaman: profil', bagOnly)?.scope.id, 'page');
+});
+
+test('splitQuickSearchLabel only splits code when label starts with it', () => {
+  assert.deepEqual(splitQuickSearchLabel('DWG-001 · Pump', 'DWG-001'), {
+    code: 'DWG-001',
+    rest: ' · Pump',
+  });
+  assert.deepEqual(splitQuickSearchLabel('Jetty Proses', 'D38'), {
+    code: null,
+    rest: 'Jetty Proses',
+  });
+  assert.deepEqual(splitQuickSearchLabel('RMK1 Process', 'D31'), {
+    code: null,
+    rest: 'RMK1 Process',
+  });
+  assert.deepEqual(splitQuickSearchLabel('Profil saya'), {
+    code: null,
+    rest: 'Profil saya',
+  });
+});
+
+test('dedupeQuickSearchItems preserves distinct assets sharing an area href and drops exact duplicates', () => {
+  const items = [
+    { group: 'Aset udara tekan', href: '/compressed-air/inspection/rmk1-process', label: 'D31-CX01' },
+    { group: 'Aset udara tekan', href: '/compressed-air/inspection/rmk1-process', label: 'D31-CX02' },
+    { group: 'Aset udara tekan', href: '/compressed-air/inspection/rmk1-process', label: 'D31-CX01' },
+    { group: 'Equipment', href: '/bag-filter/equipment/561-bf1', label: '561-BF1' },
+  ];
+  assert.deepEqual(
+    dedupeQuickSearchItems(items).map((item) => item.label),
+    ['D31-CX01', 'D31-CX02', '561-BF1'],
+  );
 });

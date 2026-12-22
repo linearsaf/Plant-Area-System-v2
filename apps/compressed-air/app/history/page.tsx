@@ -16,6 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
     <Shell identity={identity} active="compressed-air" activePath="/compressed-air/history">
       <Heading
         eyebrow="Utilities / Compressed Air Supply"
+        breadcrumbs={[{ label: 'Compressed Air Supply', href: '/compressed-air' }, { label: 'Riwayat' }]}
         title="Riwayat"
         description="Bacaan dari inspeksi yang sudah dikirim (revisi terkini), dengan filter dan export XLSX."
       />

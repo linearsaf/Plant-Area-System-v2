@@ -182,6 +182,7 @@ export function AdminConsole({
     <div className="admin-console">
       <Heading
         eyebrow="Administrasi"
+        breadcrumbs={[{ label: 'Admin sistem' }]}
         title="Pengguna & hak akses"
         description="Kelola akun, peran aplikasi, dan status akses operasional."
       >

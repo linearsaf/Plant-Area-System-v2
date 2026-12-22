@@ -401,18 +401,24 @@ export async function postMovement(actor: Identity, kind: MoveKind, body: unknow
   }
   throw new AppError(503, 'Transaksi sibuk. Coba lagi dengan key yang sama.');
 }
-export async function listMaterials(actor: Identity, p: URLSearchParams) {
+export async function listMaterials(actor: Identity, p: URLSearchParams, options?: { masterOnly?: boolean }) {
   requireStock(actor, 'read');
   const q = (p.get('q') || '').trim();
   if (q.length > 200) throw new AppError(400, 'Pencarian maksimal 200 karakter.');
   const baseConditions = [sql`1=1`];
   if (p.get('category')) baseConditions.push(sql`m.category=${p.get('category')}`);
   if (p.get('active') !== 'all') baseConditions.push(sql`m.active`);
+  if (options?.masterOnly) {
+    baseConditions.push(
+      sql`NOT EXISTS(SELECT 1 FROM inventory inv WHERE inv.material_id=m.id AND inv.location_id=${R22_ROOM_ID})`,
+    );
+  }
 
   if (q) {
     const ids = await searchMaterialIdsViaMeili(q, {
       includeInactive: p.get('active') === 'all',
       category: p.get('category'),
+      masterOnly: options?.masterOnly,
     });
     if (ids !== null) {
       const result = await pageByRankedIds<Material>(
@@ -815,8 +821,30 @@ export async function stockPortalTrend(actor: Identity, now = Date.now()): Promi
     })),
   };
 }
-export async function discovery(actor: Identity, q: string) {
-  const p = new URLSearchParams({ q, limit: '8' });
+export async function discovery(
+  actor: Identity,
+  q: string,
+  options?: { scope?: 'material'; limit?: number },
+) {
+  const rawLimit = options?.limit;
+  const limit = Number.isFinite(rawLimit)
+    ? Math.max(1, Math.min(15, Math.floor(rawLimit!)))
+    : options?.scope === 'material'
+      ? 15
+      : 8;
+  const p = new URLSearchParams({ q, limit: String(limit) });
+  if (options?.scope === 'material') {
+    const r22 = await listInventory(actor, p);
+    let masterMaterials: Material[] = [];
+    if (canConsume(actor, 'manage')) {
+      const masterLimit = Math.min(limit, 10);
+      const master = await listMaterials(actor, new URLSearchParams({ q, limit: String(masterLimit) }), {
+        masterOnly: true,
+      });
+      masterMaterials = master.items;
+    }
+    return { materials: r22.items, masterMaterials, items: [] };
+  }
   const [m, v] = await Promise.all([listMaterials(actor, p), listDocuments(actor, p)]);
   return { materials: m.items, items: v.items };
 }

@@ -38,13 +38,9 @@ export function AreaView({
   return (
     <div className="cas-board" aria-busy={busy}>
       <div>
-        <nav className="breadcrumbs" aria-label="Lokasi halaman">
-          <a href={`/compressed-air?date=${date}`}>Compressed Air Supply</a>
-          <span aria-hidden="true">/</span>
-          <strong aria-current="page">{label}</strong>
-        </nav>
         <Heading
           eyebrow="Utilities / Compressed Air Supply"
+          breadcrumbs={[{ label: 'Compressed Air Supply', href: `/compressed-air?date=${date}` }, { label }]}
           title={label}
           description="Daftar aset, bacaan terakhir, tekanan PV, temuan inspeksi, dan tren area ini."
         >

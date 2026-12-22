@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import { AppError, canDraw, editableRevisionStatuses } from '@plant/contracts';
-import { Shell, Heading, Icon } from '@plant/ui';
+import { Shell, Heading } from '@plant/ui';
 import { drawingDetail, listMasters, maxPdfBytes } from '@plant/drawings-core';
 import { DrawingForm } from '../../../drawing-form';
 export const dynamic = 'force-dynamic';
@@ -42,11 +42,22 @@ export default async function Page({
   const allowed = !!drawing && (metadataEditable || revisionEditable || correction);
   return (
     <Shell identity={identity} active="drawings" activePath="/drawings/library">
-      <a className="back-link" href={`/drawings/library/${id}`}>
-        <Icon name="arrow" /> Kembali ke detail
-      </a>
       <Heading
         eyebrow="Drawing Library"
+        breadcrumbs={[
+          { label: 'Drawing Control', href: '/drawings' },
+          { label: 'Drawing Library', href: '/drawings/library' },
+          ...(drawing
+            ? [
+                {
+                  label: drawing.number || drawing.title || 'Detail drawing',
+                  href: `/drawings/library/${id}`,
+                  code: !!drawing.number,
+                },
+              ]
+            : []),
+          { label: correction && !revisionEditable ? 'Koreksi metadata' : 'Edit draft' },
+        ]}
         title={correction && !revisionEditable ? 'Koreksi metadata' : 'Edit draft'}
         description={
           correction

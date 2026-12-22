@@ -324,10 +324,15 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
   const searchInput = search.getByLabel('Cari di aplikasi Anda');
   await expect(search).toBeVisible();
   await expect(searchInput).toHaveAttribute('placeholder', 'Cari kode equipment atau halaman…');
-  await expect(search.getByText('Mulai mengetik untuk mencari')).toBeVisible();
+  await expect(search.getByText('Tips pencarian')).toBeVisible();
+  await expect(search.locator('.command-tip')).toHaveCount(2);
+  await expect(search.locator('.command-tip', { hasText: 'equipment:' })).toBeVisible();
+  await expect(search.locator('.command-tip', { hasText: 'halaman:' })).toBeVisible();
+  await expect(search.locator('.command-tips')).not.toContainText(/drawing:|material:/i);
   await expect(search.locator('.command-result')).toHaveCount(0);
   const searchFooter = search.locator('.command-footer');
   await expect(searchFooter.locator('kbd')).toHaveCount(4);
+  await expect(searchFooter).toContainText('Pilih');
   const footerHeight = await searchFooter.evaluate((element) => (element as HTMLElement).offsetHeight);
   expect(footerHeight).toBeGreaterThanOrEqual(43);
   await expect(search.getByRole('button', { name: 'Hapus kata kunci' })).toBeHidden();
@@ -343,7 +348,7 @@ test('all zones, responsive shell, real-data dashboard, command palette and noti
   await search.getByRole('button', { name: 'Hapus kata kunci' }).click();
   await expect(searchInput).toHaveValue('');
   await expect(searchInput).toBeFocused();
-  await expect(search.getByText('Mulai mengetik untuk mencari')).toBeVisible();
+  await expect(search.getByText('Tips pencarian')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Notifikasi', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Notifikasi', exact: true })).toBeVisible();

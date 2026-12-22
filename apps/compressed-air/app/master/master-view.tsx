@@ -16,6 +16,7 @@ export function MasterView({ areas, initialArea }: { areas: Area[]; initialArea:
     <>
       <Heading
         eyebrow="Utilities / Compressed Air Supply"
+        breadcrumbs={[{ label: 'Compressed Air Supply', href: '/compressed-air' }, { label: 'Master aset' }]}
         title="Master aset"
         description="Kompresor, air dryer, pressure vessel, dan batas parameter per area. Setelah masa pakai aset diakhiri, riwayat inspeksinya tetap tersedia."
       >

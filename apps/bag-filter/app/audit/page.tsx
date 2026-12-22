@@ -9,6 +9,7 @@ export default async function Audit() {
     <>
       <Heading
         eyebrow="Bag Filter / Audit"
+        breadcrumbs={[{ label: 'Bag Filter', href: '/bag-filter' }, { label: 'Audit' }]}
         title="Jejak pencatatan"
         description="Aktivitas penggantian sesuai cakupan equipment Anda."
       />

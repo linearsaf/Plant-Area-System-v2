@@ -27,6 +27,7 @@ export function consumablesMaterialFilter(
     includeInactive?: boolean;
     category?: string | null;
     inStockOnly?: boolean;
+    masterOnly?: boolean;
     criticalOnly?: boolean;
   } = {},
 ): string | undefined {
@@ -34,6 +35,9 @@ export function consumablesMaterialFilter(
   if (opts.inStockOnly) {
     parts.push('inStock = true');
     if (!opts.includeInactive) parts.push('inventoryActive = true');
+  } else if (opts.masterOnly) {
+    parts.push('inStock = false');
+    if (!opts.includeInactive) parts.push('active = true');
   } else if (!opts.includeInactive) {
     parts.push('active = true');
   }

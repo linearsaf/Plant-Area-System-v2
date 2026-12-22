@@ -314,7 +314,7 @@ export function LineChart({
           </span>
         ))}
       </div>
-      {n > 0 && values.length > 0 && (
+      {n > 0 && values.length > 0 ? (
         <div className="chart-tooltip line-readout" aria-live="polite" aria-atomic="true">
           <span>{day(dates[active], longDay)}</span>
           {series.map((s) => (
@@ -345,7 +345,11 @@ export function LineChart({
             </small>
           )}
         </div>
-      )}
+      ) : compact ? (
+        <div className="chart-tooltip line-readout" aria-live="polite" aria-atomic="true">
+          <span>{empty}</span>
+        </div>
+      ) : null}
       {/* Tabel tidak menyusut ke lebar 1px .sr-only; pembungkus yang memotongnya. */}
       <div className="sr-only">
         <table>

@@ -149,7 +149,7 @@ for (const { grant, label, deepLink, placeholder } of singleModules) {
     await page.keyboard.press('Control+k');
     const dialog = page.getByRole('dialog', { name: 'Pencarian cepat' });
     await expect(dialog.getByRole('textbox')).toHaveAttribute('placeholder', placeholder);
-    await expect(dialog.getByText('Mulai mengetik untuk mencari')).toBeVisible();
+    await expect(dialog.getByText('Tips pencarian')).toBeVisible();
     await searchPortalHome(page, false);
 
     await page.getByRole('button', { name: 'Ciutkan sidebar', exact: true }).click();

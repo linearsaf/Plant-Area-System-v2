@@ -317,18 +317,33 @@ export function drawingsActivity(actor: Identity, cursor: string | null = null) 
 }
 
 /** Pencarian cepat shell (Ctrl/Cmd+K): drawing yang boleh dilihat dan request dalam cakupan. */
-export async function drawingsDiscovery(actor: Identity, q: string) {
+export async function drawingsDiscovery(
+  actor: Identity,
+  q: string,
+  options?: { scope?: 'drawing' | 'request'; limit?: number },
+) {
   if (!canDraw(actor, 'read')) throw new AppError(403, 'Akses Drawing Control belum diberikan.');
   const term = q.trim().slice(0, 60);
   if (term.length < 2) return { drawings: [], requests: [] };
   const pattern = `%${likeEscape(term)}%`;
   const scope = wipScope(actor);
   const scopes = requestScopes(actor);
+  const rawLimit = options?.limit;
+  const clampedLimit = Number.isFinite(rawLimit)
+    ? Math.max(1, Math.min(15, Math.floor(rawLimit!)))
+    : options?.scope
+      ? 15
+      : 8;
+  const includeDrawings = !options?.scope || options.scope === 'drawing';
+  const includeRequests = (!options?.scope || options.scope === 'request') && scopes.length > 0;
+  const reqLimit = options?.scope === 'request' ? clampedLimit : 5;
 
   const [meiliDrawings, meiliRequests] = await Promise.all([
-    searchDrawingIdsViaMeili(actor, term, { tab: 'discovery', limit: 8 }),
-    scopes.length
-      ? searchDrawingRequestIdsViaMeili(actor, term, { scope: 'discovery', limit: 5 })
+    includeDrawings
+      ? searchDrawingIdsViaMeili(actor, term, { tab: 'discovery', limit: clampedLimit })
+      : Promise.resolve([] as string[]),
+    includeRequests
+      ? searchDrawingRequestIdsViaMeili(actor, term, { scope: 'discovery', limit: reqLimit })
       : Promise.resolve([] as string[]),
   ]);
 
@@ -341,8 +356,9 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
     workStatus: drawings.workStatus,
     hasReleased: sql<boolean>`${drawings.releasedRevisionId} IS NOT NULL`,
   };
-  const foundRows =
-    meiliDrawings !== null
+  const foundRows = !includeDrawings
+    ? []
+    : meiliDrawings !== null
       ? meiliDrawings.length
         ? (
             await db()
@@ -378,7 +394,7 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
             ),
           )
           .orderBy(desc(drawings.updatedAt))
-          .limit(8);
+          .limit(clampedLimit);
   const otherMap = foundRows.length
     ? await otherHacsOf(foundRows.map((d) => d.id))
     : new Map<string, string[]>();
@@ -395,7 +411,7 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
     status: requests.status,
     requesterName: requests.requesterName,
   };
-  const reqs = !scopes.length
+  const reqs = !includeRequests
     ? []
     : meiliRequests !== null
       ? meiliRequests.length
@@ -431,7 +447,7 @@ export async function drawingsDiscovery(actor: Identity, q: string) {
             ),
           )
           .orderBy(desc(requests.updatedAt))
-          .limit(5);
+          .limit(reqLimit);
 
   return { drawings: found, requests: reqs };
 }

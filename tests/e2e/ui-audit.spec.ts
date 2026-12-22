@@ -114,12 +114,24 @@ test('portal uses operational summaries and fetches only the selected trend', as
   await expect(page.locator('.application-summary')).toHaveCount(2);
   await expect(page.getByRole('region', { name: 'Perlu tindakan sekarang' })).toBeVisible();
   await expect(page.locator('.portal-triage-toggle')).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.locator('.portal-alert-row')).toHaveCount(0);
+  await expect(page.locator('#portal-triage-details')).toHaveAttribute('aria-hidden', 'true');
+  await expect(page.locator('.portal-alert-row:visible')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Kesehatan modul' })).toBeVisible();
   await expect(page.locator('.portal-hub .hero-chart-card')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Buka Bag Filter', exact: true })).toBeVisible();
   await expect(page.getByText('Hanya lihat', { exact: true })).toBeVisible();
+  await expect(page.locator('.portal-quick-actions')).toContainText('Cari Material');
   await expect(page.locator('.portal-quick-actions')).toContainText('Consume Order');
+  await expect(page.getByRole('heading', { name: 'Quick Access' })).toBeVisible();
+  await page
+    .locator('.portal-quick-actions')
+    .getByRole('button', { name: /Cari Material/ })
+    .click();
+  const cmdDialog = page.getByRole('dialog', { name: 'Pencarian cepat' });
+  await expect(cmdDialog.locator('.command-scope-chip')).toContainText('Material');
+  await page.keyboard.press('Escape');
+  await expect(cmdDialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Muat ulang semua modul' })).toHaveCount(0);
   await expect(page.locator('.portal-date-slot')).toContainText(/\d{4}/);
   await expect(page.locator('.portal-trends .line-chart')).toBeVisible();
   expect(trendRequests).toEqual(['/bag-filter/api/portal-trend']);
@@ -134,6 +146,17 @@ test('portal uses operational summaries and fetches only the selected trend', as
   await trend.getByRole('button', { name: 'Bag Filter', exact: true }).click();
   await expect(trend.getByRole('group', { name: 'Unit Bag Filter' })).toBeVisible();
   expect(trendRequests).toHaveLength(2);
+  const range = trend.getByRole('combobox', { name: 'Rentang waktu' });
+  await expect(range).toHaveText('12 bulan');
+  await range.click();
+  await Promise.all([
+    page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname.endsWith('/api/portal-trend') && url.searchParams.get('range') === '6';
+    }),
+    page.getByRole('option', { name: '6 bulan', exact: true }).click(),
+  ]);
+  await expect(range).toHaveText('6 bulan');
   const cards = await page
     .locator('.application-summary')
     .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top));
@@ -226,17 +249,23 @@ test('portal adapts to grants, urgency, read-only, API failures and mobile order
       },
     });
   });
-  const scenarios = [
+  const scenarios: { count: number; readonly: boolean; onlyBagAndCas?: boolean }[] = [
     { count: 4, readonly: false },
     { count: 3, readonly: false },
     { count: 2, readonly: false },
     { count: 3, readonly: true },
+    { count: 2, readonly: true, onlyBagAndCas: true },
   ];
-  for (const { count, readonly } of scenarios) {
+  for (const { count, readonly, onlyBagAndCas } of scenarios) {
     allClear = readonly;
     fixtureGrants = (
-      count === 3 ? catalog.filter((app) => app.id !== 'drawings') : catalog.slice(0, count)
+      onlyBagAndCas
+        ? catalog.filter((app) => app.id === 'bag-filter' || app.id === 'compressed-air')
+        : count === 3
+          ? catalog.filter((app) => app.id !== 'drawings')
+          : catalog.slice(0, count)
     ).map((app) => ({ appId: app.id, role: readonly ? 'viewer' : 'admin' }));
+    const expectsPriorityFallback = Boolean(onlyBagAndCas && readonly);
     await page.context().addCookies([
       {
         name: 'portal-test-grants',
@@ -253,16 +282,17 @@ test('portal adapts to grants, urgency, read-only, API failures and mobile order
     expect(summaryRequests.sort()).toEqual(fixtureGrants.map((g) => g.appId).sort());
     expect(trendRequests).toHaveLength(1);
     await expect(
-      page.getByRole('region', { name: readonly ? 'Prioritas tertinggi' : 'Aksi cepat' }),
+      page.getByRole('region', { name: expectsPriorityFallback ? 'Prioritas tertinggi' : 'Quick Access' }),
     ).toBeVisible();
-    await expect(page.locator('.portal-quick-actions')).toHaveCount(readonly ? 0 : 1);
+    await expect(page.locator('.portal-quick-actions')).toHaveCount(expectsPriorityFallback ? 0 : 1);
     await expect(page.locator('.portal-feed-filters button')).toHaveCount(count + 1);
     await expect(page.locator('.portal-trend-tabs button')).toHaveCount(count);
     if (count === 4) {
       await expect(page.locator('[data-app-id="drawings"] .progress-track')).toHaveCount(0);
       await expect(page.getByText('Tanpa WO', { exact: true })).toBeVisible();
       const triage = page.getByRole('region', { name: 'Perlu tindakan sekarang' });
-      await expect(triage.locator('.portal-alert-row')).toHaveCount(0);
+      await expect(triage.locator('#portal-triage-details')).toHaveAttribute('aria-hidden', 'true');
+      await expect(triage.locator('.portal-alert-row:visible')).toHaveCount(0);
       await triage.getByRole('button', { name: 'Lihat detail (8)' }).click();
       await expect(triage.locator('.portal-alert-row')).toHaveCount(6);
       await triage.getByRole('button', { name: /Lihat semua/ }).click();
@@ -271,20 +301,26 @@ test('portal adapts to grants, urgency, read-only, API failures and mobile order
       await expect(triage.locator('.portal-alert-row[data-severity="danger"]')).toHaveCount(4);
       await triage.getByRole('button', { name: 'Semua 8' }).click();
       shouldFail = true;
-      await page.getByRole('button', { name: 'Muat ulang semua modul' }).click();
+      await page.reload();
       const failed = page.locator('[data-app-id="compressed-air"]');
       await expect(failed.getByRole('alert')).toContainText('API sedang pemeliharaan');
       await expect(page.locator('a.portal-app-card')).toHaveCount(3);
+      await expect(page.locator('.portal-trends .line-chart')).toBeVisible();
+      await triage.getByRole('button', { name: 'Lihat detail (6)' }).click();
       await expect(triage.getByRole('status')).toContainText('Ringkasan sebagian');
       shouldFail = false;
       await failed.getByRole('button', { name: 'Muat ulang' }).click();
       await expect(page.locator('a.portal-app-card')).toHaveCount(4);
       const trend = page.getByRole('region', { name: 'Tren operasional' });
       await trend.getByRole('button', { name: 'Drawing Control' }).click();
-      await expect(trend.getByLabel('Sembunyikan Legacy Drawing')).toBeVisible();
+      const legacyToggle = trend.getByLabel('Tampilkan Legacy Drawing');
+      await expect(legacyToggle).toBeVisible();
+      await expect(legacyToggle).not.toBeChecked();
+      await expect(trend.locator('.portal-legacy-toggle')).toHaveCSS('flex-direction', 'row');
       await expect(trend.locator('.portal-column-chart')).toBeVisible();
-      await trend.getByLabel('Sembunyikan Legacy Drawing').check();
       await expect(trend.getByText(/Legacy Drawing disembunyikan/)).toBeVisible();
+      await legacyToggle.check();
+      await expect(trend.getByText(/Legacy Drawing termasuk dalam total/)).toBeVisible();
       expect(trendRequests).toHaveLength(3);
       await triage.getByRole('button', { name: 'Tutup', exact: true }).click();
     }
@@ -313,7 +349,8 @@ test('portal adapts to grants, urgency, read-only, API failures and mobile order
             ].map((selector) => document.querySelector(selector)!.getBoundingClientRect().top),
           );
           expect(positions).toEqual([...positions].sort((a, b) => a - b));
-          await expect(page.locator('.portal-triage .portal-alert-row')).toHaveCount(0);
+          await expect(page.locator('#portal-triage-details')).toHaveAttribute('aria-hidden', 'true');
+          await expect(page.locator('.portal-triage .portal-alert-row:visible')).toHaveCount(0);
           if (!readonly) {
             await page.locator('.portal-triage-toggle').click();
             await expect(page.locator('.portal-triage .portal-alert-row')).toHaveCount(3);

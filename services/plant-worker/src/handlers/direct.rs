@@ -26,7 +26,7 @@ use crate::services::compressed_air_analytics::{
     wib_day_range,
 };
 use crate::services::excel_export;
-use crate::services::global_search::execute_global_search;
+use crate::services::global_search::execute_global_search_scoped;
 use crate::state::AppState;
 
 const SERVED_BY_HEADER: HeaderName = HeaderName::from_static("x-plant-served-by");
@@ -96,6 +96,8 @@ fn parse_cas_date_range(
 #[derive(Deserialize)]
 pub struct SearchQuery {
     pub q: Option<String>,
+    pub scope: Option<String>,
+    pub limit: Option<usize>,
 }
 
 pub async fn global_search(
@@ -104,7 +106,14 @@ pub async fn global_search(
     Query(query): Query<SearchQuery>,
 ) -> Result<Response, AppError> {
     let actor = fetch_identity(&state, &headers).await?;
-    let res = execute_global_search(&state, &actor, query.q.as_deref().unwrap_or("")).await?;
+    let res = execute_global_search_scoped(
+        &state,
+        &actor,
+        query.q.as_deref().unwrap_or(""),
+        query.scope.as_deref(),
+        query.limit,
+    )
+    .await?;
     Ok(with_direct_headers(res))
 }
 
