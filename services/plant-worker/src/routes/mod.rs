@@ -656,7 +656,27 @@ mod tests {
                     .get(header::COOKIE)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
-                if cookie.contains("sid=valid") {
+                if cookie.contains("sid=admin") {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "identity": {
+                                "id": "u-admin-1",
+                                "name": "Admin User",
+                                "email": "admin@example.test",
+                                "position": "Admin",
+                                "portalAdmin": true,
+                                "mustChangePassword": false,
+                                "grants": [
+                                    { "appId": "bag-filter", "role": "admin", "equipment": ["561-BF1"] },
+                                    { "appId": "compressed-air", "role": "admin", "areas": "all" },
+                                    { "appId": "consumables", "role": "admin" },
+                                    { "appId": "drawings", "role": "admin" }
+                                ]
+                            }
+                        })),
+                    )
+                } else if cookie.contains("sid=valid") {
                     (
                         StatusCode::OK,
                         Json(json!({
@@ -1532,6 +1552,221 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(upload_viewer.status(), StatusCode::FORBIDDEN);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn phase6c_bag_and_cas_write_routes_enforce_csrf_rbac_limits_and_stateless_503() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+        ]);
+
+        // 1. Cross-origin POST/PATCH on Bag Filter & CAS write/import routes -> 403 CSRF
+        for (method, path) in [
+            ("POST", "/bag-filter/api/equipment/561-BF1/batches"),
+            (
+                "POST",
+                "/bag-filter/api/equipment/561-BF1/batches/00000000-0000-0000-0000-000000000001/cancel",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/inspections/rmk1-process/2026-12-23/draft",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/inspections/rmk1-process/2026-12-23/discard",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/inspections/rmk1-process/2026-12-23/submit",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/sessions/00000000-0000-0000-0000-000000000001/corrections",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/breakdowns/00000000-0000-0000-0000-000000000001/updates",
+            ),
+            ("POST", "/compressed-air/api/equipment"),
+            (
+                "PATCH",
+                "/compressed-air/api/equipment/00000000-0000-0000-0000-000000000001",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/equipment/00000000-0000-0000-0000-000000000001/retire",
+            ),
+            ("POST", "/compressed-air/api/watchlist"),
+            (
+                "POST",
+                "/compressed-air/api/watchlist/00000000-0000-0000-0000-000000000001/updates",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/watchlist/00000000-0000-0000-0000-000000000001/close",
+            ),
+            ("POST", "/compressed-air/api/thresholds"),
+            (
+                "POST",
+                "/compressed-air/api/equipment/00000000-0000-0000-0000-000000000001/relationships",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/relationships/00000000-0000-0000-0000-000000000001/end",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/equipment/00000000-0000-0000-0000-000000000001/meter-events",
+            ),
+            ("POST", "/compressed-air/api/imports"),
+            (
+                "POST",
+                "/compressed-air/api/imports/00000000-0000-0000-0000-000000000001/commit",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/imports/00000000-0000-0000-0000-000000000001/rollback",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/imports/00000000-0000-0000-0000-000000000001/discard",
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "https://evil.example")
+                        .header(header::COOKIE, "sid=admin")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 CSRF on {method} {path}"
+            );
+        }
+
+        // 2. Bag Filter RBAC: viewer denied (403); admin hits stateless 503 BAG_DB_UNAVAILABLE; cancel > 8KB -> 413
+        let viewer_bag = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bag-filter/api/equipment/561-BF1/batches")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=valid")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(viewer_bag.status(), StatusCode::FORBIDDEN);
+
+        let admin_bag = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bag-filter/api/equipment/561-BF1/batches")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=admin")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_bag.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let err: ErrorResponse =
+            serde_json::from_slice(&admin_bag.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(err.code, "BAG_DB_UNAVAILABLE");
+
+        let big_cancel = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bag-filter/api/equipment/561-BF1/batches/00000000-0000-0000-0000-000000000001/cancel")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=admin")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 9_000]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(big_cancel.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // 3. CAS stateless 503 on GET import detail & POST/PATCH writes, plus 8 MiB import route accepts > 256 KiB
+        let cas_import_detail = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/compressed-air/api/imports/00000000-0000-0000-0000-000000000001")
+                    .header(header::COOKIE, "sid=admin")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cas_import_detail.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let cas_import_big = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/compressed-air/api/imports")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=admin")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        // Not blocked by the 256 KiB JSON layer -> reaches handler -> 503 CAS_DB_UNAVAILABLE
+        assert_eq!(cas_import_big.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let err: ErrorResponse = serde_json::from_slice(
+            &cas_import_big
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes(),
+        )
+        .unwrap();
+        assert_eq!(err.code, "CAS_DB_UNAVAILABLE");
+
+        // Regular CAS JSON write > 256 KiB -> 413 PAYLOAD_TOO_LARGE
+        let cas_json_big = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/compressed-air/api/equipment")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=admin")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cas_json_big.status(), StatusCode::PAYLOAD_TOO_LARGE);
 
         handle.abort();
     }

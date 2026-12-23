@@ -7,10 +7,11 @@ use axum::{
 use plant_common::middleware::service_token::require_token;
 use tower_http::limit::RequestBodyLimitLayer;
 
-use crate::handlers::{direct, direct_consumables, direct_drawings};
+use crate::handlers::{direct, direct_bag_cas_writes, direct_consumables, direct_drawings};
 use crate::state::AppState;
 
 const DIRECT_JSON_BODY_LIMIT: usize = 256 * 1024;
+const CAS_IMPORT_BODY_LIMIT: usize = 8 * 1024 * 1024;
 const DRAWINGS_UPLOAD_BODY_LIMIT: usize = 30 * 1024 * 1024;
 
 pub fn internal_drawings_router(state: AppState) -> Router<AppState> {
@@ -35,7 +36,11 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/bag-filter/api/equipment/{code}/batches",
-            get(direct::bag_equipment_batches),
+            get(direct::bag_equipment_batches).post(direct_bag_cas_writes::bag_create_replacement),
+        )
+        .route(
+            "/bag-filter/api/equipment/{code}/batches/{id}/cancel",
+            post(direct_bag_cas_writes::bag_cancel_replacement),
         )
         .route(
             "/bag-filter/api/equipment/{code}/positions",
@@ -75,8 +80,24 @@ pub fn router() -> Router<AppState> {
             get(direct::cas_inspection_context),
         )
         .route(
+            "/compressed-air/api/inspections/{area}/{date}/draft",
+            post(direct_bag_cas_writes::cas_save_draft),
+        )
+        .route(
+            "/compressed-air/api/inspections/{area}/{date}/discard",
+            post(direct_bag_cas_writes::cas_discard_draft),
+        )
+        .route(
+            "/compressed-air/api/inspections/{area}/{date}/submit",
+            post(direct_bag_cas_writes::cas_submit_inspection),
+        )
+        .route(
             "/compressed-air/api/sessions/{id}/revisions",
             get(direct::cas_session_revisions),
+        )
+        .route(
+            "/compressed-air/api/sessions/{id}/corrections",
+            post(direct_bag_cas_writes::cas_correct_inspection),
         )
         .route(
             "/compressed-air/api/breakdowns",
@@ -87,12 +108,36 @@ pub fn router() -> Router<AppState> {
             get(direct::cas_breakdown_detail),
         )
         .route(
+            "/compressed-air/api/breakdowns/{id}/updates",
+            post(direct_bag_cas_writes::cas_add_breakdown_update),
+        )
+        .route(
             "/compressed-air/api/equipment",
-            get(direct::cas_equipment_list),
+            get(direct::cas_equipment_list).post(direct_bag_cas_writes::cas_create_equipment),
+        )
+        .route(
+            "/compressed-air/api/equipment/{id}",
+            patch(direct_bag_cas_writes::cas_update_equipment),
+        )
+        .route(
+            "/compressed-air/api/equipment/{id}/retire",
+            post(direct_bag_cas_writes::cas_retire_equipment),
+        )
+        .route(
+            "/compressed-air/api/equipment/{id}/relationships",
+            post(direct_bag_cas_writes::cas_link_dryer),
+        )
+        .route(
+            "/compressed-air/api/equipment/{id}/meter-events",
+            post(direct_bag_cas_writes::cas_create_meter_event),
         )
         .route(
             "/compressed-air/api/equipment/{id}/detail",
             get(direct::cas_equipment_detail),
+        )
+        .route(
+            "/compressed-air/api/relationships/{id}/end",
+            post(direct_bag_cas_writes::cas_end_relationship),
         )
         .route("/compressed-air/api/dashboard", get(direct::cas_dashboard))
         .route("/compressed-air/api/trends", get(direct::cas_trends))
@@ -100,17 +145,43 @@ pub fn router() -> Router<AppState> {
             "/compressed-air/api/pressure-margins",
             get(direct::cas_pressure_margins),
         )
-        .route("/compressed-air/api/watchlist", get(direct::cas_watchlist))
+        .route(
+            "/compressed-air/api/watchlist",
+            get(direct::cas_watchlist).post(direct_bag_cas_writes::cas_create_watch),
+        )
         .route(
             "/compressed-air/api/watchlist/{id}",
             get(direct::cas_watch_detail),
         )
         .route(
+            "/compressed-air/api/watchlist/{id}/updates",
+            post(direct_bag_cas_writes::cas_add_watch_update),
+        )
+        .route(
+            "/compressed-air/api/watchlist/{id}/close",
+            post(direct_bag_cas_writes::cas_close_watch),
+        )
+        .route(
             "/compressed-air/api/thresholds",
-            get(direct::cas_thresholds),
+            get(direct::cas_thresholds).post(direct_bag_cas_writes::cas_create_threshold),
         )
         .route("/compressed-air/api/history", get(direct::cas_history))
-        .route("/compressed-air/api/imports", get(direct::cas_imports_list))
+        .route(
+            "/compressed-air/api/imports/{id}",
+            get(direct_bag_cas_writes::cas_import_detail),
+        )
+        .route(
+            "/compressed-air/api/imports/{id}/commit",
+            post(direct_bag_cas_writes::cas_commit_import),
+        )
+        .route(
+            "/compressed-air/api/imports/{id}/rollback",
+            post(direct_bag_cas_writes::cas_rollback_import),
+        )
+        .route(
+            "/compressed-air/api/imports/{id}/discard",
+            post(direct_bag_cas_writes::cas_discard_import),
+        )
         .route("/compressed-air/api/export/{kind}", get(direct::cas_export))
         .route(
             "/consumables/api/locations",
@@ -387,6 +458,14 @@ pub fn router() -> Router<AppState> {
         )
         .layer(RequestBodyLimitLayer::new(DIRECT_JSON_BODY_LIMIT));
 
+    let cas_import_routes = Router::new()
+        .route(
+            "/compressed-air/api/imports",
+            get(direct::cas_imports_list).post(direct_bag_cas_writes::cas_stage_import),
+        )
+        .layer(RequestBodyLimitLayer::new(CAS_IMPORT_BODY_LIMIT))
+        .layer(DefaultBodyLimit::disable());
+
     let upload_routes = Router::new()
         .route(
             "/drawings/api/uploads",
@@ -395,5 +474,5 @@ pub fn router() -> Router<AppState> {
         .layer(RequestBodyLimitLayer::new(DRAWINGS_UPLOAD_BODY_LIMIT))
         .layer(DefaultBodyLimit::disable());
 
-    json_routes.merge(upload_routes)
+    json_routes.merge(cas_import_routes).merge(upload_routes)
 }

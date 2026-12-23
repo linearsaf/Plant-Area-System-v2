@@ -278,3 +278,22 @@ pub struct BagPortalTrendDto {
     #[ts(optional)]
     pub bag_age: Option<PortalTrendBagAgeDto>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bag/")]
+pub struct CreateReplacementResultDto {
+    pub batch_id: String,
+    pub count: i32,
+    pub replayed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bag/")]
+pub struct CancelReplacementResultDto {
+    pub batch_id: String,
+    pub status: String,
+    pub cancellation: BatchCancellationDto,
+    pub replayed: bool,
+}

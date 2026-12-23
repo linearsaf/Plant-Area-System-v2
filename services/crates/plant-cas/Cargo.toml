@@ -8,11 +8,14 @@ publish.workspace = true
 [dependencies]
 base64 = { workspace = true }
 chrono = { workspace = true }
+hex = { workspace = true }
 plant-common = { workspace = true, features = ["pg"] }
 rust_decimal = { version = "1", features = ["serde-with-float", "maths"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 ts-rs = { workspace = true }
+uuid = { workspace = true }

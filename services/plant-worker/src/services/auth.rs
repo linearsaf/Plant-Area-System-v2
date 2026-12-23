@@ -163,6 +163,37 @@ pub fn bag_read_scope(
     Ok((equipment.clone(), role == "viewer"))
 }
 
+/// Validates Bag Filter write (`operator` | `admin`) or cancel (`admin`) access on an equipment code.
+pub fn bag_mutation_scope(identity: &Identity, action: &str, code: &str) -> Result<(), AppError> {
+    if identity.must_change_password {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    }
+    let Some((role, equipment)) = identity.grants.iter().find_map(|g| match g {
+        Grant::BagFilter { role, equipment } => Some((role.as_str(), equipment)),
+        _ => None,
+    }) else {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    };
+    let allowed = match action {
+        "write" => matches!(role, "operator" | "admin"),
+        "cancel" => role == "admin",
+        _ => false,
+    };
+    if !allowed || !equipment.iter().any(|c| c == code) {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    }
+    Ok(())
+}
+
 /// Validates Bag Filter audit access (`hasPermission(identity, 'audit')` -> admin only).
 pub fn bag_audit_scope(identity: &Identity) -> Result<Vec<String>, AppError> {
     if identity.must_change_password {

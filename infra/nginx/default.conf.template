@@ -8,19 +8,9 @@ map $uri $drawings_referrer_policy {
     default same-origin;
     "~^/drawings/verify/[A-Za-z0-9_-]{22,64}$" no-referrer;
 }
-# Phase 5/6A/6B routing: Consumables (6A) and Drawings (6B) route ALL non-YOLO API methods directly
-# to plant_worker_upstream; Bag Filter & Compressed Air keep GET/HEAD on plant_worker_upstream until 6C.
-# All YOLO workbenches remain on Next.js until Phase 6D.
-map $request_method $bag_api_upstream {
-    GET plant_worker_upstream;
-    HEAD plant_worker_upstream;
-    default bag_upstream;
-}
-map $request_method $cas_api_upstream {
-    GET plant_worker_upstream;
-    HEAD plant_worker_upstream;
-    default compressed_air_upstream;
-}
+# Phase 6A/6B/6C routing: ALL non-YOLO domain APIs (Bag Filter, Consumables, Drawings,
+# Compressed Air) route directly to plant_worker_upstream. Only YOLO workbenches remain on
+# Next.js until Phase 6D.
 # Docker can assign a different IP after restart/recreate. Resolve service names
 # continuously so a reused IP cannot keep routing requests to the previous zone.
 # Dynamic upstream resolution requires Nginx OSS >= 1.27.3.
@@ -168,7 +158,7 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://compressed_air_upstream;
     }
-    # Impor CSV data lama (base64 dalam JSON). Batas tepat 5 MB ditegakkan aplikasi.
+    # Impor CSV/XLSX data lama (base64 dalam JSON). Batas tepat 5 MB ditegakkan plant-worker.
     location = /compressed-air/api/imports {
         auth_request /_verify_compressed-air;
         error_page 401 = @api_unauthorized;
@@ -177,16 +167,15 @@ server {
         error_page 500 502 504 = @api_unavailable;
         client_max_body_size 8m;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://$cas_api_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
-    # Import detail (staged preview) and commit/rollback/discard stay on Next.js until Phase 6A.
     location ^~ /compressed-air/api/imports/ {
         auth_request /_verify_compressed-air;
         error_page 401 = @api_unauthorized;
         error_page 403 = @api_forbidden;
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://compressed_air_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
     location ^~ /compressed-air/api/ {
         auth_request /_verify_compressed-air;
@@ -194,7 +183,7 @@ server {
         error_page 403 = @api_forbidden;
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://$cas_api_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
     location ~ ^/compressed-air(?:/|$) {
         auth_request /_verify_compressed-air;
@@ -379,7 +368,7 @@ server {
         error_page 403 = @api_forbidden;
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://$bag_api_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
     location = /api/search {
         auth_request /_verify_portal;
