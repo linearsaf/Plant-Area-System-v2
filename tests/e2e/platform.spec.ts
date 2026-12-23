@@ -353,6 +353,7 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
   await resetInput.fill(firstPassword);
   await resetButton.click();
   await confirmReset.click();
+  await expect(page.getByRole('dialog', { name: 'Reset password pengguna?', exact: true })).toHaveCount(0);
   await expect(displayedCredential).toHaveText(firstPassword);
   await expect(resetButton).toBeEnabled();
   expect((await viewer.request.get('/auth/manage/me')).status()).toBe(401);

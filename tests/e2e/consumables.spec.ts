@@ -119,7 +119,7 @@ test('single R22 stock: opening, persistent Consume/Return carts, print, correct
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await login(page);
-  await expect(page.getByRole('region', { name: 'Ringkasan Consumable Room', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Buka Consumable Room', exact: true })).toBeVisible();
   await page.goto('/consumables/manage');
   await expect(page.getByRole('button', { name: 'Stok & saldo awal', exact: true })).toHaveAttribute(
     'aria-pressed',
@@ -356,10 +356,12 @@ test('gateway, four roles, role-only grant, rejected location fields, revocation
         .id;
     roleUsers.push(id);
     await save(`/api/admin/users/${id}/grants/consumables`, { grant: { appId: 'consumables', role } });
-    await changePassword({ ...admin, id }, temporary, password);
-    await closeAuthDb();
     const c = await requests.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
     try {
+      expect((await post(c, '/auth/api/sign-in/email', { email: userEmail, password: temporary })).status()).toBe(200);
+      expect(
+        (await post(c, '/auth/manage/password', { currentPassword: temporary, newPassword: password })).status(),
+      ).toBe(200);
       expect((await post(c, '/auth/api/sign-in/email', { email: userEmail, password })).status()).toBe(200);
       expect((await c.get('/consumables/api/inventory?locationId=' + randomUUID())).status()).toBe(400);
       expect((await c.get('/consumables/api/audit')).status()).toBe(role === 'admin' ? 200 : 403);

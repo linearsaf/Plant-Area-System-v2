@@ -407,7 +407,7 @@ test('premium dashboard, bounded activity, responsive sidebar, themes and Bag Fi
   await expect(consumableTrigger).toBeFocused();
   await page.keyboard.press('Control+b');
   await page.goto('/');
-  await expect(page.getByRole('region', { name: 'Ringkasan Consumable Room', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Buka Consumable Room', exact: true })).toBeVisible();
   await expect(page.locator('.sidebar .nav-collapse[data-open="true"]')).toHaveCount(0);
   await expect(page.locator('.quarter-chart')).toHaveCount(0);
   expect(errors).toEqual([]);
