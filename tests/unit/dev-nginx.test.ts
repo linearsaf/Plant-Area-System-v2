@@ -21,15 +21,14 @@ test('production Nginx template uses Phase 5 method-split maps and dev off route
     'location ^~ /auth/api/',
     'location ^~ /auth/manage/',
   ];
-  const phase5Snippets = [
+  const phase5And6aSnippets = [
     'map $request_method $bag_api_upstream',
     'map $request_method $cas_api_upstream',
-    'map $request_method $consumables_api_upstream',
     'map $request_method $drawings_api_upstream',
     'proxy_pass http://$bag_api_upstream;',
     'proxy_pass http://$cas_api_upstream;',
-    'proxy_pass http://$consumables_api_upstream;',
     'proxy_pass http://$drawings_api_upstream;',
+    'location ^~ /consumables/api/ {',
     'location = /api/search',
     'location ^~ /api/admin/search/',
   ];
@@ -45,7 +44,11 @@ test('production Nginx template uses Phase 5 method-split maps and dev off route
 
   const enabled = applyDevDirectRoutes(base, true);
   assert.ok(!enabled.includes('upstream auth_upstream'), 'auth_upstream must be retired in Phase 4');
-  for (const snippet of [...phase4AuthSnippets, ...phase5Snippets, ...nodePreservedSnippets]) {
+  assert.ok(
+    !enabled.includes('$consumables_api_upstream'),
+    'Phase 6A routes all non-YOLO /consumables/api/ methods directly to plant_worker_upstream',
+  );
+  for (const snippet of [...phase4AuthSnippets, ...phase5And6aSnippets, ...nodePreservedSnippets]) {
     assert.ok(enabled.includes(snippet), `missing production route: ${snippet}`);
   }
 
@@ -62,6 +65,12 @@ test('production Nginx template uses Phase 5 method-split maps and dev off route
   assert.ok(disabled.includes('location ^~ /bag-filter/api/ {'));
   assert.ok(disabled.includes('location ^~ /compressed-air/api/ {'));
   assert.ok(disabled.includes('location ^~ /consumables/api/ {'));
+  assert.ok(
+    disabled.includes(
+      'location ^~ /consumables/api/ {\n        auth_request /_verify_consumables;\n        error_page 401 = @api_unauthorized;\n        error_page 403 = @api_forbidden;\n        error_page 500 502 504 = @api_unavailable;\n        include /etc/nginx/plant-proxy.conf;\n        proxy_pass http://consumables_upstream;\n    }',
+    ),
+    '/consumables/api/ should revert to consumables_upstream when disabled',
+  );
   assert.ok(disabled.includes('location ^~ /drawings/api/ {'));
   assert.ok(disabled.includes('location ^~ /api/ {'));
 });

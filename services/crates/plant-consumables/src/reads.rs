@@ -35,7 +35,7 @@ fn db_err(err: sqlx::Error) -> AppError {
     AppError::internal("Gagal membaca data Consumable Room R22.")
 }
 
-fn wib_offset() -> FixedOffset {
+pub(crate) fn wib_offset() -> FixedOffset {
     FixedOffset::east_opt(WIB_SECS).expect("valid UTC+7")
 }
 
@@ -335,7 +335,9 @@ fn inventory_from_row(row: &sqlx::postgres::PgRow) -> Result<InventoryItemDto, s
     })
 }
 
-fn document_from_row(row: &sqlx::postgres::PgRow) -> Result<StockDocumentDto, sqlx::Error> {
+pub(crate) fn document_from_row(
+    row: &sqlx::postgres::PgRow,
+) -> Result<StockDocumentDto, sqlx::Error> {
     Ok(StockDocumentDto {
         id: row.try_get("id")?,
         number: row.try_get("number")?,
@@ -359,7 +361,7 @@ fn document_from_row(row: &sqlx::postgres::PgRow) -> Result<StockDocumentDto, sq
     })
 }
 
-fn movement_from_row(row: &sqlx::postgres::PgRow) -> Result<MovementDto, sqlx::Error> {
+pub(crate) fn movement_from_row(row: &sqlx::postgres::PgRow) -> Result<MovementDto, sqlx::Error> {
     Ok(MovementDto {
         id: row.try_get("id")?,
         material_id: row.try_get("material_id")?,
@@ -394,14 +396,14 @@ const MAT_SELECT_COLS: &str = r#"
     m.category, m.mrp_type, m.critical, m.pack_size, m.active, m.version, m.source_batch, m.source_date
 "#;
 
-const DOC_SELECT_COLS: &str = r#"
+pub(crate) const DOC_SELECT_COLS: &str = r#"
     d.id, d.number, d.type, d.hec, d.wo, d.note, d.channel, d.requester_name, d.requester_nik,
     d.source_ref, d.reservation_no, d.equipment_no, d.functional_location, d.cost_center,
     to_char(d.required_date, 'YYYY-MM-DD') AS required_date, d.line_count,
     d.actor_id, d.actor_name, d.created_at
 "#;
 
-const MOVE_SELECT_COLS: &str = r#"
+pub(crate) const MOVE_SELECT_COLS: &str = r#"
     v.id, v.material_id, v.document_id, v.line_no, v.common_name, v.sap_unit, v.sap_quantity,
     v.mmid, v.description, v.unit, v.type, v.quantity, v.balance_after, v.packs, v.pack_size,
     v.reference, v.wo, v.job, v.reason, v.actor_id, v.actor_name, v.created_at

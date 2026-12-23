@@ -1190,4 +1190,143 @@ mod tests {
 
         handle.abort();
     }
+
+    #[tokio::test]
+    async fn phase6a_consumables_write_routes_enforce_origin_410_and_stateless_503() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+        ]);
+
+        // Cross-origin POST/PATCH -> 403 CSRF
+        for (method, path) in [
+            ("POST", "/consumables/api/consume-orders"),
+            ("POST", "/consumables/api/return-orders"),
+            ("POST", "/consumables/api/picklist-receipts"),
+            ("POST", "/consumables/api/opening-balances"),
+            ("POST", "/consumables/api/adjustments"),
+            ("POST", "/consumables/api/materials"),
+            ("PATCH", "/consumables/api/materials/mat-1"),
+            ("POST", "/consumables/api/inventory"),
+            ("PATCH", "/consumables/api/inventory/inv-1"),
+            ("POST", "/consumables/api/issues"),
+            ("POST", "/consumables/api/receipts"),
+            ("POST", "/consumables/api/locations"),
+            ("PATCH", "/consumables/api/locations/r22"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "https://evil.example")
+                        .header(header::COOKIE, "sid=valid")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 on cross-origin {method} {path}"
+            );
+        }
+
+        // Legacy /issues, /receipts, and /locations writes -> 410 GONE with X-Plant-Served-By
+        for (method, path, expected_snippet) in [
+            ("POST", "/consumables/api/issues", "/consume-orders"),
+            ("POST", "/consumables/api/receipts", "/picklist-receipts"),
+            ("POST", "/consumables/api/locations", "satu stok"),
+            ("PATCH", "/consumables/api/locations", "satu stok"),
+            ("PATCH", "/consumables/api/locations/legacy", "satu stok"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::COOKIE, "sid=valid")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::GONE, "{method} {path}");
+            assert_eq!(
+                res.headers().get("x-plant-served-by").unwrap(),
+                "plant-worker"
+            );
+            let body: serde_json::Value =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert!(
+                body["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains(expected_snippet),
+                "{method} {path}: {body}"
+            );
+        }
+
+        // Same-origin write routes without CONSUMABLES_DATABASE_URL -> 503 CONSUMABLES_DB_UNAVAILABLE
+        for (method, path) in [
+            ("POST", "/consumables/api/consume-orders"),
+            ("POST", "/consumables/api/return-orders"),
+            ("POST", "/consumables/api/picklist-receipts"),
+            ("POST", "/consumables/api/opening-balances"),
+            ("POST", "/consumables/api/adjustments"),
+            ("POST", "/consumables/api/materials"),
+            ("PATCH", "/consumables/api/materials/mat-1"),
+            ("POST", "/consumables/api/inventory"),
+            ("PATCH", "/consumables/api/inventory/inv-1"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::COOKIE, "sid=valid")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "expected 503 on stateless {method} {path}"
+            );
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, "CONSUMABLES_DB_UNAVAILABLE");
+        }
+
+        // Oversized write body (> 256 KiB) -> 413 PAYLOAD_TOO_LARGE
+        let big = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/consumables/api/consume-orders")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=valid")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(big.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        handle.abort();
+    }
 }

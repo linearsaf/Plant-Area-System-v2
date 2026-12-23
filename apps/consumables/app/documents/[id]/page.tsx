@@ -1,3 +1,4 @@
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { pageIdentity } from '@plant/server';
 import {
@@ -5,9 +6,9 @@ import {
   costCenterLabel,
   formatDate,
   formatQuantity,
+  type DocumentResult,
   type StockDocumentType,
 } from '@plant/contracts';
-import { consumablesRustPdfEnabled, documentDetail } from '@plant/consumables-core';
 import { Shell, Heading } from '@plant/ui';
 import { DownloadPdfButton, PrintButton } from './print-button';
 export const dynamic = 'force-dynamic';
@@ -16,16 +17,43 @@ const titles: Record<StockDocumentType, string> = {
   return: 'R22 Return Receipt',
   picklist: 'Bukti Penerimaan Picklist',
 };
+function rustPdfEnabled(): boolean {
+  const raw = process.env.CONSUMABLES_RUST_PDF?.trim().toLowerCase();
+  return !raw || !['off', '0', 'false', 'no'].includes(raw);
+}
+async function fetchDocumentDetail(id: string): Promise<DocumentResult> {
+  const base = (process.env.PLANT_WORKER_URL || process.env.AUTH_INTERNAL_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (!base) {
+    throw AppError.technical(503, 'Layanan dokumen tidak tersedia.', 'WORKER_UNAVAILABLE');
+  }
+  const cookie = (await headers()).get('cookie') ?? '';
+  let response: Response;
+  try {
+    response = await fetch(`${base}/consumables/api/documents/${encodeURIComponent(id)}`, {
+      headers: { cookie, accept: 'application/json' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw AppError.technical(503, 'Layanan dokumen tidak tersedia.', 'WORKER_UNAVAILABLE');
+  }
+  if (response.status === 404) notFound();
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+    throw new AppError(response.status, body.error || 'Gagal memuat bukti transaksi.', body.code);
+  }
+  try {
+    return (await response.json()) as DocumentResult;
+  } catch {
+    throw AppError.technical(503, 'Layanan dokumen tidak tersedia.', 'WORKER_UNAVAILABLE');
+  }
+}
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params,
     identity = await pageIdentity('/consumables/documents/' + id);
-  let result;
-  try {
-    result = await documentDetail(identity, id);
-  } catch (e) {
-    if (e instanceof AppError && e.status === 404) notFound();
-    throw e;
-  }
+  const result = await fetchDocumentDetail(id);
   const { document: d, lines } = result;
   return (
     <Shell identity={identity} active="consumables" activePath="/consumables/history">
@@ -41,11 +69,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           description="Dokumen final · jumlah dan identitas sesuai saat pencatatan"
         />
         <div className="form-actions">
-          <DownloadPdfButton
-            documentId={d.id}
-            documentNumber={d.number}
-            enabled={consumablesRustPdfEnabled()}
-          />
+          <DownloadPdfButton documentId={d.id} documentNumber={d.number} enabled={rustPdfEnabled()} />
           <PrintButton />
         </div>
       </div>

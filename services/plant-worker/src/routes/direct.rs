@@ -1,7 +1,13 @@
-use axum::{Router, routing::get};
+use axum::{
+    Router,
+    routing::{get, patch, post},
+};
+use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::handlers::{direct, direct_consumables, direct_drawings};
 use crate::state::AppState;
+
+const DIRECT_JSON_BODY_LIMIT: usize = 256 * 1024;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -92,11 +98,43 @@ pub fn router() -> Router<AppState> {
         .route("/compressed-air/api/export/{kind}", get(direct::cas_export))
         .route(
             "/consumables/api/locations",
-            get(direct_consumables::locations_gone),
+            get(direct_consumables::locations_gone)
+                .post(direct_consumables::locations_gone_write)
+                .patch(direct_consumables::locations_gone_write),
         )
         .route(
             "/consumables/api/locations/{*rest}",
-            get(direct_consumables::locations_gone),
+            get(direct_consumables::locations_gone)
+                .post(direct_consumables::locations_gone_write)
+                .patch(direct_consumables::locations_gone_write),
+        )
+        .route(
+            "/consumables/api/issues",
+            post(direct_consumables::legacy_moves_gone),
+        )
+        .route(
+            "/consumables/api/receipts",
+            post(direct_consumables::legacy_moves_gone),
+        )
+        .route(
+            "/consumables/api/consume-orders",
+            post(direct_consumables::create_consume_order),
+        )
+        .route(
+            "/consumables/api/return-orders",
+            post(direct_consumables::create_return_order),
+        )
+        .route(
+            "/consumables/api/picklist-receipts",
+            post(direct_consumables::create_picklist_receipt),
+        )
+        .route(
+            "/consumables/api/opening-balances",
+            post(direct_consumables::create_opening_balance),
+        )
+        .route(
+            "/consumables/api/adjustments",
+            post(direct_consumables::create_adjustment),
         )
         .route("/consumables/api/search", get(direct_consumables::search))
         .route(
@@ -129,15 +167,19 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/consumables/api/materials",
-            get(direct_consumables::list_materials),
+            get(direct_consumables::list_materials).post(direct_consumables::create_material),
         )
         .route(
             "/consumables/api/materials/{id}",
-            get(direct_consumables::material_detail),
+            get(direct_consumables::material_detail).patch(direct_consumables::update_material),
         )
         .route(
             "/consumables/api/inventory",
-            get(direct_consumables::list_inventory),
+            get(direct_consumables::list_inventory).post(direct_consumables::create_inventory),
+        )
+        .route(
+            "/consumables/api/inventory/{id}",
+            patch(direct_consumables::update_inventory),
         )
         .route(
             "/consumables/api/movements",
@@ -235,4 +277,5 @@ pub fn router() -> Router<AppState> {
             "/drawings/api/tasks/count",
             get(direct_drawings::tasks_count),
         )
+        .layer(RequestBodyLimitLayer::new(DIRECT_JSON_BODY_LIMIT))
 }

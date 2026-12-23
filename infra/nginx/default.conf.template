@@ -8,8 +8,9 @@ map $uri $drawings_referrer_policy {
     default same-origin;
     "~^/drawings/verify/[A-Za-z0-9_-]{22,64}$" no-referrer;
 }
-# Phase 5 method-split maps: read-heavy GET/HEAD APIs go directly to Rust plant-worker;
-# mutations (POST/PATCH/DELETE), YOLO routes, and Drawings binary/storage routes stay on Next.js.
+# Phase 5/6A method-split maps: read-heavy GET/HEAD APIs go directly to Rust plant-worker;
+# Consumables API (Phase 6A) routes ALL methods directly to plant_worker_upstream except YOLO.
+# Remaining mutations (Bag/CAS/Drawings), YOLO routes, and Drawings binary/storage routes stay on Next.js.
 map $request_method $bag_api_upstream {
     GET plant_worker_upstream;
     HEAD plant_worker_upstream;
@@ -19,11 +20,6 @@ map $request_method $cas_api_upstream {
     GET plant_worker_upstream;
     HEAD plant_worker_upstream;
     default compressed_air_upstream;
-}
-map $request_method $consumables_api_upstream {
-    GET plant_worker_upstream;
-    HEAD plant_worker_upstream;
-    default consumables_upstream;
 }
 map $request_method $drawings_api_upstream {
     GET plant_worker_upstream;
@@ -147,7 +143,7 @@ server {
         error_page 403 = @api_forbidden;
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://$consumables_api_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
     location ~ ^/consumables(?:/|$) {
         auth_request /_verify_consumables;

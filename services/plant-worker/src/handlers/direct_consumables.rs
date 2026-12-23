@@ -1,20 +1,23 @@
-// Direct Nginx Strangler public GET handlers for Consumable Room R22.
+// Direct Nginx Strangler public GET and mutating handlers for Consumable Room R22.
 use std::time::Duration;
 
 use axum::{
     Json,
+    body::Bytes,
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
 use chrono::Utc;
 use plant_common::errors::AppError;
+use plant_common::origin::verify_origin;
 use plant_consumables::reads::{
     DocumentListParams, InventoryListParams, MaterialListParams, MeiliQueryCtx, MovementListParams,
     can_consume, cost_center_label, format_quantity_id,
 };
+use plant_consumables::writes::{StockActor, WriteError};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::models::pdf::{
     ConsumablesChannel, ConsumablesDocumentPdfRequest, ConsumablesDocumentType,
@@ -29,9 +32,35 @@ const SERVED_BY_VALUE: HeaderValue = HeaderValue::from_static("plant-worker");
 const PDF_MIME: &str = "application/pdf";
 
 fn with_direct_headers<T: serde::Serialize>(value: T) -> Response {
-    let mut res = ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response();
+    with_direct_status(StatusCode::OK, value)
+}
+
+fn with_direct_status<T: serde::Serialize>(status: StatusCode, value: T) -> Response {
+    let mut res = (status, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response();
     res.headers_mut().insert(SERVED_BY_HEADER, SERVED_BY_VALUE);
     res
+}
+
+fn parse_json_body(bytes: &Bytes) -> Result<Value, AppError> {
+    serde_json::from_slice(bytes).map_err(|_| AppError::bad_request("JSON tidak valid."))
+}
+
+fn idempotency_key_header(headers: &HeaderMap) -> Option<&str> {
+    headers.get("idempotency-key").and_then(|v| v.to_str().ok())
+}
+
+fn map_write_err(err: WriteError) -> Result<Response, AppError> {
+    match err {
+        WriteError::App(e) => Err(e),
+        WriteError::DocumentConflict(lines) => Ok(with_direct_status(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "Ada baris yang perlu ditinjau. Saldo belum diubah.",
+                "code": "STOCK_LINE_CONFLICT",
+                "lines": lines,
+            }),
+        )),
+    }
 }
 
 fn require_consumables_pool(state: &AppState) -> Result<&sqlx::PgPool, AppError> {
@@ -700,4 +729,248 @@ pub async fn discovery(
     )
     .await?;
     Ok(with_direct_headers(res))
+}
+
+// --- Phase 6A: Mutating Consumable Room R22 handlers ---
+
+async fn prepare_write_json<'a>(
+    state: &'a AppState,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Result<
+    (
+        crate::models::auth::Identity,
+        String,
+        &'a sqlx::PgPool,
+        Value,
+    ),
+    AppError,
+> {
+    verify_origin(headers, state.config.public_origin.as_deref())?;
+    let identity = fetch_identity(state, headers).await?;
+    let role = consumables_role(&identity)?;
+    let pool = require_consumables_pool(state)?;
+    let raw = parse_json_body(body)?;
+    Ok((identity, role, pool, raw))
+}
+
+async fn gone_write(
+    state: &AppState,
+    headers: &HeaderMap,
+    message: &str,
+) -> Result<Response, AppError> {
+    verify_origin(headers, state.config.public_origin.as_deref())?;
+    let actor = fetch_identity(state, headers).await?;
+    consumables_role(&actor)?;
+    Ok(with_direct_status(
+        StatusCode::GONE,
+        json!({ "error": message }),
+    ))
+}
+
+pub async fn locations_gone_write(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    gone_write(
+        &state,
+        &headers,
+        "Pengelolaan lokasi tidak digunakan. R22 memakai satu stok.",
+    )
+    .await
+}
+
+pub async fn legacy_moves_gone(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    gone_write(
+        &state,
+        &headers,
+        "Gunakan /consume-orders atau /picklist-receipts.",
+    )
+    .await
+}
+
+async fn handle_create_document(
+    state: AppState,
+    headers: HeaderMap,
+    body: Bytes,
+    doc_type: &str,
+) -> Result<Response, AppError> {
+    let (identity, role, pool, raw) = prepare_write_json(&state, &headers, &body).await?;
+    let actor = StockActor {
+        id: &identity.id,
+        name: &identity.name,
+        role: &role,
+    };
+    match plant_consumables::writes::create_document(
+        pool,
+        &actor,
+        doc_type,
+        raw,
+        idempotency_key_header(&headers),
+    )
+    .await
+    {
+        Ok(res) => Ok(with_direct_status(
+            if res.replayed {
+                StatusCode::OK
+            } else {
+                StatusCode::CREATED
+            },
+            res,
+        )),
+        Err(err) => map_write_err(err),
+    }
+}
+
+pub async fn create_consume_order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    handle_create_document(state, headers, body, "consume").await
+}
+
+pub async fn create_return_order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    handle_create_document(state, headers, body, "return").await
+}
+
+pub async fn create_picklist_receipt(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    handle_create_document(state, headers, body, "picklist").await
+}
+
+async fn handle_post_movement(
+    state: AppState,
+    headers: HeaderMap,
+    body: Bytes,
+    kind: &str,
+) -> Result<Response, AppError> {
+    let (identity, role, pool, raw) = prepare_write_json(&state, &headers, &body).await?;
+    let actor = StockActor {
+        id: &identity.id,
+        name: &identity.name,
+        role: &role,
+    };
+    let res = plant_consumables::writes::post_movement(
+        pool,
+        &actor,
+        kind,
+        raw,
+        idempotency_key_header(&headers),
+    )
+    .await?;
+    Ok(with_direct_status(
+        if res.replayed {
+            StatusCode::OK
+        } else {
+            StatusCode::CREATED
+        },
+        res,
+    ))
+}
+
+pub async fn create_opening_balance(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    handle_post_movement(state, headers, body, "opening").await
+}
+
+pub async fn create_adjustment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    handle_post_movement(state, headers, body, "adjustment").await
+}
+
+async fn handle_save_material(
+    state: AppState,
+    headers: HeaderMap,
+    id: Option<&str>,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let (identity, role, pool, raw) = prepare_write_json(&state, &headers, &body).await?;
+    let actor = StockActor {
+        id: &identity.id,
+        name: &identity.name,
+        role: &role,
+    };
+    let res = plant_consumables::writes::save_material(pool, &actor, raw, id).await?;
+    Ok(with_direct_status(
+        if id.is_some() {
+            StatusCode::OK
+        } else {
+            StatusCode::CREATED
+        },
+        res,
+    ))
+}
+
+pub async fn create_material(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    handle_save_material(state, headers, None, body).await
+}
+
+pub async fn update_material(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    handle_save_material(state, headers, Some(&id), body).await
+}
+
+async fn handle_save_inventory(
+    state: AppState,
+    headers: HeaderMap,
+    id: Option<&str>,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let (identity, role, pool, raw) = prepare_write_json(&state, &headers, &body).await?;
+    let actor = StockActor {
+        id: &identity.id,
+        name: &identity.name,
+        role: &role,
+    };
+    let res = plant_consumables::writes::save_inventory(pool, &actor, raw, id).await?;
+    Ok(with_direct_status(
+        if id.is_some() {
+            StatusCode::OK
+        } else {
+            StatusCode::CREATED
+        },
+        res,
+    ))
+}
+
+pub async fn create_inventory(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    handle_save_inventory(state, headers, None, body).await
+}
+
+pub async fn update_inventory(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    handle_save_inventory(state, headers, Some(&id), body).await
 }

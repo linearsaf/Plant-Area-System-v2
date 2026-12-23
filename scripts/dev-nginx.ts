@@ -29,11 +29,6 @@ map $request_method $cas_api_upstream {
     HEAD plant_worker_upstream;
     default compressed_air_upstream;
 }
-map $request_method $consumables_api_upstream {
-    GET plant_worker_upstream;
-    HEAD plant_worker_upstream;
-    default consumables_upstream;
-}
 map $request_method $drawings_api_upstream {
     GET plant_worker_upstream;
     HEAD plant_worker_upstream;
@@ -46,12 +41,27 @@ const METHOD_MAPS_OFF = `map $request_method $bag_api_upstream {
 map $request_method $cas_api_upstream {
     default compressed_air_upstream;
 }
-map $request_method $consumables_api_upstream {
-    default consumables_upstream;
-}
 map $request_method $drawings_api_upstream {
     default drawings_upstream;
 }`;
+
+const CONSUMABLES_API_ON = `    location ^~ /consumables/api/ {
+        auth_request /_verify_consumables;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }`;
+
+const CONSUMABLES_API_OFF = `    location ^~ /consumables/api/ {
+        auth_request /_verify_consumables;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://consumables_upstream;
+    }`;
 
 const PORTAL_SEARCH_BLOCKS = `    location = /api/search {
         auth_request /_verify_portal;
@@ -75,7 +85,8 @@ const PORTAL_SEARCH_BLOCKS = `    location = /api/search {
 export function applyDevDirectRoutes(template: string, enabled: boolean): string {
   const normalized = template.replace(/\r\n/g, '\n');
   if (enabled) return normalized;
-  let out = replaceOnce(normalized, METHOD_MAPS_ON, METHOD_MAPS_OFF, 'Phase 5 method-split maps');
+  let out = replaceOnce(normalized, METHOD_MAPS_ON, METHOD_MAPS_OFF, 'Phase 5/6A method-split maps');
+  out = replaceOnce(out, CONSUMABLES_API_ON, CONSUMABLES_API_OFF, 'Phase 6A consumables API block');
   out = replaceOnce(out, PORTAL_SEARCH_BLOCKS, '', 'portal search & admin search blocks');
   return out;
 }

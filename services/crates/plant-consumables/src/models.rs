@@ -263,3 +263,41 @@ pub struct ConsumablesPortalTrendDto {
     pub unit: String,
     pub series: Vec<ConsumablesTrendSeriesDto>,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "consumables/")]
+pub struct SavedIdDto {
+    pub id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "consumables/")]
+pub struct MovementWriteResultDto {
+    pub movement: MovementDto,
+    pub replayed: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "consumables/")]
+pub struct StockLineConflictDto {
+    pub line_no: usize,
+    pub material_id: String,
+    pub mmid: String,
+    pub available: String,
+    pub requested: String,
+    pub error: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "consumables/")]
+pub struct DocumentWriteResultDto {
+    pub document: StockDocumentDto,
+    pub lines: Vec<MovementDto>,
+    pub replayed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_documents: Option<Vec<StockDocumentDto>>,
+}
