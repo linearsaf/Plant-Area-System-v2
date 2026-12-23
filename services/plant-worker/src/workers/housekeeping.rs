@@ -1,8 +1,13 @@
-// Scheduled staged-file cleanup calling apps/drawings internal endpoint (respects RW storage boundary).
+// Scheduled staged-file cleanup: runs directly in-process via `plant_drawings::files::cleanup_staged_files`
+// when Drawings DB + RW storage are mounted, or falls back to the legacy HTTP callback otherwise.
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use chrono::Utc;
 use plant_common::middleware::service_token::TOKEN_HEADER;
+use plant_drawings::storage::DrawingsStorage;
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Serialize)]
@@ -90,6 +95,68 @@ pub async fn run_housekeeping_loop(
             }
             Err(err) => {
                 tracing::warn!(error = %err, "staged drawings cleanup failed");
+            }
+        }
+        let sleep_for = interval + jitter_duration(jitter_secs);
+        tokio::select! {
+            () = shutdown.cancelled() => break,
+            () = tokio::time::sleep(sleep_for) => {}
+        }
+    }
+    tracing::info!("housekeeping scheduler stopped");
+}
+
+pub async fn run_direct_housekeeping_loop(
+    pool: PgPool,
+    storage: Arc<DrawingsStorage>,
+    interval: Duration,
+    jitter_secs: u64,
+    limit: u32,
+    shutdown: CancellationToken,
+) {
+    tracing::info!(
+        interval_secs = interval.as_secs(),
+        limit,
+        mode = "direct",
+        "housekeeping scheduler started"
+    );
+    let initial_delay = interval.min(Duration::from_secs(60)) + jitter_duration(jitter_secs);
+    tokio::select! {
+        () = shutdown.cancelled() => {
+            tracing::info!("housekeeping scheduler stopped");
+            return;
+        }
+        () = tokio::time::sleep(initial_delay) => {}
+    }
+
+    loop {
+        if shutdown.is_cancelled() {
+            break;
+        }
+        match plant_drawings::files::cleanup_staged_files(
+            &pool,
+            &storage,
+            Utc::now(),
+            i64::from(limit),
+        )
+        .await
+        {
+            Ok(removed) => {
+                if removed > 0 {
+                    tracing::info!(
+                        removed,
+                        mode = "direct",
+                        "staged drawings cleanup removed stale files"
+                    );
+                } else {
+                    tracing::debug!(
+                        mode = "direct",
+                        "staged drawings cleanup completed (0 stale files)"
+                    );
+                }
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, mode = "direct", "staged drawings cleanup failed");
             }
         }
         let sleep_for = interval + jitter_duration(jitter_secs);

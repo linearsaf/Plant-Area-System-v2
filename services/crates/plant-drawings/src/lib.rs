@@ -1,2 +1,9 @@
+pub mod files;
 pub mod models;
 pub mod reads;
+pub mod renderer_client;
+pub mod storage;
+pub mod verify;
+pub mod workflow;
+pub mod writes_approval;
+pub mod writes_drawings;

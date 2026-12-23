@@ -1935,14 +1935,23 @@ name = "plant-drawings"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "chrono",
+ "futures-util",
+ "hex",
+ "object_store",
  "plant-common",
+ "rand 0.8.8",
+ "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "tokio",
+ "tokio-util",
  "tracing",
  "ts-rs",
+ "uuid",
 ]
 
 [[package]]
@@ -1954,6 +1963,7 @@ dependencies = [
  "calamine",
  "chrono",
  "futures-util",
+ "hex",
  "http-body-util",
  "plant-auth",
  "plant-bag",
@@ -1966,6 +1976,7 @@ dependencies = [
  "rust_xlsxwriter",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "tokio",
  "tokio-util",

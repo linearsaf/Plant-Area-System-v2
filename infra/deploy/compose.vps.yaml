@@ -66,8 +66,8 @@ services:
     cpus: 1.0
     logging: *bounded-logging
   plant-worker:
-    # Native Rust auth, sqlx migrator, Excel, Typst PDF receipts, PG background workers, CAS & Bag Filter analytics
-    # (max auth=4 + 4x2=8 = 12 PG conns, total cluster ~50/80).
+    # Native Rust auth, sqlx migrator, Excel, Typst PDF receipts, PG background workers, Consumables &
+    # Drawings writes/storage (rw), CAS & Bag Filter analytics (max auth=4 + 4x2=8 = 12 PG conns, total ~50/80).
     mem_limit: 384m
     cpus: 1.25
     logging: *bounded-logging

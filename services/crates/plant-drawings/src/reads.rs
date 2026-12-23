@@ -38,19 +38,19 @@ fn db_err(err: sqlx::Error) -> AppError {
     AppError::internal("Gagal membaca data Drawing Control.")
 }
 
-fn wib_offset() -> FixedOffset {
+pub(crate) fn wib_offset() -> FixedOffset {
     FixedOffset::east_opt(WIB_SECS).expect("valid UTC+7")
 }
 
-fn iso(dt: DateTime<Utc>) -> String {
+pub(crate) fn iso(dt: DateTime<Utc>) -> String {
     dt.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-fn iso_opt(dt: Option<DateTime<Utc>>) -> Option<String> {
+pub(crate) fn iso_opt(dt: Option<DateTime<Utc>>) -> Option<String> {
     dt.map(iso)
 }
 
-fn is_uuid(value: &str) -> bool {
+pub(crate) fn is_uuid(value: &str) -> bool {
     value.len() == 36
         && value
             .bytes()
@@ -280,7 +280,7 @@ pub fn me_payload(actor_id: &str, actor_name: &str, role: &str) -> DrawingsMeDto
     }
 }
 
-fn can_see_wip(actor_id: &str, role: &str, owner_id: &str) -> bool {
+pub(crate) fn can_see_wip(actor_id: &str, role: &str, owner_id: &str) -> bool {
     match drawings_permission(role, "wip.read") {
         PermValue::True => true,
         PermValue::Own => owner_id == actor_id,
@@ -288,7 +288,7 @@ fn can_see_wip(actor_id: &str, role: &str, owner_id: &str) -> bool {
     }
 }
 
-fn can_see_drawing(
+pub(crate) fn can_see_drawing(
     actor_id: &str,
     role: &str,
     owner_id: &str,
@@ -304,7 +304,42 @@ fn can_see_drawing(
     released || can_see_wip(actor_id, role, owner_id)
 }
 
-fn is_editable_status(status: &str) -> bool {
+pub(crate) fn can_see_revision(
+    actor_id: &str,
+    role: &str,
+    owner_id: &str,
+    voided: bool,
+    released_revision_id: Option<&str>,
+    revision_id: &str,
+) -> bool {
+    if !can_see_drawing(
+        actor_id,
+        role,
+        owner_id,
+        voided,
+        released_revision_id.is_some(),
+    ) {
+        return false;
+    }
+    can_see_wip(actor_id, role, owner_id) || released_revision_id == Some(revision_id)
+}
+
+pub(crate) fn can_see_request(
+    actor_id: &str,
+    role: &str,
+    requester_id: &str,
+    drafter_id: Option<&str>,
+) -> bool {
+    if !can_draw(role, "read") {
+        return false;
+    }
+    if matches!(role, "leader" | "admin") {
+        return true;
+    }
+    requester_id == actor_id || (role == "drafter" && drafter_id == Some(actor_id))
+}
+
+pub(crate) fn is_editable_status(status: &str) -> bool {
     matches!(
         status,
         "draft" | "check_rejected" | "approval_1_rejected" | "approval_2_rejected"
@@ -343,21 +378,6 @@ fn compute_drawing_permissions(
         see_wip,
         timeline: see_wip,
     }
-}
-
-fn can_see_request(
-    actor_id: &str,
-    role: &str,
-    requester_id: &str,
-    drafter_id: Option<&str>,
-) -> bool {
-    if !can_draw(role, "read") {
-        return false;
-    }
-    if matches!(role, "leader" | "admin") {
-        return true;
-    }
-    requester_id == actor_id || (role == "drafter" && drafter_id == Some(actor_id))
 }
 
 fn request_scopes(role: &str) -> Vec<&'static str> {

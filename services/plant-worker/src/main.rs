@@ -136,6 +136,19 @@ async fn serve(config: config::Config) -> Result<(), String> {
         .pool_idle_timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| format!("HTTP client gagal diinisialisasi: {e}"))?;
+    let drawings_storage = match config.drawings_storage_config()? {
+        Some(storage_cfg) => Some(Arc::new(
+            plant_drawings::storage::DrawingsStorage::from_config(&storage_cfg)
+                .map_err(|e| format!("Drawings storage gagal diinisialisasi: {e}"))?,
+        )),
+        None => None,
+    };
+    let drawings_renderer = plant_drawings::renderer_client::RendererClient::new(
+        http.clone(),
+        config.drawings_renderer_url.clone(),
+        config.service_token.clone(),
+        config.drawings_rust_direct_storage,
+    );
     let auth_hash_slots = Arc::new(Semaphore::new(config.auth_hash_concurrency));
     let excel_slots = Arc::new(Semaphore::new(config.excel_concurrency));
     let pdf_slots = Arc::new(Semaphore::new(config.pdf_report_concurrency));
@@ -147,6 +160,8 @@ async fn serve(config: config::Config) -> Result<(), String> {
         config: Arc::new(config),
         db: db.clone(),
         http,
+        drawings_storage,
+        drawings_renderer,
         auth_hash_slots,
         excel_slots,
         pdf_slots,
@@ -159,6 +174,7 @@ async fn serve(config: config::Config) -> Result<(), String> {
         port,
         auth_db = state.db.auth.is_some(),
         drawings_db = state.db.drawings.is_some(),
+        drawings_storage = state.drawings_storage.is_some(),
         consumables_db = state.db.consumables.is_some(),
         compressed_air_db = state.db.compressed_air.is_some(),
         bag_filter_db = state.db.bag_filter.is_some(),

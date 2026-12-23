@@ -8,9 +8,9 @@ map $uri $drawings_referrer_policy {
     default same-origin;
     "~^/drawings/verify/[A-Za-z0-9_-]{22,64}$" no-referrer;
 }
-# Phase 5/6A method-split maps: read-heavy GET/HEAD APIs go directly to Rust plant-worker;
-# Consumables API (Phase 6A) routes ALL methods directly to plant_worker_upstream except YOLO.
-# Remaining mutations (Bag/CAS/Drawings), YOLO routes, and Drawings binary/storage routes stay on Next.js.
+# Phase 5/6A/6B routing: Consumables (6A) and Drawings (6B) route ALL non-YOLO API methods directly
+# to plant_worker_upstream; Bag Filter & Compressed Air keep GET/HEAD on plant_worker_upstream until 6C.
+# All YOLO workbenches remain on Next.js until Phase 6D.
 map $request_method $bag_api_upstream {
     GET plant_worker_upstream;
     HEAD plant_worker_upstream;
@@ -20,11 +20,6 @@ map $request_method $cas_api_upstream {
     GET plant_worker_upstream;
     HEAD plant_worker_upstream;
     default compressed_air_upstream;
-}
-map $request_method $drawings_api_upstream {
-    GET plant_worker_upstream;
-    HEAD plant_worker_upstream;
-    default drawings_upstream;
 }
 # Docker can assign a different IP after restart/recreate. Resolve service names
 # continuously so a reused IP cannot keep routing requests to the previous zone.
@@ -233,7 +228,7 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://drawings_upstream;
     }
-    # Binary PDF/image upload. The application enforces the exact limit (DRAWINGS_MAX_PDF_MB).
+    # Binary PDF/image upload. plant-worker streams directly to temp disk & enforces DRAWINGS_MAX_PDF_MB.
     location = /drawings/api/uploads {
         auth_request /_verify_drawings;
         error_page 401 = @api_unauthorized;
@@ -246,11 +241,11 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_read_timeout 120s;
         proxy_send_timeout 120s;
-        # Stream the body to the app; upload timeout matches host Nginx (120s).
+        # Stream the body to plant-worker; upload timeout matches host Nginx (120s).
         proxy_request_buffering off;
-        proxy_pass http://drawings_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
-    # Binary/storage/renderer GETs and YOLO stay on drawings_upstream until Phase 6B/6D.
+    # Phase 6B: binary/storage/renderer GETs and all non-YOLO Drawing Control APIs go to plant_worker_upstream.
     location ^~ /drawings/api/uploads/ {
         auth_request /_verify_drawings;
         error_page 401 = @api_unauthorized;
@@ -258,7 +253,7 @@ server {
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-drawings-headers.conf;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://drawings_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
     location ^~ /drawings/api/attachments/ {
         auth_request /_verify_drawings;
@@ -267,7 +262,7 @@ server {
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-drawings-headers.conf;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://drawings_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
     location ^~ /drawings/api/revisions/ {
         auth_request /_verify_drawings;
@@ -276,7 +271,8 @@ server {
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-drawings-headers.conf;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://drawings_upstream;
+        proxy_read_timeout 120s;
+        proxy_pass http://plant_worker_upstream;
     }
     location ^~ /drawings/api/yolo/ {
         auth_request /_verify_drawings;
@@ -294,7 +290,7 @@ server {
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-drawings-headers.conf;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://$drawings_api_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
     location ~ "^/drawings/verify/[A-Za-z0-9_-]{22,64}$" {
         access_log off;

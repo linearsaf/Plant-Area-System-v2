@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getPublicVerification } from '@plant/drawings-core';
+import { AppError } from '@plant/contracts';
 import { ThemeToggle } from '@plant/ui';
 
 export const dynamic = 'force-dynamic';
@@ -8,6 +8,63 @@ export const metadata: Metadata = {
   title: 'Verifikasi Drawing',
   robots: { index: false, follow: false },
 };
+
+interface PublicDrawingVerification {
+  status: 'valid' | 'obsolete' | 'void';
+  drawingId: string;
+  number: string | null;
+  title: string | null;
+  hac: string;
+  otherHacs: string[];
+  discipline: string;
+  revisionNo: string;
+  drawnBy: string;
+  releasedAt: string;
+  latestRevisionNo: string | null;
+  latestReleasedAt: string | null;
+  voidedAt: string | null;
+  approvals: {
+    level: number;
+    label: string;
+    actorName: string;
+    actorRoleLabel: string;
+    decidedAt: string;
+  }[];
+}
+
+async function fetchPublicVerification(token: string): Promise<PublicDrawingVerification | null> {
+  if (!/^[A-Za-z0-9_-]{22,64}$/.test(token)) return null;
+  const base = (process.env.PLANT_WORKER_URL || process.env.AUTH_INTERNAL_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  const serviceToken = (process.env.SERVICE_TOKEN || '').trim();
+  if (!base || !serviceToken) {
+    throw AppError.technical(503, 'Layanan verifikasi drawing tidak tersedia.', 'WORKER_UNAVAILABLE');
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${base}/drawings/internal/verify/${encodeURIComponent(token)}`, {
+      headers: {
+        'x-plant-service-token': serviceToken,
+        accept: 'application/json',
+      },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw AppError.technical(503, 'Layanan verifikasi drawing tidak tersedia.', 'WORKER_UNAVAILABLE');
+  }
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+    throw new AppError(response.status, body.error || 'Gagal memuat verifikasi drawing.', body.code);
+  }
+  try {
+    return (await response.json()) as PublicDrawingVerification;
+  } catch {
+    throw AppError.technical(503, 'Layanan verifikasi drawing tidak tersedia.', 'WORKER_UNAVAILABLE');
+  }
+}
 
 const wib = new Intl.DateTimeFormat('id-ID', {
   timeZone: 'Asia/Jakarta',
@@ -23,7 +80,7 @@ const labels = {
 
 export default async function VerifyDrawingPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const data = await getPublicVerification(token);
+  const data = await fetchPublicVerification(token);
   if (!data) notFound();
   const fields = [
     ['Drawing No.', data.number ? `${data.number} · Rev ${data.revisionNo}` : `Rev ${data.revisionNo}`],

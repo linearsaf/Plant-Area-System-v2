@@ -28,11 +28,6 @@ map $request_method $cas_api_upstream {
     GET plant_worker_upstream;
     HEAD plant_worker_upstream;
     default compressed_air_upstream;
-}
-map $request_method $drawings_api_upstream {
-    GET plant_worker_upstream;
-    HEAD plant_worker_upstream;
-    default drawings_upstream;
 }`;
 
 const METHOD_MAPS_OFF = `map $request_method $bag_api_upstream {
@@ -40,9 +35,6 @@ const METHOD_MAPS_OFF = `map $request_method $bag_api_upstream {
 }
 map $request_method $cas_api_upstream {
     default compressed_air_upstream;
-}
-map $request_method $drawings_api_upstream {
-    default drawings_upstream;
 }`;
 
 const CONSUMABLES_API_ON = `    location ^~ /consumables/api/ {
@@ -61,6 +53,94 @@ const CONSUMABLES_API_OFF = `    location ^~ /consumables/api/ {
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://consumables_upstream;
+    }`;
+
+const DRAWINGS_UPLOADS_EQ_ON = `        # Stream the body to plant-worker; upload timeout matches host Nginx (120s).
+        proxy_request_buffering off;
+        proxy_pass http://plant_worker_upstream;
+    }`;
+
+const DRAWINGS_UPLOADS_EQ_OFF = `        # Stream the body to plant-worker; upload timeout matches host Nginx (120s).
+        proxy_request_buffering off;
+        proxy_pass http://drawings_upstream;
+    }`;
+
+const DRAWINGS_SUB_ROUTES_ON = `    location ^~ /drawings/api/uploads/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
+    location ^~ /drawings/api/attachments/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
+    location ^~ /drawings/api/revisions/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_read_timeout 120s;
+        proxy_pass http://plant_worker_upstream;
+    }`;
+
+const DRAWINGS_SUB_ROUTES_OFF = `    location ^~ /drawings/api/uploads/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://drawings_upstream;
+    }
+    location ^~ /drawings/api/attachments/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://drawings_upstream;
+    }
+    location ^~ /drawings/api/revisions/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_read_timeout 120s;
+        proxy_pass http://drawings_upstream;
+    }`;
+
+const DRAWINGS_API_ON = `    location ^~ /drawings/api/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }`;
+
+const DRAWINGS_API_OFF = `    location ^~ /drawings/api/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://drawings_upstream;
     }`;
 
 const PORTAL_SEARCH_BLOCKS = `    location = /api/search {
@@ -85,8 +165,16 @@ const PORTAL_SEARCH_BLOCKS = `    location = /api/search {
 export function applyDevDirectRoutes(template: string, enabled: boolean): string {
   const normalized = template.replace(/\r\n/g, '\n');
   if (enabled) return normalized;
-  let out = replaceOnce(normalized, METHOD_MAPS_ON, METHOD_MAPS_OFF, 'Phase 5/6A method-split maps');
+  let out = replaceOnce(normalized, METHOD_MAPS_ON, METHOD_MAPS_OFF, 'Phase 5/6A/6B method-split maps');
   out = replaceOnce(out, CONSUMABLES_API_ON, CONSUMABLES_API_OFF, 'Phase 6A consumables API block');
+  out = replaceOnce(out, DRAWINGS_UPLOADS_EQ_ON, DRAWINGS_UPLOADS_EQ_OFF, 'Phase 6B drawings upload block');
+  out = replaceOnce(
+    out,
+    DRAWINGS_SUB_ROUTES_ON,
+    DRAWINGS_SUB_ROUTES_OFF,
+    'Phase 6B drawings binary/revisions blocks',
+  );
+  out = replaceOnce(out, DRAWINGS_API_ON, DRAWINGS_API_OFF, 'Phase 6B drawings API block');
   out = replaceOnce(out, PORTAL_SEARCH_BLOCKS, '', 'portal search & admin search blocks');
   return out;
 }

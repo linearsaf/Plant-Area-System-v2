@@ -81,7 +81,9 @@ FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin worker
+    && groupadd --gid 1000 worker \
+    && useradd --system --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin worker \
+    && install -d -o worker -g worker -m 755 /data/drawings
 COPY --from=typst /opt/typst/typst /usr/local/bin/typst
 COPY --from=builder /src/target/release/plant-worker /usr/local/bin/plant-worker
 USER worker

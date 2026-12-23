@@ -544,3 +544,148 @@ pub struct DrawingsDiscoveryDto {
     pub drawings: Vec<DiscoveryDrawingDto>,
     pub requests: Vec<DiscoveryRequestDto>,
 }
+
+// --- Phase 6B: Uploads, Stamp Slot, Public Verification, & Write DTOs ---
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct StagedFileDto {
+    pub file_id: String,
+    pub kind: String,
+    pub name: String,
+    pub size: i64,
+    pub sha256: String,
+    pub page_count: Option<i32>,
+    pub mime: String,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct StampSlotSuggestionDto {
+    pub x: f64,
+    pub y: f64,
+    pub scale: String,
+    pub width_pt: f64,
+    pub height_pt: f64,
+    pub page_width_pt: f64,
+    pub page_height_pt: f64,
+    pub source: String,
+    pub clear: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct PublicApprovalDto {
+    pub level: i32,
+    pub label: String,
+    pub actor_name: String,
+    pub actor_role_label: String,
+    pub decided_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct PublicDrawingVerificationDto {
+    pub drawing_id: String,
+    pub number: Option<String>,
+    pub title: Option<String>,
+    pub hac: String,
+    pub other_hacs: Vec<String>,
+    pub discipline: Option<String>,
+    pub revision_no: String,
+    pub drawn_by: String,
+    pub released_at: String,
+    pub status: String,
+    pub voided_at: Option<String>,
+    pub latest_revision_no: Option<String>,
+    pub latest_released_at: Option<String>,
+    pub approvals: Vec<PublicApprovalDto>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct DrawingCreateResultDto {
+    pub id: String,
+    pub revision_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replayed: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct DrawingUpdateResultDto {
+    pub id: String,
+    pub version: i32,
+    pub changed: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct DrawingVersionResultDto {
+    pub id: String,
+    pub version: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replayed: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct RevisionStatusResultDto {
+    pub id: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cycle: Option<i32>,
+    pub version: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replayed: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct RevisionCreateResultDto {
+    pub id: String,
+    pub revision_no: String,
+    pub version: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replayed: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct RequestCreateResultDto {
+    pub id: String,
+    pub number: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replayed: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct RequestDecisionResultDto {
+    pub id: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawing_id: Option<String>,
+    pub version: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replayed: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "drawings/")]
+pub struct NotificationReadResultDto {
+    pub updated: u64,
+}

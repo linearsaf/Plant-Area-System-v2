@@ -1,16 +1,32 @@
 use axum::{
     Router,
+    extract::DefaultBodyLimit,
+    middleware,
     routing::{get, patch, post},
 };
+use plant_common::middleware::service_token::require_token;
 use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::handlers::{direct, direct_consumables, direct_drawings};
 use crate::state::AppState;
 
 const DIRECT_JSON_BODY_LIMIT: usize = 256 * 1024;
+const DRAWINGS_UPLOAD_BODY_LIMIT: usize = 30 * 1024 * 1024;
+
+pub fn internal_drawings_router(state: AppState) -> Router<AppState> {
+    Router::new()
+        .route(
+            "/drawings/internal/verify/{token}",
+            get(direct_drawings::internal_verify_drawing),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            state,
+            require_token::<AppState>,
+        ))
+}
 
 pub fn router() -> Router<AppState> {
-    Router::new()
+    let json_routes = Router::new()
         .route("/api/search", get(direct::global_search))
         .route("/bag-filter/api/equipment", get(direct::bag_equipment_list))
         .route(
@@ -238,25 +254,117 @@ pub fn router() -> Router<AppState> {
             get(direct_drawings::actionable_notifications),
         )
         .route(
+            "/drawings/api/notifications/read",
+            post(direct_drawings::mark_notifications_read),
+        )
+        .route(
             "/drawings/api/requests",
-            get(direct_drawings::list_requests),
+            get(direct_drawings::list_requests).post(direct_drawings::create_request),
         )
         .route(
             "/drawings/api/requests/{id}",
             get(direct_drawings::request_detail),
         )
+        .route(
+            "/drawings/api/requests/{id}/review",
+            post(direct_drawings::review_request),
+        )
+        .route(
+            "/drawings/api/requests/{id}/drafter-decision",
+            post(direct_drawings::drafter_decision),
+        )
+        .route(
+            "/drawings/api/requests/{id}/cancel",
+            post(direct_drawings::cancel_request),
+        )
         .route("/drawings/api/masters", get(direct_drawings::masters))
         .route(
+            "/drawings/api/masters/disciplines",
+            post(direct_drawings::create_discipline),
+        )
+        .route(
+            "/drawings/api/masters/disciplines/{id}",
+            patch(direct_drawings::update_discipline),
+        )
+        .route(
             "/drawings/api/drawings",
-            get(direct_drawings::list_drawings),
+            get(direct_drawings::list_drawings).post(direct_drawings::create_drawing),
+        )
+        .route(
+            "/drawings/api/drawings/legacy",
+            post(direct_drawings::create_legacy_drawing),
         )
         .route(
             "/drawings/api/drawings/{id}",
-            get(direct_drawings::drawing_detail),
+            get(direct_drawings::drawing_detail).patch(direct_drawings::update_drawing),
         )
         .route(
             "/drawings/api/drawings/{id}/timeline",
             get(direct_drawings::drawing_timeline),
+        )
+        .route(
+            "/drawings/api/drawings/{id}/void",
+            post(direct_drawings::void_drawing),
+        )
+        .route(
+            "/drawings/api/drawings/{id}/owner",
+            post(direct_drawings::transfer_owner),
+        )
+        .route(
+            "/drawings/api/drawings/{id}/revisions",
+            post(direct_drawings::create_revision),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/submit",
+            post(direct_drawings::submit_revision),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/check",
+            post(direct_drawings::check_revision),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/approve-l1",
+            post(direct_drawings::approve_l1),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/approve-l2",
+            post(direct_drawings::approve_l2),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/cancel",
+            post(direct_drawings::cancel_revision),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/approval-plan",
+            patch(direct_drawings::update_approval_plan),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/file",
+            get(direct_drawings::revision_file_download),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/pages",
+            get(direct_drawings::revision_pages_root),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/pages/{*rest}",
+            get(direct_drawings::revision_pages_rest),
+        )
+        .route(
+            "/drawings/api/revisions/{id}/stamp-slot",
+            get(direct_drawings::revision_stamp_slot),
+        )
+        .route(
+            "/drawings/api/uploads/{id}/file",
+            get(direct_drawings::upload_file_preview),
+        )
+        .route(
+            "/drawings/api/uploads/{id}/stamp-slot",
+            get(direct_drawings::upload_stamp_slot),
+        )
+        .route(
+            "/drawings/api/attachments/{id}",
+            get(direct_drawings::attachment_file),
         )
         .route(
             "/drawings/api/drawing-owners",
@@ -277,5 +385,15 @@ pub fn router() -> Router<AppState> {
             "/drawings/api/tasks/count",
             get(direct_drawings::tasks_count),
         )
-        .layer(RequestBodyLimitLayer::new(DIRECT_JSON_BODY_LIMIT))
+        .layer(RequestBodyLimitLayer::new(DIRECT_JSON_BODY_LIMIT));
+
+    let upload_routes = Router::new()
+        .route(
+            "/drawings/api/uploads",
+            post(direct_drawings::upload_staged),
+        )
+        .layer(RequestBodyLimitLayer::new(DRAWINGS_UPLOAD_BODY_LIMIT))
+        .layer(DefaultBodyLimit::disable());
+
+    json_routes.merge(upload_routes)
 }

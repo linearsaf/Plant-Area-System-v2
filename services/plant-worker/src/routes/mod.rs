@@ -21,6 +21,7 @@ pub fn router(state: AppState) -> Router {
         .merge(auth::router(state.clone()))
         .merge(admin_search::router())
         .merge(direct::router())
+        .merge(direct::internal_drawings_router(state.clone()))
         .merge(bag_filter::router(state.clone()))
         .merge(compressed_air::router(state.clone()))
         .merge(excel::router(state.clone()))
@@ -67,9 +68,18 @@ mod tests {
         }
         let config = Config::from_lookup(|k| pairs.get(k).cloned()).unwrap();
         let db = Arc::new(DbPools::from_config(&config).unwrap());
+        let http = reqwest::Client::new();
+        let drawings_renderer = plant_drawings::renderer_client::RendererClient::new(
+            http.clone(),
+            config.drawings_renderer_url.clone(),
+            config.service_token.clone(),
+            config.drawings_rust_direct_storage,
+        );
         let state = AppState {
             db,
-            http: reqwest::Client::new(),
+            http,
+            drawings_storage: None,
+            drawings_renderer,
             auth_hash_slots: Arc::new(Semaphore::new(config.auth_hash_concurrency)),
             excel_slots: Arc::new(Semaphore::new(config.excel_concurrency)),
             pdf_slots: Arc::new(Semaphore::new(config.pdf_report_concurrency)),
@@ -1326,6 +1336,202 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(big.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn phase6b_drawings_routes_enforce_origin_service_token_and_stateless_503() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+        ]);
+
+        // 1. Internal QR verify requires x-plant-service-token -> 401 without, 503 stateless with token
+        let verify_unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/drawings/internal/verify/abcdefghijklmnopqrstuvwx")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(verify_unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let verify_stateless = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/drawings/internal/verify/abcdefghijklmnopqrstuvwx")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(verify_stateless.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // 2. Cross-origin POST/PATCH on Drawing Control writes & uploads -> 403 CSRF
+        for (method, path) in [
+            ("POST", "/drawings/api/uploads?kind=pdf"),
+            ("POST", "/drawings/api/drawings"),
+            ("POST", "/drawings/api/drawings/legacy"),
+            (
+                "PATCH",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001",
+            ),
+            (
+                "POST",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001/void",
+            ),
+            (
+                "POST",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001/owner",
+            ),
+            (
+                "POST",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001/revisions",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/submit",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/check",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/approve-l1",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/approve-l2",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/cancel",
+            ),
+            (
+                "PATCH",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/approval-plan",
+            ),
+            ("POST", "/drawings/api/requests"),
+            (
+                "POST",
+                "/drawings/api/requests/00000000-0000-0000-0000-000000000001/review",
+            ),
+            (
+                "POST",
+                "/drawings/api/requests/00000000-0000-0000-0000-000000000001/drafter-decision",
+            ),
+            (
+                "POST",
+                "/drawings/api/requests/00000000-0000-0000-0000-000000000001/cancel",
+            ),
+            ("POST", "/drawings/api/notifications/read"),
+            ("POST", "/drawings/api/masters/disciplines"),
+            (
+                "PATCH",
+                "/drawings/api/masters/disciplines/00000000-0000-0000-0000-000000000001",
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "https://evil.example")
+                        .header(header::COOKIE, "sid=valid")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 on cross-origin {method} {path}"
+            );
+        }
+
+        // 3. Same-origin stateless Drawing write routes -> 503 DRAWINGS_DB_UNAVAILABLE
+        for (method, path) in [
+            ("POST", "/drawings/api/drawings"),
+            (
+                "PATCH",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/approve-l2",
+            ),
+            ("POST", "/drawings/api/requests"),
+            ("POST", "/drawings/api/notifications/read"),
+            ("POST", "/drawings/api/masters/disciplines"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::COOKIE, "sid=valid")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "expected 503 on stateless {method} {path}"
+            );
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, "DRAWINGS_DB_UNAVAILABLE");
+        }
+
+        // 4. Oversized JSON write (> 256 KiB) -> 413 PAYLOAD_TOO_LARGE
+        let big_json = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drawings/api/drawings")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=valid")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(big_json.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // 5. Upload route allows > 256 KiB (not blocked by JSON 256 KiB limit); viewer role cannot upload -> 403
+        let upload_viewer = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drawings/api/uploads?kind=pdf")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=valid")
+                    .header(header::CONTENT_TYPE, "application/pdf")
+                    .body(Body::from(vec![b'x'; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(upload_viewer.status(), StatusCode::FORBIDDEN);
 
         handle.abort();
     }

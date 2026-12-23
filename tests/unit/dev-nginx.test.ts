@@ -21,14 +21,14 @@ test('production Nginx template uses Phase 5 method-split maps and dev off route
     'location ^~ /auth/api/',
     'location ^~ /auth/manage/',
   ];
-  const phase5And6aSnippets = [
+  const phase5And6abSnippets = [
     'map $request_method $bag_api_upstream',
     'map $request_method $cas_api_upstream',
-    'map $request_method $drawings_api_upstream',
     'proxy_pass http://$bag_api_upstream;',
     'proxy_pass http://$cas_api_upstream;',
-    'proxy_pass http://$drawings_api_upstream;',
     'location ^~ /consumables/api/ {',
+    'location = /drawings/api/uploads {',
+    'location ^~ /drawings/api/ {',
     'location = /api/search',
     'location ^~ /api/admin/search/',
   ];
@@ -36,9 +36,6 @@ test('production Nginx template uses Phase 5 method-split maps and dev off route
     'location ^~ /bag-filter/api/yolo/',
     'location ^~ /consumables/api/yolo/',
     'location ^~ /drawings/api/yolo/',
-    'location ^~ /drawings/api/uploads/',
-    'location ^~ /drawings/api/attachments/',
-    'location ^~ /drawings/api/revisions/',
     'location ^~ /compressed-air/api/imports/',
   ];
 
@@ -48,7 +45,11 @@ test('production Nginx template uses Phase 5 method-split maps and dev off route
     !enabled.includes('$consumables_api_upstream'),
     'Phase 6A routes all non-YOLO /consumables/api/ methods directly to plant_worker_upstream',
   );
-  for (const snippet of [...phase4AuthSnippets, ...phase5And6aSnippets, ...nodePreservedSnippets]) {
+  assert.ok(
+    !enabled.includes('$drawings_api_upstream'),
+    'Phase 6B routes all non-YOLO /drawings/api/ methods directly to plant_worker_upstream',
+  );
+  for (const snippet of [...phase4AuthSnippets, ...phase5And6abSnippets, ...nodePreservedSnippets]) {
     assert.ok(enabled.includes(snippet), `missing production route: ${snippet}`);
   }
 
@@ -71,6 +72,11 @@ test('production Nginx template uses Phase 5 method-split maps and dev off route
     ),
     '/consumables/api/ should revert to consumables_upstream when disabled',
   );
-  assert.ok(disabled.includes('location ^~ /drawings/api/ {'));
+  assert.ok(
+    disabled.includes(
+      'location ^~ /drawings/api/ {\n        auth_request /_verify_drawings;\n        error_page 401 = @api_unauthorized;\n        error_page 403 = @api_forbidden;\n        error_page 500 502 504 = @api_unavailable;\n        include /etc/nginx/plant-drawings-headers.conf;\n        include /etc/nginx/plant-proxy.conf;\n        proxy_pass http://drawings_upstream;\n    }',
+    ),
+    '/drawings/api/ should revert to drawings_upstream when disabled',
+  );
   assert.ok(disabled.includes('location ^~ /api/ {'));
 });

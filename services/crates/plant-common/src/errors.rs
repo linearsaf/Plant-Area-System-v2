@@ -19,7 +19,7 @@ pub enum AppError {
     #[error("{message}")]
     Forbidden { message: String, code: &'static str },
     #[error("{message}")]
-    NotFound { message: String },
+    NotFound { message: String, code: &'static str },
     #[error("{message}")]
     Conflict { message: String, code: &'static str },
     #[error("{message}")]
@@ -28,7 +28,12 @@ pub enum AppError {
         retry_after_secs: u64,
     },
     #[error("{message}")]
-    PayloadTooLarge { message: &'static str },
+    PayloadTooLarge { message: String },
+    #[error("{message}")]
+    UnsupportedMediaType {
+        message: &'static str,
+        code: &'static str,
+    },
     #[error("{message}")]
     Unprocessable { message: String },
     #[error("{message}")]
@@ -77,6 +82,14 @@ impl AppError {
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::NotFound {
             message: message.into(),
+            code: "NOT_FOUND",
+        }
+    }
+
+    pub fn not_found_code(message: impl Into<String>, code: &'static str) -> Self {
+        Self::NotFound {
+            message: message.into(),
+            code,
         }
     }
 
@@ -101,8 +114,14 @@ impl AppError {
         }
     }
 
-    pub fn payload_too_large(message: &'static str) -> Self {
-        Self::PayloadTooLarge { message }
+    pub fn payload_too_large(message: impl Into<String>) -> Self {
+        Self::PayloadTooLarge {
+            message: message.into(),
+        }
+    }
+
+    pub fn unsupported_media_type(message: &'static str, code: &'static str) -> Self {
+        Self::UnsupportedMediaType { message, code }
     }
 
     pub fn file_invalid(message: impl Into<String>) -> Self {
@@ -135,13 +154,16 @@ impl AppError {
             AppError::Unauthenticated { code, .. } => (StatusCode::UNAUTHORIZED, code),
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
             AppError::Forbidden { code, .. } => (StatusCode::FORBIDDEN, code),
-            AppError::NotFound { .. } => (StatusCode::NOT_FOUND, "NOT_FOUND"),
+            AppError::NotFound { code, .. } => (StatusCode::NOT_FOUND, code),
             AppError::Conflict { code, .. } => (StatusCode::CONFLICT, code),
             AppError::TooManyRequests { .. } => {
                 (StatusCode::TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS")
             }
             AppError::PayloadTooLarge { .. } => {
                 (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE")
+            }
+            AppError::UnsupportedMediaType { code, .. } => {
+                (StatusCode::UNSUPPORTED_MEDIA_TYPE, code)
             }
             AppError::Unprocessable { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "FILE_INVALID"),
             AppError::NotImplemented { code, .. } => (StatusCode::NOT_IMPLEMENTED, code),
