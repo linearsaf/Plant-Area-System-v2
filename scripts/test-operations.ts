@@ -87,7 +87,6 @@ FROM pg_tables WHERE schemaname IN ('public', 'drizzle') ORDER BY schemaname, ta
 }
 
 const servicePaths = {
-  auth: '/auth/health/ready',
   'bag-filter': '/bag-filter/health/ready',
   consumables: '/consumables/health/ready',
   drawings: '/drawings/health/ready',
@@ -95,8 +94,8 @@ const servicePaths = {
   portal: '/health/ready',
 };
 async function readiness(status: 200 | 503) {
-  await Promise.all(
-    Object.entries(servicePaths).map(([service, path]) =>
+  await Promise.all([
+    ...Object.entries(servicePaths).map(([service, path]) =>
       docker([
         ...source,
         'exec',
@@ -109,7 +108,18 @@ async function readiness(status: 200 | 503) {
           .catch(e => { console.error(e.message); process.exitCode = 1 })`,
       ]),
     ),
-  );
+    docker([
+      ...source,
+      'exec',
+      '-T',
+      'bag-filter',
+      'node',
+      '-e',
+      `fetch('http://plant-worker:8080/health/ready', { signal: AbortSignal.timeout(22_000) })
+        .then(r => { if (r.status !== ${status}) throw Error('Unexpected plant-worker readiness: ' + r.status) })
+        .catch(e => { console.error(e.message); process.exitCode = 1 })`,
+    ]),
+  ]);
 }
 
 const client = await request.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
@@ -153,7 +163,7 @@ try {
     }),
   );
 
-  await docker([...source, 'stop', 'auth']);
+  await docker([...source, 'stop', 'plant-worker']);
   try {
     for (const path of [
       '/',
@@ -171,22 +181,22 @@ try {
       assert.equal(response.status(), 503, `${path} must fail closed`);
     }
   } finally {
-    await docker([...source, 'start', 'auth']);
+    await docker([...source, 'start', 'plant-worker']);
   }
   for (let i = 0; i < 60; i++) {
     if ((await client.get('/', { maxRedirects: 0 })).status() === 303) break;
-    if (i === 59) throw Error('HTTPS gateway did not recover after Auth restarted');
+    if (i === 59) throw Error('HTTPS gateway did not recover after plant-worker restarted');
     await delay();
   }
   console.log(JSON.stringify({ event: 'test.auth_unavailable', result: 'passed' }));
 
-  for (const [service, path, status] of [
-    ['bag-filter', '/bag-filter/api/equipment', 401],
-    ['consumables', '/consumables/api/inventory', 401],
-    ['drawings', '/drawings/api/me', 401],
-    ['auth', '/auth/internal/session', 403],
+  for (const [service, url, status] of [
+    ['bag-filter', 'http://127.0.0.1:3000/bag-filter/api/equipment', 401],
+    ['consumables', 'http://127.0.0.1:3000/consumables/api/inventory', 401],
+    ['drawings', 'http://127.0.0.1:3000/drawings/api/me', 401],
+    ['bag-filter', 'http://plant-worker:8080/auth/internal/session', 403],
   ] as const) {
-    const script = `fetch(${JSON.stringify('http://127.0.0.1:3000' + path)}, {headers:{'x-user-role':'admin','x-user-id':'forged'}}).then(r=>{if(r.status!==${status})process.exit(1)})`;
+    const script = `fetch(${JSON.stringify(url)}, {headers:{'x-user-role':'admin','x-user-id':'forged'}}).then(r=>{if(r.status!==${status})process.exit(1)})`;
     await docker([...source, 'exec', '-T', service, 'node', '-e', script]);
   }
   console.log(JSON.stringify({ event: 'test.direct_service_guards', result: 'passed' }));

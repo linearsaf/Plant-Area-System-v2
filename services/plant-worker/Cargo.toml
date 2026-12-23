@@ -4,10 +4,11 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Internal spreadsheet and PDF report worker for TQ-CMMS."
+description = "Internal auth, migrator, spreadsheet, Typst PDF report, analytics, and background worker for TQ-CMMS."
 
 [dependencies]
-plant-common = { workspace = true }
+plant-common = { workspace = true, features = ["pg"] }
+plant-auth = { workspace = true }
 axum = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "fs", "io-util", "net", "time", "process"] }
 tokio-util = { version = "0.7", features = ["rt"] }
@@ -20,10 +21,10 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 rust_xlsxwriter = "0.84"
 calamine = { version = "0.35", features = ["dates"] }
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rust_decimal = { version = "1", features = ["serde-with-float", "maths"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "rust_decimal"] }
+sqlx = { workspace = true }
 
 [dev-dependencies]
 tower = { workspace = true }

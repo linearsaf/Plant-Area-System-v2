@@ -12,7 +12,9 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub db: Arc<DbPools>,
     pub http: reqwest::Client,
-    /// Bounds concurrent spreadsheet CPU/memory work inside the 256 MB container budget.
+    /// Bounds concurrent password hashing/verification (scrypt uses 32 MiB/call; default 2).
+    pub auth_hash_slots: Arc<Semaphore>,
+    /// Bounds concurrent spreadsheet CPU/memory work inside the container budget.
     pub excel_slots: Arc<Semaphore>,
     /// Bounds concurrent Typst PDF compilations independently from Excel export/parse jobs.
     pub pdf_slots: Arc<Semaphore>,

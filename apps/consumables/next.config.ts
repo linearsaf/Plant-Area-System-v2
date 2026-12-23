@@ -9,7 +9,6 @@ const config: NextConfig = {
     '@plant/contracts',
     '@plant/server',
     '@plant/ui',
-    '@plant/auth-core',
     '@plant/consumables-core',
     '@plant/search-core',
   ],

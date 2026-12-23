@@ -17,11 +17,17 @@ pub struct Config {
     pub pdf_report_timeout_ms: u64,
     pub max_pdf_report_json_bytes: usize,
     pub typst_bin: String,
+    pub auth_database_url: Option<String>,
     pub drawings_database_url: Option<String>,
     pub consumables_database_url: Option<String>,
     pub compressed_air_database_url: Option<String>,
     pub bag_filter_database_url: Option<String>,
     pub pg_pool_max_connections: u32,
+    pub pg_auth_pool_max_connections: u32,
+    pub auth_hash_concurrency: usize,
+    pub public_origin: Option<String>,
+    pub yolo_admin_emails: String,
+    pub allow_portal_admin_app_status: bool,
     pub auth_internal_url: Option<String>,
     pub meilisearch_url: Option<String>,
     pub meilisearch_master_key: Option<String>,
@@ -113,6 +119,7 @@ impl Config {
                 16 * 1024 * 1024,
             )? as usize,
             typst_bin,
+            auth_database_url: optional_pg_url(&lookup, "AUTH_DATABASE_URL")?,
             drawings_database_url: optional_pg_url(&lookup, "DRAWINGS_DATABASE_URL")?,
             consumables_database_url: optional_pg_url(&lookup, "CONSUMABLES_DATABASE_URL")?,
             compressed_air_database_url: optional_pg_url(&lookup, "COMPRESSED_AIR_DATABASE_URL")?,
@@ -121,6 +128,12 @@ impl Config {
                 None => optional_pg_url(&lookup, "BAG_DATABASE_URL")?,
             },
             pg_pool_max_connections: number(&lookup, "PG_POOL_MAX_CONNECTIONS", 2, 1, 5)? as u32,
+            pg_auth_pool_max_connections: number(&lookup, "PG_AUTH_POOL_MAX_CONNECTIONS", 4, 1, 10)?
+                as u32,
+            auth_hash_concurrency: number(&lookup, "AUTH_HASH_CONCURRENCY", 2, 1, 8)? as usize,
+            public_origin: optional_http_url(&lookup, "PUBLIC_ORIGIN")?,
+            yolo_admin_emails: non_empty(&lookup, "YOLO_ADMIN_EMAILS").unwrap_or_default(),
+            allow_portal_admin_app_status: yes_no(&lookup, "ALLOW_PORTAL_ADMIN_APP_STATUS"),
             auth_internal_url: optional_http_url(&lookup, "AUTH_INTERNAL_URL")?,
             meilisearch_url: optional_http_url(&lookup, "MEILISEARCH_URL")?,
             meilisearch_master_key,
@@ -153,6 +166,21 @@ impl Config {
                 as u32,
         })
     }
+
+    pub fn auth_config(&self) -> plant_auth::config::AuthConfig {
+        plant_auth::config::AuthConfig::from_values(
+            self.public_origin.clone(),
+            self.yolo_admin_emails.clone(),
+            self.allow_portal_admin_app_status,
+        )
+    }
+}
+
+fn yes_no<F>(lookup: &F, name: &str) -> bool
+where
+    F: Fn(&str) -> Option<String>,
+{
+    non_empty(lookup, name).is_some_and(|v| v.eq_ignore_ascii_case("yes"))
 }
 
 fn non_empty<F>(lookup: &F, name: &str) -> Option<String>

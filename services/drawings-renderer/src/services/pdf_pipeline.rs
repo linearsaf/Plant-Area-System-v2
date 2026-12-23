@@ -1581,8 +1581,10 @@ mod tests {
             let mut changed = 0;
             for (i, (before_pixel, after_pixel)) in before
                 .data
-                .chunks_exact(4)
-                .zip(after.data.chunks_exact(4))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(after.data.as_chunks::<4>().0.iter())
                 .enumerate()
             {
                 if before_pixel != after_pixel {

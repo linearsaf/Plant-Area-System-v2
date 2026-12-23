@@ -12,7 +12,7 @@ process.chdir(root);
 const directory = '.deploy/dev';
 const project = 'plant-v2-dev';
 const origin = 'https://localhost:9443';
-const apps = ['auth', 'portal', 'bag-filter', 'consumables', 'drawings', 'compressed-air'];
+const apps = ['portal', 'bag-filter', 'consumables', 'drawings', 'compressed-air'];
 const cores = [
   'auth-core',
   'bag-core',
@@ -40,7 +40,6 @@ const secrets = [
   'CONSUMABLES_DB_PASSWORD',
   'DRAWINGS_DB_PASSWORD',
   'COMPRESSED_AIR_DB_PASSWORD',
-  'AUTH_SECRET',
   'SERVICE_TOKEN',
   'MEILISEARCH_MASTER_KEY',
 ];
@@ -258,7 +257,6 @@ async function setup() {
     await writeFile(`${directory}/stack.env`, render(values), { flag: 'wx', mode: 0o600 });
     const host = {
       ...values,
-      AUTH_INTERNAL_URL: 'http://localhost:3001',
       MEILISEARCH_URL: 'http://127.0.0.1:17700',
       ...databaseUrls(values),
     };
@@ -406,7 +404,8 @@ try {
     await verifyConfig();
   }
   if (command === 'up') {
-    await execute(compose(['build', 'migrate']));
+    await execute(compose(['build', 'plant-worker']));
+    await execute(compose(['--profile', 'ops', 'build', 'drawings-ops']));
     await execute(compose(['up', '-d', '--no-deps', '--wait', '--wait-timeout', '180', 'postgres']));
     await execute(
       compose([
@@ -444,7 +443,7 @@ try {
       compose(['up', '-d', '--no-deps', '--build', '--wait', '--wait-timeout', '600', 'drawings-renderer']),
     );
     await execute(
-      compose(['up', '-d', '--no-deps', '--build', '--wait', '--wait-timeout', '600', 'plant-worker']),
+      compose(['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '600', 'plant-worker']),
     );
     await execute(compose(['up', '-d', '--no-deps', '--wait', '--wait-timeout', '180', 'meilisearch']));
     for (const app of apps)

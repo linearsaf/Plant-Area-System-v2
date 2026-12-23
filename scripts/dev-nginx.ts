@@ -1,10 +1,9 @@
 // Dev Nginx Strangler toggle helper used by scripts/dev.ts.
-// Production infra/nginx/default.conf.template now routes the 7 Phase 3.3 endpoints directly to
-// plant_worker_upstream by default; DEV_RUST_DIRECT_ROUTES=off strips those blocks for dev A/B checks.
+// Production infra/nginx/default.conf.template routes Phase 4 auth (/auth/api, /auth/manage, /_verify_*)
+// and the 7 Phase 3.3 endpoints directly to plant_worker_upstream; DEV_RUST_DIRECT_ROUTES=off keeps
+// plant_worker_upstream (required for Auth) and strips only the 7 Phase 3.3 routes for dev A/B checks.
 
-export function devRustDirectRoutesEnabled(
-  env: Record<string, string | undefined> = process.env,
-): boolean {
+export function devRustDirectRoutesEnabled(env: Record<string, string | undefined> = process.env): boolean {
   const raw = env.DEV_RUST_DIRECT_ROUTES?.trim().toLowerCase();
   if (!raw || raw === 'on') return true;
   if (raw === 'off') return false;
@@ -18,12 +17,6 @@ function removeOnce(source: string, block: string, label: string): string {
   }
   return source.slice(0, idx) + source.slice(idx + block.length);
 }
-
-const PLANT_WORKER_UPSTREAM_BLOCK = `upstream plant_worker_upstream {
-    zone plant_worker_backend 64k;
-    server plant-worker:8080 resolve;
-}
-`;
 
 const CAS_DIRECT_BLOCKS = `    location = /compressed-air/api/trends {
         auth_request /_verify_compressed-air;
@@ -92,8 +85,7 @@ const PORTAL_SEARCH_BLOCK = `    location = /api/search {
 export function applyDevDirectRoutes(template: string, enabled: boolean): string {
   const normalized = template.replace(/\r\n/g, '\n');
   if (enabled) return normalized;
-  let out = removeOnce(normalized, PLANT_WORKER_UPSTREAM_BLOCK, 'upstream plant_worker_upstream');
-  out = removeOnce(out, CAS_DIRECT_BLOCKS, 'compressed-air direct routes');
+  let out = removeOnce(normalized, CAS_DIRECT_BLOCKS, 'compressed-air direct routes');
   out = removeOnce(out, BAG_DIRECT_BLOCKS, 'bag-filter direct routes');
   out = removeOnce(out, BAG_NESTED_STATE_BLOCK, 'bag-filter nested equipment state route');
   out = removeOnce(out, PORTAL_SEARCH_BLOCK, 'location = /api/search');

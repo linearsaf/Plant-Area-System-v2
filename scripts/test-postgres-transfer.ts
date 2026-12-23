@@ -3,8 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { hashPassword } from 'better-auth/crypto';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { migrate } from 'drizzle-orm/mysql2/migrator';
 import mysql from 'mysql2/promise';
@@ -13,6 +11,7 @@ import {
   authYoloUpdateTableRow,
   closeAuthDb,
   createUser,
+  hashPassword,
   identityForCookie,
   login,
 } from '@plant/auth-core';
@@ -43,8 +42,12 @@ import {
   drawingsDatabaseReady,
   listDrawings,
 } from '@plant/drawings-core';
-import { buildAuth } from '../packages/auth-core/src/auth';
-import * as mysqlAuthSchema from '../packages/auth-core/src/schema';
+import {
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_SECS,
+  generateSessionToken,
+  hashSessionToken,
+} from '../packages/auth-core/src/auth';
 import { verifiedReadings } from '../packages/compressed-air-core/src/observations';
 import { databases, postgresClient } from './postgres-databases';
 import { checkR22Runtime, seedR22Fixture } from './test-postgres-r22';
@@ -175,18 +178,17 @@ function command(file: string, env: NodeJS.ProcessEnv, args: string[] = []) {
   });
 }
 
-async function signIn(auth: ReturnType<typeof buildAuth>) {
-  const response = await auth.handler(
-    new Request(fixtureOrigin + '/auth/api/sign-in/email', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', origin: fixtureOrigin },
-      body: JSON.stringify({ email: 'cafe@example.test', password: fixturePassword }),
-    }),
+async function seedSessionCookie(sourceAuthClient: mysql.Connection) {
+  const rawToken = generateSessionToken();
+  const tokenHash = hashSessionToken(rawToken);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_SECS * 1000);
+  const fmt = (d: Date) => d.toISOString().replace('T', ' ').slice(0, 23);
+  await sourceAuthClient.query(
+    'INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at) VALUES (?,?,?,?,?,?)',
+    ['session-fixture', tokenHash, 'user-fixture', fmt(expiresAt), fmt(now), fmt(now)],
   );
-  assert.equal(response.status, 200);
-  const cookies = response.headers.getSetCookie().map((cookie) => cookie.split(';', 1)[0]);
-  assert.ok(cookies.length);
-  return cookies.join('; ');
+  return `${SESSION_COOKIE_NAME}=${rawToken}`;
 }
 
 async function seed(source: mysql.Connection) {
@@ -495,14 +497,7 @@ try {
   const sourceAuthClient = await mysql.createConnection({ uri: sourceUrl + '/plant_auth', timezone: 'Z' });
   let cookie: string;
   try {
-    const auth = buildAuth(() =>
-      drizzleAdapter(drizzle(sourceAuthClient), {
-        provider: 'mysql',
-        schema: mysqlAuthSchema,
-        transaction: true,
-      }),
-    );
-    cookie = await signIn(auth);
+    cookie = await seedSessionCookie(sourceAuthClient);
   } finally {
     await sourceAuthClient.end();
   }

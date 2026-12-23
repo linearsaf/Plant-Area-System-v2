@@ -10,12 +10,12 @@ for (const key of ['AUTH_DATABASE_URL', 'BAG_DATABASE_URL', 'CONSUMABLES_DATABAS
     throw Error('Pool verification requires a local test database host.');
 }
 
-test('development reloads share bounded pools, preserve the separate Auth adapter and close cleanly', async () => {
+test('development reloads share bounded pools and close cleanly', async () => {
   const previous = process.env.NODE_ENV;
   Reflect.set(process.env, 'NODE_ENV', 'development');
   try {
     for (const spec of [
-      { name: 'auth-core', getters: ['getAuthDb', 'getAuthAdapterDb'], close: 'closeAuthDb' },
+      { name: 'auth-core', getters: ['getAuthDb'], close: 'closeAuthDb' },
       { name: 'bag-core', getters: ['getBagDb'], close: 'closeBagDb' },
       { name: 'consumables-core', getters: ['getConsumablesDb'], close: 'closeConsumablesDb' },
     ]) {

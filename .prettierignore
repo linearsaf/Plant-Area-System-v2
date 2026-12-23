@@ -6,6 +6,7 @@ node_modules/
 **/next-env.d.ts
 **/migrations/
 **/postgres-migrations/meta/
+packages/contracts/src/generated/
 pnpm-lock.yaml
 test-results/
 playwright-report/

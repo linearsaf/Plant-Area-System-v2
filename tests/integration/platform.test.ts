@@ -34,7 +34,7 @@ import {
   authAudit,
   identityForCookie,
   login,
-  getAuth,
+  logout,
 } from '@plant/auth-core';
 import { AppError, equipmentCodes, type Identity, type Position } from '@plant/contracts';
 if (process.env.TEST_DATABASE !== '1' || !process.env.BAG_DATABASE_URL?.includes('127.0.0.1:13306'))
@@ -441,13 +441,8 @@ test('Database transaction, history, retries, pagination and authentication', as
       .getSetCookie()
       .map((v) => v.split(';')[0])
       .join('; ');
-    const logout = await getAuth().handler(
-      new Request(`${process.env.PUBLIC_ORIGIN}/auth/api/sign-out`, {
-        method: 'POST',
-        headers: { cookie, origin: process.env.PUBLIC_ORIGIN! },
-      }),
-    );
-    assert.equal(logout.status, 200);
+    const signOutRes = await logout(cookie);
+    assert.equal(signOutRes.status, 200);
     await assert.rejects(identityForCookie(cookie));
     res = await signIn(password);
     cookie = res.headers
@@ -626,6 +621,126 @@ test('Database transaction, history, retries, pagination and authentication', as
           () => undefined,
         );
       }
+    },
+  );
+  await t.test(
+    'Rust plant-worker auth handles health alias, legacy scrypt upgrade, 0ms revocation, and 429 limiter',
+    async () => {
+      const workerBase = process.env.PLANT_WORKER_URL;
+      const serviceToken = process.env.SERVICE_TOKEN;
+      const publicOrigin = process.env.PUBLIC_ORIGIN;
+      assert.ok(
+        workerBase && serviceToken && publicOrigin,
+        'PLANT_WORKER_URL, SERVICE_TOKEN, PUBLIC_ORIGIN required',
+      );
+
+      const readyRes = await fetch(`${workerBase}/auth/health/ready`);
+      assert.equal(readyRes.status, 200);
+      assert.deepEqual(await readyRes.json(), { ok: true });
+
+      const rustEmail = `rust-auth-${key()}@example.test`;
+      const rustTemp = 'Rust-Legacy-Scrypt-2026!';
+      const rustPerm = 'Rust-Argon2id-Permanent-2026!';
+      const created = await createUser(actor, {
+        email: rustEmail,
+        name: 'Rust Auth Tester',
+        position: 'Operator',
+        password: rustTemp,
+      });
+      await setGrant(actor, created.id, { appId: 'bag-filter', role: 'viewer', equipment: ['561-BF1'] });
+
+      // Simultaneous logins on a legacy Better Auth scrypt hash both succeed and lazily upgrade to Argon2id.
+      const signInRust = (pw: string, ip: string) =>
+        fetch(`${workerBase}/auth/api/sign-in/email`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: publicOrigin,
+            'x-real-ip': ip,
+          },
+          body: JSON.stringify({ email: rustEmail, password: pw }),
+        });
+      const [firstLogin, secondLogin] = await Promise.all([
+        signInRust(rustTemp, '127.0.2.1'),
+        signInRust(rustTemp, '127.0.2.1'),
+      ]);
+      assert.equal(firstLogin.status, 200);
+      assert.equal(secondLogin.status, 200);
+      const setCookies = firstLogin.headers.getSetCookie();
+      const sessionCookie = setCookies.find((c) => c.startsWith('plant_session='));
+      assert.ok(
+        sessionCookie && sessionCookie.includes('HttpOnly') && sessionCookie.includes('SameSite=Lax'),
+      );
+      const tempCookie = sessionCookie.split(';')[0];
+
+      const [upgradedCred] = await getAuthDb()
+        .select({ password: authSchema.account.password })
+        .from(authSchema.account)
+        .where(eq(authSchema.account.userId, created.id));
+      assert.ok(
+        upgradedCred?.password?.startsWith('$argon2id$'),
+        'legacy scrypt hash must upgrade to argon2id',
+      );
+
+      // While must_change_password=true, /auth/internal/verify redirects to /auth/change-password.
+      const verifyMustChange = await fetch(`${workerBase}/auth/internal/verify`, {
+        headers: {
+          'x-plant-service-token': serviceToken,
+          'x-plant-app': 'bag-filter',
+          'x-original-uri': '/bag-filter',
+          cookie: tempCookie,
+        },
+      });
+      assert.equal(verifyMustChange.status, 401);
+      assert.equal(
+        verifyMustChange.headers.get('x-auth-redirect'),
+        '/auth/change-password?returnTo=%2Fbag-filter',
+      );
+
+      // Changing password revokes the old session immediately (0 ms TTL).
+      const changeRes = await fetch(`${workerBase}/auth/manage/password`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: publicOrigin,
+          cookie: tempCookie,
+        },
+        body: JSON.stringify({ currentPassword: rustTemp, newPassword: rustPerm }),
+      });
+      assert.equal(changeRes.status, 200);
+
+      const verifyRevoked = await fetch(`${workerBase}/auth/internal/verify`, {
+        headers: {
+          'x-plant-service-token': serviceToken,
+          'x-plant-app': 'bag-filter',
+          'x-original-uri': '/bag-filter',
+          cookie: tempCookie,
+        },
+      });
+      assert.equal(verifyRevoked.status, 401);
+      assert.equal(verifyRevoked.headers.get('x-auth-redirect'), '/auth/login?returnTo=%2Fbag-filter');
+
+      // Re-login with Argon2id password passes /auth/internal/verify with 204.
+      const permLogin = await signInRust(rustPerm, '127.0.2.2');
+      assert.equal(permLogin.status, 200);
+      const permCookie = permLogin.headers.getSetCookie()[0].split(';')[0];
+      const verifyOk = await fetch(`${workerBase}/auth/internal/verify`, {
+        headers: {
+          'x-plant-service-token': serviceToken,
+          'x-plant-app': 'bag-filter',
+          'x-original-uri': '/bag-filter',
+          cookie: permCookie,
+        },
+      });
+      assert.equal(verifyOk.status, 204);
+
+      // 11th failure from the same IP returns 429 with Retry-After.
+      for (let i = 0; i < 10; i++) {
+        assert.equal((await signInRust('Wrong-Rust-Password-2026!', '127.0.2.99')).status, 401);
+      }
+      const rateLimited = await signInRust(rustPerm, '127.0.2.99');
+      assert.equal(rateLimited.status, 429);
+      assert.ok(Number(rateLimited.headers.get('retry-after')) >= 1);
     },
   );
 });

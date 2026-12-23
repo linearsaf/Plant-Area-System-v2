@@ -13,10 +13,6 @@ map $uri $drawings_referrer_policy {
 # Dynamic upstream resolution requires Nginx OSS >= 1.27.3.
 resolver 127.0.0.11 valid=5s ipv6=off;
 resolver_timeout 2s;
-upstream auth_upstream {
-    zone auth_backend 64k;
-    server auth:3000 resolve;
-}
 upstream portal_upstream {
     zone portal_backend 64k;
     server portal:3000 resolve;
@@ -99,7 +95,7 @@ server {
     location = /auth { return 308 /auth/login; }
     location = /_verify_consumables {
         internal;
-        proxy_pass http://auth_upstream/auth/internal/verify;
+        proxy_pass http://plant_worker_upstream/auth/internal/verify;
         proxy_pass_request_body off;
         # Auth subrequests accept only the explicit cookie and service headers below.
         proxy_pass_request_headers off;
@@ -134,7 +130,7 @@ server {
     }
     location = /_verify_compressed-air {
         internal;
-        proxy_pass http://auth_upstream/auth/internal/verify;
+        proxy_pass http://plant_worker_upstream/auth/internal/verify;
         proxy_pass_request_body off;
         proxy_pass_request_headers off;
         proxy_set_header Content-Length "";
@@ -205,7 +201,7 @@ server {
     }
     location = /_verify_drawings {
         internal;
-        proxy_pass http://auth_upstream/auth/internal/verify;
+        proxy_pass http://plant_worker_upstream/auth/internal/verify;
         proxy_pass_request_body off;
         # Auth subrequests accept only the explicit cookie and service headers below.
         proxy_pass_request_headers off;
@@ -272,13 +268,26 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://drawings_upstream;
     }
-    location ^~ /auth/ {
+    location = /auth/login {
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://auth_upstream;
+        proxy_pass http://portal_upstream;
     }
+    location = /auth/change-password {
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://portal_upstream;
+    }
+    location ^~ /auth/api/ {
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
+    location ^~ /auth/manage/ {
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
+    location ^~ /auth/ { return 404; }
     location = /_verify_portal {
         internal;
-        proxy_pass http://auth_upstream/auth/internal/verify;
+        proxy_pass http://plant_worker_upstream/auth/internal/verify;
         proxy_pass_request_body off;
         # Auth subrequests accept only the explicit cookie and service headers below.
         proxy_pass_request_headers off;
@@ -292,7 +301,7 @@ server {
     }
     location = /_verify_bag {
         internal;
-        proxy_pass http://auth_upstream/auth/internal/verify;
+        proxy_pass http://plant_worker_upstream/auth/internal/verify;
         proxy_pass_request_body off;
         # Auth subrequests accept only the explicit cookie and service headers below.
         proxy_pass_request_headers off;

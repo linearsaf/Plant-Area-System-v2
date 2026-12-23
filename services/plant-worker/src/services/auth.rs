@@ -11,18 +11,7 @@ use crate::state::AppState;
 
 const AUTH_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub const CAS_AREA_IDS: [&str; 10] = [
-    "rmk1-process",
-    "rmk1-non-process",
-    "rmk2-process",
-    "rmk2-non-process",
-    "fmd1-process",
-    "fmd2-process",
-    "rmp-process",
-    "jetty-process",
-    "raw-silo-talavera",
-    "cement-silo-talavera",
-];
+pub use plant_auth::models::CAS_AREA_IDS;
 
 #[derive(Deserialize)]
 struct AuthErrorBody {
@@ -30,19 +19,58 @@ struct AuthErrorBody {
     code: Option<String>,
 }
 
-/// Fetches the caller's live Identity from `apps/auth` so session revocation,
-/// `mustChangePassword`, and RBAC grants always match the authoritative source.
+/// Resolves the caller's live Identity.
+/// When `AUTH_DATABASE_URL` is configured, verifies the session directly against `plant_auth`
+/// in-process (0 ms TTL, zero HTTP hop). Falls back to `AUTH_INTERNAL_URL` in stateless/mock mode.
 pub async fn fetch_identity(state: &AppState, headers: &HeaderMap) -> Result<Identity, AppError> {
+    let cookie = headers
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    if let Some(auth_pool) = state.db.auth.as_ref() {
+        let full = plant_auth::db::identity_for_cookie(
+            auth_pool,
+            &state.config.auth_config(),
+            cookie,
+            false,
+        )
+        .await?;
+        return Ok(Identity {
+            id: full.id,
+            name: full.name,
+            must_change_password: full.must_change_password,
+            grants: full
+                .grants
+                .into_iter()
+                .map(|g| match g {
+                    plant_auth::models::Grant::BagFilter { role, equipment } => {
+                        Grant::BagFilter { role, equipment }
+                    }
+                    plant_auth::models::Grant::Consumables { role } => Grant::Consumables { role },
+                    plant_auth::models::Grant::Drawings { role } => Grant::Drawings { role },
+                    plant_auth::models::Grant::CompressedAir { role, areas } => {
+                        Grant::CompressedAir {
+                            role,
+                            areas: match areas {
+                                plant_auth::models::CasGrantAreas::All(v) => CasGrantAreas::All(v),
+                                plant_auth::models::CasGrantAreas::List(l) => {
+                                    CasGrantAreas::List(l)
+                                }
+                            },
+                        }
+                    }
+                })
+                .collect(),
+        });
+    }
+
     let base = state.config.auth_internal_url.as_deref().ok_or_else(|| {
         AppError::unavailable(
             "Konfigurasi autentikasi belum tersedia.",
             "AUTH_UNAVAILABLE",
         )
     })?;
-    let cookie = headers
-        .get(header::COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
 
     let url = format!("{base}/auth/internal/session");
     let response = state

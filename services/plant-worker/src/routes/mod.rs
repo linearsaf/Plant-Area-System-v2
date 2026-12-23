@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod bag_filter;
 pub mod compressed_air;
 pub mod direct;
@@ -16,6 +17,7 @@ use crate::state::AppState;
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(health::router())
+        .merge(auth::router(state.clone()))
         .merge(direct::router())
         .merge(bag_filter::router(state.clone()))
         .merge(compressed_air::router(state.clone()))
@@ -63,6 +65,7 @@ mod tests {
         let state = AppState {
             db,
             http: reqwest::Client::new(),
+            auth_hash_slots: Arc::new(Semaphore::new(config.auth_hash_concurrency)),
             excel_slots: Arc::new(Semaphore::new(config.excel_concurrency)),
             pdf_slots: Arc::new(Semaphore::new(config.pdf_report_concurrency)),
             search_breaker: Arc::new(Mutex::new(SearchCircuitBreaker::new(
@@ -78,20 +81,18 @@ mod tests {
     async fn health_and_service_token_guards_work() {
         let (app, _) = test_app(&[]);
 
-        let res = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .uri("/health/ready")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        let body: HealthResponse =
-            serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
-        assert!(body.ok);
+        for uri in ["/health/ready", "/auth/health/ready"] {
+            let res = app
+                .clone()
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{uri}");
+            let body: HealthResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert!(body.ok, "{uri}");
+        }
 
         let res = app
             .oneshot(
@@ -901,5 +902,71 @@ mod tests {
         assert_eq!(export_no_db.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         handle.abort();
+    }
+
+    #[tokio::test]
+    async fn phase4_auth_routes_enforce_service_token_origin_and_stateless_503() {
+        let (app, _) = test_app(&[("PUBLIC_ORIGIN", "https://tq-cmms.com")]);
+
+        // Internal auth without token -> 403 FORBIDDEN (matches @plant/server:verifyInternal)
+        let bad_internal = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/auth/internal/session")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_internal.status(), StatusCode::FORBIDDEN);
+
+        // Internal auth with valid token in stateless mode -> 503 AUTH_UNAVAILABLE
+        let stateless_internal = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/auth/internal/verify")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stateless_internal.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // Sign-in with wrong Origin -> 403 FORBIDDEN
+        let bad_origin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/api/sign-in/email")
+                    .header(header::ORIGIN, "https://evil.test")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({ "email": "a@b.test", "password": "secret-password-123" })
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_origin.status(), StatusCode::FORBIDDEN);
+
+        // Unknown /auth/api/* route (e.g. sign-up) -> 404
+        let sign_up = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/api/sign-up/email")
+                    .header(header::ORIGIN, "https://tq-cmms.com")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sign_up.status(), StatusCode::NOT_FOUND);
     }
 }

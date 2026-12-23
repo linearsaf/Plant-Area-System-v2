@@ -11,7 +11,6 @@
     "@plant/contracts": "workspace:*",
     "@plant/search-core": "workspace:*",
     "@plant/server": "workspace:*",
-    "better-auth": "1.7.12",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"
   }

@@ -124,7 +124,7 @@ async function verifyIsolatedRuntime() {
 
   const expectedContainers = [
     ['plant-v2-dev-postgres-1', true],
-    ['plant-v2-dev-auth-1', true],
+    ['plant-v2-dev-plant-worker-1', true],
     ['plant-v2-dev-portal-1', true],
     ['plant-v2-dev-bag-filter-1', true],
     ['plant-v2-dev-consumables-1', true],
@@ -162,7 +162,6 @@ async function verifyIsolatedRuntime() {
 
   for (const [service, path] of [
     ['portal', '/health/ready'],
-    ['auth', '/auth/health/ready'],
     ['bag-filter', '/bag-filter/health/ready'],
     ['consumables', '/consumables/health/ready'],
     ['drawings', '/drawings/health/ready'],
@@ -176,10 +175,10 @@ async function verifyIsolatedRuntime() {
       `fetch('http://127.0.0.1:3000${path}').then(r=>{if(r.status!==200)process.exit(1)}).catch(()=>process.exit(1))`,
     ]);
   }
+  await docker(['exec', 'plant-v2-dev-plant-worker-1', '/usr/local/bin/plant-worker', '--healthcheck']);
 
   for (const hmrPath of [
     '/_next/hmr',
-    '/auth/_next/hmr',
     '/bag-filter/_next/hmr',
     '/consumables/_next/hmr',
     '/drawings/_next/hmr',
@@ -396,7 +395,7 @@ try {
     });
 
     const cookies = await context.cookies();
-    const sessionCookie = cookies.find((c) => c.name.includes('session_token'));
+    const sessionCookie = cookies.find((c) => c.name === 'plant_session');
     assert.ok(sessionCookie, 'Cookie sesi harus terpasang setelah login');
     assert.equal(sessionCookie.httpOnly, true);
     assert.equal(sessionCookie.secure, true);

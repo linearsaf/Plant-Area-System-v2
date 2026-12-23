@@ -1,6 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { and, eq, ne, sql, desc } from 'drizzle-orm';
-import { hashPassword, verifyPassword } from 'better-auth/crypto';
+import { and, eq, gt, ne, sql, desc } from 'drizzle-orm';
 import {
   AppError,
   canManageApplicationStatus,
@@ -20,10 +19,20 @@ import {
   validCasGrantAreas,
   databaseErrorCode,
 } from '@plant/contracts';
-import { getAuth, publicOrigin } from './auth';
+import {
+  SESSION_TTL_SECS,
+  buildSessionClearCookie,
+  buildSessionSetCookie,
+  extractSessionCookie,
+  generateSessionToken,
+  hashPassword,
+  hashSessionToken,
+  publicOrigin,
+  verifyPassword,
+} from './auth';
 import { getAuthDb } from './database';
 import { user, session, account, grants, applications, audit, loginAttempts } from './postgres-schema';
-export { getAuth, publicOrigin } from './auth';
+export { hashPassword, verifyPassword, publicOrigin } from './auth';
 export { getAuthDb, getAuthPool, closeAuthDb } from './database';
 export * as authSchema from './postgres-schema';
 export * from './yolo';
@@ -166,14 +175,18 @@ async function setCompressedAirGrant(actor: Identity, id: string, input: unknown
   });
 }
 export async function identityForCookie(cookie: string, allowPasswordChange = false): Promise<Identity> {
-  const current = await getAuth().api.getSession({
-    headers: new Headers({ cookie }),
-    query: { disableCookieCache: true },
-  });
-  if (!current) throw new AppError(401, 'Silakan masuk.', 'UNAUTHENTICATED');
+  const rawToken = extractSessionCookie(cookie);
+  if (!rawToken) throw new AppError(401, 'Silakan masuk.', 'UNAUTHENTICATED');
+  const tokenHash = hashSessionToken(rawToken);
   const db = getAuthDb();
-  const [u] = await db.select().from(user).where(eq(user.id, current.user.id));
-  if (!u?.active) throw new AppError(401, 'Akun tidak aktif.', 'UNAUTHENTICATED');
+  const [current] = await db
+    .select({ expiresAt: session.expiresAt, user })
+    .from(session)
+    .innerJoin(user, eq(session.userId, user.id))
+    .where(and(eq(session.token, tokenHash), gt(session.expiresAt, new Date())));
+  if (!current) throw new AppError(401, 'Silakan masuk.', 'UNAUTHENTICATED');
+  const u = current.user;
+  if (!u.active) throw new AppError(401, 'Akun tidak aktif.', 'UNAUTHENTICATED');
   if (u.mustChangePassword && !allowPasswordChange)
     throw new AppError(403, 'Ganti password sementara terlebih dahulu.', 'PASSWORD_CHANGE_REQUIRED');
   const list = await db
@@ -205,7 +218,7 @@ export async function identityForCookie(cookie: string, allowPasswordChange = fa
   }
   return {
     id: u.id,
-    sessionExpiresAt: new Date(current.session.expiresAt).toISOString(),
+    sessionExpiresAt: current.expiresAt.toISOString(),
     name: u.name,
     email: u.email,
     position: u.position,
@@ -491,7 +504,8 @@ export async function authAudit(actor: Identity, query: AuthAuditQuery = {}) {
 }
 export async function login(request: Request, body: Record<string, unknown>) {
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  if (!email || email.length > 254 || typeof body.password !== 'string' || body.password.length > 128)
+  const password = typeof body.password === 'string' ? body.password : null;
+  if (!email || email.length > 254 || password === null || password.length > 128)
     throw new AppError(400, 'Email atau password tidak valid.');
   const key = createHash('sha256')
     .update(`${email}\0${request.headers.get('x-real-ip') || 'unknown'}`)
@@ -516,52 +530,63 @@ export async function login(request: Request, body: Record<string, unknown>) {
           },
         },
       );
-    const [target] = await tx.select().from(user).where(eq(user.email, email));
+    const [target] = await tx.select().from(user).where(eq(user.email, email)).for('update');
     const [credential] = target
       ? await tx
           .select({ password: account.password })
           .from(account)
           .where(and(eq(account.userId, target.id), eq(account.providerId, 'credential')))
+          .for('update')
       : [];
-    const headers = new Headers(request.headers);
-    headers.set('content-type', 'application/json');
-    headers.delete('content-length');
-    const native = await getAuth().handler(
-      new Request(`${publicOrigin()}/auth/api/sign-in/email`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ email, password: body.password, rememberMe: true }),
-      }),
-    );
-    // Better Auth owns a separate transaction. Do not hold a user lock across
-    // its session insert. Fence a successful login afterwards against a reset
-    // or deactivation that completed while the password was being verified.
-    let accepted = native.ok && !!target?.active;
-    if (native.ok && target) {
-      const [current] = await tx.select().from(user).where(eq(user.id, target.id)).for('update');
-      const [currentCredential] = await tx
-        .select({ password: account.password })
-        .from(account)
-        .where(and(eq(account.userId, target.id), eq(account.providerId, 'credential')))
-        .for('update');
-      accepted =
-        !!current?.active && !!credential?.password && credential.password === currentCredential?.password;
-    }
-    if (!accepted) {
-      if (native.ok && target) await tx.delete(session).where(eq(session.userId, target.id));
+    const accepted =
+      !!target?.active &&
+      !!credential?.password &&
+      (await verifyPassword({ hash: credential.password, password }));
+    if (!accepted || !target) {
       await tx
         .update(loginAttempts)
         .set({ attempts: failures + 1, resetAt: limit.resetAt > now ? limit.resetAt : resetAt })
         .where(eq(loginAttempts.key, key));
       return Response.json({ error: 'Email/password tidak sesuai atau akun tidak aktif.' }, { status: 401 });
     }
+    const rawToken = generateSessionToken();
+    const tokenHash = hashSessionToken(rawToken);
+    const expiresAt = new Date(now.getTime() + SESSION_TTL_SECS * 1000);
+    await tx.insert(session).values({
+      id: randomUUID(),
+      token: tokenHash,
+      userId: target.id,
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+      ipAddress: request.headers.get('x-real-ip')?.slice(0, 64) ?? null,
+      userAgent: request.headers.get('user-agent')?.slice(0, 512) ?? null,
+    });
     await tx.delete(loginAttempts).where(eq(loginAttempts.key, key));
     await tx.insert(audit).values(auditEntry(target, 'session.login', target.id));
-    // Keep Set-Cookie but never expose the native session token in JSON.
-    const responseHeaders = new Headers(native.headers);
-    responseHeaders.delete('content-length');
+    const responseHeaders = new Headers({
+      'Cache-Control': 'no-store',
+      'Set-Cookie': buildSessionSetCookie(rawToken),
+    });
     return Response.json({ ok: true }, { headers: responseHeaders });
   });
+}
+export async function logout(cookie: string) {
+  const rawToken = extractSessionCookie(cookie);
+  if (rawToken) {
+    await getAuthDb()
+      .delete(session)
+      .where(eq(session.token, hashSessionToken(rawToken)));
+  }
+  return Response.json(
+    { ok: true },
+    {
+      headers: {
+        'Cache-Control': 'no-store',
+        'Set-Cookie': buildSessionClearCookie(),
+      },
+    },
+  );
 }
 export type DirectoryEntry = { id: string; name: string; position: string; role: DrawingsRole };
 /**

@@ -43,7 +43,7 @@ for arg do
 done
 exit 1
 """
-SERVICES = ["postgres", "auth", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "plant-worker", "meilisearch", "nginx", "backup"]
+SERVICES = ["postgres", "portal", "bag-filter", "consumables", "drawings", "compressed-air", "drawings-renderer", "plant-worker", "meilisearch", "nginx", "backup"]
 
 
 def gateway_ports():
@@ -64,8 +64,8 @@ def container(svc, ports=None, running=True, bindings=None, restarts=0):
 
 
 def base():
-    internal = {"postgres": {"5432/tcp": None}, "auth": {"3000/tcp": None}}
-    cs = [container(s, gateway_ports() if s == "nginx" else internal.get(s), restarts=5 if s == "auth" else 0)
+    internal = {"postgres": {"5432/tcp": None}, "portal": {"3000/tcp": None}}
+    cs = [container(s, gateway_ports() if s == "nginx" else internal.get(s), restarts=5 if s == "portal" else 0)
           for s in SERVICES]
     return {c["Config"]["Labels"]["com.docker.compose.service"]: c for c in cs}
 
@@ -153,7 +153,7 @@ def main():
     assert r["offsite"]["drawings_files"]["status"] == "OK", r["offsite"]
     assert not [i for i in r["issues"] if "drawing" in i], r["issues"]
     assert r["backend_http"] == {"/gateway-health": "204", "/auth/login": "200"}
-    assert "auth restart 5x" in r["warnings"], r["warnings"]
+    assert "portal restart 5x" in r["warnings"], r["warnings"]
     assert not [i for i in r["issues"] if "container tidak ada" in i], r["issues"]
 
     cs = base(); cs["nginx"]["NetworkSettings"]["Ports"]["443/tcp"] = [{"HostIp": "0.0.0.0", "HostPort": "18443"}]

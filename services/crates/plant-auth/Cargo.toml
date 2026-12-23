@@ -1,0 +1,31 @@
+[package]
+name = "plant-auth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Native Rust authentication, session verification, RBAC/grants, Auth YOLO workbench, and sqlx migrator for TQ-CMMS."
+
+[dependencies]
+plant-common = { workspace = true, features = ["pg"] }
+axum = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+rand = { workspace = true }
+subtle = { workspace = true }
+scrypt = { workspace = true }
+argon2 = { workspace = true }
+unicode-normalization = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+http-body-util = { workspace = true }
+tower = { workspace = true }
