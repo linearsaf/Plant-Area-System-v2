@@ -133,7 +133,7 @@ try {
   );
   const countFiles = async () =>
     (
-      await docker([...source, 'exec', '-T', 'drawings', 'sh', '-c', 'find /data/drawings -type f | wc -l'])
+      await docker([...source, 'exec', '-T', 'plant-worker', 'sh', '-c', 'find /data/drawings -type f | wc -l'])
     ).stdout.trim();
   const filesBefore = await countFiles();
   await docker([...source, 'stop', 'postgres']);
@@ -191,9 +191,9 @@ try {
   console.log(JSON.stringify({ event: 'test.auth_unavailable', result: 'passed' }));
 
   for (const [service, url, status] of [
-    ['bag-filter', 'http://127.0.0.1:3000/bag-filter/api/equipment', 401],
-    ['consumables', 'http://127.0.0.1:3000/consumables/api/inventory', 401],
-    ['drawings', 'http://127.0.0.1:3000/drawings/api/me', 401],
+    ['bag-filter', 'http://plant-worker:8080/bag-filter/api/equipment', 401],
+    ['consumables', 'http://plant-worker:8080/consumables/api/inventory', 401],
+    ['drawings', 'http://plant-worker:8080/drawings/api/me', 401],
     ['bag-filter', 'http://plant-worker:8080/auth/internal/session', 403],
   ] as const) {
     const script = `fetch(${JSON.stringify(url)}, {headers:{'x-user-role':'admin','x-user-id':'forged'}}).then(r=>{if(r.status!==${status})process.exit(1)})`;

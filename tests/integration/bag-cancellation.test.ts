@@ -1,10 +1,9 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { and, eq, inArray } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import {
   AppError,
   equipmentCodes,
@@ -303,13 +302,25 @@ test('500 positions across compartments cancel as one batch and migration replay
   await cancelReplacement(actor, 'L61-BF1', batch.batchId, { reason: 'Salah equipment' }, randomUUID());
   assert.equal((await snapshot('L61-BF1')).positions.filter((x) => x.batchId === batch.batchId).length, 0);
   assert.equal((await batchHistory('L61-BF1', batch.batchId)).items[0].positions.length, 500);
-  const db = new pg.Client({ connectionString: process.env.BAG_MIGRATION_DATABASE_URL! });
-  await db.connect();
-  try {
-    await migrate(drizzle(db), { migrationsFolder: 'packages/bag-core/postgres-migrations' });
-  } finally {
-    await db.end();
-  }
+  execFileSync(
+    'docker',
+    [
+      'compose',
+      '--env-file',
+      '.test-runtime/stack.env',
+      '-p',
+      'plant-v2-test',
+      '-f',
+      'compose.yaml',
+      '-f',
+      '.test-runtime/compose.yaml',
+      'run',
+      '--rm',
+      '--no-deps',
+      'migrate',
+    ],
+    { encoding: 'utf8' },
+  );
   assert.equal((await batchHistory('L61-BF1', batch.batchId)).items[0].status, 'cancelled');
 });
 

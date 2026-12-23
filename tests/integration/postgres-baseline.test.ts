@@ -34,14 +34,22 @@ function runMigrate(): string {
   );
 }
 
+function parseEvents(output: string): Record<string, unknown>[] {
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('{'))
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
 test('plant-worker migrate --seed on an existing install restores catalog names idempotently', async () => {
   const { applications } = authSchema;
   const app = appCatalog[0];
   await getAuthDb().update(applications).set({ name: 'Nama lama' }).where(eq(applications.id, app.id));
 
-  const output = runMigrate();
+  const events = parseEvents(runMigrate());
 
-  assert.match(output, /"event":"postgres\.seed\.complete","firstInstall":false/);
+  assert.ok(events.some((e) => e.event === 'postgres.seed.complete' && e.firstInstall === false));
   const [row] = await getAuthDb().select().from(applications).where(eq(applications.id, app.id));
   assert.equal(row.name, app.name);
   assert.equal((await getAuthDb().select().from(applications)).length, appCatalog.length);
@@ -79,23 +87,25 @@ test('plant-worker migrate adopts Drizzle journals into _sqlx_migrations idempot
     }
     await client.query('TRUNCATE public._sqlx_migrations');
 
-    const firstRun = runMigrate();
-    assert.match(
-      firstRun,
-      new RegExp(
-        `"event":"postgres\\.migrate\\.drizzle_adopted","database":"plant_auth","versions":${sqlFiles.length}`,
+    const firstEvents = parseEvents(runMigrate());
+    assert.ok(
+      firstEvents.some(
+        (e) =>
+          e.event === 'postgres.migrate.drizzle_adopted' &&
+          e.database === 'plant_auth' &&
+          e.versions === sqlFiles.length,
       ),
     );
-    assert.match(firstRun, /"event":"postgres\.seed\.complete","firstInstall":false/);
+    assert.ok(firstEvents.some((e) => e.event === 'postgres.seed.complete' && e.firstInstall === false));
 
     const { rows: adopted } = await client.query<{ count: string }>(
       'SELECT COUNT(*) AS count FROM public._sqlx_migrations WHERE success = true',
     );
     assert.equal(Number(adopted[0].count), sqlFiles.length);
 
-    const secondRun = runMigrate();
-    assert.doesNotMatch(secondRun, /drizzle_adopted/);
-    assert.match(secondRun, /"event":"postgres\.seed\.complete","firstInstall":false/);
+    const secondEvents = parseEvents(runMigrate());
+    assert.ok(!secondEvents.some((e) => e.event === 'postgres.migrate.drizzle_adopted'));
+    assert.ok(secondEvents.some((e) => e.event === 'postgres.seed.complete' && e.firstInstall === false));
   } finally {
     // Keep table count at exact baseline (no leftover drizzle schema for test-operations.ts).
     await client.query('DROP SCHEMA IF EXISTS drizzle CASCADE');
