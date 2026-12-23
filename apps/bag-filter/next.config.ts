@@ -5,7 +5,7 @@ const config: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'),
   basePath: '/bag-filter',
-  transpilePackages: ['@plant/contracts', '@plant/server', '@plant/ui', '@plant/bag-core'],
+  transpilePackages: ['@plant/contracts', '@plant/server', '@plant/ui'],
   poweredByHeader: false,
   async headers() {
     return [

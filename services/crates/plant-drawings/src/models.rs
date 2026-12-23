@@ -689,3 +689,15 @@ pub struct RequestDecisionResultDto {
 pub struct NotificationReadResultDto {
     pub updated: u64,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionContextDto {
+    pub drawing_id: String,
+    pub number: Option<String>,
+    pub title: Option<String>,
+    pub revision_no: String,
+    pub status: String,
+    pub voided: bool,
+    pub has_file: bool,
+}

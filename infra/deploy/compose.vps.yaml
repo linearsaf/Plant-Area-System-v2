@@ -51,14 +51,10 @@ services:
     environment:
       NODE_OPTIONS: --max-old-space-size=320
   drawings:
-    # PDF processing (validation, stamp) plus image conversion with sharp. libvips memory lives outside
-    # the V8 heap, so the heap stays at 512 MB and the container gets the extra headroom. At most two
-    # images are converted at once (packages/drawings-core/src/images.ts).
-    mem_limit: 1536m
-    cpus: 1.5
-    logging: *bounded-logging
+    # Phase 6D: pure stateless Next.js UI shell (PDF/image/storage/DB moved to plant-worker + drawings-renderer).
+    <<: *app-budget
     environment:
-      NODE_OPTIONS: --max-old-space-size=512
+      NODE_OPTIONS: --max-old-space-size=320
   drawings-renderer:
     # One PDFium worker, HEAVY_MEDIA_CONCURRENCY=1 (image + PDF pipeline guard inside 384m),
     # and read-only origin storage (fs :ro volume or S3 GetObject via DRAWINGS_RENDERER_S3_*).
@@ -66,8 +62,9 @@ services:
     cpus: 1.0
     logging: *bounded-logging
   plant-worker:
-    # Native Rust auth, sqlx migrator, Excel, Typst PDF receipts, PG background workers, Consumables &
-    # Drawings writes/storage (rw), CAS & Bag Filter analytics (max auth=4 + 4x2=8 = 12 PG conns, total ~50/80).
+    # Native Rust auth, sqlx migrator, ALL domain APIs + unified YOLO workbenches, Excel, Typst PDF receipts,
+    # PG background workers, and Drawings RW storage (max auth=4 + 4x2=8 = 12 PG conns, total ~12/80 — zero
+    # PostgreSQL connections from Next.js UI containers!).
     mem_limit: 384m
     cpus: 1.25
     logging: *bounded-logging

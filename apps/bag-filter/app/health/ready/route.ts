@@ -1,10 +1,9 @@
-import { getBagDb } from '@plant/bag-core';
-import { sql } from 'drizzle-orm';
 export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
-    await getBagDb().execute(sql`SELECT code FROM equipment LIMIT 1`);
-    const r = await fetch(`${process.env.AUTH_INTERNAL_URL}/auth/health/ready`, {
+    const base = (process.env.PLANT_WORKER_URL || process.env.AUTH_INTERNAL_URL || '').replace(/\/+$/, '');
+    if (!base) throw Error();
+    const r = await fetch(`${base}/health/ready`, {
       cache: 'no-store',
       signal: AbortSignal.timeout(5000),
     });

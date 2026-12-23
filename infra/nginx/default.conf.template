@@ -8,9 +8,9 @@ map $uri $drawings_referrer_policy {
     default same-origin;
     "~^/drawings/verify/[A-Za-z0-9_-]{22,64}$" no-referrer;
 }
-# Phase 6A/6B/6C routing: ALL non-YOLO domain APIs (Bag Filter, Consumables, Drawings,
-# Compressed Air) route directly to plant_worker_upstream. Only YOLO workbenches remain on
-# Next.js until Phase 6D.
+# Phase 6D routing: 100% of API routes (/api/*, /auth/api/*, /auth/manage/*, and all
+# /<app>/api/* including YOLO workbenches) route directly to plant_worker_upstream.
+# Next.js containers serve UI pages and static assets only (stateless UI shells).
 # Docker can assign a different IP after restart/recreate. Resolve service names
 # continuously so a reused IP cannot keep routing requests to the previous zone.
 # Dynamic upstream resolution requires Nginx OSS >= 1.27.3.
@@ -111,14 +111,6 @@ server {
         proxy_read_timeout 5s;
     }
     location ^~ /consumables/_next/ {
-        include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://consumables_upstream;
-    }
-    location ^~ /consumables/api/yolo/ {
-        auth_request /_verify_consumables;
-        error_page 401 = @api_unauthorized;
-        error_page 403 = @api_forbidden;
-        error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://consumables_upstream;
     }
@@ -263,15 +255,6 @@ server {
         proxy_read_timeout 120s;
         proxy_pass http://plant_worker_upstream;
     }
-    location ^~ /drawings/api/yolo/ {
-        auth_request /_verify_drawings;
-        error_page 401 = @api_unauthorized;
-        error_page 403 = @api_forbidden;
-        error_page 500 502 504 = @api_unavailable;
-        include /etc/nginx/plant-drawings-headers.conf;
-        include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://drawings_upstream;
-    }
     location ^~ /drawings/api/ {
         auth_request /_verify_drawings;
         error_page 401 = @api_unauthorized;
@@ -354,14 +337,6 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://portal_upstream;
     }
-    location ^~ /bag-filter/api/yolo/ {
-        auth_request /_verify_bag;
-        error_page 401 = @api_unauthorized;
-        error_page 403 = @api_forbidden;
-        error_page 500 502 504 = @api_unavailable;
-        include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://bag_upstream;
-    }
     location ^~ /bag-filter/api/ {
         auth_request /_verify_bag;
         error_page 401 = @api_unauthorized;
@@ -393,7 +368,7 @@ server {
         error_page 403 = @api_forbidden;
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://portal_upstream;
+        proxy_pass http://plant_worker_upstream;
     }
     location ~ ^/bag-filter(?:/|$) {
         auth_request /_verify_bag;

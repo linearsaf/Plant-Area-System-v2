@@ -13,6 +13,7 @@ use plant_auth::session::{
 use plant_auth::yolo;
 use plant_common::errors::AppError;
 use plant_common::origin::verify_origin;
+use plant_common::yolo::require_yolo_header;
 use serde_json::{Map, Value, json};
 use sqlx::PgPool;
 
@@ -32,16 +33,6 @@ fn cookie_header(headers: &HeaderMap) -> &str {
         .get(header::COOKIE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
-}
-
-fn require_yolo_header(headers: &HeaderMap) -> Result<(), AppError> {
-    if headers.get("x-plant-yolo").and_then(|v| v.to_str().ok()) != Some("1") {
-        return Err(AppError::forbidden(
-            "Aktifkan YOLO-MODE pada menu akun terlebih dahulu.",
-            "YOLO_MODE_REQUIRED",
-        ));
-    }
-    Ok(())
 }
 
 fn json_no_store(status: StatusCode, body: Value) -> Response {

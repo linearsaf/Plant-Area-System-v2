@@ -2,8 +2,13 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 use plant_common::errors::AppError;
+use plant_common::yolo::{
+    YoloColType as ColType, YoloTableMeta as SharedTableMeta, YoloTablePage as SharedTablePage,
+    YoloTableSpec as TableSpec, browse_workbench_table, col, execute_delete_keys, find_table,
+    list_workbench_tables, parse_workbench_delete_keys, pg_error_code, update_workbench_row_conn,
+};
 use serde_json::{Map, Value, json};
-use sqlx::{PgPool, Postgres, QueryBuilder, Row};
+use sqlx::{PgPool, Postgres};
 use uuid::Uuid;
 
 use crate::config::AuthConfig;
@@ -22,27 +27,37 @@ pub fn require_yolo_actor(actor: &Identity, config: &AuthConfig) -> Result<(), A
     Ok(())
 }
 
-fn pg_error_code(err: &sqlx::Error) -> Option<String> {
-    match err {
-        sqlx::Error::Database(db_err) => db_err.code().map(|c| c.into_owned()),
-        _ => None,
+fn convert_table_meta(meta: SharedTableMeta) -> YoloTableMeta {
+    YoloTableMeta {
+        name: meta.name,
+        label: meta.label,
+        primary_key: meta.primary_key,
+        read_only: meta.read_only,
+        is_audit: meta.is_audit,
+        row_count: meta.row_count,
+        columns: meta
+            .columns
+            .into_iter()
+            .map(|c| YoloColumnMeta {
+                name: c.name,
+                col_type: c.col_type,
+                nullable: c.nullable,
+                primary_key: c.primary_key,
+                read_only: c.read_only,
+                masked: c.masked,
+                max_length: c.max_length,
+            })
+            .collect(),
     }
 }
 
-fn translate_workbench_error(err: sqlx::Error, is_delete: bool) -> AppError {
-    match pg_error_code(&err).as_deref() {
-        Some("23505") => AppError::conflict("Nilai unik sudah digunakan oleh baris lain."),
-        Some("23503") if is_delete => AppError::conflict(
-            "Baris masih dirujuk oleh tabel lain (foreign key). Gunakan hapus domain Smart Cascade atau hapus baris anak lebih dulu.",
-        ),
-        Some("23503") => AppError::bad_request("Nilai referensi foreign key tidak ditemukan."),
-        Some("23514") => {
-            AppError::bad_request("Nilai melanggar batasan tabel (mis. quantity harus >= 0).")
-        }
-        Some("22001" | "22003" | "22P02") => {
-            AppError::bad_request("Format atau panjang nilai tidak valid untuk kolom target.")
-        }
-        _ => AppError::internal("Operasi tabel gagal."),
+fn convert_table_page(page: SharedTablePage) -> YoloTablePage {
+    YoloTablePage {
+        table: convert_table_meta(page.table),
+        rows: page.rows,
+        total: page.total,
+        page: page.page,
+        page_size: page.page_size,
     }
 }
 
@@ -660,99 +675,8 @@ pub async fn auth_yolo_run_utility(
 }
 
 // ---------------------------------------------------------------------------
-// Typed table allowlist for Auth YOLO Workbench (zero dynamic SQL identifiers)
+// Typed table allowlist for Auth YOLO Workbench (backed by `plant_common::yolo`)
 // ---------------------------------------------------------------------------
-
-#[derive(Clone, Copy)]
-enum ColType {
-    Str,
-    Text,
-    Int,
-    Bool,
-    DateTime,
-}
-
-impl ColType {
-    fn as_str(self) -> &'static str {
-        match self {
-            ColType::Str => "string",
-            ColType::Text => "text",
-            ColType::Int => "number",
-            ColType::Bool => "boolean",
-            ColType::DateTime => "datetime",
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct ColSpec {
-    name: &'static str,
-    col_type: ColType,
-    nullable: bool,
-    primary_key: bool,
-    read_only: bool,
-    masked: bool,
-    max_length: Option<usize>,
-}
-
-const fn col(
-    name: &'static str,
-    col_type: ColType,
-    nullable: bool,
-    primary_key: bool,
-    read_only: bool,
-    masked: bool,
-    max_length: Option<usize>,
-) -> ColSpec {
-    ColSpec {
-        name,
-        col_type,
-        nullable,
-        primary_key,
-        read_only,
-        masked,
-        max_length,
-    }
-}
-
-#[derive(Clone, Copy)]
-struct TableSpec {
-    name: &'static str,
-    label: &'static str,
-    primary_key: &'static [&'static str],
-    default_sort_col: &'static str,
-    default_sort_asc: bool,
-    search_columns: &'static [&'static str],
-    read_only: bool,
-    is_audit: bool,
-    columns: &'static [ColSpec],
-}
-
-impl TableSpec {
-    fn to_meta(self, row_count: i64) -> YoloTableMeta {
-        YoloTableMeta {
-            name: self.name.into(),
-            label: self.label.into(),
-            primary_key: self.primary_key.iter().map(|s| (*s).into()).collect(),
-            read_only: if self.read_only { Some(true) } else { None },
-            is_audit: if self.is_audit { Some(true) } else { None },
-            row_count,
-            columns: self
-                .columns
-                .iter()
-                .map(|c| YoloColumnMeta {
-                    name: c.name.into(),
-                    col_type: c.col_type.as_str().into(),
-                    nullable: c.nullable,
-                    primary_key: if c.primary_key { Some(true) } else { None },
-                    read_only: if c.read_only { Some(true) } else { None },
-                    masked: if c.masked { Some(true) } else { None },
-                    max_length: c.max_length,
-                })
-                .collect(),
-        }
-    }
-}
 
 const AUTH_TABLES: &[TableSpec] = &[
     TableSpec {
@@ -1121,208 +1045,14 @@ const AUTH_TABLES: &[TableSpec] = &[
     },
 ];
 
-fn find_table(name: &str) -> Result<&'static TableSpec, AppError> {
-    AUTH_TABLES
-        .iter()
-        .find(|t| t.name == name)
-        .ok_or_else(|| AppError::not_found("Tabel tidak ditemukan."))
-}
-
-fn escape_like(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        if matches!(ch, '\\' | '%' | '_') {
-            out.push('\\');
-        }
-        out.push(ch);
-    }
-    out
-}
-
-fn mask_row(spec: &TableSpec, row: &sqlx::postgres::PgRow) -> Map<String, Value> {
-    let mut map = Map::new();
-    for c in spec.columns {
-        let val = match c.col_type {
-            ColType::Str | ColType::Text => {
-                let raw: Option<String> = row.try_get(c.name).unwrap_or(None);
-                if c.masked {
-                    if raw.as_deref().is_some_and(|s| !s.is_empty()) {
-                        Value::String("••••••••".into())
-                    } else {
-                        Value::Null
-                    }
-                } else {
-                    raw.map(Value::String).unwrap_or(Value::Null)
-                }
-            }
-            ColType::Bool => row
-                .try_get::<Option<bool>, _>(c.name)
-                .unwrap_or(None)
-                .map(Value::Bool)
-                .unwrap_or(Value::Null),
-            ColType::Int => row
-                .try_get::<Option<i32>, _>(c.name)
-                .unwrap_or(None)
-                .map(|n| Value::Number(n.into()))
-                .unwrap_or(Value::Null),
-            ColType::DateTime => row
-                .try_get::<Option<DateTime<Utc>>, _>(c.name)
-                .unwrap_or(None)
-                .map(|dt| Value::String(dt.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)))
-                .unwrap_or(Value::Null),
-        };
-        map.insert(c.name.into(), val);
-    }
-    map
-}
-
-enum BoundVal {
-    Null,
-    Str(String),
-    Int(i32),
-    Bool(bool),
-    DateTime(DateTime<Utc>),
-}
-
-fn push_bound(qb: &mut QueryBuilder<'_, Postgres>, val: BoundVal) {
-    match val {
-        BoundVal::Null => {
-            qb.push("NULL");
-        }
-        BoundVal::Str(s) => {
-            qb.push_bind(s);
-        }
-        BoundVal::Int(n) => {
-            qb.push_bind(n);
-        }
-        BoundVal::Bool(b) => {
-            qb.push_bind(b);
-        }
-        BoundVal::DateTime(dt) => {
-            qb.push_bind(dt);
-        }
-    }
-}
-
-fn coerce_col(c: &ColSpec, val: &Value) -> Result<BoundVal, AppError> {
-    if val.is_null() {
-        if !c.nullable {
-            return Err(AppError::bad_request(format!(
-                "Kolom {} tidak boleh NULL.",
-                c.name
-            )));
-        }
-        return Ok(BoundVal::Null);
-    }
-    match c.col_type {
-        ColType::Bool => {
-            let b = match val {
-                Value::Bool(b) => *b,
-                Value::Number(n) if n.as_i64() == Some(1) => true,
-                Value::Number(n) if n.as_i64() == Some(0) => false,
-                Value::String(s) if s == "true" || s == "1" => true,
-                Value::String(s) if s == "false" || s == "0" => false,
-                _ => {
-                    return Err(AppError::bad_request(format!(
-                        "Kolom {} harus boolean.",
-                        c.name
-                    )));
-                }
-            };
-            Ok(BoundVal::Bool(b))
-        }
-        ColType::Int => {
-            let parsed = match val {
-                Value::Number(n) => n.as_i64(),
-                Value::String(s) => s.trim().parse::<i64>().ok(),
-                _ => None,
-            };
-            let n = parsed.and_then(|v| i32::try_from(v).ok()).ok_or_else(|| {
-                AppError::bad_request(format!("Kolom {} harus bilangan bulat.", c.name))
-            })?;
-            Ok(BoundVal::Int(n))
-        }
-        ColType::DateTime => {
-            let s = val
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    AppError::bad_request(format!(
-                        "Kolom {} harus tanggal/waktu ISO yang valid.",
-                        c.name
-                    ))
-                })?;
-            let normalized = if s.len() >= 19 && s.as_bytes()[10] == b' ' {
-                let mut t = s.replacen(' ', "T", 1);
-                if !t.ends_with('Z') && !t.contains('+') {
-                    t.push('Z');
-                }
-                t
-            } else {
-                s.to_string()
-            };
-            let dt = DateTime::parse_from_rfc3339(&normalized)
-                .map(|d| d.with_timezone(&Utc))
-                .map_err(|_| {
-                    AppError::bad_request(format!("Format tanggal/waktu {} tidak valid.", c.name))
-                })?;
-            Ok(BoundVal::DateTime(dt))
-        }
-        ColType::Str | ColType::Text => {
-            let s = val.as_str().ok_or_else(|| {
-                AppError::bad_request(format!("Kolom {} harus berupa teks.", c.name))
-            })?;
-            if let Some(max) = c.max_length
-                && s.chars().count() > max
-            {
-                return Err(AppError::bad_request(format!(
-                    "Kolom {} maksimal {max} karakter.",
-                    c.name
-                )));
-            }
-            Ok(BoundVal::Str(s.to_string()))
-        }
-    }
-}
-
-fn validate_key(spec: &TableSpec, raw: &Value) -> Result<Vec<(&'static str, String)>, AppError> {
-    let obj = raw
-        .as_object()
-        .ok_or_else(|| AppError::bad_request("Kunci baris tidak valid."))?;
-    if obj.len() != spec.primary_key.len()
-        || spec.primary_key.iter().any(|pk| !obj.contains_key(*pk))
-    {
-        return Err(AppError::bad_request("Primary key baris tidak lengkap."));
-    }
-    let mut out = Vec::with_capacity(spec.primary_key.len());
-    for pk in spec.primary_key {
-        let val = obj
-            .get(*pk)
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| AppError::bad_request(format!("Kunci {pk} harus berupa string.")))?;
-        out.push((*pk, val.to_string()));
-    }
-    Ok(out)
-}
-
 pub async fn auth_yolo_list_tables(
     pool: &PgPool,
     config: &AuthConfig,
     actor: &Identity,
 ) -> Result<Vec<YoloTableMeta>, AppError> {
     require_yolo_actor(actor, config)?;
-    let mut out = Vec::with_capacity(AUTH_TABLES.len());
-    for spec in AUTH_TABLES {
-        let sql = format!("SELECT COUNT(*) FROM \"{}\"", spec.name);
-        let (cnt,): (i64,) = sqlx::query_as(&sql)
-            .fetch_one(pool)
-            .await
-            .map_err(|_| AppError::internal("Gagal menghitung baris tabel."))?;
-        out.push(spec.to_meta(cnt));
-    }
-    Ok(out)
+    let tables = list_workbench_tables(pool, AUTH_TABLES).await?;
+    Ok(tables.into_iter().map(convert_table_meta).collect())
 }
 
 pub async fn auth_yolo_browse_table(
@@ -1335,101 +1065,8 @@ pub async fn auth_yolo_browse_table(
     page_size: i64,
 ) -> Result<YoloTablePage, AppError> {
     require_yolo_actor(actor, config)?;
-    let spec = find_table(table_name)?;
-    let page = if page >= 1 { page } else { 1 };
-    let page_size = if (1..=100).contains(&page_size) {
-        page_size
-    } else {
-        25
-    };
-    let q = q.trim();
-    if q.chars().count() > 200 {
-        return Err(AppError::bad_request(
-            "Kata kunci pencarian maksimal 200 karakter.",
-        ));
-    }
-
-    let like_pat = if !q.is_empty() && !spec.search_columns.is_empty() {
-        Some(format!("%{}%", escape_like(&q.to_lowercase())))
-    } else {
-        None
-    };
-
-    let mut count_qb: QueryBuilder<Postgres> =
-        QueryBuilder::new(format!("SELECT COUNT(*) FROM \"{}\"", spec.name));
-    if let Some(ref pat) = like_pat {
-        count_qb.push(" WHERE (");
-        for (i, col_name) in spec.search_columns.iter().enumerate() {
-            if i > 0 {
-                count_qb.push(" OR ");
-            }
-            count_qb.push(format!("lower(CAST(\"{col_name}\" AS TEXT)) LIKE "));
-            count_qb.push_bind(pat.clone());
-        }
-        count_qb.push(")");
-    }
-    let (total,): (i64,) = count_qb
-        .build_query_as()
-        .fetch_one(pool)
-        .await
-        .map_err(|_| AppError::internal("Gagal menghitung hasil tabel."))?;
-
-    let select_cols = spec
-        .columns
-        .iter()
-        .map(|c| format!("\"{}\"", c.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let sort_dir = if spec.default_sort_asc { "ASC" } else { "DESC" };
-    let pk_tie: Vec<String> = spec
-        .primary_key
-        .iter()
-        .filter(|pk| **pk != spec.default_sort_col)
-        .map(|pk| format!("\"{pk}\" {sort_dir}"))
-        .collect();
-    let order_sql = if pk_tie.is_empty() {
-        format!("\"{}\" {sort_dir}", spec.default_sort_col)
-    } else {
-        format!(
-            "\"{}\" {sort_dir}, {}",
-            spec.default_sort_col,
-            pk_tie.join(", ")
-        )
-    };
-
-    let mut rows_qb: QueryBuilder<Postgres> =
-        QueryBuilder::new(format!("SELECT {select_cols} FROM \"{}\"", spec.name));
-    if let Some(ref pat) = like_pat {
-        rows_qb.push(" WHERE (");
-        for (i, col_name) in spec.search_columns.iter().enumerate() {
-            if i > 0 {
-                rows_qb.push(" OR ");
-            }
-            rows_qb.push(format!("lower(CAST(\"{col_name}\" AS TEXT)) LIKE "));
-            rows_qb.push_bind(pat.clone());
-        }
-        rows_qb.push(")");
-    }
-    rows_qb.push(format!(" ORDER BY {order_sql} LIMIT "));
-    rows_qb.push_bind(page_size);
-    rows_qb.push(" OFFSET ");
-    rows_qb.push_bind((page - 1) * page_size);
-
-    let pg_rows = rows_qb
-        .build()
-        .fetch_all(pool)
-        .await
-        .map_err(|_| AppError::internal("Gagal membaca baris tabel."))?;
-
-    let rows = pg_rows.iter().map(|r| mask_row(spec, r)).collect();
-
-    Ok(YoloTablePage {
-        table: spec.to_meta(total),
-        rows,
-        total,
-        page,
-        page_size,
-    })
+    let res = browse_workbench_table(pool, AUTH_TABLES, table_name, q, page, page_size).await?;
+    Ok(convert_table_page(res))
 }
 
 pub async fn auth_yolo_update_table_row(
@@ -1441,99 +1078,21 @@ pub async fn auth_yolo_update_table_row(
     patch_val: &Value,
 ) -> Result<Value, AppError> {
     require_yolo_actor(actor, config)?;
-    let spec = find_table(table_name)?;
-    if spec.read_only {
-        return Err(AppError::forbidden(
-            format!("Tabel {} bersifat read-only.", spec.name),
-            "FORBIDDEN",
-        ));
-    }
-    let key = validate_key(spec, key_val)?;
-    let patch = patch_val
-        .as_object()
-        .filter(|m| !m.is_empty())
-        .ok_or_else(|| AppError::bad_request("Minimal satu kolom harus diubah."))?;
-
-    let mut coerced_sets: Vec<(&'static str, BoundVal)> = Vec::with_capacity(patch.len());
-    for (col_name, raw_v) in patch {
-        let c = spec
-            .columns
-            .iter()
-            .find(|c| c.name == col_name.as_str())
-            .ok_or_else(|| {
-                AppError::bad_request(format!(
-                    "Kolom {col_name} tidak terdaftar pada tabel {}.",
-                    spec.name
-                ))
-            })?;
-        if c.primary_key || c.read_only || c.masked {
-            return Err(AppError::bad_request(format!(
-                "Kolom {col_name} tidak dapat diedit."
-            )));
-        }
-        coerced_sets.push((c.name, coerce_col(c, raw_v)?));
-    }
-
     let now = Utc::now();
     let mut tx = pool
         .begin()
         .await
         .map_err(|_| AppError::internal("Gagal memulai transaksi."))?;
 
-    let mut qb: QueryBuilder<Postgres> =
-        QueryBuilder::new(format!("UPDATE \"{}\" SET ", spec.name));
-    for (i, (col_name, val)) in coerced_sets.into_iter().enumerate() {
-        if i > 0 {
-            qb.push(", ");
-        }
-        qb.push(format!("\"{col_name}\" = "));
-        push_bound(&mut qb, val);
-    }
-    qb.push(" WHERE ");
-    for (i, (pk, val)) in key.iter().enumerate() {
-        if i > 0 {
-            qb.push(" AND ");
-        }
-        qb.push(format!("\"{pk}\" = "));
-        qb.push_bind(val.clone());
-    }
-
-    qb.build()
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| translate_workbench_error(e, false))?;
-
-    let select_cols = spec
-        .columns
-        .iter()
-        .map(|c| format!("\"{}\"", c.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut sel_qb: QueryBuilder<Postgres> = QueryBuilder::new(format!(
-        "SELECT {select_cols} FROM \"{}\" WHERE ",
-        spec.name
-    ));
-    for (i, (pk, val)) in key.iter().enumerate() {
-        if i > 0 {
-            sel_qb.push(" AND ");
-        }
-        sel_qb.push(format!("\"{pk}\" = "));
-        sel_qb.push_bind(val.clone());
-    }
-
-    let row = sel_qb
-        .build()
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| translate_workbench_error(e, false))?
-        .ok_or_else(|| AppError::not_found("Baris tidak ditemukan."))?;
+    let outcome =
+        update_workbench_row_conn(&mut tx, AUTH_TABLES, table_name, key_val, patch_val).await?;
 
     insert_yolo_audit(
         &mut tx,
         actor,
         "yolo.table.updated",
-        spec.name,
-        json!({ "table": spec.name, "key": key_val, "patch": patch_val }),
+        table_name,
+        json!({ "table": table_name, "key": key_val, "patch": patch_val }),
         now,
     )
     .await?;
@@ -1542,7 +1101,7 @@ pub async fn auth_yolo_update_table_row(
         .await
         .map_err(|_| AppError::internal("Gagal menyimpan perubahan baris."))?;
 
-    Ok(json!({ "updated": true, "row": Value::Object(mask_row(spec, &row)) }))
+    Ok(outcome.to_response_json())
 }
 
 pub async fn auth_yolo_delete_table_rows(
@@ -1553,29 +1112,8 @@ pub async fn auth_yolo_delete_table_rows(
     keys_val: &Value,
 ) -> Result<Value, AppError> {
     require_yolo_actor(actor, config)?;
-    let spec = find_table(table_name)?;
-    if spec.read_only {
-        return Err(AppError::forbidden(
-            format!("Tabel {} bersifat read-only.", spec.name),
-            "FORBIDDEN",
-        ));
-    }
-    let arr = keys_val
-        .as_array()
-        .filter(|a| !a.is_empty() && a.len() <= 100)
-        .ok_or_else(|| AppError::bad_request("Pilih 1 sampai 100 baris untuk dihapus."))?;
-
-    let mut coerced_keys = Vec::with_capacity(arr.len());
-    let mut keys_json = Vec::with_capacity(arr.len());
-    for k in arr {
-        let key = validate_key(spec, k)?;
-        let mut obj = Map::new();
-        for (pk, val) in &key {
-            obj.insert((*pk).into(), Value::String(val.clone()));
-        }
-        keys_json.push(Value::Object(obj));
-        coerced_keys.push(key);
-    }
+    let spec = find_table(AUTH_TABLES, table_name)?;
+    let parsed = parse_workbench_delete_keys(spec, keys_val)?;
 
     let now = Utc::now();
     let mut tx = pool
@@ -1584,7 +1122,11 @@ pub async fn auth_yolo_delete_table_rows(
         .map_err(|_| AppError::internal("Gagal memulai transaksi."))?;
 
     if spec.name == "users" {
-        let ids: Vec<String> = coerced_keys.iter().map(|k| k[0].1.clone()).collect();
+        let ids: Vec<String> = parsed
+            .keys_json()
+            .iter()
+            .filter_map(|k| k.get("id").and_then(Value::as_str).map(String::from))
+            .collect();
         let active_admins: Vec<(String,)> = sqlx::query_as(
             "SELECT id FROM users WHERE portal_admin = true AND active = true ORDER BY id ASC FOR UPDATE",
         )
@@ -1613,36 +1155,14 @@ pub async fn auth_yolo_delete_table_rows(
         }
     }
 
-    let mut del_qb: QueryBuilder<Postgres> =
-        QueryBuilder::new(format!("DELETE FROM \"{}\" WHERE ", spec.name));
-    for (i, key) in coerced_keys.iter().enumerate() {
-        if i > 0 {
-            del_qb.push(" OR ");
-        }
-        del_qb.push("(");
-        for (j, (pk, val)) in key.iter().enumerate() {
-            if j > 0 {
-                del_qb.push(" AND ");
-            }
-            del_qb.push(format!("\"{pk}\" = "));
-            del_qb.push_bind(val.clone());
-        }
-        del_qb.push(")");
-    }
-
-    let deleted_count = del_qb
-        .build()
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| translate_workbench_error(e, true))?
-        .rows_affected();
+    let outcome = execute_delete_keys(&mut tx, spec, parsed).await?;
 
     insert_yolo_audit(
         &mut tx,
         actor,
         "yolo.table.deleted",
         spec.name,
-        json!({ "table": spec.name, "deletedCount": deleted_count, "keys": keys_json }),
+        json!({ "table": spec.name, "deletedCount": outcome.deleted_count, "keys": outcome.keys }),
         now,
     )
     .await?;
@@ -1651,5 +1171,5 @@ pub async fn auth_yolo_delete_table_rows(
         .await
         .map_err(|_| AppError::internal("Gagal menyimpan penghapusan baris."))?;
 
-    Ok(json!({ "deletedCount": deleted_count, "keys": keys_json }))
+    Ok(outcome.to_response_json())
 }

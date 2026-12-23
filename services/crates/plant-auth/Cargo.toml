@@ -7,7 +7,7 @@ publish.workspace = true
 description = "Native Rust authentication, session verification, RBAC/grants, Auth YOLO workbench, and sqlx migrator for TQ-CMMS."
 
 [dependencies]
-plant-common = { workspace = true, features = ["pg", "search"] }
+plant-common = { workspace = true, features = ["pg", "search", "yolo"] }
 axum = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }

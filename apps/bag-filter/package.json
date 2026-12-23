@@ -15,7 +15,6 @@
     "@plant/ui": "workspace:*",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "@plant/bag-core": "workspace:*"
+    "react-dom": "19.3.1"
   }
 }

@@ -7,3 +7,4 @@ pub mod verify;
 pub mod workflow;
 pub mod writes_approval;
 pub mod writes_drawings;
+pub mod yolo;

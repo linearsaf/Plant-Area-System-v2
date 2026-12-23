@@ -1,9 +1,14 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { pageIdentity } from '@plant/server';
-import { AppError, canDraw, editableRevisionStatuses } from '@plant/contracts';
+import { drawingsMaxPdfMb, fetchWorkerJson, pageIdentity } from '@plant/server';
+import {
+  AppError,
+  canDraw,
+  editableRevisionStatuses,
+  type DrawingDetail,
+  type DrawingsMasters,
+} from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
-import { drawingDetail, listMasters, maxPdfBytes } from '@plant/drawings-core';
 import { DrawingForm } from '../../../drawing-form';
 export const dynamic = 'force-dynamic';
 export async function generateMetadata({
@@ -25,7 +30,7 @@ export default async function Page({
   const correctRequested = (await searchParams).correct === '1';
   const identity = await pageIdentity(`/drawings/library/${id}/edit`);
   const drawing = canDraw(identity, 'read')
-    ? await drawingDetail(identity, id).catch((e) => {
+    ? await fetchWorkerJson<DrawingDetail>(`/drawings/api/drawings/${encodeURIComponent(id)}`).catch((e) => {
         if (e instanceof AppError && e.status === 404) notFound();
         throw e;
       })
@@ -73,8 +78,8 @@ export default async function Page({
         <DrawingForm
           mode="edit"
           drawing={drawing}
-          masters={await listMasters()}
-          maxMb={maxPdfBytes() / 1024 / 1024}
+          masters={await fetchWorkerJson<DrawingsMasters>('/drawings/api/masters')}
+          maxMb={drawingsMaxPdfMb()}
           actor={{ id: identity.id, name: identity.name }}
           metadataEditable={metadataEditable}
           revisionEditable={revisionEditable}

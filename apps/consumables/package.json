@@ -11,12 +11,10 @@
   },
   "dependencies": {
     "@plant/contracts": "workspace:*",
-    "@plant/search-core": "workspace:*",
     "@plant/server": "workspace:*",
     "@plant/ui": "workspace:*",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "@plant/consumables-core": "workspace:*"
+    "react-dom": "19.3.1"
   }
 }

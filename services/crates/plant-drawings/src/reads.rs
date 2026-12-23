@@ -3505,6 +3505,67 @@ pub async fn discovery(
     })
 }
 
+/// Compact revision context for the full PDF viewer SSR page (`/drawings/view/[revisionId]`).
+/// Uses the exact same visibility rules as `revision_file`.
+pub async fn revision_context(
+    pool: &PgPool,
+    actor_id: &str,
+    role: &str,
+    revision_id: &str,
+) -> Result<crate::models::RevisionContextDto, AppError> {
+    if !can_draw(role, "read") {
+        return Err(AppError::forbidden(
+            "Akses Drawing Control belum diberikan.",
+            "FORBIDDEN",
+        ));
+    }
+    if !is_uuid(revision_id) {
+        return Err(AppError::not_found("Revisi tidak ditemukan."));
+    }
+    let row = sqlx::query(
+        r#"
+        SELECT r.drawing_id, r.revision_no, r.status, r.working_file_id, r.issued_file_id,
+               d.number, d.title, d.owner_id, d.voided_at, d.released_revision_id
+        FROM drawing_revisions r
+        JOIN drawings d ON d.id = r.drawing_id
+        WHERE r.id = $1
+        "#,
+    )
+    .bind(revision_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+
+    let Some(row) = row else {
+        return Err(AppError::not_found("Revisi tidak ditemukan."));
+    };
+    let owner_id: String = row.try_get("owner_id").map_err(db_err)?;
+    let voided_at: Option<DateTime<Utc>> = row.try_get("voided_at").map_err(db_err)?;
+    let released_rev_id: Option<String> = row.try_get("released_revision_id").map_err(db_err)?;
+    if !can_see_revision(
+        actor_id,
+        role,
+        &owner_id,
+        voided_at.is_some(),
+        released_rev_id.as_deref(),
+        revision_id,
+    ) {
+        return Err(AppError::not_found("Revisi tidak ditemukan."));
+    }
+    let issued_file_id: Option<String> = row.try_get("issued_file_id").map_err(db_err)?;
+    let working_file_id: Option<String> = row.try_get("working_file_id").map_err(db_err)?;
+
+    Ok(crate::models::RevisionContextDto {
+        drawing_id: row.try_get("drawing_id").map_err(db_err)?,
+        number: row.try_get("number").map_err(db_err)?,
+        title: row.try_get("title").map_err(db_err)?,
+        revision_no: row.try_get("revision_no").map_err(db_err)?,
+        status: row.try_get("status").map_err(db_err)?,
+        voided: voided_at.is_some(),
+        has_file: issued_file_id.is_some() || working_file_id.is_some(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

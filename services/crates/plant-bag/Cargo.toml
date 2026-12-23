@@ -7,7 +7,7 @@ publish.workspace = true
 description = "Bag Filter domain read queries, cursor pagination, trends, and DTOs for TQ-CMMS."
 
 [dependencies]
-plant-common = { workspace = true, features = ["pg"] }
+plant-common = { workspace = true, features = ["pg", "yolo"] }
 base64 = { workspace = true }
 chrono = { workspace = true }
 hex = { workspace = true }

@@ -1549,6 +1549,19 @@ pub async fn update_discipline(
     Ok(with_direct_headers(res))
 }
 
+/// `GET /drawings/api/revisions/{id}/context` — SSR viewer context (Phase 6D).
+pub async fn revision_context(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let role = require_drawings_role(&actor)?;
+    let pool = require_drawings_pool(&state)?;
+    let data = plant_drawings::reads::revision_context(pool, &actor.id, role, &id).await?;
+    Ok(with_direct_headers(data))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

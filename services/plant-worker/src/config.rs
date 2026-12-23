@@ -33,7 +33,6 @@ pub struct Config {
     pub meilisearch_master_key: Option<String>,
     pub meilisearch_query_timeout_ms: u64,
     pub drawings_renderer_url: Option<String>,
-    pub drawings_internal_url: Option<String>,
     pub drawings_storage_driver: Option<String>,
     pub drawings_storage_path: Option<String>,
     pub drawings_s3_endpoint: Option<String>,
@@ -156,7 +155,6 @@ impl Config {
                 10_000,
             )?,
             drawings_renderer_url: optional_http_url(&lookup, "DRAWINGS_RENDERER_URL")?,
-            drawings_internal_url: optional_http_url(&lookup, "DRAWINGS_INTERNAL_URL")?,
             drawings_storage_driver: optional_storage_driver(&lookup, "DRAWINGS_STORAGE_DRIVER")?,
             drawings_storage_path: non_empty(&lookup, "DRAWINGS_STORAGE_PATH"),
             drawings_s3_endpoint: optional_http_url(&lookup, "DRAWINGS_S3_ENDPOINT")?,
@@ -396,7 +394,6 @@ mod tests {
         assert_eq!(c.meilisearch_url, None);
         assert_eq!(c.meilisearch_query_timeout_ms, 800);
         assert_eq!(c.drawings_renderer_url, None);
-        assert_eq!(c.drawings_internal_url, None);
         assert!(c.worker_search_outbox_enabled);
         assert!(c.worker_preview_warmer_enabled);
         assert!(c.worker_housekeeping_enabled);
@@ -435,7 +432,6 @@ mod tests {
             ("MEILISEARCH_API_KEY", "meili-key"),
             ("MEILISEARCH_TIMEOUT_MS", "1500"),
             ("DRAWINGS_RENDERER_URL", "http://drawings-renderer:8080/"),
-            ("DRAWINGS_INTERNAL_URL", "http://drawings:3000/"),
             ("WORKER_SEARCH_OUTBOX_ENABLED", "OFF"),
             ("WORKER_PREVIEW_WARMER_ENABLED", "on"),
             ("WORKER_HOUSEKEEPING_ENABLED", "off"),
@@ -455,10 +451,6 @@ mod tests {
         assert_eq!(
             c.drawings_renderer_url.as_deref(),
             Some("http://drawings-renderer:8080")
-        );
-        assert_eq!(
-            c.drawings_internal_url.as_deref(),
-            Some("http://drawings:3000")
         );
         assert!(!c.worker_search_outbox_enabled);
         assert!(c.worker_preview_warmer_enabled);

@@ -3,12 +3,6 @@ use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SessionEnvelope {
-    pub identity: Identity,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Identity {
     pub id: String,
     pub name: String,
@@ -69,11 +63,11 @@ mod tests {
                 ]
             }
         });
-        let parsed: SessionEnvelope = serde_json::from_value(raw).unwrap();
-        assert_eq!(parsed.identity.id, "u-1");
-        assert_eq!(parsed.identity.name, "Dev");
-        assert!(!parsed.identity.must_change_password);
-        assert_eq!(parsed.identity.grants.len(), 6);
-        assert_eq!(parsed.identity.grants[5], Grant::Unknown);
+        let parsed: Identity = serde_json::from_value(raw["identity"].clone()).unwrap();
+        assert_eq!(parsed.id, "u-1");
+        assert_eq!(parsed.name, "Dev");
+        assert!(!parsed.must_change_password);
+        assert_eq!(parsed.grants.len(), 6);
+        assert_eq!(parsed.grants[5], Grant::Unknown);
     }
 }

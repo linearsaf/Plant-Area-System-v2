@@ -20,49 +20,59 @@ struct AuthErrorBody {
 }
 
 /// Resolves the caller's live Identity.
-/// When `AUTH_DATABASE_URL` is configured, verifies the session directly against `plant_auth`
-/// in-process (0 ms TTL, zero HTTP hop). Falls back to `AUTH_INTERNAL_URL` in stateless/mock mode.
+/// Delegates to `fetch_full_identity` (in-process DB when configured, or `AUTH_INTERNAL_URL`)
+/// and projects the lightweight domain fields.
 pub async fn fetch_identity(state: &AppState, headers: &HeaderMap) -> Result<Identity, AppError> {
+    let full = fetch_full_identity(state, headers).await?;
+    Ok(Identity {
+        id: full.id,
+        name: full.name,
+        must_change_password: full.must_change_password,
+        grants: full
+            .grants
+            .into_iter()
+            .map(|g| match g {
+                plant_auth::models::Grant::BagFilter { role, equipment } => {
+                    Grant::BagFilter { role, equipment }
+                }
+                plant_auth::models::Grant::Consumables { role } => Grant::Consumables { role },
+                plant_auth::models::Grant::Drawings { role } => Grant::Drawings { role },
+                plant_auth::models::Grant::CompressedAir { role, areas } => Grant::CompressedAir {
+                    role,
+                    areas: match areas {
+                        plant_auth::models::CasGrantAreas::All(v) => CasGrantAreas::All(v),
+                        plant_auth::models::CasGrantAreas::List(l) => CasGrantAreas::List(l),
+                    },
+                },
+            })
+            .collect(),
+    })
+}
+
+#[derive(Deserialize)]
+struct FullSessionEnvelope {
+    identity: plant_auth::models::Identity,
+}
+
+/// Resolves the caller's full `plant_auth::models::Identity` (including `email`, `portal_admin`,
+/// and `yolo_admin`) for fail-closed YOLO-MODE authorization.
+pub async fn fetch_full_identity(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<plant_auth::models::Identity, AppError> {
     let cookie = headers
         .get(header::COOKIE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
 
     if let Some(auth_pool) = state.db.auth.as_ref() {
-        let full = plant_auth::db::identity_for_cookie(
+        return plant_auth::db::identity_for_cookie(
             auth_pool,
             &state.config.auth_config(),
             cookie,
             false,
         )
-        .await?;
-        return Ok(Identity {
-            id: full.id,
-            name: full.name,
-            must_change_password: full.must_change_password,
-            grants: full
-                .grants
-                .into_iter()
-                .map(|g| match g {
-                    plant_auth::models::Grant::BagFilter { role, equipment } => {
-                        Grant::BagFilter { role, equipment }
-                    }
-                    plant_auth::models::Grant::Consumables { role } => Grant::Consumables { role },
-                    plant_auth::models::Grant::Drawings { role } => Grant::Drawings { role },
-                    plant_auth::models::Grant::CompressedAir { role, areas } => {
-                        Grant::CompressedAir {
-                            role,
-                            areas: match areas {
-                                plant_auth::models::CasGrantAreas::All(v) => CasGrantAreas::All(v),
-                                plant_auth::models::CasGrantAreas::List(l) => {
-                                    CasGrantAreas::List(l)
-                                }
-                            },
-                        }
-                    }
-                })
-                .collect(),
-        });
+        .await;
     }
 
     let base = state.config.auth_internal_url.as_deref().ok_or_else(|| {
@@ -118,7 +128,7 @@ pub async fn fetch_identity(state: &AppState, headers: &HeaderMap) -> Result<Ide
     }
 
     let envelope = response
-        .json::<crate::models::auth::SessionEnvelope>()
+        .json::<FullSessionEnvelope>()
         .await
         .map_err(|_| AppError::unavailable("Autentikasi tidak tersedia.", "AUTH_UNAVAILABLE"))?;
     Ok(envelope.identity)

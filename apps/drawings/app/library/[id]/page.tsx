@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { fetchDirectory, pageIdentity } from '@plant/server';
-import { AppError, canDraw } from '@plant/contracts';
+import { fetchWorkerJson, pageIdentity } from '@plant/server';
+import { AppError, canDraw, type DrawingDetail } from '@plant/contracts';
 import { Heading, Shell } from '@plant/ui';
-import { drawingDetail } from '@plant/drawings-core';
 import { DrawingTitle } from '../../drawing-title';
 import { DrawingView } from '../../drawing-view';
 import { DrawingStatusBadge, LegacyBadge } from '../../status-badge';
@@ -33,12 +32,12 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         </p>
       </Shell>
     );
-  const drawing = await drawingDetail(identity, id, await fetchDirectory('drawings').catch(() => null)).catch(
-    (e) => {
-      if (e instanceof AppError && e.status === 404) notFound();
-      throw e;
-    },
-  );
+  const drawing = await fetchWorkerJson<DrawingDetail>(
+    `/drawings/api/drawings/${encodeURIComponent(id)}`,
+  ).catch((e) => {
+    if (e instanceof AppError && e.status === 404) notFound();
+    throw e;
+  });
   const shown = drawing.released ?? drawing.current;
   // Revisi yang berlaku ikut di baris nomor, sehingga terjawab sebelum viewer.
   const number = drawing.number || 'Drawing tanpa nomor';

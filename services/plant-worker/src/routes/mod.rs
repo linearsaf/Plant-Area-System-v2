@@ -656,7 +656,28 @@ mod tests {
                     .get(header::COOKIE)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
-                if cookie.contains("sid=admin") {
+                if cookie.contains("sid=yolo") {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "identity": {
+                                "id": "u-yolo-1",
+                                "name": "Yolo Dev",
+                                "email": "yolo@example.test",
+                                "position": "Developer",
+                                "portalAdmin": true,
+                                "mustChangePassword": false,
+                                "yoloAdmin": true,
+                                "grants": [
+                                    { "appId": "bag-filter", "role": "admin", "equipment": ["561-BF1"] },
+                                    { "appId": "compressed-air", "role": "admin", "areas": "all" },
+                                    { "appId": "consumables", "role": "admin" },
+                                    { "appId": "drawings", "role": "admin" }
+                                ]
+                            }
+                        })),
+                    )
+                } else if cookie.contains("sid=admin") {
                     (
                         StatusCode::OK,
                         Json(json!({
@@ -1767,6 +1788,188 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(cas_json_big.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn phase_6d_yolo_and_portal_api_routes_enforce_fail_closed_guards() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+            ("YOLO_ADMIN_EMAILS", "yolo@example.test"),
+        ]);
+
+        // 1. Non-YOLO portal admin is denied (403 FORBIDDEN) on all 3 domain YOLO workbenches.
+        for uri in [
+            "/bag-filter/api/yolo/utilities",
+            "/consumables/api/yolo/utilities",
+            "/drawings/api/yolo/utilities",
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri(uri)
+                        .header(header::COOKIE, "sid=admin")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{uri}");
+        }
+
+        // 2. Authorized YOLO admin gets 200 OK + X-Plant-Served-By: plant-worker on utilities.
+        for uri in [
+            "/bag-filter/api/yolo/utilities",
+            "/consumables/api/yolo/utilities",
+            "/drawings/api/yolo/utilities",
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri(uri)
+                        .header(header::COOKIE, "sid=yolo")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{uri}");
+            assert_eq!(
+                res.headers().get("x-plant-served-by").unwrap(),
+                "plant-worker"
+            );
+        }
+
+        // 3. Mutating YOLO request without x-plant-yolo: 1 is rejected with 403 YOLO_MODE_REQUIRED.
+        let missing_hdr = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bag-filter/api/yolo/batches/preview-delete")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=yolo")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "ids": ["b-1"] }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing_hdr.status(), StatusCode::FORBIDDEN);
+        let err: ErrorResponse =
+            serde_json::from_slice(&missing_hdr.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(err.code, "YOLO_MODE_REQUIRED");
+
+        // 4. Mutating YOLO request with bad Origin is rejected (403).
+        let bad_origin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/consumables/api/yolo/materials/preview-delete")
+                    .header(header::ORIGIN, "https://evil.example")
+                    .header(header::COOKIE, "sid=yolo")
+                    .header("x-plant-yolo", "1")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "ids": ["m-1"] }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_origin.status(), StatusCode::FORBIDDEN);
+
+        // 5. Valid YOLO mutation reaches domain DB check -> 503 *_DB_UNAVAILABLE in stateless mode.
+        for (uri, expected_code) in [
+            (
+                "/bag-filter/api/yolo/batches/preview-delete",
+                "BAG_DB_UNAVAILABLE",
+            ),
+            (
+                "/consumables/api/yolo/materials/preview-delete",
+                "CONSUMABLES_DB_UNAVAILABLE",
+            ),
+            (
+                "/drawings/api/yolo/drawings/preview-delete",
+                "DRAWINGS_DB_UNAVAILABLE",
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(uri)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::COOKIE, "sid=yolo")
+                        .header("x-plant-yolo", "1")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(json!({ "ids": ["x"] }).to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, expected_code, "{uri}");
+        }
+
+        // 6. YOLO body > 64 KiB -> 413 PAYLOAD_TOO_LARGE.
+        let big_yolo = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drawings/api/yolo/files/purge")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=yolo")
+                    .header("x-plant-yolo", "1")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 70 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(big_yolo.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // 7. Portal /api/profile, /api/admin/users, /api/admin/yolo/tables, and /drawings/api/revisions/{id}/context
+        // are directly mounted on plant-worker (503 AUTH_UNAVAILABLE / DRAWINGS_DB_UNAVAILABLE in stateless mode).
+        for (method, uri, expected_code) in [
+            ("GET", "/api/admin/users", "AUTH_UNAVAILABLE"),
+            ("GET", "/api/admin/yolo/tables", "AUTH_UNAVAILABLE"),
+            (
+                "GET",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/context",
+                "DRAWINGS_DB_UNAVAILABLE",
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .header(header::COOKIE, "sid=yolo")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, expected_code, "{uri}");
+        }
 
         handle.abort();
     }

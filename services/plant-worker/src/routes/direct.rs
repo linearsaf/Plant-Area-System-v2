@@ -7,10 +7,13 @@ use axum::{
 use plant_common::middleware::service_token::require_token;
 use tower_http::limit::RequestBodyLimitLayer;
 
-use crate::handlers::{direct, direct_bag_cas_writes, direct_consumables, direct_drawings};
+use crate::handlers::{
+    direct, direct_bag_cas_writes, direct_consumables, direct_drawings, direct_yolo,
+};
 use crate::state::AppState;
 
 const DIRECT_JSON_BODY_LIMIT: usize = 256 * 1024;
+const YOLO_BODY_LIMIT: usize = 64 * 1024;
 const CAS_IMPORT_BODY_LIMIT: usize = 8 * 1024 * 1024;
 const DRAWINGS_UPLOAD_BODY_LIMIT: usize = 30 * 1024 * 1024;
 
@@ -414,6 +417,10 @@ pub fn router() -> Router<AppState> {
             get(direct_drawings::revision_file_download),
         )
         .route(
+            "/drawings/api/revisions/{id}/context",
+            get(direct_drawings::revision_context),
+        )
+        .route(
             "/drawings/api/revisions/{id}/pages",
             get(direct_drawings::revision_pages_root),
         )
@@ -474,5 +481,182 @@ pub fn router() -> Router<AppState> {
         .layer(RequestBodyLimitLayer::new(DRAWINGS_UPLOAD_BODY_LIMIT))
         .layer(DefaultBodyLimit::disable());
 
-    json_routes.merge(cas_import_routes).merge(upload_routes)
+    let yolo_routes = Router::new()
+        // Bag Filter YOLO
+        .route(
+            "/bag-filter/api/yolo/tables",
+            get(direct_yolo::bag_yolo_tables),
+        )
+        .route(
+            "/bag-filter/api/yolo/utilities",
+            get(direct_yolo::bag_yolo_utilities),
+        )
+        .route(
+            "/bag-filter/api/yolo/tables/{table}/rows",
+            get(direct_yolo::bag_yolo_browse_table),
+        )
+        .route(
+            "/bag-filter/api/yolo/tables/{table}/update",
+            post(direct_yolo::bag_yolo_update_table),
+        )
+        .route(
+            "/bag-filter/api/yolo/tables/{table}/delete",
+            post(direct_yolo::bag_yolo_delete_table),
+        )
+        .route(
+            "/bag-filter/api/yolo/utilities/{id}",
+            post(direct_yolo::bag_yolo_run_utility),
+        )
+        .route(
+            "/bag-filter/api/yolo/batches/preview-delete",
+            post(direct_yolo::bag_yolo_preview_delete_batches),
+        )
+        .route(
+            "/bag-filter/api/yolo/batches/delete",
+            post(direct_yolo::bag_yolo_delete_batches),
+        )
+        .route(
+            "/bag-filter/api/yolo/batches/{id}",
+            patch(direct_yolo::bag_yolo_update_batch),
+        )
+        .route(
+            "/bag-filter/api/yolo/batches/{id}/uncancel",
+            post(direct_yolo::bag_yolo_uncancel_batch),
+        )
+        // Consumables YOLO
+        .route(
+            "/consumables/api/yolo/tables",
+            get(direct_yolo::consumables_yolo_tables),
+        )
+        .route(
+            "/consumables/api/yolo/utilities",
+            get(direct_yolo::consumables_yolo_utilities),
+        )
+        .route(
+            "/consumables/api/yolo/tables/{table}/rows",
+            get(direct_yolo::consumables_yolo_browse_table),
+        )
+        .route(
+            "/consumables/api/yolo/tables/{table}/update",
+            post(direct_yolo::consumables_yolo_update_table),
+        )
+        .route(
+            "/consumables/api/yolo/tables/{table}/delete",
+            post(direct_yolo::consumables_yolo_delete_table),
+        )
+        .route(
+            "/consumables/api/yolo/utilities/{id}",
+            post(direct_yolo::consumables_yolo_run_utility),
+        )
+        .route(
+            "/consumables/api/yolo/materials/preview-delete",
+            post(direct_yolo::consumables_yolo_preview_delete_materials),
+        )
+        .route(
+            "/consumables/api/yolo/materials/delete",
+            post(direct_yolo::consumables_yolo_delete_materials),
+        )
+        .route(
+            "/consumables/api/yolo/materials/{id}",
+            patch(direct_yolo::consumables_yolo_force_update_material),
+        )
+        .route(
+            "/consumables/api/yolo/inventory/preview-delete",
+            post(direct_yolo::consumables_yolo_preview_delete_inventory),
+        )
+        .route(
+            "/consumables/api/yolo/inventory/delete",
+            post(direct_yolo::consumables_yolo_delete_inventory),
+        )
+        .route(
+            "/consumables/api/yolo/inventory/override-balance",
+            post(direct_yolo::consumables_yolo_override_balance),
+        )
+        .route(
+            "/consumables/api/yolo/documents/preview-delete",
+            post(direct_yolo::consumables_yolo_preview_delete_documents),
+        )
+        .route(
+            "/consumables/api/yolo/documents/delete",
+            post(direct_yolo::consumables_yolo_delete_documents),
+        )
+        .route(
+            "/consumables/api/yolo/movements/preview-delete",
+            post(direct_yolo::consumables_yolo_preview_delete_movements),
+        )
+        .route(
+            "/consumables/api/yolo/movements/delete",
+            post(direct_yolo::consumables_yolo_delete_movements),
+        )
+        // Drawing Control YOLO
+        .route(
+            "/drawings/api/yolo/tables",
+            get(direct_yolo::drawings_yolo_tables),
+        )
+        .route(
+            "/drawings/api/yolo/utilities",
+            get(direct_yolo::drawings_yolo_utilities),
+        )
+        .route(
+            "/drawings/api/yolo/tables/{table}/rows",
+            get(direct_yolo::drawings_yolo_browse_table),
+        )
+        .route(
+            "/drawings/api/yolo/tables/{table}/update",
+            post(direct_yolo::drawings_yolo_update_table),
+        )
+        .route(
+            "/drawings/api/yolo/tables/{table}/delete",
+            post(direct_yolo::drawings_yolo_delete_table),
+        )
+        .route(
+            "/drawings/api/yolo/utilities/{id}",
+            post(direct_yolo::drawings_yolo_run_utility),
+        )
+        .route(
+            "/drawings/api/yolo/drawings/preview-delete",
+            post(direct_yolo::drawings_yolo_preview_delete_drawings),
+        )
+        .route(
+            "/drawings/api/yolo/drawings/delete",
+            post(direct_yolo::drawings_yolo_delete_drawings),
+        )
+        .route(
+            "/drawings/api/yolo/drawings/{id}",
+            patch(direct_yolo::drawings_yolo_force_update_drawing),
+        )
+        .route(
+            "/drawings/api/yolo/revisions/{id}/preview-delete",
+            post(direct_yolo::drawings_yolo_preview_delete_revision),
+        )
+        .route(
+            "/drawings/api/yolo/revisions/{id}/delete",
+            post(direct_yolo::drawings_yolo_delete_revision),
+        )
+        .route(
+            "/drawings/api/yolo/requests/preview-delete",
+            post(direct_yolo::drawings_yolo_preview_delete_requests),
+        )
+        .route(
+            "/drawings/api/yolo/requests/delete",
+            post(direct_yolo::drawings_yolo_delete_requests),
+        )
+        .route(
+            "/drawings/api/yolo/disciplines/preview-delete",
+            post(direct_yolo::drawings_yolo_preview_delete_disciplines),
+        )
+        .route(
+            "/drawings/api/yolo/disciplines/delete",
+            post(direct_yolo::drawings_yolo_delete_disciplines),
+        )
+        .route(
+            "/drawings/api/yolo/files/purge",
+            post(direct_yolo::drawings_yolo_purge_files),
+        )
+        .layer(RequestBodyLimitLayer::new(YOLO_BODY_LIMIT));
+
+    json_routes
+        .merge(cas_import_routes)
+        .merge(upload_routes)
+        .merge(yolo_routes)
 }

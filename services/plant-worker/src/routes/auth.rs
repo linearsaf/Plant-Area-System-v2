@@ -36,9 +36,14 @@ pub fn router(state: AppState) -> Router<AppState> {
     let manage_standard = Router::new()
         .route("/auth/manage/me", get(auth::manage_me))
         .route("/auth/manage/profile", post(auth::manage_profile))
+        .route("/api/profile", post(auth::manage_profile))
         .route("/auth/manage/password", post(auth::manage_change_password))
         .route(
             "/auth/manage/admin/users",
+            get(auth::manage_list_users).post(auth::manage_create_user),
+        )
+        .route(
+            "/api/admin/users",
             get(auth::manage_list_users).post(auth::manage_create_user),
         )
         .route(
@@ -46,7 +51,15 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(auth::manage_user_access),
         )
         .route(
+            "/api/admin/users/{id}/access",
+            post(auth::manage_user_access),
+        )
+        .route(
             "/auth/manage/admin/users/{id}/grant",
+            post(auth::manage_user_bag_grant),
+        )
+        .route(
+            "/api/admin/users/{id}/grant",
             post(auth::manage_user_bag_grant),
         )
         .route(
@@ -54,7 +67,15 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(auth::manage_user_app_grant),
         )
         .route(
+            "/api/admin/users/{id}/grants/{app_id}",
+            post(auth::manage_user_app_grant),
+        )
+        .route(
             "/auth/manage/admin/users/{id}/password",
+            post(auth::manage_user_reset_password),
+        )
+        .route(
+            "/api/admin/users/{id}/password",
             post(auth::manage_user_reset_password),
         )
         .route(
@@ -62,14 +83,27 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(auth::manage_user_profile),
         )
         .route(
+            "/api/admin/users/{id}/profile",
+            post(auth::manage_user_profile),
+        )
+        .route(
             "/auth/manage/admin/applications",
+            get(auth::manage_list_applications),
+        )
+        .route(
+            "/api/admin/applications",
             get(auth::manage_list_applications),
         )
         .route(
             "/auth/manage/admin/applications/{id}",
             post(auth::manage_set_application_status),
         )
+        .route(
+            "/api/admin/applications/{id}",
+            post(auth::manage_set_application_status),
+        )
         .route("/auth/manage/admin/audit", get(auth::manage_audit))
+        .route("/api/admin/audit", get(auth::manage_audit))
         .layer(RequestBodyLimitLayer::new(8 * 1024));
 
     let manage_yolo = Router::new()
@@ -77,8 +111,13 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/auth/manage/admin/yolo/tables",
             get(auth::manage_yolo_tables),
         )
+        .route("/api/admin/yolo/tables", get(auth::manage_yolo_tables))
         .route(
             "/auth/manage/admin/yolo/utilities",
+            get(auth::manage_yolo_utilities),
+        )
+        .route(
+            "/api/admin/yolo/utilities",
             get(auth::manage_yolo_utilities),
         )
         .route(
@@ -86,7 +125,15 @@ pub fn router(state: AppState) -> Router<AppState> {
             get(auth::manage_yolo_browse_table),
         )
         .route(
+            "/api/admin/yolo/tables/{table}/rows",
+            get(auth::manage_yolo_browse_table),
+        )
+        .route(
             "/auth/manage/admin/yolo/tables/{table}/update",
+            post(auth::manage_yolo_update_table),
+        )
+        .route(
+            "/api/admin/yolo/tables/{table}/update",
             post(auth::manage_yolo_update_table),
         )
         .route(
@@ -94,7 +141,15 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(auth::manage_yolo_delete_table),
         )
         .route(
+            "/api/admin/yolo/tables/{table}/delete",
+            post(auth::manage_yolo_delete_table),
+        )
+        .route(
             "/auth/manage/admin/yolo/utilities/{id}",
+            post(auth::manage_yolo_run_utility),
+        )
+        .route(
+            "/api/admin/yolo/utilities/{id}",
             post(auth::manage_yolo_run_utility),
         )
         .route(
@@ -102,7 +157,15 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(auth::manage_yolo_preview_delete_users),
         )
         .route(
+            "/api/admin/yolo/users/preview-delete",
+            post(auth::manage_yolo_preview_delete_users),
+        )
+        .route(
             "/auth/manage/admin/yolo/users/delete",
+            post(auth::manage_yolo_delete_users),
+        )
+        .route(
+            "/api/admin/yolo/users/delete",
             post(auth::manage_yolo_delete_users),
         )
         .route(
@@ -110,11 +173,23 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(auth::manage_yolo_revoke_sessions),
         )
         .route(
+            "/api/admin/yolo/users/revoke-sessions",
+            post(auth::manage_yolo_revoke_sessions),
+        )
+        .route(
             "/auth/manage/admin/yolo/users/{id}",
             patch(auth::manage_yolo_update_user),
         )
         .route(
+            "/api/admin/yolo/users/{id}",
+            patch(auth::manage_yolo_update_user),
+        )
+        .route(
             "/auth/manage/admin/yolo/login-attempts/clear",
+            post(auth::manage_yolo_clear_login_attempts),
+        )
+        .route(
+            "/api/admin/yolo/login-attempts/clear",
             post(auth::manage_yolo_clear_login_attempts),
         )
         .layer(RequestBodyLimitLayer::new(64 * 1024));

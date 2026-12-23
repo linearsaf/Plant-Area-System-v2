@@ -239,9 +239,6 @@ importers:
 
   apps/bag-filter:
     dependencies:
-      '@plant/bag-core':
-        specifier: workspace:*
-        version: link:../../packages/bag-core
       '@plant/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -287,15 +284,9 @@ importers:
 
   apps/consumables:
     dependencies:
-      '@plant/consumables-core':
-        specifier: workspace:*
-        version: link:../../packages/consumables-core
       '@plant/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@plant/search-core':
-        specifier: workspace:*
-        version: link:../../packages/search-core
       '@plant/server':
         specifier: workspace:*
         version: link:../../packages/server
@@ -317,12 +308,6 @@ importers:
       '@plant/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@plant/drawings-core':
-        specifier: workspace:*
-        version: link:../../packages/drawings-core
-      '@plant/search-core':
-        specifier: workspace:*
-        version: link:../../packages/search-core
       '@plant/server':
         specifier: workspace:*
         version: link:../../packages/server

@@ -8,3 +8,5 @@ pub mod pg;
 #[cfg(feature = "search")]
 pub mod search;
 pub mod telemetry;
+#[cfg(feature = "yolo")]
+pub mod yolo;
