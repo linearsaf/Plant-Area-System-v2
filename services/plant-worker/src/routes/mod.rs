@@ -1,3 +1,4 @@
+pub mod admin_search;
 pub mod auth;
 pub mod bag_filter;
 pub mod compressed_air;
@@ -18,12 +19,16 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(health::router())
         .merge(auth::router(state.clone()))
+        .merge(admin_search::router())
         .merge(direct::router())
         .merge(bag_filter::router(state.clone()))
         .merge(compressed_air::router(state.clone()))
         .merge(excel::router(state.clone()))
         .merge(jobs::router(state.clone()))
         .merge(pdf::router(state.clone()))
+        .fallback(|| async {
+            plant_common::errors::AppError::not_found("Endpoint tidak ditemukan.")
+        })
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(request_id_middleware))
@@ -968,5 +973,221 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(sign_up.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn phase5_read_and_admin_search_routes_enforce_contracts_and_headers() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+        ]);
+
+        // Bag Filter /equipment -> 200 with X-Plant-Served-By
+        let bag_eq = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/bag-filter/api/equipment")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bag_eq.status(), StatusCode::OK);
+        assert_eq!(
+            bag_eq.headers().get("x-plant-served-by").unwrap(),
+            "plant-worker"
+        );
+        let bag_body: serde_json::Value =
+            serde_json::from_slice(&bag_eq.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(bag_body["equipment"].as_array().unwrap().len(), 1);
+        assert_eq!(bag_body["equipment"][0]["code"], "561-BF1");
+
+        // Compressed Air /me -> 200 with areas + navigation
+        let cas_me = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/compressed-air/api/me")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cas_me.status(), StatusCode::OK);
+        assert_eq!(
+            cas_me.headers().get("x-plant-served-by").unwrap(),
+            "plant-worker"
+        );
+        let cas_body: serde_json::Value =
+            serde_json::from_slice(&cas_me.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(cas_body["role"], "viewer");
+        assert_eq!(cas_body["areas"], json!(["rmk1-process"]));
+
+        // Drawings /me -> 200 with role + navigation
+        let drw_me = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/drawings/api/me")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(drw_me.status(), StatusCode::OK);
+        assert_eq!(
+            drw_me.headers().get("x-plant-served-by").unwrap(),
+            "plant-worker"
+        );
+        let drw_body: serde_json::Value =
+            serde_json::from_slice(&drw_me.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(drw_body["role"], "viewer");
+
+        // Consumables /locations -> 410 GONE; ?locationId=x -> 400 BAD_REQUEST
+        let loc_gone = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/consumables/api/locations")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(loc_gone.status(), StatusCode::GONE);
+        assert_eq!(
+            loc_gone.headers().get("x-plant-served-by").unwrap(),
+            "plant-worker"
+        );
+
+        let loc_sub = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/consumables/api/locations/legacy-room")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(loc_sub.status(), StatusCode::GONE);
+
+        let loc_param = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/consumables/api/materials?locationId=r22")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(loc_param.status(), StatusCode::BAD_REQUEST);
+
+        let loc_encoded = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/consumables/api/materials?%6cocationId=r22")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(loc_encoded.status(), StatusCode::BAD_REQUEST);
+
+        // Unknown route returns JSON AppError 404
+        let not_found = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/bag-filter/api/does-not-exist")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(not_found.status(), StatusCode::NOT_FOUND);
+        let nf_body: ErrorResponse =
+            serde_json::from_slice(&not_found.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(nf_body.code, "NOT_FOUND");
+
+        // Admin search in stateless mode -> 503 AUTH_UNAVAILABLE; cross-origin writes -> 403 CSRF
+        let admin_search = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/admin/search/status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_search.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        for (method, path, body) in [
+            ("PUT", "/api/admin/search/settings", r#"{"config":{}}"#),
+            ("POST", "/api/admin/search/settings/reset", "{}"),
+            ("POST", "/api/admin/search/flush", ""),
+            ("POST", "/api/admin/search/reindex", "{}"),
+            (
+                "POST",
+                "/api/admin/search/test",
+                r#"{"index":"drawings","q":"a"}"#,
+            ),
+        ] {
+            let cross_origin = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "https://evil.example")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                cross_origin.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 on cross-origin {method} {path}"
+            );
+
+            let same_origin_stateless = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                same_origin_stateless.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "expected 503 AUTH_UNAVAILABLE on stateless {method} {path}"
+            );
+        }
+
+        handle.abort();
     }
 }

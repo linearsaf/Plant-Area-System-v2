@@ -35,11 +35,21 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates/plant-common/Cargo.toml crates/plant-common/Cargo.toml
 COPY crates/plant-auth/Cargo.toml crates/plant-auth/Cargo.toml
+COPY crates/plant-bag/Cargo.toml crates/plant-bag/Cargo.toml
+COPY crates/plant-cas/Cargo.toml crates/plant-cas/Cargo.toml
+COPY crates/plant-consumables/Cargo.toml crates/plant-consumables/Cargo.toml
+COPY crates/plant-drawings/Cargo.toml crates/plant-drawings/Cargo.toml
 COPY drawings-renderer/Cargo.toml drawings-renderer/Cargo.toml
 COPY plant-worker/Cargo.toml plant-worker/Cargo.toml
-RUN mkdir -p crates/plant-common/src crates/plant-auth/src drawings-renderer/src plant-worker/src \
+RUN mkdir -p crates/plant-common/src crates/plant-auth/src crates/plant-bag/src \
+      crates/plant-cas/src crates/plant-consumables/src crates/plant-drawings/src \
+      drawings-renderer/src plant-worker/src \
     && echo '' > crates/plant-common/src/lib.rs \
     && echo '' > crates/plant-auth/src/lib.rs \
+    && echo '' > crates/plant-bag/src/lib.rs \
+    && echo '' > crates/plant-cas/src/lib.rs \
+    && echo '' > crates/plant-consumables/src/lib.rs \
+    && echo '' > crates/plant-drawings/src/lib.rs \
     && echo 'fn main() {}' > drawings-renderer/src/main.rs \
     && echo 'fn main() {}' > plant-worker/src/main.rs \
     && cargo build --release --locked -p drawings-renderer \

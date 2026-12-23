@@ -5,4 +5,6 @@ pub mod models;
 pub mod origin;
 #[cfg(feature = "pg")]
 pub mod pg;
+#[cfg(feature = "search")]
+pub mod search;
 pub mod telemetry;

@@ -163,19 +163,58 @@ pub fn bag_read_scope(
     Ok((equipment.clone(), role == "viewer"))
 }
 
-pub fn can_consume_read(identity: &Identity) -> bool {
+/// Validates Bag Filter audit access (`hasPermission(identity, 'audit')` -> admin only).
+pub fn bag_audit_scope(identity: &Identity) -> Result<Vec<String>, AppError> {
     if identity.must_change_password {
-        return false;
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
     }
-    identity.grants.iter().any(|g| match g {
-        Grant::Consumables { role } => {
-            matches!(
-                role.as_str(),
-                "viewer" | "operator" | "storekeeper" | "admin"
-            )
-        }
-        _ => false,
-    })
+    let Some((role, equipment)) = identity.grants.iter().find_map(|g| match g {
+        Grant::BagFilter { role, equipment } => Some((role.as_str(), equipment)),
+        _ => None,
+    }) else {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    };
+    if role != "admin" || equipment.is_empty() {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    }
+    Ok(equipment.clone())
+}
+
+pub fn consumables_role(identity: &Identity) -> Result<String, AppError> {
+    if identity.must_change_password {
+        return Err(AppError::forbidden(
+            "Akses Consumable Room belum diberikan.",
+            "FORBIDDEN",
+        ));
+    }
+    identity
+        .grants
+        .iter()
+        .find_map(|g| match g {
+            Grant::Consumables { role }
+                if matches!(
+                    role.as_str(),
+                    "viewer" | "operator" | "storekeeper" | "admin"
+                ) =>
+            {
+                Some(role.clone())
+            }
+            _ => None,
+        })
+        .ok_or_else(|| AppError::forbidden("Akses Consumable Room belum diberikan.", "FORBIDDEN"))
+}
+
+pub fn can_consume_read(identity: &Identity) -> bool {
+    consumables_role(identity).is_ok()
 }
 
 pub fn can_consume_manage(identity: &Identity) -> bool {
@@ -237,7 +276,7 @@ pub fn request_scopes(identity: &Identity) -> Vec<&'static str> {
     scopes
 }
 
-pub fn cas_area_scope(identity: &Identity) -> Result<Vec<String>, AppError> {
+pub fn cas_access(identity: &Identity) -> Result<(String, Vec<String>), AppError> {
     if identity.must_change_password {
         return Err(AppError::forbidden(
             "Akses Compressed Air Supply belum diberikan.",
@@ -272,7 +311,11 @@ pub fn cas_area_scope(identity: &Identity) -> Result<Vec<String>, AppError> {
             .map(|id| (*id).to_string())
             .collect::<Vec<_>>(),
     };
-    Ok(scoped)
+    Ok((role.to_string(), scoped))
+}
+
+pub fn cas_area_scope(identity: &Identity) -> Result<Vec<String>, AppError> {
+    Ok(cas_access(identity)?.1)
 }
 
 #[cfg(test)]

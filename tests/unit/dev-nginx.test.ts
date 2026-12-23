@@ -10,7 +10,7 @@ test('devRustDirectRoutesEnabled defaults on and respects on/off kill-switch', (
   assert.throws(() => devRustDirectRoutesEnabled({ DEV_RUST_DIRECT_ROUTES: 'invalid' }));
 });
 
-test('production Nginx template routes all 7 Phase 3.3 endpoints to plant_worker_upstream and dev off strips them', async () => {
+test('production Nginx template uses Phase 5 method-split maps and dev off routes back to Next.js', async () => {
   const base = await readFile('infra/nginx/default.conf.template', 'utf8');
   const phase4AuthSnippets = [
     'upstream plant_worker_upstream',
@@ -21,34 +21,47 @@ test('production Nginx template routes all 7 Phase 3.3 endpoints to plant_worker
     'location ^~ /auth/api/',
     'location ^~ /auth/manage/',
   ];
-  const directSnippets = [
+  const phase5Snippets = [
+    'map $request_method $bag_api_upstream',
+    'map $request_method $cas_api_upstream',
+    'map $request_method $consumables_api_upstream',
+    'map $request_method $drawings_api_upstream',
+    'proxy_pass http://$bag_api_upstream;',
+    'proxy_pass http://$cas_api_upstream;',
+    'proxy_pass http://$consumables_api_upstream;',
+    'proxy_pass http://$drawings_api_upstream;',
     'location = /api/search',
-    'location = /bag-filter/api/dashboard',
-    'location = /bag-filter/api/portal-summary',
-    'location ~ ^/bag-filter/api/equipment/[^/]+/state$',
-    'location = /compressed-air/api/trends',
-    'location = /compressed-air/api/pressure-margins',
-    'location ^~ /compressed-air/api/export/',
+    'location ^~ /api/admin/search/',
+  ];
+  const nodePreservedSnippets = [
+    'location ^~ /bag-filter/api/yolo/',
+    'location ^~ /consumables/api/yolo/',
+    'location ^~ /drawings/api/yolo/',
+    'location ^~ /drawings/api/uploads/',
+    'location ^~ /drawings/api/attachments/',
+    'location ^~ /drawings/api/revisions/',
+    'location ^~ /compressed-air/api/imports/',
   ];
 
   const enabled = applyDevDirectRoutes(base, true);
   assert.ok(!enabled.includes('upstream auth_upstream'), 'auth_upstream must be retired in Phase 4');
-  for (const snippet of [...phase4AuthSnippets, ...directSnippets]) {
+  for (const snippet of [...phase4AuthSnippets, ...phase5Snippets, ...nodePreservedSnippets]) {
     assert.ok(enabled.includes(snippet), `missing production route: ${snippet}`);
   }
-  assert.ok(enabled.includes('location ^~ /bag-filter/api/ {'), 'keeps ^~ modifier on /bag-filter/api/');
-  const nestedIdx = enabled.indexOf('location ~ ^/bag-filter/api/equipment/[^/]+/state$');
-  const outerIdx = enabled.indexOf('location ^~ /bag-filter/api/ {');
-  assert.ok(outerIdx > -1 && nestedIdx > outerIdx);
 
   const disabled = applyDevDirectRoutes(base, false);
-  for (const snippet of phase4AuthSnippets) {
-    assert.ok(disabled.includes(snippet), `Phase 4 auth route must stay enabled: ${snippet}`);
+  for (const snippet of [...phase4AuthSnippets, ...nodePreservedSnippets]) {
+    assert.ok(disabled.includes(snippet), `route must stay preserved when disabled: ${snippet}`);
   }
-  for (const snippet of directSnippets) {
-    assert.ok(!disabled.includes(snippet), `route should be stripped when disabled: ${snippet}`);
-  }
+  assert.ok(!disabled.includes('GET plant_worker_upstream;'), 'GET method map should revert when disabled');
+  assert.ok(!disabled.includes('location = /api/search'), '/api/search should revert when disabled');
+  assert.ok(
+    !disabled.includes('location ^~ /api/admin/search/'),
+    '/api/admin/search/ should revert when disabled',
+  );
   assert.ok(disabled.includes('location ^~ /bag-filter/api/ {'));
   assert.ok(disabled.includes('location ^~ /compressed-air/api/ {'));
+  assert.ok(disabled.includes('location ^~ /consumables/api/ {'));
+  assert.ok(disabled.includes('location ^~ /drawings/api/ {'));
   assert.ok(disabled.includes('location ^~ /api/ {'));
 });

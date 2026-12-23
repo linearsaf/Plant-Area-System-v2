@@ -1,9 +1,10 @@
 // Global Search aggregator querying Meilisearch multi-search with exact RBAC visibility parity.
 // Parity target: apps/portal/app/api/search/{route,helpers}.ts & packages/search-core/src/{filters,config}.ts.
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use plant_common::errors::AppError;
+pub use plant_common::search::{SearchCircuitBreaker, quote_meili_string};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -20,61 +21,6 @@ const IDX_MATERIALS: &str = "consumables_materials";
 const IDX_STOCK_DOCUMENTS: &str = "consumables_documents";
 const IDX_DRAWINGS: &str = "drawings";
 const IDX_DRAWING_REQUESTS: &str = "drawings_requests";
-
-#[derive(Debug)]
-pub struct SearchCircuitBreaker {
-    threshold: u32,
-    open_window: Duration,
-    failures: u32,
-    open_until: Option<Instant>,
-}
-
-impl SearchCircuitBreaker {
-    pub fn new(threshold: u32, open_window: Duration) -> Self {
-        Self {
-            threshold,
-            open_window,
-            failures: 0,
-            open_until: None,
-        }
-    }
-
-    pub fn can_request(&mut self) -> bool {
-        self.can_request_at(Instant::now())
-    }
-
-    pub fn can_request_at(&mut self, now: Instant) -> bool {
-        if let Some(until) = self.open_until {
-            if until > now {
-                return false;
-            }
-            // Half-open probe allowed once window expires.
-            self.open_until = None;
-        }
-        true
-    }
-
-    pub fn record_success(&mut self) {
-        self.failures = 0;
-        self.open_until = None;
-    }
-
-    pub fn record_failure(&mut self) {
-        self.record_failure_at(Instant::now());
-    }
-
-    pub fn record_failure_at(&mut self, now: Instant) {
-        self.failures = self.failures.saturating_add(1);
-        if self.failures >= self.threshold {
-            self.open_until = Some(now + self.open_window);
-        }
-    }
-}
-
-pub fn quote_meili_string(value: &str) -> String {
-    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{escaped}\"")
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchScope {
@@ -676,7 +622,7 @@ mod tests {
         assert_eq!(normalized["otherHacs"], json!([]));
 
         let mut breaker = SearchCircuitBreaker::new(3, Duration::from_secs(15));
-        let t0 = Instant::now();
+        let t0 = std::time::Instant::now();
         assert!(breaker.can_request_at(t0));
         breaker.record_failure_at(t0);
         breaker.record_failure_at(t0);

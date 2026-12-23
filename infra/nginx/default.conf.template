@@ -8,6 +8,28 @@ map $uri $drawings_referrer_policy {
     default same-origin;
     "~^/drawings/verify/[A-Za-z0-9_-]{22,64}$" no-referrer;
 }
+# Phase 5 method-split maps: read-heavy GET/HEAD APIs go directly to Rust plant-worker;
+# mutations (POST/PATCH/DELETE), YOLO routes, and Drawings binary/storage routes stay on Next.js.
+map $request_method $bag_api_upstream {
+    GET plant_worker_upstream;
+    HEAD plant_worker_upstream;
+    default bag_upstream;
+}
+map $request_method $cas_api_upstream {
+    GET plant_worker_upstream;
+    HEAD plant_worker_upstream;
+    default compressed_air_upstream;
+}
+map $request_method $consumables_api_upstream {
+    GET plant_worker_upstream;
+    HEAD plant_worker_upstream;
+    default consumables_upstream;
+}
+map $request_method $drawings_api_upstream {
+    GET plant_worker_upstream;
+    HEAD plant_worker_upstream;
+    default drawings_upstream;
+}
 # Docker can assign a different IP after restart/recreate. Resolve service names
 # continuously so a reused IP cannot keep routing requests to the previous zone.
 # Dynamic upstream resolution requires Nginx OSS >= 1.27.3.
@@ -111,13 +133,21 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://consumables_upstream;
     }
-    location ^~ /consumables/api/ {
+    location ^~ /consumables/api/yolo/ {
         auth_request /_verify_consumables;
         error_page 401 = @api_unauthorized;
         error_page 403 = @api_forbidden;
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://consumables_upstream;
+    }
+    location ^~ /consumables/api/ {
+        auth_request /_verify_consumables;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://$consumables_api_upstream;
     }
     location ~ ^/consumables(?:/|$) {
         auth_request /_verify_consumables;
@@ -156,31 +186,16 @@ server {
         error_page 500 502 504 = @api_unavailable;
         client_max_body_size 8m;
         include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://$cas_api_upstream;
+    }
+    # Import detail (staged preview) and commit/rollback/discard stay on Next.js until Phase 6A.
+    location ^~ /compressed-air/api/imports/ {
+        auth_request /_verify_compressed-air;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
         proxy_pass http://compressed_air_upstream;
-    }
-    location = /compressed-air/api/trends {
-        auth_request /_verify_compressed-air;
-        error_page 401 = @api_unauthorized;
-        error_page 403 = @api_forbidden;
-        error_page 500 502 504 = @api_unavailable;
-        include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://plant_worker_upstream;
-    }
-    location = /compressed-air/api/pressure-margins {
-        auth_request /_verify_compressed-air;
-        error_page 401 = @api_unauthorized;
-        error_page 403 = @api_forbidden;
-        error_page 500 502 504 = @api_unavailable;
-        include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://plant_worker_upstream;
-    }
-    location ^~ /compressed-air/api/export/ {
-        auth_request /_verify_compressed-air;
-        error_page 401 = @api_unauthorized;
-        error_page 403 = @api_forbidden;
-        error_page 500 502 504 = @api_unavailable;
-        include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://plant_worker_upstream;
     }
     location ^~ /compressed-air/api/ {
         auth_request /_verify_compressed-air;
@@ -188,7 +203,7 @@ server {
         error_page 403 = @api_forbidden;
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://compressed_air_upstream;
+        proxy_pass http://$cas_api_upstream;
     }
     location ~ ^/compressed-air(?:/|$) {
         auth_request /_verify_compressed-air;
@@ -239,7 +254,8 @@ server {
         proxy_request_buffering off;
         proxy_pass http://drawings_upstream;
     }
-    location ^~ /drawings/api/ {
+    # Binary/storage/renderer GETs and YOLO stay on drawings_upstream until Phase 6B/6D.
+    location ^~ /drawings/api/uploads/ {
         auth_request /_verify_drawings;
         error_page 401 = @api_unauthorized;
         error_page 403 = @api_forbidden;
@@ -247,6 +263,42 @@ server {
         include /etc/nginx/plant-drawings-headers.conf;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://drawings_upstream;
+    }
+    location ^~ /drawings/api/attachments/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://drawings_upstream;
+    }
+    location ^~ /drawings/api/revisions/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://drawings_upstream;
+    }
+    location ^~ /drawings/api/yolo/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://drawings_upstream;
+    }
+    location ^~ /drawings/api/ {
+        auth_request /_verify_drawings;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-drawings-headers.conf;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://$drawings_api_upstream;
     }
     location ~ "^/drawings/verify/[A-Za-z0-9_-]{22,64}$" {
         access_log off;
@@ -321,31 +373,7 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://portal_upstream;
     }
-    location = /bag-filter/api/dashboard {
-        auth_request /_verify_bag;
-        error_page 401 = @api_unauthorized;
-        error_page 403 = @api_forbidden;
-        error_page 500 502 504 = @api_unavailable;
-        include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://plant_worker_upstream;
-    }
-    location = /bag-filter/api/portal-summary {
-        auth_request /_verify_bag;
-        error_page 401 = @api_unauthorized;
-        error_page 403 = @api_forbidden;
-        error_page 500 502 504 = @api_unavailable;
-        include /etc/nginx/plant-proxy.conf;
-        proxy_pass http://plant_worker_upstream;
-    }
-    location ^~ /bag-filter/api/ {
-        location ~ ^/bag-filter/api/equipment/[^/]+/state$ {
-            auth_request /_verify_bag;
-            error_page 401 = @api_unauthorized;
-            error_page 403 = @api_forbidden;
-            error_page 500 502 504 = @api_unavailable;
-            include /etc/nginx/plant-proxy.conf;
-            proxy_pass http://plant_worker_upstream;
-        }
+    location ^~ /bag-filter/api/yolo/ {
         auth_request /_verify_bag;
         error_page 401 = @api_unauthorized;
         error_page 403 = @api_forbidden;
@@ -353,12 +381,29 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://bag_upstream;
     }
+    location ^~ /bag-filter/api/ {
+        auth_request /_verify_bag;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://$bag_api_upstream;
+    }
     location = /api/search {
         auth_request /_verify_portal;
         error_page 401 = @api_unauthorized;
         error_page 403 = @api_forbidden;
         error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
+    location ^~ /api/admin/search/ {
+        auth_request /_verify_portal;
+        error_page 401 = @api_unauthorized;
+        error_page 403 = @api_forbidden;
+        error_page 500 502 504 = @api_unavailable;
+        include /etc/nginx/plant-proxy.conf;
+        proxy_read_timeout 120s;
         proxy_pass http://plant_worker_upstream;
     }
     location ^~ /api/ {

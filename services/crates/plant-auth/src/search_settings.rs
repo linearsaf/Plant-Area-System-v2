@@ -658,6 +658,69 @@ pub async fn record_search_reindex_audit(
     Ok(())
 }
 
+/// Builds a Meilisearch settings JSON payload with locked filterable/sortable attributes.
+pub fn build_meili_index_settings(index: &str, config: &SearchSettingsConfig) -> Value {
+    let synonyms_entries: &[SynonymEntry] = match index {
+        IDX_MATERIALS => &config.synonyms.materials,
+        IDX_DRAWINGS => &config.synonyms.drawings,
+        _ => &[],
+    };
+    let synonyms = plant_common::search::compile_synonyms_to_meili_map(
+        synonyms_entries
+            .iter()
+            .map(|e| (e.terms.as_slice(), e.bidirectional)),
+    );
+    let searchable: &[String] = match index {
+        IDX_MATERIALS => &config.searchable_attributes.consumables_materials,
+        IDX_DOCUMENTS => &config.searchable_attributes.consumables_documents,
+        IDX_DRAWINGS => &config.searchable_attributes.drawings,
+        IDX_REQUESTS => &config.searchable_attributes.drawings_requests,
+        _ => &[],
+    };
+    let disable_attrs: &[String] = match index {
+        IDX_MATERIALS => {
+            &config
+                .typo_tolerance
+                .disable_on_attributes
+                .consumables_materials
+        }
+        IDX_DOCUMENTS => {
+            &config
+                .typo_tolerance
+                .disable_on_attributes
+                .consumables_documents
+        }
+        IDX_DRAWINGS => &config.typo_tolerance.disable_on_attributes.drawings,
+        IDX_REQUESTS => {
+            &config
+                .typo_tolerance
+                .disable_on_attributes
+                .drawings_requests
+        }
+        _ => &[],
+    };
+    plant_common::search::build_meili_index_settings_json(
+        index,
+        searchable,
+        &config.ranking_preset,
+        &config.stop_words,
+        &config.separator_tokens,
+        &config.non_separator_tokens,
+        &config.dictionary,
+        synonyms,
+        config.typo_tolerance.enabled,
+        config.typo_tolerance.disable_on_numbers,
+        config.typo_tolerance.min_word_size_for_typos.one_typo,
+        config.typo_tolerance.min_word_size_for_typos.two_typos,
+        &config.typo_tolerance.disable_on_words,
+        disable_attrs,
+        &config.proximity_precision,
+        &config.prefix_search,
+        config.search_cutoff_ms,
+        config.max_total_hits,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -668,6 +731,20 @@ mod tests {
         let val = serde_json::to_value(&def).unwrap();
         let parsed = parse_and_validate_search_settings(val).unwrap();
         assert_eq!(parsed, def);
+
+        let mat = build_meili_index_settings(IDX_MATERIALS, &parsed);
+        assert_eq!(mat["typoTolerance"]["disableOnNumbers"], json!(true));
+        assert_eq!(
+            mat["filterableAttributes"],
+            json!([
+                "active",
+                "critical",
+                "category",
+                "inStock",
+                "inventoryActive"
+            ])
+        );
+        assert_eq!(mat["sortableAttributes"], json!(["mmid"]));
     }
 
     #[test]

@@ -7,8 +7,12 @@ publish.workspace = true
 description = "Internal auth, migrator, spreadsheet, Typst PDF report, analytics, and background worker for TQ-CMMS."
 
 [dependencies]
-plant-common = { workspace = true, features = ["pg"] }
+plant-common = { workspace = true, features = ["pg", "search"] }
 plant-auth = { workspace = true }
+plant-bag = { workspace = true }
+plant-cas = { workspace = true }
+plant-consumables = { workspace = true }
+plant-drawings = { workspace = true }
 axum = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "fs", "io-util", "net", "time", "process"] }
 tokio-util = { version = "0.7", features = ["rt"] }

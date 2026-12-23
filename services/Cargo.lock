@@ -1863,11 +1863,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "plant-bag"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "plant-common",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
+ "ts-rs",
+]
+
+[[package]]
+name = "plant-cas"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "plant-common",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "ts-rs",
+]
+
+[[package]]
 name = "plant-common"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "http-body-util",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",
@@ -1877,6 +1909,37 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "plant-consumables"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "plant-common",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "ts-rs",
+]
+
+[[package]]
+name = "plant-drawings"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "plant-common",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "ts-rs",
 ]
 
 [[package]]
@@ -1890,7 +1953,11 @@ dependencies = [
  "futures-util",
  "http-body-util",
  "plant-auth",
+ "plant-bag",
+ "plant-cas",
  "plant-common",
+ "plant-consumables",
+ "plant-drawings",
  "reqwest",
  "rust_decimal",
  "rust_xlsxwriter",
