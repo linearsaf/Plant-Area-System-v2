@@ -5,6 +5,7 @@
 **Goal:** Menghapus seluruh sisa kode backend TypeScript (~22.094 baris di 6 `packages/*-core`, `packages/server/src/postgres*.ts`, 39 file SQL duplikat/MySQL, skrip mati, serta dependency `drizzle-orm`, `drizzle-kit`, `pg`, `mysql2`, `@aws-sdk/client-s3`, `meilisearch`, `sharp`, `@cantoo/pdf-lib`) dan menyatukan seluruh Ops CLI produksi serta integration test kritis ke dalam Rust `plant-worker`.
 
 **Architecture:**
+
 1. **Wave A (PR 1 — Zero-Risk Decoupling & Dead-Code Purge):** Memisahkan 5/5 `apps/*` dan `@plant/server` sepenuhnya dari `*-core`, `pg`, dan `drizzle-orm`; menghapus seluruh warisan MySQL (`mysql2`, `packages/*/migrations/`, `mysql-legacy` di CI, skrip transfer), skrip tak berpemakai, serta kode YOLO & worker-client fallback TS lama yang sudah digantikan Rust.
 2. **Wave B (PR 2 — Unified Rust Ops CLI):** Memindahkan 6 Ops CLI produksi aktif (`drawings reconcile`, `drawings storage-copy`, `drawings import-legacy`, `search reindex`, `consumables reconcile`, `consumables import`) dan `seed-cas-dev` menjadi subcommand `plant-worker ops ...`, mengalihkan service Compose `drawings-ops` & `search-ops` ke `image: plant-worker` (menghapus image produksi `plant-tools` di VPS), dan memperbarui `.agents/skills/tq-cmms-ops`.
 3. **Wave C (PR 3 — Rust Critical Integration Tests, Pure-HTTP E2E, & Full `*-core` Retirement):** Mem-porting skenario integrasi kritis (concurrency, transactional rollback, S3 driver, Meilisearch outbox/swap, Drizzle→`sqlx` bridge, auth limiter/`scrypt`→`argon2id`) ke `services/plant-worker/tests/`, mengganti helper fixture E2E & `test-gateway-recovery.ts`/`smoke-dev.ts`/`reset-test-data.ts` ke HTTP `plant-worker` + `docker exec postgres psql` + fixture biner JS ringan (tanpa `sharp`/`@cantoo/pdf-lib`), lalu menghapus total 6 `packages/*-core`, `packages/*/postgres-migrations/`, dan seluruh dependency ORM/DB/storage/media dari Node.
@@ -12,12 +13,13 @@
 **Tech Stack:** Rust `1.100.1` (edition 2024), `sqlx` `0.8` (`tls-rustls`, runtime queries), `object_store` `0.11` (`aws` rustls + `LocalFileSystem`), `reqwest` (`rustls`), `csv`, `serde_json`, `sha2`, PostgreSQL `18.7`, Meilisearch `v1.60.1`, SeaweedFS S3 `4.51`, Next.js `16.4.6`, TypeScript `5.9.3`, Playwright, pnpm `12.14.0`.
 
 **Spec & References:**
+
 - Domain language: [GLOSSARY.md](../../../GLOSSARY.md)
 - Architecture decisions:
   - [ADR 0001](../../adr/0001-two-rust-binaries-modular-workspace.md) — Two Rust binaries (`drawings-renderer` DB-free RO vs `plant-worker` modular backend)
   - [ADR 0004](../../adr/0004-ts-rs-contracts-and-storage-write-ownership.md) — `ts-rs` contract parity & storage write ownership
   - [ADR 0005](../../adr/0005-retire-ts-core-packages-and-unify-rust-ops.md) — Retire TS core packages and unify Rust ops & integration tests
-- Drawing Control standardized terminology: `AGENTS.md` (*Drawing Control*, *Beranda*, *Admin sistem*, *Draft Review*, *Technical Check*, *Approval*, *Drafting SPV*, *Engineer (Checker)*, *Approver*, *Released Drawing*, *Legacy Drawing*, *Unggah Legacy*, *Buat drawing*).
+- Drawing Control standardized terminology: `AGENTS.md` (_Drawing Control_, _Beranda_, _Admin sistem_, _Draft Review_, _Technical Check_, _Approval_, _Drafting SPV_, _Engineer (Checker)_, _Approver_, _Released Drawing_, _Legacy Drawing_, _Unggah Legacy_, _Buat drawing_).
 
 ## Global Constraints
 
@@ -34,11 +36,11 @@
 
 Lima kelas kegagalan nyata yang rawan lolos unit test jika tidak dipatok sejak awal (setiap poin dipasangkan dengan test eksplisit di task pemiliknya):
 
-1. **Secret/credential leakage pada kegagalan Ops CLI Rust:** Ketika `DRAWINGS_DATABASE_URL`, `DRAWINGS_S3_SECRET_ACCESS_KEY`, atau `MEILISEARCH_MASTER_KEY` salah/tidak terjangkau, error stderr JSON tidak boleh pernah mencetak raw URL/password/token — hanya pesan ringkas generik + exit code `1` *(dipatok di Task B.1, B.2, B.3)*.
-2. **Overwrite objek S3 saat `drawings storage-copy`:** Jika objek tujuan di S3 sudah ada tetapi ukuran atau SHA-256 berbeda dari `drawing_files`, CLI wajib menolak menimpa (`failed` + exit code `1`), bukan menimpa diam-diam; jika ukuran & SHA-256 sama, wajib `skipped` idempoten *(dipatok di Task B.1)*.
-3. **Sisa data / kontaminasi antar-test E2E setelah menghapus cleanup Drizzle:** Penggantian `afterAll` E2E dari `getAuthDb().delete(...)` ke HTTP YOLO (`POST /api/admin/yolo/users/delete`, dll.) atau `psql` bisa meninggalkan user/material/drawing jika sebuah test gagal di tengah jalan — fixture helper wajib selalu mengeksekusi cleanup di `finally` dan lolos idempoten walau target belum sempat dibuat *(dipatok di Task C.2)*.
-4. **Fixture biner pengganti `sharp`/`@cantoo/pdf-lib` pada `drawings.spec.ts`:** `plant-worker` dan `drawings-renderer` memvalidasi magic bytes, dimensi header, jumlah halaman PDF (`pdfium-render` + `lopdf` + `qpdf`), dan A0 tile pyramid — fixture PDF/JPEG/PNG/WebP murni JS yang terlalu sintetis bisa ditolak `pdfium` atau `qpdf`, jadi generator fixture wajib diuji langsung terhadap `drawings-renderer` nyata (`process`, `stamp`, `pages`, `tiles`, `optimize-image`) *(dipatok di Task C.3)*.
-5. **Drift antara `compose.yaml`, `compose.drawings-s3.yaml`, `compose.vps.yaml`, dan `.agents/skills/tq-cmms-ops`:** Saat `drawings-ops` & `search-ops` berpindah dari entrypoint `pnpm` ke binary `plant-worker`, argumen `dc run --rm --no-deps drawings-ops ...` di `scripts/test-operations.ts`, `tests/unit/compose-backup-driver.test.ts`, dan runbook VPS akan patah bila masih mengirim `drawings:reconcile` alih-alih `ops drawings reconcile` *(dipatok di Task B.4)*.
+1. **Secret/credential leakage pada kegagalan Ops CLI Rust:** Ketika `DRAWINGS_DATABASE_URL`, `DRAWINGS_S3_SECRET_ACCESS_KEY`, atau `MEILISEARCH_MASTER_KEY` salah/tidak terjangkau, error stderr JSON tidak boleh pernah mencetak raw URL/password/token — hanya pesan ringkas generik + exit code `1` _(dipatok di Task B.1, B.2, B.3)_.
+2. **Overwrite objek S3 saat `drawings storage-copy`:** Jika objek tujuan di S3 sudah ada tetapi ukuran atau SHA-256 berbeda dari `drawing_files`, CLI wajib menolak menimpa (`failed` + exit code `1`), bukan menimpa diam-diam; jika ukuran & SHA-256 sama, wajib `skipped` idempoten _(dipatok di Task B.1)_.
+3. **Sisa data / kontaminasi antar-test E2E setelah menghapus cleanup Drizzle:** Penggantian `afterAll` E2E dari `getAuthDb().delete(...)` ke HTTP YOLO (`POST /api/admin/yolo/users/delete`, dll.) atau `psql` bisa meninggalkan user/material/drawing jika sebuah test gagal di tengah jalan — fixture helper wajib selalu mengeksekusi cleanup di `finally` dan lolos idempoten walau target belum sempat dibuat _(dipatok di Task C.2)_.
+4. **Fixture biner pengganti `sharp`/`@cantoo/pdf-lib` pada `drawings.spec.ts`:** `plant-worker` dan `drawings-renderer` memvalidasi magic bytes, dimensi header, jumlah halaman PDF (`pdfium-render` + `lopdf` + `qpdf`), dan A0 tile pyramid — fixture PDF/JPEG/PNG/WebP murni JS yang terlalu sintetis bisa ditolak `pdfium` atau `qpdf`, jadi generator fixture wajib diuji langsung terhadap `drawings-renderer` nyata (`process`, `stamp`, `pages`, `tiles`, `optimize-image`) _(dipatok di Task C.3)_.
+5. **Drift antara `compose.yaml`, `compose.drawings-s3.yaml`, `compose.vps.yaml`, dan `.agents/skills/tq-cmms-ops`:** Saat `drawings-ops` & `search-ops` berpindah dari entrypoint `pnpm` ke binary `plant-worker`, argumen `dc run --rm --no-deps drawings-ops ...` di `scripts/test-operations.ts`, `tests/unit/compose-backup-driver.test.ts`, dan runbook VPS akan patah bila masih mengirim `drawings:reconcile` alih-alih `ops drawings reconcile` _(dipatok di Task B.4)_.
 
 ---
 
@@ -50,6 +52,7 @@ Lima kelas kegagalan nyata yang rawan lolos unit test jika tidak dipatok sejak a
 ### Task A.1: Pindahkan Type UI CAS & Search ke `@plant/contracts` dan Lepas 2 `apps/*` Terakhir dari `*-core`
 
 **Files:**
+
 - Modify: `packages/contracts/src/compressed-air.ts` (atau ekspor ulang dari `packages/contracts/src/generated/` bila sudah identik; pastikan type `PlantDashboard`, `PressureMargins`, `AreaDetail`, `EquipmentDetail`, `HistoryPage`, `ThresholdList`, `TrendResult`, `WatchDetail`, `WatchlistView` tersedia dari `@plant/contracts`)
 - Create: `packages/contracts/src/search.ts` (pindahkan pure types `SearchIndexName`, `SearchSettingsConfig`, `SearchSynonymGroup`, `SearchRankingWeights`, `SearchStatusResponse`, `SearchSandboxResponse`, dll. dari `packages/search-core/src/settings-schema.ts` & `packages/search-core/src/index.ts`, lalu re-export di `packages/contracts/src/index.ts` dan `packages/search-core/src/index.ts`)
 - Modify: 9 file di `apps/compressed-air/app/**/*.ts(x)` (ganti `import type { ... } from '@plant/compressed-air-core'` → `'@plant/contracts'`)
@@ -58,6 +61,7 @@ Lima kelas kegagalan nyata yang rawan lolos unit test jika tidak dipatok sejak a
 - Modify: `apps/portal/package.json` & `apps/portal/next.config.ts` (hapus `@plant/search-core`)
 
 **Interfaces:**
+
 - Produces: Semua type UI CAS & Search diekspor dari `@plant/contracts` (tanpa mengubah bentuk JSON atau properti apa pun).
 
 - [ ] **Step 1: Audit kecocokan type CAS & Search terhadap `packages/contracts/src/generated/`**
@@ -75,10 +79,12 @@ Ganti semua `import type` di 11 file UI, hapus `@plant/compressed-air-core` dan 
 - [ ] **Step 4: Verifikasi nol import `*-core` di seluruh `apps/`**
 
 Run:
+
 ```powershell
 git grep -n "@plant/.*-core" apps/
 pnpm typecheck && pnpm test && pnpm --filter "./apps/*" build
 ```
+
 Expected: `git grep` exit code `1` (0 matches), `typecheck`, `test`, dan build 5 apps PASS.
 
 - [ ] **Step 5: Commit Task A.1**
@@ -92,12 +98,14 @@ git commit -m "refactor(contracts): decouple apps/compressed-air and apps/portal
 ### Task A.2: Pisahkan `postgres*.ts` dari `@plant/server` agar `apps/*` & `@plant/server` Bebas `pg`/`drizzle-orm`
 
 **Files:**
-- Create: `packages/pg-legacy/package.json`, `packages/pg-legacy/src/{postgres.ts,postgres-schema.ts}` *(paket internal sementara yang akan dihapus total bersama 6 `*-core` di Wave C)*
+
+- Create: `packages/pg-legacy/package.json`, `packages/pg-legacy/src/{postgres.ts,postgres-schema.ts}` _(paket internal sementara yang akan dihapus total bersama 6 `*-core` di Wave C)_
 - Delete: `packages/server/src/postgres.ts`, `packages/server/src/postgres-schema.ts`
 - Modify: `packages/server/package.json` (hapus exports `./postgres`, `./postgres-schema`, hapus dependencies `drizzle-orm` dan `pg`)
 - Modify: `packages/{auth,bag,compressed-air,consumables,drawings}-core/{package.json,src/*.ts}` & `tests/unit/yolo.test.ts` (alihkan import `@plant/server/postgres*` → `@plant/pg-legacy/*`)
 
 **Interfaces:**
+
 - Produces: `@plant/server` hanya mengekspor `.` (`./src/index.ts`) dengan dependency `@plant/contracts` + `next` saja (nol `pg`, nol `drizzle-orm`).
 
 - [ ] **Step 1: Pindahkan `postgres.ts` & `postgres-schema.ts` ke `packages/pg-legacy`**
@@ -111,10 +119,12 @@ Perbarui 17 import di `packages/*-core` & `tests/unit/yolo.test.ts`, lalu jalank
 - [ ] **Step 3: Verifikasi `apps/*` & `@plant/server` bebas `pg`/`drizzle-orm`**
 
 Run:
+
 ```powershell
 git grep -n "drizzle-orm\|\"pg\"" apps/ packages/server/ packages/ui/ packages/contracts/
 pnpm typecheck && pnpm test
 ```
+
 Expected: `git grep` exit code `1` (0 matches); `pnpm typecheck` & `pnpm test` PASS.
 
 - [ ] **Step 4: Commit Task A.2**
@@ -128,6 +138,7 @@ git commit -m "refactor(server): extract legacy postgres helpers out of @plant/s
 ### Task A.3: Hapus Warisan MySQL (`mysql2`, 23 SQL MySQL, Skrip Transfer, Container `mysql-legacy` di CI) & Skrip Mati
 
 **Files:**
+
 - Delete: `packages/{auth,bag,compressed-air,consumables,drawings}-core/migrations/` (23 file SQL MySQL + `_journal.json`)
 - Delete: `scripts/database-backup.mjs`, `scripts/database-snapshot.ts`, `scripts/postgres-transfer.ts`, `scripts/test-postgres-transfer.ts`, `scripts/test-postgres-r22.ts`, `scripts/postgres-baseline.ts`, `scripts/bootstrap.ts`, `scripts/postgres-cas.ts`, `scripts/cas-load-test.ts`, `scripts/capture-ui-audit.ts`, `scripts/import-consumables-naming.ts`, `scripts/import-consumables-r22.ts`
 - Modify: `package.json` (hapus `mysql2` dari `dependencies` dan hapus script npm untuk file yang dihapus: `db:migrate`, `bootstrap`, `db:postgres:*`, `consumables:import-naming`, `consumables:import-r22`)
@@ -137,14 +148,17 @@ git commit -m "refactor(server): extract legacy postgres helpers out of @plant/s
 - Modify: `tests/unit/e2e-selection.test.ts` (ganti sample path `scripts/postgres-baseline.ts` dengan script aktif yang sepadan, mis. `scripts/prepare-test.ts`)
 
 **Interfaces:**
+
 - Consumes: `plant-worker migrate --seed` dan `plant-worker bootstrap` (sudah aktif di `compose.yaml` dan CI sejak Phase 4).
 
 - [ ] **Step 1: Cek seluruh referensi ke file yang akan dihapus sebelum menghapus**
 
 Run:
+
 ```powershell
 git grep -n "mysql-legacy\|mysql2\|postgres-transfer\|postgres-baseline\|database-snapshot\|database-backup\|test-postgres-r22\|import-consumables-naming\|import-consumables-r22\|cas-load-test\|capture-ui-audit\|postgres-cas" -- .github/ scripts/ tests/ packages/ compose.yaml infra/ package.json
 ```
+
 Catat setiap pemanggil test (mis. `tests/unit/e2e-selection.test.ts` atau `tests/unit/postgres-transfer.test.ts`) agar diperbarui bersama dalam task ini.
 
 - [ ] **Step 2: Hapus 23 file migrasi MySQL, 12 skrip mati/one-time, dan `mysql2`**
@@ -154,10 +168,12 @@ Hapus folder `packages/*/migrations/` dan 12 file skrip di atas, bersihkan `pack
 - [ ] **Step 3: Verifikasi zero `mysql2` & tes unit lolos**
 
 Run:
+
 ```powershell
 git grep -n "mysql2\|mysql-legacy" -- package.json .github/ scripts/ packages/ apps/
 pnpm typecheck && pnpm test
 ```
+
 Expected: `git grep` exit code `1` (0 matches); `pnpm typecheck` & `pnpm test` PASS.
 
 - [ ] **Step 4: Commit Task A.3**
@@ -171,6 +187,7 @@ git commit -m "chore(cleanup): remove MySQL legacy migrations, mysql2, and retir
 ### Task A.4: Hapus Kode YOLO & Worker-Client Fallback TS Lama yang Sudah Digantikan Penuh oleh Rust
 
 **Files:**
+
 - Delete: `packages/auth-core/src/yolo.ts`, `packages/bag-core/src/yolo.ts`, `packages/consumables-core/src/yolo.ts`, `packages/drawings-core/src/yolo.ts`
 - Delete: `packages/bag-core/src/worker.ts`, `packages/compressed-air-core/src/worker.ts`, `packages/consumables-core/src/pdf.ts`
 - Delete: `tests/unit/yolo.test.ts`, `tests/unit/bag-worker-client.test.ts`, `tests/unit/compressed-air-worker-client.test.ts`, `tests/unit/consumables-pdf-client.test.ts`
@@ -180,11 +197,13 @@ git commit -m "chore(cleanup): remove MySQL legacy migrations, mysql2, and retir
 - Modify: `tests/integration/consumables-naming.test.ts` & `tests/integration/consumables-r22-import.test.ts` + `packages/consumables-core/src/{naming.ts,r22-manual-import.ts}` + `tests/unit/consumables-{naming,r22-import}.test.ts` (hapus bersama pensiunnya skrip one-time `import-consumables-naming` & `import-consumables-r22` sesuai keputusan A1)
 
 **Interfaces:**
+
 - Consumes: `services/crates/plant-common/src/yolo.rs`, `services/crates/plant-{auth,bag,consumables,drawings}/src/yolo.rs` (sudah aktif di produksi & CI).
 
 - [ ] **Step 1: Grep semua referensi ke simbol YOLO TS, worker client, dan naming/r22 one-time import**
 
 Run:
+
 ```powershell
 git grep -n "yoloDelete\|yoloUncancel\|yoloUpdate\|yoloBrowse\|yoloForce\|yoloOverride\|yoloPurge\|bag-worker\|compressed-air-worker\|consumables-pdf\|r22-manual-import\|importNaming" -- packages/ scripts/ tests/
 ```
@@ -196,9 +215,11 @@ Hapus file di daftar `Files` di atas, bersihkan barrel `src/index.ts` dan `packa
 - [ ] **Step 3: Verifikasi penuh Wave A (PR 1 gate)**
 
 Run:
+
 ```powershell
 pnpm typecheck && pnpm test && pnpm --filter "./apps/*" build
 ```
+
 Expected: `typecheck`, `test`, dan 5 Next.js production builds PASS. Buka PR 1 (`chore/wave-a-decouple-apps-and-purge-legacy`) dan tunggu CI hijau + merge ke `main`.
 
 ---
@@ -238,6 +259,7 @@ plant-worker
 ### Task B.1: Subcommand `plant-worker ops drawings {reconcile, storage-copy, import-legacy}`
 
 **Files:**
+
 - Create: `services/crates/plant-drawings/src/ops.rs`
 - Modify: `services/crates/plant-drawings/src/storage.rs` (tambahkan helper `list_all_keys() -> Result<Vec<String>, AppError>` memakai `object_store::ObjectStore::list(None)` dan `head_size(key)` agar mendukung baik `fs` maupun `s3` secara seragam)
 - Modify: `services/crates/plant-drawings/src/lib.rs` (export `pub mod ops;`)
@@ -245,6 +267,7 @@ plant-worker
 - Modify: `services/plant-worker/src/main.rs` (routing arg `ops ...` ke `ops::run(args)`)
 
 **Interfaces:**
+
 - Produces:
   - `pub async fn reconcile(pool: &PgPool, storage: &DrawingsStorage, with_hash: bool) -> Result<ReconcileReport, AppError>` — JSON persis `{ event: "drawings.reconcile", driver, hashChecked, rows, ok, missing, sizeMismatch, hashMismatch, orphanedObjectsRemaining, unknownObjects }`, exit `1` jika `missing`/`sizeMismatch`/`hashMismatch` tidak kosong.
   - `pub async fn storage_copy(pool: &PgPool, src: &DrawingsStorage, dst: &DrawingsStorage, dry_run: bool) -> Result<StorageCopyReport, AppError>` — JSON `{ event: "drawings.storage_copy", dryRun, total, copied, skipped, failed }`, readback SHA-256 wajib setelah `put`, tolak menimpa objek target berbeda (Review Focus #2).
@@ -253,6 +276,7 @@ plant-worker
 - [ ] **Step 1: Tulis unit test di `services/crates/plant-drawings/src/ops.rs`**
 
 Test wajib:
+
 1. `reconcile_detects_missing_size_hash_mismatch_orphan_and_unknown` (memakai `TempDir` + `DrawingsStorage::Fs` — memverifikasi `missing`, `sizeMismatch`, `hashMismatch`, `orphanedObjectsRemaining`, `unknownObjects`, dan label `<id>:thumb`).
 2. `storage_copy_skips_matching_refuses_overwrite_on_mismatch_and_copies_with_readback` (**Review Focus #2**: target sudah ada & hash cocok → `skipped`; target sudah ada & isi berbeda → masuk `failed`, file target TIDAK berubah; objek baru → tersalin + hash terverifikasi).
 3. `legacy_import_parser_validates_manifest_and_rejects_duplicate_numbers` (termasuk `--offline --dry-run` tanpa koneksi DB).
@@ -283,10 +307,12 @@ git commit -m "feat(rust): add plant-worker ops drawings reconcile, storage-copy
 ### Task B.2: Subcommand `plant-worker ops search {reindex, status}`
 
 **Files:**
+
 - Create: `services/plant-worker/src/ops/search.rs`
 - Modify: `services/plant-worker/src/ops/mod.rs`
 
 **Interfaces:**
+
 - Consumes: `plant_auth::search_settings::get_search_settings`, `crate::services::search_reindex::{reindex_consumables, reindex_drawings}` (re-use langsung fungsi reindex/status yang sudah dibangun di Phase 5 pada `plant-worker/src/handlers/search.rs`!).
 - Produces:
   - `ops search status [--target all|consumables|drawings]` — output JSON `{ enabled, url, healthy, settingsVersion, settingsUpdatedAt, databaseSize, usedDatabaseSize, indexes, outbox: { consumables, drawings } }`, exit `1` jika `!healthy`.
@@ -295,6 +321,7 @@ git commit -m "feat(rust): add plant-worker ops drawings reconcile, storage-copy
 - [ ] **Step 1: Tulis unit test parser argumen & sanitasi error di `services/plant-worker/src/ops/search.rs`**
 
 Test:
+
 1. `parses_search_ops_args_defaults_and_targets` (`status`, `reindex --target=drawings`, `--target consumables`, reject target/flag tak dikenal).
 2. `status_without_meili_url_reports_disabled_and_exits_zero`.
 3. `error_output_omits_meilisearch_master_key` (**Review Focus #1**).
@@ -316,6 +343,7 @@ git commit -m "feat(rust): add plant-worker ops search reindex and status subcom
 ### Task B.3: Subcommand `plant-worker ops consumables {reconcile, import}` & `ops dev seed-cas`
 
 **Files:**
+
 - Create: `services/crates/plant-consumables/src/ops.rs`
 - Modify: `services/crates/plant-consumables/src/lib.rs` (export `pub mod ops;`)
 - Create: `services/plant-worker/src/ops/consumables.rs`
@@ -323,6 +351,7 @@ git commit -m "feat(rust): add plant-worker ops search reindex and status subcom
 - Modify: `services/plant-worker/src/ops/mod.rs`
 
 **Interfaces:**
+
 - Produces:
   - `ops consumables reconcile` — menghitung selisih `inventory.quantity` vs `SUM(stock_movements.quantity)` per `inventory_id` (memakai query identik `yolo.rs` `reconcile-check`), cetak `{ event: "stock.reconciliation", differences: [...] }`, exit `1` jika `differences` tidak kosong.
   - `ops consumables import <json-file> [--dry-run|--apply]` — mem-parse berkas JSON katalog (kontrak identik `packages/consumables-core/src/import.ts`: validasi duplikat MMID, mode `--dry-run` tanpa commit, `--apply` transaksi atomik idempoten + audit + enqueue outbox), cetak JSON hasil, exit `1` dengan error tersanitasi pada kegagalan.
@@ -333,6 +362,7 @@ git commit -m "feat(rust): add plant-worker ops search reindex and status subcom
 - [ ] **Step 2: Tulis unit test di `services/crates/plant-consumables/src/ops.rs` dan `services/plant-worker/src/ops/dev_seed_cas.rs`**
 
 Test wajib:
+
 1. `catalog_import_validates_schema_duplicates_and_normalizes_fields`.
 2. `consumables_ops_errors_hide_connection_credentials` (**Review Focus #1**).
 3. `dev_seed_cas_refuses_non_dev_database_url` (pastikan URL produksi `postgres:5432` ditolak keras tanpa `PLANT_ALLOW_DEV_SEED=1`).
@@ -354,6 +384,7 @@ git commit -m "feat(rust): add plant-worker ops consumables reconcile/import and
 ### Task B.4: Alihkan Compose `drawings-ops`/`search-ops` ke `plant-worker`, Update `test-operations.ts`, `dev.ts`, & Skill `tq-cmms-ops`
 
 **Files:**
+
 - Modify: `compose.yaml` (`drawings-ops` & `search-ops` ganti `build`/`image` ke `plant-worker:${RELEASE_TAG:-local}`, tanpa `build: { dockerfile: infra/Dockerfile, target: tools }`)
 - Modify: `infra/deploy/compose.vps.yaml` & `infra/deploy/compose.drawings-s3.yaml` (pastikan `drawings-ops` & `search-ops` memakai budget memori ringan `256m` dan kompatibel dengan `plant-worker`)
 - Modify: `scripts/test-operations.ts` (ubah pemanggilan `reconcile` dari `drawings:reconcile --hash` → `ops drawings reconcile --hash`)
@@ -364,6 +395,7 @@ git commit -m "feat(rust): add plant-worker ops consumables reconcile/import and
 - Modify: `.agents/skills/tq-cmms-ops/references/{migration-import.md,update-release.md,backup-restore.md}` (perbarui seluruh contoh `dc run --rm --no-deps drawings-ops ...` & `search-ops ...` ke `plant-worker ops ...`, catat bahwa image `plant-tools` tidak lagi di-build di VPS)
 
 **Interfaces:**
+
 - Consumes: `plant-worker ops ...` dari Task B.1–B.3.
 
 - [ ] **Step 1: Perbarui `compose.yaml`, `compose.vps.yaml`, `compose.drawings-s3.yaml`, `scripts/test-operations.ts`, dan `tests/unit/compose-backup-driver.test.ts`**
@@ -373,6 +405,7 @@ git commit -m "feat(rust): add plant-worker ops consumables reconcile/import and
 - [ ] **Step 3: Verifikasi lokal Wave B (PR 2 gate)**
 
 Run:
+
 ```powershell
 # 1. Rust checks & Docker build plant-worker (zero openssl-sys)
 git grep -n 'openssl-sys' services/Cargo.lock
@@ -386,6 +419,7 @@ docker compose config --quiet
 python3 .agents/skills/tq-cmms-ops/scripts/health-check.test.py
 bash .agents/skills/tq-cmms-ops/scripts/health-report.test.sh
 ```
+
 Expected: semua PASS; `plant-worker:wave-b-test` dibersihkan setelah uji. Buka PR 2 (`feat/wave-b-rust-ops-cli`), pastikan CI hijau (termasuk `test-operations.ts` memanggil `drawings-ops ops drawings reconcile --hash`), lalu merge ke `main`.
 
 ---
@@ -400,10 +434,12 @@ Expected: semua PASS; `plant-worker:wave-b-test` dibersihkan setelah uji. Buka P
 Hanya mem-porting skenario backend kritis yang **tidak** tercover penuh oleh 58 Playwright E2E, dijalankan langsung terhadap stack PostgreSQL 18.7 + Meilisearch + SeaweedFS S3 + `drawings-renderer` nyata di CI (menguji binary Rust produksi sungguhan!).
 
 **Files:**
+
 - Create: `services/plant-worker/tests/critical_integration.rs` (atau sub-file `services/plant-worker/tests/{auth_migrate.rs,bag_concurrency.rs,consumables_ledger.rs,drawings_storage_workflow.rs,cas_concurrency.rs,search_outbox_swap.rs}`, di-gate dengan `#[ignore]` untuk `cargo test` offline dan dijalankan eksplisit di CI via `cargo test --locked -p plant-worker --test '*' -- --ignored --test-threads=1`)
 - Modify: `.github/workflows/ci.yml` (ganti step `Database integration tests` dari `tests/integration/*.test.ts` ke eksekusi Rust integration tests terhadap stack `plant-v2-test`)
 
 **Daftar Skenario Kritis yang Wajib Di-porting (6 modul):**
+
 1. **`auth_migrate.rs`:**
    - Drizzle→`sqlx` adoption bridge (`drizzle.__drizzle_migrations` → `public._sqlx_migrations` idempoten, verifikasi event JSON & 0 re-adoption pada run kedua).
    - Legacy Better Auth `scrypt` hash verification + transparent lazy upgrade ke `argon2id` + 11th failure `429` DB rate limiter + concurrent password reset revokes active session `0 ms`.
@@ -447,6 +483,7 @@ git commit -m "test(rust): port critical DB, concurrency, S3, Meilisearch, and m
 ### Task C.2: Migrasi Helper E2E (`14 spec`), `test-gateway-recovery.ts`, `smoke-dev.ts`, & `reset-test-data.ts` ke HTTP + `psql` (Nol `*-core`, Nol `pg`)
 
 **Files:**
+
 - Create: `tests/e2e/helpers/fixture-client.ts` (helper ringan murni `fetch`/`@playwright/test` `APIRequestContext` + helper opsional `psqlExec(db, sql)` via `docker exec -T postgres psql`):
   - `signInAsBootstrapAdmin(baseURL)` → login memakai `BOOTSTRAP_EMAIL` + `BOOTSTRAP_PASSWORD` (atau ubah password sekali jika `mustChangePassword`) dan mengembalikan admin `APIRequestContext`.
   - `createTestUser(adminCtx, opts)` → `POST /api/admin/users` + `POST /api/admin/users/{id}/access` + `POST /api/admin/users/{id}/grants/{app}` + login & `POST /auth/manage/password` via HTTP `plant-worker` (100% Argon2id native!).
@@ -459,6 +496,7 @@ git commit -m "test(rust): port critical DB, concurrency, S3, Meilisearch, and m
 - Modify: `.test-runtime/stack.env` di `scripts/prepare-test.ts` (tambahkan `YOLO_ADMIN_EMAILS=${BOOTSTRAP_EMAIL}` di test stack agar cleanup YOLO via HTTP bekerja mulus di CI)
 
 **Interfaces:**
+
 - Produces: `tests/e2e/helpers/fixture-client.ts` dengan nol import `pg`, `drizzle-orm`, atau `@plant/*-core`.
 
 - [ ] **Step 1: Implementasikan `tests/e2e/helpers/fixture-client.ts` + unit test idempotency/guard-nya**
@@ -472,10 +510,12 @@ Pastikan `cleanupTestUsers` aman dipanggil dengan array kosong atau ID yang suda
 - [ ] **Step 4: Verifikasi zero `@plant/*-core` & `pg` di `tests/e2e/` dan `scripts/`**
 
 Run:
+
 ```powershell
 git grep -n "@plant/.*-core\|drizzle-orm\|from 'pg'" tests/e2e/ scripts/
 pnpm typecheck
 ```
+
 Expected: `git grep` exit code `1` (0 matches); `pnpm typecheck` PASS.
 
 - [ ] **Step 5: Commit Task C.2**
@@ -489,6 +529,7 @@ git commit -m "refactor(e2e): migrate E2E fixtures and dev/ops scripts to HTTP p
 ### Task C.3: Ganti `sharp` & `@cantoo/pdf-lib` di E2E Drawings dengan Fixture Biner Minimal Murni JS
 
 **Files:**
+
 - Create: `tests/e2e/helpers/media-fixtures.ts` (< 80 baris murni Node `Buffer`/`zlib`:
   - `makeMinimalPdf(pages?: number, widthPt?: number, heightPt?: number): Buffer` — membangun PDF 1.4 valid dengan `xref` & `startxref` presisi (mendukung ukuran A4 & A0 untuk uji tile pyramid, diterima bersih oleh `lopdf`, `qpdf`, dan `pdfium-render`!).
   - `makeMinimalPng(width?: number, height?: number): Buffer` — PNG RGBA valid memakai `node:zlib` `deflateSync` + CRC32.
@@ -498,6 +539,7 @@ git commit -m "refactor(e2e): migrate E2E fixtures and dev/ops scripts to HTTP p
 - Modify: `package.json` (hapus `sharp` & `@cantoo/pdf-lib` dari `devDependencies`)
 
 **Interfaces:**
+
 - Produces: `makeMinimalPdf`, `makeMinimalPng`, `makeMinimalJpeg`, `makeMinimalWebp` tanpa dependency native apa pun.
 
 - [ ] **Step 1: Tulis `tests/e2e/helpers/media-fixtures.ts` dan `tests/unit/media-fixtures.test.ts`**
@@ -511,10 +553,12 @@ Kirim hasil `makeMinimalPdf(1)`, `makeMinimalPdf(2, 2384, 3370)` (A0), `makeMini
 - [ ] **Step 4: Verifikasi `pnpm test` & zero `sharp`/`@cantoo/pdf-lib`**
 
 Run:
+
 ```powershell
 git grep -n "'sharp'\|\"sharp\"\|@cantoo/pdf-lib" -- package.json apps/ packages/ scripts/ tests/
 pnpm typecheck && pnpm test
 ```
+
 Expected: `git grep` exit code `1` (0 matches); `pnpm typecheck` & `pnpm test` PASS.
 
 - [ ] **Step 5: Commit Task C.3**
@@ -528,6 +572,7 @@ git commit -m "chore(test): replace sharp and @cantoo/pdf-lib E2E fixtures with 
 ### Task C.4: Pensiun Total 6 `packages/*-core`, `packages/pg-legacy`, `tests/integration/*.test.ts`, & Dependency ORM/DB Node
 
 **Files:**
+
 - Delete: `packages/auth-core/`, `packages/bag-core/`, `packages/compressed-air-core/`, `packages/consumables-core/`, `packages/drawings-core/`, `packages/search-core/`, `packages/pg-legacy/` (menghapus ~22.000 baris TS + 16 file SQL `postgres-migrations` duplikat + 5 `drizzle.config.ts`)
 - Delete: `tests/integration/*.test.ts` (19 file yang seluruh skenario kritisnya telah di-porting di Task C.1 dan alur UI/API-nya dicover 58 Playwright E2E)
 - Delete: unit test TS yang semata-mata menguji fungsi internal `packages/*-core` yang sudah dihapus (pertahankan 100% unit test untuk `packages/ui`, `packages/contracts`, `packages/server`, `apps/*`, `scripts/e2e-selection.ts`, `scripts/dev-nginx.ts`, `compose.yaml`, dan `media-fixtures.test.ts`)
@@ -538,14 +583,17 @@ git commit -m "chore(test): replace sharp and @cantoo/pdf-lib E2E fixtures with 
 - Modify: `README.md` & `AGENTS.md` (perbarui bagian struktur repo: hanya tersisa `packages/{contracts,server,ui}` + `services/` Rust; `services/migrations/` adalah satu-satunya sumber DDL; hapus panduan Drizzle/MySQL lama)
 
 **Interfaces:**
+
 - Consumes: Task C.1, C.2, C.3.
 
 - [ ] **Step 1: Audit daftar akhir unit test yang masih mengimpor `*-core` dan pisahkan mana yang murni menguji helper UI/contracts vs backend TS lama**
 
 Run:
+
 ```powershell
 git grep -l "@plant/.*-core\|drizzle-orm\|from 'pg'" tests/unit/
 ```
+
 Untuk test yang menguji logika kontrak/UI (mis. `contracts.test.ts`, `compressed-air-dashboard.test.ts`, `drawings-model.test.ts`), pindahkan importnya ke `@plant/contracts` / `apps/*`; hapus hanya test yang menguji implementasi backend TS yang sudah pensiun.
 
 - [ ] **Step 2: Hapus 7 folder package legacy, `tests/integration/*.test.ts`, dan bersihkan `package.json` + `pnpm-lock.yaml`**
@@ -557,6 +605,7 @@ Jalankan `pnpm install --no-frozen-lockfile`.
 - [ ] **Step 4: Verifikasi Akhir Menyeluruh Wave C (PR 3 Gate)**
 
 Run:
+
 ```powershell
 # 1. Zero forbidden backend deps anywhere in Node workspace
 git grep -n "drizzle-orm\|drizzle-kit\|\"pg\"\|mysql2\|@aws-sdk/client-s3\|\"meilisearch\"\|\"sharp\"\|@cantoo/pdf-lib\|@plant/.*-core" -- package.json apps/ packages/ scripts/ tests/
@@ -577,7 +626,9 @@ pnpm typecheck && pnpm test && pnpm --filter "./apps/*" build
 python3 .agents/skills/tq-cmms-ops/scripts/health-check.test.py
 bash .agents/skills/tq-cmms-ops/scripts/health-report.test.sh
 ```
+
 Expected:
+
 - Grep #1 & #2 keduanya exit code `1` (0 matches).
 - Seluruh test Rust, Node, Next.js build, Docker build, dan ops skill PASS.
 - `packages/` hanya berisi 3 package bersih: `contracts`, `server`, `ui`.
@@ -592,12 +643,12 @@ git commit -m "chore(cleanup): Wave C retire all TS *-core packages, Drizzle/PG/
 
 ## Ringkasan Dampak Akhir (Setelah Wave A + B + C Selesai)
 
-| Metrik | Sebelum Wave A | Sesudah Wave C |
-| --- | --- | --- |
-| Workspace packages di `packages/` | 9 (`contracts`, `server`, `ui` + 6 `*-core`) | **3 (`contracts`, `server`, `ui`)** |
-| Baris TS di `packages/` | ~36.446 baris | **~14.200 baris (-61% / -22.200+ baris)** |
-| File SQL migrasi | 55 (23 MySQL + 16 Drizzle PG + 16 `sqlx`) | **16 (`services/migrations/` sumber tunggal)** |
-| Dependency berat Node (`pg`, `drizzle-*`, `mysql2`, `s3`, `meilisearch`, `sharp`, `pdf-lib`) | 9 dependency | **0** |
-| Docker image di VPS produksi | 8 (`plant-worker`, `drawings-renderer`, 5 Next.js, + `plant-tools`) | **7 (`plant-tools` pensiun dari VPS)** |
-| Container uji di CI | Butuh `mysql:8.4` + `postgres:18.7` | **Tanpa `mysql:8.4` (lebih cepat & ringan)** |
-| Target integration test CI | Menguji kode TS warisan (`packages/*-core`) | **Menguji binary Rust `plant-worker` produksi nyata** |
+| Metrik                                                                                       | Sebelum Wave A                                                      | Sesudah Wave C                                        |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------- |
+| Workspace packages di `packages/`                                                            | 9 (`contracts`, `server`, `ui` + 6 `*-core`)                        | **3 (`contracts`, `server`, `ui`)**                   |
+| Baris TS di `packages/`                                                                      | ~36.446 baris                                                       | **~14.200 baris (-61% / -22.200+ baris)**             |
+| File SQL migrasi                                                                             | 55 (23 MySQL + 16 Drizzle PG + 16 `sqlx`)                           | **16 (`services/migrations/` sumber tunggal)**        |
+| Dependency berat Node (`pg`, `drizzle-*`, `mysql2`, `s3`, `meilisearch`, `sharp`, `pdf-lib`) | 9 dependency                                                        | **0**                                                 |
+| Docker image di VPS produksi                                                                 | 8 (`plant-worker`, `drawings-renderer`, 5 Next.js, + `plant-tools`) | **7 (`plant-tools` pensiun dari VPS)**                |
+| Container uji di CI                                                                          | Butuh `mysql:8.4` + `postgres:18.7`                                 | **Tanpa `mysql:8.4` (lebih cepat & ringan)**          |
+| Target integration test CI                                                                   | Menguji kode TS warisan (`packages/*-core`)                         | **Menguji binary Rust `plant-worker` produksi nyata** |
