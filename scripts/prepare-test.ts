@@ -35,7 +35,6 @@ try {
     POSTGRES_PASSWORD: root,
     PLANT_POSTGRES_MIGRATION_PASSWORD: randomBytes(24).toString('hex'),
     PLANT_POSTGRES_BACKUP_PASSWORD: randomBytes(24).toString('hex'),
-    MYSQL_LEGACY_TEST_PASSWORD: randomBytes(24).toString('hex'),
     AUTH_DB_PASSWORD: auth,
     BAG_DB_PASSWORD: bag,
     HTTP_PORT: '8080',
@@ -59,7 +58,6 @@ try {
       BAG_MIGRATION_DATABASE_URL: `postgresql://plant_migrate:${shared.PLANT_POSTGRES_MIGRATION_PASSWORD}@127.0.0.1:13306/plant_bag_filter`,
       PLANT_POSTGRES_TARGET_URL: `postgresql://plant_migrate:${shared.PLANT_POSTGRES_MIGRATION_PASSWORD}@127.0.0.1:13306/plant_auth`,
       POSTGRES_TEST_ADMIN_URL: `postgresql://postgres:${root}@127.0.0.1:13306/postgres`,
-      MYSQL_LEGACY_TEST_URL: `mysql://root:${shared.MYSQL_LEGACY_TEST_PASSWORD}@127.0.0.1:13307/mysql`,
     }),
   );
   console.log('Created ignored test environment files; credentials were not printed.');
@@ -72,22 +70,6 @@ await writeFile(
     '  meilisearch:\n    ports: ["127.0.0.1:17701:7700"]\n    networks: [private, test-host]\n' +
     '  drawings-renderer:\n    ports: ["127.0.0.1:18081:8080"]\n    networks: [private, test-host]\n' +
     '  plant-worker:\n    ports: ["127.0.0.1:18082:8080"]\n    networks: [private, test-host]\n' +
-    [
-      '  mysql-legacy:',
-      '    image: mysql:8.4',
-      '    environment:',
-      '      MYSQL_ROOT_PASSWORD: ${MYSQL_LEGACY_TEST_PASSWORD:?Set MYSQL_LEGACY_TEST_PASSWORD}',
-      '      MYSQL_ROOT_HOST: "%"',
-      '    command: [--default-time-zone=+00:00, --collation-server=utf8mb4_0900_ai_ci]',
-      '    healthcheck:',
-      '      test: [CMD-SHELL, \'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --host=127.0.0.1 --user=root -e "SELECT 1"\']',
-      '      interval: 5s',
-      '      timeout: 5s',
-      '      retries: 30',
-      '    ports: ["127.0.0.1:13307:3306"]',
-      '    networks: [private, test-host]',
-      '',
-    ].join('\n') +
     // S3-compatible storage for the Drawing Database `s3` driver tests only. The minio/minio image is
     // no longer available on Docker Hub; SeaweedFS serves the S3 API (4.51 supports conditional
     // PUT If-None-Match, used by the no-overwrite rule). Credentials come from stack.env. The healthcheck

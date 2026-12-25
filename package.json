@@ -20,8 +20,6 @@
     "test": "tsx --test tests/unit/*.test.ts",
     "test:integration": "tsx --test --test-concurrency=1 tests/integration/*.test.ts",
     "test:e2e": "playwright test",
-    "db:migrate": "tsx scripts/postgres-baseline.ts --seed",
-    "bootstrap": "tsx scripts/bootstrap.ts",
     "db:generate:auth": "drizzle-kit generate --config packages/auth-core/drizzle.config.ts",
     "db:generate:bag": "drizzle-kit generate --config packages/bag-core/drizzle.config.ts",
     "check:export": "node scripts/check-export.mjs",
@@ -30,8 +28,6 @@
     "db:generate:consumables": "drizzle-kit generate --config packages/consumables-core/drizzle.config.ts",
     "consumables:import": "tsx scripts/import-consumables.ts",
     "consumables:reconcile": "tsx scripts/reconcile-consumables.ts",
-    "consumables:import-naming": "tsx scripts/import-consumables-naming.ts",
-    "consumables:import-r22": "tsx scripts/import-consumables-r22.ts",
     "db:generate:drawings": "drizzle-kit generate --config packages/drawings-core/drizzle.config.ts",
     "drawings:reconcile": "tsx scripts/drawings-reconcile.ts",
     "drawings:storage-copy": "tsx scripts/drawings-storage-copy.ts",
@@ -39,9 +35,6 @@
     "drawings:test-workflow-dev": "node --env-file=.deploy/dev/host.env --import tsx scripts/test-drawings-workflow-dev.ts",
     "db:generate:compressed-air": "drizzle-kit generate --config packages/compressed-air-core/drizzle.config.ts",
     "compressed-air:seed-dev": "node --env-file=.deploy/dev/host.env --import tsx scripts/seed-compressed-air-dev.ts",
-    "db:postgres:baseline": "tsx scripts/postgres-baseline.ts",
-    "db:postgres:transfer": "tsx scripts/postgres-transfer.ts",
-    "db:postgres:test": "tsx scripts/test-postgres-transfer.ts",
     "search:reindex": "tsx scripts/search-reindex.ts",
     "search:status": "tsx scripts/search-reindex.ts --status"
   },
@@ -69,7 +62,6 @@
     "@plant/search-core": "workspace:*",
     "@plant/server": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "mysql2": "3.24.6",
     "pg": "8.23.1"
   }
 }
