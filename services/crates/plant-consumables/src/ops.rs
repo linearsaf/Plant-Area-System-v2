@@ -287,7 +287,7 @@ pub async fn import_catalog(
         })
         .to_string();
         sqlx::query(
-            "INSERT INTO stock_audit (id, actor_id, actor_name, action, target_id, details, created_at) \
+            "INSERT INTO consumables_audit (id, actor_id, actor_name, action, target_id, details, created_at) \
              VALUES ($1,'system:catalog-import','Catalog import','catalog.imported',$2,$3,$4)",
         )
         .bind(Uuid::new_v4().to_string())

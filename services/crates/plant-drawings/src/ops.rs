@@ -168,8 +168,8 @@ pub fn sanitize_ops_error(raw: &str) -> String {
 
 pub async fn fetch_drawing_file_rows(pool: &PgPool) -> Result<Vec<DrawingFileRow>, AppError> {
     let rows = sqlx::query(
-        "SELECT id, status, storage_key, size_bytes, sha256, mime_type, \
-         thumb_storage_key, thumb_size_bytes, thumb_sha256 FROM drawing_files",
+        "SELECT id, status, storage_key, size, sha256, mime, \
+         thumb_storage_key, thumb_size, thumb_sha256 FROM drawing_files",
     )
     .fetch_all(pool)
     .await
@@ -193,19 +193,19 @@ pub async fn fetch_drawing_file_rows(pool: &PgPool) -> Result<Vec<DrawingFileRow
                 .try_get("storage_key")
                 .map_err(|_| AppError::internal("Skema drawing_files tidak sesuai."))?,
             size_bytes: r
-                .try_get("size_bytes")
+                .try_get("size")
                 .map_err(|_| AppError::internal("Skema drawing_files tidak sesuai."))?,
             sha256: r
                 .try_get("sha256")
                 .map_err(|_| AppError::internal("Skema drawing_files tidak sesuai."))?,
             mime_type: r
-                .try_get("mime_type")
+                .try_get("mime")
                 .map_err(|_| AppError::internal("Skema drawing_files tidak sesuai."))?,
             thumb_storage_key: r
                 .try_get("thumb_storage_key")
                 .map_err(|_| AppError::internal("Skema drawing_files tidak sesuai."))?,
             thumb_size_bytes: r
-                .try_get("thumb_size_bytes")
+                .try_get("thumb_size")
                 .map_err(|_| AppError::internal("Skema drawing_files tidak sesuai."))?,
             thumb_sha256: r
                 .try_get("thumb_sha256")
