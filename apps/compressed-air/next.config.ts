@@ -5,7 +5,7 @@ const config: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'),
   basePath: '/compressed-air',
-  transpilePackages: ['@plant/contracts', '@plant/server', '@plant/ui', '@plant/compressed-air-core'],
+  transpilePackages: ['@plant/contracts', '@plant/server', '@plant/ui'],
   poweredByHeader: false,
   async headers() {
     return [

@@ -260,9 +260,6 @@ importers:
 
   apps/compressed-air:
     dependencies:
-      '@plant/compressed-air-core':
-        specifier: workspace:*
-        version: link:../../packages/compressed-air-core
       '@plant/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -332,9 +329,6 @@ importers:
       '@plant/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@plant/search-core':
-        specifier: workspace:*
-        version: link:../../packages/search-core
       '@plant/server':
         specifier: workspace:*
         version: link:../../packages/server

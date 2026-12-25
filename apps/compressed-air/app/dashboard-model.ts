@@ -1,7 +1,7 @@
 // Model murni Dashboard plant (docs/design/CAS-DASHBOARD-MANAGER-AUDIT.md): urutan masalah, antrian tindakan
 // dan distribusi status. Tanpa React agar bisa diuji unit.
 import { daysBetween, wibDate } from '@plant/contracts';
-import type { PlantDashboard } from '@plant/compressed-air-core';
+import type { PlantDashboard } from '@plant/contracts';
 
 type Area = PlantDashboard['areas'][number];
 type Finding = PlantDashboard['findings'][number];

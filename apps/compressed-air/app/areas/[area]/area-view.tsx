@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { casDateRange, casKindLabels, casWatchParameters, wibDate } from '@plant/contracts';
 import { Heading, Heatmap, Input, TableSkeleton } from '@plant/ui';
-import type { AreaDetail } from '@plant/compressed-air-core';
+import type { AreaDetail } from '@plant/contracts';
 import { formatWib } from '../../client-api';
 import {
   ErrorNotice,

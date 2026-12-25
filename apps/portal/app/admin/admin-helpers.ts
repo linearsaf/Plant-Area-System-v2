@@ -17,7 +17,7 @@ import {
   type Grant,
 } from '@plant/contracts';
 
-import type { SearchIndexName, SearchSettingsConfig } from '@plant/search-core';
+import type { SearchIndexName, SearchSettingsConfig } from '@plant/contracts';
 
 export type ManagedUser = {
   id: string;

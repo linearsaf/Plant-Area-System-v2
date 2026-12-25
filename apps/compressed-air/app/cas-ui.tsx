@@ -2,7 +2,7 @@
 // Potongan UI bersama halaman Visibility: muat data, status unit, tekanan PV dan format angka.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { condensateLabels, type Condensate } from '@plant/contracts';
-import type { PlantDashboard } from '@plant/compressed-air-core';
+import type { PlantDashboard } from '@plant/contracts';
 import { Button, Icon, Overlay, Toast } from '@plant/ui';
 import { download, formatWib, getJson } from './client-api';
 

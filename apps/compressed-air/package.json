@@ -10,7 +10,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@plant/compressed-air-core": "workspace:*",
     "@plant/contracts": "workspace:*",
     "@plant/server": "workspace:*",
     "@plant/ui": "workspace:*",
