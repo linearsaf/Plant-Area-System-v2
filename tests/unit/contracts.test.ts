@@ -29,7 +29,6 @@ import {
   type Grant,
   type Position,
 } from '@plant/contracts';
-import { canonicalReplacement } from '@plant/bag-core';
 const p: Position = { side: 'Utara', compartment: 1, column: 1, row: 17 };
 const input = {
   equipmentCode: '561-BF1',
@@ -186,12 +185,7 @@ test('WIB conversion and date boundary', () => {
   assert.equal(validateInstallationDate(new Date(now + 60000).toISOString(), now), true);
   assert.equal(validateInstallationDate(new Date(now + 60001).toISOString(), now), false);
 });
-test('reject invalid batches and normalize retries regardless of position order', () => {
-  const q = { ...p, row: 1 };
-  assert.deepEqual(
-    canonicalReplacement({ ...input, positions: [p, q] }),
-    canonicalReplacement({ ...input, positions: [q, p], wo: '' }),
-  );
+test('reject invalid batches', () => {
   for (const patch of [
     { positions: [] },
     { positions: [p, p] },
@@ -206,7 +200,6 @@ test('reject invalid batches and normalize retries regardless of position order'
     { actorId: 'spoof' },
   ])
     assert.equal(replacementSchema.safeParse({ ...input, ...patch }).success, false);
-  assert.throws(() => canonicalReplacement({ ...input, installedAt: '2099-01-01T00:00:00Z' }));
 });
 test('permissions deny unknown roles, actions, equipment and temporary passwords', () => {
   const actor: Identity = {

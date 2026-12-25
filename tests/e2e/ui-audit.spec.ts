@@ -1,31 +1,17 @@
 import { test, expect, request, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
-import {
-  createUser,
-  setGrant,
-  setAppGrant,
-  changePassword,
-  closeAuthDb,
-  getAuthDb,
-  authSchema,
-} from '@plant/auth-core';
-import { closeConsumablesDb, getConsumablesDb } from '@plant/consumables-core';
-import * as s from '@plant/consumables-core/schema';
-import { type Identity, type InventoryItem } from '@plant/contracts';
+import { type InventoryItem } from '@plant/contracts';
 import { emptyCart, cartKey } from '../../packages/ui/src/r22-cart';
+import {
+  cleanupE2eConsumablesByActors,
+  cleanupE2eConsumablesByMmids,
+  cleanupE2eUsers,
+  createE2eUser,
+  signInAsBootstrapAdmin,
+} from './helpers/fixture-client';
 test.use({ video: { mode: 'on', size: { width: 375, height: 812 } } });
 const email = `audit-${randomUUID()}@example.test`,
   password = randomUUID() + randomUUID();
-const actor: Identity = {
-  id: randomUUID(),
-  email,
-  name: 'Audit browser',
-  position: '',
-  portalAdmin: true,
-  mustChangePassword: false,
-  grants: [],
-};
 let client: APIRequestContext, userId: string;
 const materials: string[] = [];
 let inventory: InventoryItem[];
@@ -38,12 +24,28 @@ async function save(path: string, data: unknown) {
   return r.json();
 }
 test.beforeAll(async () => {
-  const temporary = randomUUID();
-  userId = (await createUser(actor, { email, password: temporary, name: actor.name })).id;
-  await setGrant(actor, userId, { appId: 'bag-filter', role: 'viewer', equipment: ['L61-BF1'] });
-  await setAppGrant(actor, userId, 'consumables', { appId: 'consumables', role: 'admin' });
-  await changePassword({ ...actor, id: userId }, temporary, password);
-  client = await request.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
+  const origin = process.env.PUBLIC_ORIGIN!;
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    userId = (
+      await createE2eUser(
+        adminCtx,
+        {
+          email,
+          password,
+          name: 'Audit browser',
+          grants: [
+            { appId: 'bag-filter', role: 'viewer', equipment: ['L61-BF1'] },
+            { appId: 'consumables', role: 'admin' },
+          ],
+        },
+        origin,
+      )
+    ).id;
+  } finally {
+    await adminCtx.dispose();
+  }
+  client = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
   await save('/auth/api/sign-in/email', { email, password });
   for (let i = 0; i < 2; i++) {
     const m = await save('/consumables/api/materials', {
@@ -72,27 +74,13 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => {
   try {
-    if (materials.length)
-      await getConsumablesDb().transaction(async (tx) => {
-        await tx.delete(s.idempotency).where(eq(s.idempotency.actorId, userId));
-        await tx.delete(s.audit).where(eq(s.audit.actorId, userId));
-        await tx.delete(s.movements).where(inArray(s.movements.materialId, materials));
-        await tx.delete(s.inventory).where(inArray(s.inventory.materialId, materials));
-        await tx.delete(s.materials).where(inArray(s.materials.id, materials));
-        await tx.delete(s.audit).where(eq(s.audit.actorId, userId));
-        await tx.delete(s.idempotency).where(eq(s.idempotency.actorId, userId));
-      });
-    if (userId)
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(eq(authSchema.session.userId, userId));
-        await tx.delete(authSchema.grants).where(eq(authSchema.grants.userId, userId));
-        await tx.delete(authSchema.account).where(eq(authSchema.account.userId, userId));
-        await tx.delete(authSchema.user).where(eq(authSchema.user.id, userId));
-        await tx.delete(authSchema.audit).where(inArray(authSchema.audit.actorId, [userId, actor.id]));
-      });
+    if (userId) {
+      cleanupE2eConsumablesByMmids([`UI-AUDIT-${userId}-0`, `UI-AUDIT-${userId}-1`]);
+      cleanupE2eConsumablesByActors([userId]);
+      cleanupE2eUsers([userId]);
+    }
   } finally {
     await client?.dispose();
-    await Promise.all([closeAuthDb(), closeConsumablesDb()]);
   }
 });
 async function start(page: Page) {

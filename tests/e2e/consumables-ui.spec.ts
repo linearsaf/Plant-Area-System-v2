@@ -1,32 +1,15 @@
 import { test, expect, type Page, request, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { equipmentCodes, type StockDashboard } from '@plant/contracts';
 import {
-  createUser,
-  updateUserAccess,
-  setGrant,
-  setAppGrant,
-  changePassword,
-  getAuthDb,
-  closeAuthDb,
-  authSchema,
-} from '@plant/auth-core';
-import { closeConsumablesDb, getConsumablesDb } from '@plant/consumables-core';
-import * as schema from '@plant/consumables-core/schema';
-import { equipmentCodes, type Identity, type StockDashboard } from '@plant/contracts';
+  cleanupE2eConsumablesByActors,
+  cleanupE2eUsers,
+  createE2eUser,
+  signInAsBootstrapAdmin,
+} from './helpers/fixture-client';
 
 const email = `ui-polish-${randomUUID()}@example.test`,
-  password = randomUUID() + randomUUID(),
-  temporary = randomUUID();
-const actor: Identity = {
-  id: randomUUID(),
-  email,
-  name: 'UI review',
-  position: '',
-  portalAdmin: true,
-  mustChangePassword: false,
-  grants: [],
-};
+  password = randomUUID() + randomUUID();
 let userId: string, client: APIRequestContext;
 const year = new Date(Date.now() + 7 * 3600000).getUTCFullYear();
 const types = ['consume', 'return', 'picklist'] as const;
@@ -89,31 +72,39 @@ async function post(path: string, data: unknown) {
   return r.json();
 }
 test.beforeAll(async () => {
-  userId = (await createUser(actor, { email, password: temporary, name: actor.name })).id;
-  await updateUserAccess(actor, userId, { active: true, portalAdmin: true });
-  await setGrant(actor, userId, { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] });
-  await setAppGrant(actor, userId, 'consumables', { appId: 'consumables', role: 'admin' });
-  await changePassword({ ...actor, id: userId }, temporary, password);
-  client = await request.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
+  const origin = process.env.PUBLIC_ORIGIN!;
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    userId = (
+      await createE2eUser(
+        adminCtx,
+        {
+          email,
+          password,
+          name: 'UI review',
+          portalAdmin: true,
+          grants: [
+            { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] },
+            { appId: 'consumables', role: 'admin' },
+          ],
+        },
+        origin,
+      )
+    ).id;
+  } finally {
+    await adminCtx.dispose();
+  }
+  client = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
   await post('/auth/api/sign-in/email', { email, password });
 });
 test.afterAll(async () => {
   try {
-    await getConsumablesDb().transaction(async (tx) => {
-      if (userId) await tx.delete(schema.audit).where(eq(schema.audit.actorId, userId));
-    });
-    if (userId)
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(eq(authSchema.session.userId, userId));
-        await tx.delete(authSchema.grants).where(eq(authSchema.grants.userId, userId));
-        await tx.delete(authSchema.account).where(eq(authSchema.account.userId, userId));
-        await tx.delete(authSchema.user).where(eq(authSchema.user.id, userId));
-        await tx.delete(authSchema.audit).where(eq(authSchema.audit.actorId, userId));
-        await tx.delete(authSchema.audit).where(eq(authSchema.audit.actorId, actor.id));
-      });
+    if (userId) {
+      cleanupE2eConsumablesByActors([userId]);
+      cleanupE2eUsers([userId]);
+    }
   } finally {
     await client?.dispose();
-    await Promise.all([closeAuthDb(), closeConsumablesDb()]);
   }
 });
 async function signIn(page: Page) {

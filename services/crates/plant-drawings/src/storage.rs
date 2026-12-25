@@ -187,6 +187,7 @@ impl DrawingsStorage {
                     .with_access_key_id(access_key_id)
                     .with_secret_access_key(secret_access_key)
                     .with_virtual_hosted_style_request(!*force_path_style)
+                    .with_conditional_put(object_store::aws::S3ConditionalPut::ETagMatch)
                     .with_allow_http(endpoint.starts_with("http://"))
                     .build()
                     .map_err(|_| "Konfigurasi S3 storage drawings tidak valid.".to_string())?;

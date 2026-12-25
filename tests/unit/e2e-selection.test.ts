@@ -13,7 +13,7 @@ test('every browser spec in the repository is mapped to the app areas it exercis
 });
 
 test('a drawings-only change runs the drawings spec and the cross-app audit', () => {
-  const s = selectE2e(['apps/drawings/app/library.tsx', 'packages/drawings-core/src/drawings.ts'], specs);
+  const s = selectE2e(['apps/drawings/app/library.tsx'], specs);
   assert.equal(s.mode, 'partial');
   assert.deepEqual(s.specs, [
     'tests/e2e/drawings.spec.ts',
@@ -42,8 +42,6 @@ test('shared packages, auth, portal, infra and config run the full suite', () =>
     'packages/ui/src/refresh.css',
     'packages/contracts/src/drawings-model.ts',
     'packages/server/src/index.ts',
-    'packages/search-core/src/index.ts',
-    'packages/auth-core/src/index.ts',
     'services/plant-worker/src/handlers/auth.rs',
     'services/crates/plant-auth/src/db.rs',
     'apps/portal/app/page.tsx',
@@ -71,7 +69,7 @@ test('documentation and non-browser tests skip the browser suite', () => {
       'docs/PRD-v2.md',
       'README.md',
       'tests/unit/drawings.test.ts',
-      'tests/integration/platform.test.ts',
+      'services/plant-worker/tests/critical_integration.rs',
       '.agents/skills/tq-cmms-ops/scripts/health-check.sh',
     ],
     specs,
@@ -96,10 +94,7 @@ test('a spec added without a mapping is never skipped', () => {
 });
 
 test('a Compressed Air Supply change runs its own spec and the workspace home spec', () => {
-  const s = selectE2e(
-    ['apps/compressed-air/app/inspection/page.tsx', 'packages/compressed-air-core/src/inspection.ts'],
-    specs,
-  );
+  const s = selectE2e(['apps/compressed-air/app/inspection/page.tsx'], specs);
   assert.equal(s.mode, 'partial');
   assert.deepEqual(s.specs, ['tests/e2e/compressed-air.spec.ts', 'tests/e2e/workspace-home.spec.ts']);
 

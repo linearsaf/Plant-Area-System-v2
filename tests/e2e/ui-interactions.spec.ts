@@ -1,57 +1,47 @@
 import { test, expect, request, type Page, type Locator, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
-import {
-  createUser,
-  setGrant,
-  setAppGrant,
-  changePassword,
-  getAuthDb,
-  closeAuthDb,
-  authSchema,
-} from '@plant/auth-core';
-import { equipmentCodes, type Identity } from '@plant/contracts';
+import { equipmentCodes } from '@plant/contracts';
+import { cleanupE2eUsers, createE2eUser, signInAsBootstrapAdmin } from './helpers/fixture-client';
 
 const email = `interactions-${randomUUID()}@example.test`,
   password = randomUUID() + randomUUID();
-const actor: Identity = {
-  id: randomUUID(),
-  email,
-  name: 'Interaction audit',
-  position: '',
-  portalAdmin: true,
-  mustChangePassword: false,
-  grants: [],
-};
+const actorName = 'Interaction audit';
 let userId: string, client: APIRequestContext;
 test.beforeAll(async () => {
-  const temporary = randomUUID();
-  userId = (await createUser(actor, { email, password: temporary, name: actor.name })).id;
-  await setGrant(actor, userId, { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] });
-  await setAppGrant(actor, userId, 'consumables', { appId: 'consumables', role: 'admin' });
-  await setAppGrant(actor, userId, 'drawings', { appId: 'drawings', role: 'approver' });
-  await changePassword({ ...actor, id: userId }, temporary, password);
-  client = await request.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
+  const origin = process.env.PUBLIC_ORIGIN!;
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    userId = (
+      await createE2eUser(
+        adminCtx,
+        {
+          email,
+          password,
+          name: actorName,
+          grants: [
+            { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] },
+            { appId: 'consumables', role: 'admin' },
+            { appId: 'drawings', role: 'approver' },
+          ],
+        },
+        origin,
+      )
+    ).id;
+  } finally {
+    await adminCtx.dispose();
+  }
+  client = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
   const result = await client.post('/auth/api/sign-in/email', {
-    headers: { origin: process.env.PUBLIC_ORIGIN! },
+    headers: { origin },
     data: { email, password },
   });
   expect(result.ok()).toBeTruthy();
 });
 test.afterAll(async () => {
   try {
-    if (userId)
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(eq(authSchema.session.userId, userId));
-        await tx.delete(authSchema.grants).where(eq(authSchema.grants.userId, userId));
-        await tx.delete(authSchema.account).where(eq(authSchema.account.userId, userId));
-        await tx.delete(authSchema.user).where(eq(authSchema.user.id, userId));
-        await tx.delete(authSchema.audit).where(eq(authSchema.audit.actorId, userId));
-        await tx.delete(authSchema.audit).where(eq(authSchema.audit.actorId, actor.id));
-      });
+    if (userId) cleanupE2eUsers([userId]);
   } finally {
     await client?.dispose();
-    await closeAuthDb();
   }
 });
 async function start(page: Page, theme = 'light') {
@@ -258,7 +248,7 @@ test('account-menu logout revokes access from Portal, Bag Filter and Consumables
     ).toHaveCount(0);
     await expect(page.locator('.sidebar .logout')).toHaveCount(0);
     await page.getByRole('button', { name: 'Menu akun', exact: true }).click();
-    const menu = page.getByRole('dialog', { name: actor.name, exact: true });
+    const menu = page.getByRole('dialog', { name: actorName, exact: true });
     await expect(menu.getByRole('link', { name: 'Profil saya' })).toBeVisible();
     await menu.getByRole('button', { name: 'Keluar', exact: true }).click();
     await page.waitForURL('**/auth/login');

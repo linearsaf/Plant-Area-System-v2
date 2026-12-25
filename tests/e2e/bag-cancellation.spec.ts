@@ -1,65 +1,49 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
-import { authSchema, getAuthDb, closeAuthDb, createUser, setGrant, changePassword } from '@plant/auth-core';
-import { getBagDb, closeBagDb, bagSchema } from '@plant/bag-core';
-import { type Identity, type Position } from '@plant/contracts';
+import { type Position } from '@plant/contracts';
+import {
+  cleanupE2eBagByActors,
+  cleanupE2eUsers,
+  createE2eUser,
+  setE2eGrant,
+  signInAsBootstrapAdmin,
+} from './helpers/fixture-client';
+
 const origin = process.env.PUBLIC_ORIGIN!;
 const password = 'Cancellation-browser-password-2026';
 const users: { id: string; email: string }[] = [];
-let owner: Identity;
 test.beforeAll(async () => {
-  const [bootstrap] = await getAuthDb()
-    .select()
-    .from(authSchema.user)
-    .where(eq(authSchema.user.email, process.env.BOOTSTRAP_EMAIL!));
-  owner = { ...bootstrap, mustChangePassword: false, grants: [] } as Identity;
-  for (const [i, role] of ['admin', 'operator', 'viewer', 'admin'].entries()) {
-    const email = `cancel-${randomUUID()}@example.test`,
-      temporary = 'Cancel-temporary-password-2026';
-    const user = await createUser(owner, {
-      email,
-      password: temporary,
-      name: `Cancel ${role}`,
-      position: 'Test',
-    });
-    users.push({ id: user.id, email });
-    await setGrant(owner, user.id, {
-      appId: 'bag-filter',
-      role: role as 'admin' | 'operator' | 'viewer',
-      equipment: i === 3 ? ['422-BF1'] : ['421-BF1', '422-BF1'],
-    });
-    await changePassword({ ...owner, id: user.id, email }, temporary, password);
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    for (const [i, role] of ['admin', 'operator', 'viewer', 'admin'].entries()) {
+      const email = `cancel-${randomUUID()}@example.test`;
+      const user = await createE2eUser(
+        adminCtx,
+        {
+          email,
+          password,
+          name: `Cancel ${role}`,
+          position: 'Test',
+          grants: [
+            {
+              appId: 'bag-filter',
+              role: role as 'admin' | 'operator' | 'viewer',
+              equipment: i === 3 ? ['422-BF1'] : ['421-BF1', '422-BF1'],
+            },
+          ],
+        },
+        origin,
+      );
+      users.push(user);
+    }
+  } finally {
+    await adminCtx.dispose();
   }
 });
 test.afterAll(async () => {
-  try {
-    for (const user of users) {
-      const records = await getBagDb()
-        .select({ id: bagSchema.batches.id })
-        .from(bagSchema.batches)
-        .where(eq(bagSchema.batches.actorId, user.id));
-      if (records.length)
-        await getBagDb().transaction(async (tx) => {
-          const ids = records.map((x) => x.id);
-          await tx
-            .delete(bagSchema.batchCancellations)
-            .where(inArray(bagSchema.batchCancellations.batchId, ids));
-          await tx.delete(bagSchema.bagAudit).where(inArray(bagSchema.bagAudit.batchId, ids));
-          await tx.delete(bagSchema.installations).where(inArray(bagSchema.installations.batchId, ids));
-          await tx.delete(bagSchema.batches).where(inArray(bagSchema.batches.id, ids));
-        });
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(eq(authSchema.session.userId, user.id));
-        await tx.delete(authSchema.account).where(eq(authSchema.account.userId, user.id));
-        await tx.delete(authSchema.grants).where(eq(authSchema.grants.userId, user.id));
-        await tx.delete(authSchema.user).where(eq(authSchema.user.id, user.id));
-      });
-    }
-  } finally {
-    await closeAuthDb();
-    await closeBagDb();
-  }
+  const ids = users.map((u) => u.id);
+  cleanupE2eBagByActors(ids);
+  cleanupE2eUsers(ids);
 });
 async function login(page: Page, user = 0) {
   expect(
@@ -246,11 +230,21 @@ test('direct cancellation API enforces roles, scope, origin, spoofed identity an
     .click();
   const dialog = page.getByRole('dialog', { name: 'Batalkan catatan', exact: true });
   await dialog.getByLabel('Alasan pembatalan').fill('Grant revoked while open');
-  await setGrant(owner, users[0].id, {
-    appId: 'bag-filter',
-    role: 'viewer',
-    equipment: ['421-BF1', '422-BF1'],
-  });
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    await setE2eGrant(
+      adminCtx,
+      users[0].id,
+      {
+        appId: 'bag-filter',
+        role: 'viewer',
+        equipment: ['421-BF1', '422-BF1'],
+      },
+      origin,
+    );
+  } finally {
+    await adminCtx.dispose();
+  }
   await dialog.getByRole('button', { name: 'Batalkan catatan', exact: true }).click();
   await expect(dialog.getByRole('alert')).toBeVisible();
   expect(

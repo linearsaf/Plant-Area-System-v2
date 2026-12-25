@@ -3,10 +3,9 @@
 // file headers/CSP through the HTTPS gateway, and the UI in light/dark at 390 and 1440 px.
 import { test, expect, request as requests, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { PDFDocument, StandardFonts, degrees } from '@cantoo/pdf-lib';
-import sharp from 'sharp';
-import { createUser, setAppGrant, changePassword, updateUserAccess, closeAuthDb } from '@plant/auth-core';
-import type { DrawingsRole, Identity } from '@plant/contracts';
+import type { DrawingsRole } from '@plant/contracts';
+import { cleanupE2eUsers, createE2eUser, signInAsBootstrapAdmin } from './helpers/fixture-client';
+import { makeMinimalPdf, makeMinimalPng, webpDimensions } from './helpers/media-fixtures';
 
 const origin = process.env.PUBLIC_ORIGIN!;
 const suffix = randomUUID().slice(0, 8);
@@ -15,28 +14,18 @@ type Person = { id: string; email: string; role: DrawingsRole; api: APIRequestCo
 const people: Partial<
   Record<'admin' | 'viewer' | 'drafter' | 'leader' | 'approver' | 'head' | 'outsider', Person>
 > = {};
-const operator: Identity = {
-  id: randomUUID(),
-  name: 'Drawings E2E',
-  email: `drawings-e2e-${suffix}@example.test`,
-  position: '',
-  portalAdmin: true,
-  mustChangePassword: false,
-  grants: [],
-};
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
 async function pdf(label: string, rotate = 0, pageCount = 1, size: [number, number] = [1191, 842]) {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  for (let n = 1; n <= pageCount; n++) {
-    const page = doc.addPage(size);
-    page.drawText(`${label} PUMP-HOUSE ${n}`, { x: 80, y: 700, size: 36, font });
-    if (rotate) page.setRotation(degrees(rotate));
-  }
-  return Buffer.from(await doc.save());
+  return makeMinimalPdf({
+    pages: pageCount,
+    widthPt: size[0],
+    heightPt: size[1],
+    rotate: (rotate === 90 || rotate === 180 || rotate === 270 ? rotate : 0) as 0 | 90 | 180 | 270,
+    pageLabels: Array.from({ length: pageCount }, (_, idx) => `${label} PUMP-HOUSE ${idx + 1}`),
+  });
 }
 async function signIn(email: string) {
   const api = await requests.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
@@ -124,7 +113,6 @@ async function createViewerDrawing(bytes?: Buffer): Promise<{ id: string; revisi
 }
 
 test.beforeAll(async () => {
-  const temporary = 'Drawings-temporary-2026';
   const roles: [keyof typeof people, DrawingsRole | null][] = [
     ['admin', 'admin'],
     ['viewer', 'viewer'],
@@ -134,20 +122,36 @@ test.beforeAll(async () => {
     ['head', 'head'],
     ['outsider', null],
   ];
-  for (const [key, role] of roles) {
-    const email = `drawings-${key}-${suffix}@example.test`;
-    const { id } = await createUser(operator, { name: `E2E ${key} ${suffix}`, email, password: temporary });
-    if (key === 'admin') await updateUserAccess(operator, id, { active: true, portalAdmin: true });
-    if (role) await setAppGrant(operator, id, 'drawings', { appId: 'drawings', role });
-    await changePassword({ ...operator, id }, temporary, password);
-    people[key] = { id, email, role: role ?? 'viewer', api: await signIn(email) };
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    for (const [key, role] of roles) {
+      const email = `drawings-${key}-${suffix}@example.test`;
+      const { id } = await createE2eUser(
+        adminCtx,
+        {
+          name: `E2E ${key} ${suffix}`,
+          email,
+          password,
+          portalAdmin: key === 'admin',
+          grants: role ? [{ appId: 'drawings', role }] : [],
+        },
+        origin,
+      );
+      people[key] = { id, email, role: role ?? 'viewer', api: await signIn(email) };
+    }
+  } finally {
+    await adminCtx.dispose();
   }
-  await closeAuthDb();
   const masters = await json(people.admin!.api, 'masters');
   discipline = masters.disciplines.find((d: { active: boolean }) => d.active).id;
 });
 test.afterAll(async () => {
   for (const p of Object.values(people)) await p?.api.dispose();
+  cleanupE2eUsers(
+    Object.values(people)
+      .map((p) => p?.id ?? '')
+      .filter(Boolean),
+  );
 });
 
 test('access: no grant is 403 on pages and API; forged identity headers are ignored', async () => {
@@ -698,17 +702,11 @@ test('request images: 10 photos are compressed to webp with thumbnails; the 11th
 }) => {
   test.setTimeout(120_000);
   const { viewer } = people as Required<typeof people>;
-  const photos = await Promise.all(
-    Array.from({ length: 11 }, async (_, i) => ({
-      name: `sudut-${i + 1}.jpg`,
-      mimeType: 'image/jpeg',
-      buffer: await sharp({
-        create: { width: 3000, height: 2000, channels: 3, background: { r: 20 * i, g: 120, b: 90 } },
-      })
-        .jpeg({ quality: 92 })
-        .toBuffer(),
-    })),
-  );
+  const photos = Array.from({ length: 11 }, (_, i) => ({
+    name: `sudut-${i + 1}.png`,
+    mimeType: 'image/png',
+    buffer: makeMinimalPng(3000, 2000, [20 * i, 120, 90]),
+  }));
   const violations = watchCsp(page);
   await login(page, viewer);
   await page.goto('/drawings/requests/new');
@@ -732,8 +730,8 @@ test('request images: 10 photos are compressed to webp with thumbnails; the 11th
   const full = await viewer.api.get(src.replace('?variant=thumb', ''));
   expect(full.headers()['content-type']).toBe('image/webp');
   expect(full.headers()['cache-control']).toBe('private, no-cache, no-transform');
-  const meta = await sharp(Buffer.from(await full.body())).metadata();
-  expect(Math.max(meta.width!, meta.height!)).toBeLessThanOrEqual(2560);
+  const meta = webpDimensions(Buffer.from(await full.body()));
+  expect(Math.max(meta.width, meta.height)).toBeLessThanOrEqual(2560);
   expect(violations).toEqual([]);
 });
 
@@ -742,11 +740,9 @@ test('If-None-Match does not bypass permission on request images', async () => {
   const image = await upload(
     viewer.api,
     'image',
-    await sharp({ create: { width: 800, height: 600, channels: 3, background: '#4a7' } })
-      .webp()
-      .toBuffer(),
-    'izin.webp',
-    'image/webp',
+    makeMinimalPng(800, 600, [68, 170, 119]),
+    'izin.png',
+    'image/png',
   );
   const created = await post(viewer.api, 'requests', {
     hac: 'L61-BF1',

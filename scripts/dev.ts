@@ -13,17 +13,7 @@ const directory = '.deploy/dev';
 const project = 'plant-v2-dev';
 const origin = 'https://localhost:9443';
 const apps = ['portal', 'bag-filter', 'consumables', 'drawings', 'compressed-air'];
-const cores = [
-  'auth-core',
-  'bag-core',
-  'consumables-core',
-  'drawings-core',
-  'compressed-air-core',
-  'search-core',
-  'contracts',
-  'server',
-  'ui',
-];
+const cores = ['contracts', 'server', 'ui'];
 const databases = [
   ['AUTH', 'plant_auth', 'plant_auth'],
   ['BAG', 'plant_bag_filter', 'plant_bag'],

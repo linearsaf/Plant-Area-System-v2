@@ -4,7 +4,7 @@
 
 Platform web untuk operasi area pabrik: Portal, layanan Auth untuk single sign-on, dan empat aplikasi kerja, yaitu pencatatan Bag Filter, stok Consumable Room R22, Drawing Control, dan Compressed Air Supply.
 
-Dibangun dengan Node.js 26, Next.js 16, React 19, Better Auth, PostgreSQL 18, Drizzle ORM, dan Nginx, lalu dijalankan sebagai layanan terpisah lewat Docker Compose.
+Dibangun dengan Node.js 26, Next.js 16, React 19, Rust 1.100 (`plant-worker` + `drawings-renderer`), PostgreSQL 18, dan Nginx, lalu dijalankan sebagai layanan terpisah lewat Docker Compose.
 
 ## Daftar isi
 
@@ -47,7 +47,7 @@ Acuan visual ada di [brief UI](docs/design/UI-REFRESH.md) dan [tema UI](docs/UI-
 
 - **Gateway:** Nginx menerima HTTPS dan meneruskan tiap prefix path ke aplikasinya.
 - **Aplikasi:** enam layanan Next.js yang dibangun dan dijalankan sebagai container terpisah.
-- **Database:** satu server PostgreSQL 18 dengan database terpisah per domain (Auth, Bag Filter, Consumable Room R22, Drawing Control, Compressed Air Supply). Skema dan migrasi dikelola Drizzle.
+- **Database:** satu server PostgreSQL 18 dengan database terpisah per domain (Auth, Bag Filter, Consumable Room R22, Drawing Control, Compressed Air Supply). Akses database, autentikasi, API backend, dan migrasi SQL (`sqlx::migrate!`) dikelola oleh service Rust `plant-worker`.
 - **File drawing:** object storage lewat driver `fs` (volume `drawings-files`, bawaan) atau `s3` (S3-compatible).
 - **Backup:** layanan `backup` di Compose; prosedurnya ada di [panduan operasional](docs/OPERATIONS.md).
 
@@ -58,8 +58,8 @@ Port saat menjalankan `pnpm dev` tanpa gateway: Portal 3000, Auth 3001, Bag Filt
 ```text
 apps/        Aplikasi Next.js: portal, auth, bag-filter, consumables, drawings,
              compressed-air
-packages/    Package bersama: contracts, auth-core, bag-core, consumables-core,
-             drawings-core, compressed-air-core, server, ui
+packages/    Package bersama: contracts, server, ui
+services/    Workspace Rust: plant-worker, drawings-renderer, dan crate domain (plant-*)
 infra/       Dockerfile, konfigurasi Nginx, PostgreSQL, dan MySQL untuk migrasi lama, override deployment
 scripts/     Migrasi, bootstrap, runtime development, impor, dan tes operasi
 tests/       Tes unit, integrasi, dan E2E (Playwright)
@@ -198,7 +198,7 @@ Layanan `s3` memakai SeaweedFS untuk uji driver S3 Drawing Control.
 ### Suite integrasi, E2E, dan operasi
 
 ```sh
-node --env-file=.test-runtime/host.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts
+docker run --rm --network host --env-file .test-runtime/host.env -v "$PWD:/repo" -w /repo/services -e CARGO_TARGET_DIR=/tmp/cargo-target rust:1.100.1-bookworm cargo test --locked -p plant-worker --test critical_integration -- --ignored --test-threads=1
 pnpm exec playwright install chromium
 pnpm test:e2e
 node --env-file=.test-runtime/host.env --import tsx scripts/test-operations.ts
@@ -214,7 +214,7 @@ node --env-file=.test-runtime/host.env --import tsx scripts/test-gateway-recover
 
 - Push ke `main` dan run manual (`workflow_dispatch`) menjalankan seluruh suite browser dan tes operasi.
 - Push ke branch lain dan pull request hanya menjalankan spec untuk app yang berubah. Petanya ada di `specAreas` dalam [scripts/e2e-selection.ts](scripts/e2e-selection.ts).
-- Perubahan pada kode bersama (`packages/ui`, `contracts`, `server`, `auth-core`), Auth, Portal, `infra`, konfigurasi, atau path yang belum dipetakan selalu menjalankan seluruh suite.
+- Perubahan pada kode bersama (`packages/ui`, `contracts`, `server`), Auth, Portal, `plant-worker`, `services/crates/plant-*`, `infra`, konfigurasi, atau path yang belum dipetakan selalu menjalankan seluruh suite.
 - Perubahan yang hanya menyentuh dokumentasi atau unit/integration test melewati tes browser.
 - Spec baru wajib ditambahkan ke `specAreas`; unit test `tests/unit/e2e-selection.test.ts` gagal bila ada spec yang belum dipetakan. Sebelum dipetakan pun, spec itu tetap ikut di setiap run.
 - Halaman ringkasan run CI menampilkan spec yang dipilih beserta alasannya.

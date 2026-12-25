@@ -9,7 +9,6 @@ import https from 'node:https';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium, request as playwrightRequest } from '@playwright/test';
-import pg from 'pg';
 import { equipmentCodes } from '@plant/contracts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,6 +43,35 @@ function parseEnv(content: string): Record<string, string> {
 
 async function docker(args: string[]) {
   return (await run('docker', args, { maxBuffer: 2_000_000, cwd: root })).stdout.trim();
+}
+
+const sqlLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
+
+async function psqlDev(database: string, sql: string) {
+  return docker([
+    'compose',
+    '--env-file',
+    `${directory}/stack.env`,
+    '-p',
+    project,
+    '-f',
+    'compose.yaml',
+    '-f',
+    `${directory}/compose.yaml`,
+    'exec',
+    '-T',
+    'postgres',
+    'psql',
+    '-X',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-U',
+    'postgres',
+    '-d',
+    database,
+    '-tAc',
+    sql,
+  ]);
 }
 
 async function verifyIsolatedRuntime() {
@@ -216,29 +244,22 @@ async function verifyIsolatedRuntime() {
 }
 
 await mkdir(verificationDir, { recursive: true, mode: 0o700 });
-const { stackEnv, hostEnv } = await verifyIsolatedRuntime();
-
-const target = new URL(hostEnv.PLANT_POSTGRES_TARGET_URL);
-const clients = ['plant_auth', 'plant_bag_filter', 'plant_consumables'].map((name) => {
-  const url = new URL(target);
-  url.pathname = '/' + name;
-  return new pg.Client({ connectionString: url.toString(), connectionTimeoutMillis: 5000 });
-});
-const [auth, bag, stock] = clients;
+const { stackEnv } = await verifyIsolatedRuntime();
 
 try {
-  await Promise.all(clients.map((client) => client.connect()));
-  const { rows: eqRows } = await bag.query('SELECT code FROM equipment');
+  const eqCodes = (await psqlDev('plant_bag_filter', 'SELECT code FROM equipment ORDER BY code;'))
+    .split(/\r?\n/)
+    .filter(Boolean);
   assert.deepEqual(
-    eqRows.map((r) => r.code).sort(),
+    eqCodes.sort(),
     [...equipmentCodes].sort(),
     'Keenam equipment harus tersedia di plant_bag_filter',
   );
-  const { rows: coordRows } = await bag.query('SELECT COUNT(*) AS total FROM coordinates');
-  assert.equal(Number(coordRows[0].total), 18784, 'Harus ada 18.784 koordinat di plant_bag_filter');
+  const coordTotal = await psqlDev('plant_bag_filter', 'SELECT COUNT(*) FROM coordinates;');
+  assert.equal(Number(coordTotal), 18784, 'Harus ada 18.784 koordinat di plant_bag_filter');
 
-  const { rows: appRows } = await auth.query('SELECT id, status FROM applications ORDER BY id');
-  assert.equal(appRows.length, 6, 'Katalog aplikasi harus berisi 6 entri');
+  const appTotal = await psqlDev('plant_auth', 'SELECT COUNT(*) FROM applications;');
+  assert.equal(Number(appTotal), 6, 'Katalog aplikasi harus berisi 6 entri');
 
   const api = await playwrightRequest.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
   try {
@@ -310,13 +331,19 @@ try {
     await api.dispose();
   }
 
-  const { rows: users } = await auth.query(
-    'SELECT id, email, must_change_password, position FROM users WHERE email = $1',
-    [stackEnv.BOOTSTRAP_EMAIL],
+  const userRowRaw = await psqlDev(
+    'plant_auth',
+    `SELECT COALESCE(json_build_object('id', id, 'email', email, 'must_change_password', must_change_password, 'position', position)::text, '') FROM users WHERE email = ${sqlLiteral(stackEnv.BOOTSTRAP_EMAIL)} LIMIT 1;`,
   );
-  assert.equal(users.length, 1, 'Akun bootstrap development harus ada');
-  const originalPosition = String(users[0].position || 'Admin portal');
-  const mustChangeInitially = Boolean(users[0].must_change_password);
+  assert.ok(userRowRaw, 'Akun bootstrap development harus ada');
+  const userRow = JSON.parse(userRowRaw) as {
+    id: string;
+    email: string;
+    must_change_password: boolean;
+    position: string | null;
+  };
+  const originalPosition = String(userRow.position || 'Admin portal');
+  const mustChangeInitially = Boolean(userRow.must_change_password);
 
   let activePassword = '';
   if (!mustChangeInitially && (await exists(`${directory}/login.env`))) {
@@ -632,17 +659,12 @@ try {
     await browser.close();
   }
 } finally {
-  try {
-    await stock.query("DELETE FROM stock_idempotency WHERE request_key LIKE 'smoke-open-%'");
-    await stock.query("DELETE FROM stock_movements WHERE mmid LIKE 'SMK-%'");
-    await stock.query(
-      "DELETE FROM inventory i USING materials m WHERE m.id = i.material_id AND m.mmid LIKE 'SMK-%'",
-    );
-    await stock.query("DELETE FROM materials WHERE mmid LIKE 'SMK-%'");
-    await stock.query(
-      "DELETE FROM consumables_audit WHERE details LIKE '%SMK-%' OR details LIKE '%Smoke Rack%'",
-    );
-  } finally {
-    await Promise.allSettled(clients.map((client) => client.end()));
-  }
+  await psqlDev(
+    'plant_consumables',
+    `DELETE FROM stock_idempotency WHERE request_key LIKE 'smoke-open-%';
+     DELETE FROM stock_movements WHERE mmid LIKE 'SMK-%';
+     DELETE FROM inventory i USING materials m WHERE m.id = i.material_id AND m.mmid LIKE 'SMK-%';
+     DELETE FROM materials WHERE mmid LIKE 'SMK-%';
+     DELETE FROM consumables_audit WHERE details LIKE '%SMK-%' OR details LIKE '%Smoke Rack%';`,
+  ).catch(() => {});
 }

@@ -1,9 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
-import { authSchema, getAuthDb, closeAuthDb, createUser, setGrant, changePassword } from '@plant/auth-core';
-import { getBagDb, closeBagDb, bagSchema } from '@plant/bag-core';
-import { equipmentCodes, positionKey, type Identity, type Position } from '@plant/contracts';
+import { equipmentCodes, positionKey, type Position } from '@plant/contracts';
+import {
+  cleanupE2eBagByActors,
+  cleanupE2eUsers,
+  createE2eUser,
+  signInAsBootstrapAdmin,
+} from './helpers/fixture-client';
 
 const origin = process.env.PUBLIC_ORIGIN!;
 const password = 'Bulk-browser-test-password-2026';
@@ -11,56 +14,37 @@ const users: { id: string; email: string }[] = [];
 const reason = `Bulk 450 ${randomUUID()}`;
 
 test.beforeAll(async () => {
-  const [bootstrap] = await getAuthDb()
-    .select()
-    .from(authSchema.user)
-    .where(eq(authSchema.user.email, process.env.BOOTSTRAP_EMAIL!));
-  if (!bootstrap) throw Error('Bootstrap required');
-  const actor = { ...bootstrap, mustChangePassword: false, grants: [] } as Identity;
-  for (const [index, role] of ['operator', 'viewer', 'operator'].entries()) {
-    const email = `bulk-${index}-${randomUUID()}@example.test`,
-      temporary = 'Bulk-temporary-password-2026';
-    const user = await createUser(actor, {
-      email,
-      password: temporary,
-      name: `Bulk ${role}`,
-      position: 'Test',
-    });
-    users.push({ id: user.id, email });
-    await setGrant(actor, user.id, {
-      appId: 'bag-filter',
-      role: role as 'operator' | 'viewer',
-      equipment: index === 0 ? [...equipmentCodes] : ['422-BF1'],
-    });
-    await changePassword({ ...actor, id: user.id, email, name: `Bulk ${role}` }, temporary, password);
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    for (const [index, role] of ['operator', 'viewer', 'operator'].entries()) {
+      const email = `bulk-${index}-${randomUUID()}@example.test`;
+      const user = await createE2eUser(
+        adminCtx,
+        {
+          email,
+          password,
+          name: `Bulk ${role}`,
+          position: 'Test',
+          grants: [
+            {
+              appId: 'bag-filter',
+              role: role as 'operator' | 'viewer',
+              equipment: index === 0 ? [...equipmentCodes] : ['422-BF1'],
+            },
+          ],
+        },
+        origin,
+      );
+      users.push(user);
+    }
+  } finally {
+    await adminCtx.dispose();
   }
 });
 test.afterAll(async () => {
-  try {
-    // Remove only this fixture's operational records, preserving other browser fixtures.
-    for (const user of users) {
-      const batches = await getBagDb()
-        .select({ id: bagSchema.batches.id })
-        .from(bagSchema.batches)
-        .where(eq(bagSchema.batches.actorId, user.id));
-      if (batches.length)
-        await getBagDb().transaction(async (tx) => {
-          const ids = batches.map((b) => b.id);
-          await tx.delete(bagSchema.bagAudit).where(inArray(bagSchema.bagAudit.batchId, ids));
-          await tx.delete(bagSchema.installations).where(inArray(bagSchema.installations.batchId, ids));
-          await tx.delete(bagSchema.batches).where(inArray(bagSchema.batches.id, ids));
-        });
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(eq(authSchema.session.userId, user.id));
-        await tx.delete(authSchema.account).where(eq(authSchema.account.userId, user.id));
-        await tx.delete(authSchema.grants).where(eq(authSchema.grants.userId, user.id));
-        await tx.delete(authSchema.user).where(eq(authSchema.user.id, user.id));
-      });
-    }
-  } finally {
-    await closeAuthDb();
-    await closeBagDb();
-  }
+  const ids = users.map((u) => u.id);
+  cleanupE2eBagByActors(ids);
+  cleanupE2eUsers(ids);
 });
 
 async function login(page: Page, index = 0) {
