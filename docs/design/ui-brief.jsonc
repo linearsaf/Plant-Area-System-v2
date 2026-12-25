@@ -1,23 +1,25 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// UI HANDOFF BRIEF v2 — Plant Area System (Portal · Auth · Bag Filter)
+// UI HANDOFF BRIEF v2 — Plant Area System (5 active apps: portal · bag-filter ·
+// consumables · drawings · compressed-air; login/change-password hosted in portal)
 // Visual reference: "ACRU" finance dashboard (soft, card-based, lime + orange)
-// Units: px unless noted. Breakpoints = Tailwind defaults (sm 640 · md 768 ·
-// lg 1024 · xl 1280 · 2xl 1536). Token refs use "palette-step" (e.g. primary-500).
+// Units: px unless noted (type & spacing scales in rem matching packages/ui/src/tokens.css).
+// Breakpoints = 640 · 768 · 1024 · 1280 · 1536. Token refs use "palette-step" (e.g. primary-500).
 // ─────────────────────────────────────────────────────────────────────────────
 {
   "meta": {
-    "version": "2.0",
-    "date": "2026-10-23",
-    "designIntent": "Fresh, airy, premium data dashboard. Light-gray canvas, borderless white cards, ink (near-black) for primary actions, lime as the hero data color, orange for contrast, fine diagonal hatch on active data marks, big medium-weight numerals, small quiet gray labels, soft spring-like motion.",
-    // v2 decisions (supersede v1 and any UI rules in PRD-v2 / UI-THEME.md):
+    "version": "2.1",
+    "date": "2026-12-25",
+    "apps": ["portal", "bag-filter", "consumables", "drawings", "compressed-air"],
+    "designIntent": "Fresh, airy, data-first operational dashboard. Light-gray canvas, borderless white cards, ink (near-black) for primary actions, lime as the hero data color, orange for contrast, fine diagonal hatch on active data marks, big medium-weight numerals, small quiet gray labels, calm physical motion.",
+    // Active v2 design decisions (synchronized with packages/ui/src/tokens.css & docs/UI-THEME.md):
     "decisions": [
-      "Fresh visual design. PRD UI/theme rules no longer apply; functional behavior is unchanged.",
-      "Sidebar follows the theme: light in light mode, dark in dark mode.",
+      "Five active Next.js UI shells: portal (including login/change-password), bag-filter, consumables, drawings, compressed-air.",
+      "Sidebar follows the theme: light in light mode, dark in dark mode; no session promoCard or sidebar logout (removed 4 Nov 2026).",
       "Sidebar can collapse into a 76px icon rail (see components.sidebar.collapse).",
-      "Primary button = ink (reference 'Upgrade now'). Lime = data, focus halo and one optional 'accent' commit button per view.",
-      "Inputs, dropdowns, menus and motion follow the 'premium' specs below. shadcn/ui primitives may be used, fully restyled to these tokens.",
-      "Bag-age scale retuned: lime (new) → yellow → orange → red (oldest, ≥1260 days).",
-      "Bag selection = ink ring (no longer a fill), because orange/red now belong to the age scale.",
+      "Primary button = ink. Lime = data, focus halo and one optional 'accent' commit button per view.",
+      "All inputs, dropdowns, menus, overlays, and toasts are built in @plant/ui using native React and browser <dialog> primitives (no shadcn/ui or third-party UI libraries).",
+      "Bag-age scale: lime (new) → yellow → orange → red (oldest, ≥1260 days).",
+      "Bag selection = ink ring (no longer a fill), because orange/red belong to the age scale.",
     ],
   },
 
@@ -139,7 +141,7 @@
         "detailView": "+ 1px dashed gray-300 / charcoal-500 border",
         "label": "Never installed",
       },
-      "legend": "Horizontal gradient bar, height 8, radius 4, ticks at 0 · 210 · 420 · 630 · 840 · 1050 · 1260+ days (micro textMuted), plus an 'empty' swatch at the end",
+      "legend": "Horizontal gradient bar, height 8, radius 4, ticks at 0 · 210 · 420 · 630 · 840 · 1050 · 1260+ days (caption textMuted), plus an 'empty' swatch at the end",
       "rules": [
         "Fills are identical in light and dark themes.",
         "Never apply hatch to age cells.",
@@ -331,59 +333,87 @@
       "sans": "Inter variable self-hosted via next/font/local (--font-inter, packages/ui/assets/fonts/InterVariable.woff2); fallback system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
       "numerals": "tabular-nums + lining figures on every amount, count, date, coordinate; ss02 + tnum on .code-text (MMID, equipment codes, HAC/SAC, R22 doc numbers, WO, bag coordinates)",
     },
+    // 7 shared rem type tokens + --type-input-touch (matching packages/ui/src/tokens.css; no 10–11px UI text)
     "scale": {
-      "display-xl": { "size": 40, "line": 44, "weight": 500, "tracking": "-0.02em", "use": "Hero metric" },
-      "display-lg": {
-        "size": 32,
-        "line": 36,
+      "display": {
+        "token": "--type-display",
+        "size": "2.5rem",
+        "pxAtDefault": 40,
+        "line": "2.75rem",
+        "weight": 500,
+        "tracking": "-0.025em",
+        "use": "Hero metric",
+      },
+      "large": {
+        "token": "--type-large",
+        "size": "1.75rem",
+        "pxAtDefault": 28,
+        "line": "2.125rem",
         "weight": 500,
         "tracking": "-0.02em",
-        "use": "KPI values, card hero numbers",
+        "use": "KPI values, card hero numbers, gauge center value",
       },
-      "display-md": {
-        "size": 28,
-        "line": 32,
-        "weight": 500,
-        "tracking": "-0.015em",
-        "use": "Gauge center value",
-      },
-      "title-lg": {
-        "size": 20,
-        "line": 28,
-        "weight": 500,
+      "title": {
+        "token": "--type-title",
+        "size": "1.25rem",
+        "pxAtDefault": 20,
+        "line": "1.75rem",
+        "weight": 600,
         "tracking": "-0.01em",
-        "use": "Page title, dialog title, promo title",
+        "use": "Page title, dialog title, section/card titles",
       },
-      "title-md": { "size": 18, "line": 24, "weight": 500, "tracking": "-0.01em", "use": "Card titles" },
-      "nav": { "size": 15, "line": 22, "weight": 400, "use": "Sidebar items (active = 500)" },
+      "headline": {
+        "token": "--type-headline",
+        "size": "1rem",
+        "pxAtDefault": 16,
+        "line": "1.5rem",
+        "weight": 500,
+        "use": "Subheadings, prominent control labels",
+      },
+      "input-touch": {
+        "token": "--type-input-touch",
+        "size": "1rem",
+        "pxAtDefault": 16,
+        "line": "1.5rem",
+        "weight": 400,
+        "use": "Touch inputs/selects/textareas on coarse pointers (prevents Safari iOS auto-zoom below 16px)",
+      },
       "body": {
-        "size": 14,
-        "line": 20,
+        "token": "--type-body",
+        "size": "0.875rem",
+        "pxAtDefault": 14,
+        "line": "1.25rem",
         "weight": 400,
-        "use": "Inputs, menu items, list text, buttons (500)",
+        "use": "Body copy, inputs, menu items, sidebar top-level (500) & tree items (400), buttons (500)",
       },
-      "body-sm": { "size": 13, "line": 18, "weight": 400, "use": "Field labels (500), legends, KPI labels" },
+      "footnote": {
+        "token": "--type-footnote",
+        "size": "0.8125rem",
+        "pxAtDefault": 13,
+        "line": "1.125rem",
+        "weight": 400,
+        "use": "Field labels (500), legends, KPI labels, compact metadata",
+      },
       "caption": {
-        "size": 12,
-        "line": 16,
+        "token": "--type-caption",
+        "size": "0.75rem",
+        "pxAtDefault": 12,
+        "line": "1rem",
         "weight": 400,
         "color": "textMuted",
-        "use": "Subtitles, helper text, menu group labels",
+        "use": "Subtitles, helper text, dates, status, counters, kbd hints, chart tooltip headers (minimum UI size)",
       },
-      "micro": {
-        "size": 11,
-        "line": 14,
-        "weight": 400,
-        "color": "textMuted",
-        "use": "Dates, status, counters, kbd hints",
-      },
-      "nano": { "size": 10, "line": 12, "weight": 400, "color": "textMuted", "use": "Chart tooltip header" },
+    },
+    "weights": {
+      "regular": 400,
+      "medium": 500,
+      "semibold": 600,
     },
     "patterns": {
-      "metricBlock": "label (body-sm, textSecondary) → 8px → value (display-lg) → 8px → trend row (micro)",
-      "trendRow": "14px trend icon + % (500, positiveText|negativeText) + ' from last month' (textMuted)",
+      "metricBlock": "label (footnote, textSecondary) → 8px → value (large) → 8px → trend row (caption)",
+      "trendRow": "14px trend icon + % (500, positiveText|negativeText) + comparison context (textMuted)",
       "fraction": "'2,100' textPrimary 500 + ' / 3,264' textMuted 400",
-      "kbd": "micro 500, height 18, padding 0 5, radius 5, surfaceSunken bg, 1px border, textMuted",
+      "kbd": "caption 500, height 18, padding 0 5, radius 5, surfaceSunken bg, 1px border, textMuted",
     },
   },
 
@@ -487,10 +517,9 @@
       "navItem": "Height 48, radius 12, inset 16px from sidebar edges; icon 20 at fixed x + 14px gap + label (nav). Hover: itemHoverBg + itemHoverText (120ms)",
       "navItemActive": "itemActiveBg pill, itemActiveText weight 500, itemActiveIcon + 3×20px indicator bar (radius 2) pinned to the pill's left edge. Indicator slides between items on route change (shared-element, 280ms)",
       "group": "Parent row + chevron (rotates 180°, 200ms). Children animate open by height (220ms) with 1px treeLine + rounded elbow; child height 36, body; active child = textPrimary 500 + elbow in ink",
-      "countBadge": "Min 20px pill, badgeBg/badgeText, micro 600",
+      "countBadge": "Min 20px pill, badgeBg/badgeText, caption 600",
       "divider": "1px divider, 20px vertical margin, inset 16px",
-      "promoCard": "Bottom slot: promoCardBg + 1px promoCardBorder, radius 16, padding 16; 32px ink circle with white bolt icon; 28px ghost close button; title-md; body-sm textMuted; full-width primary (ink) button height 40. In-app: session card (time left of the 8h session + 'Sign out') or Appearance shortcut",
-      "footer": "'Collapse sidebar' row: chevrons-left icon + label (nav, textMuted → textPrimary on hover) + kbd hint '⌘B' / 'Ctrl B' right-aligned on hover",
+      "footer": "'Collapse sidebar' row: chevrons-left icon + label (body, textMuted → textPrimary on hover) + kbd hint '⌘B' / 'Ctrl B' right-aligned on hover. No session promoCard or sidebar logout (removed 4 Nov 2026; logout lives in account menu and Profile)",
 
       "collapse": {
         "triggers": [
@@ -507,7 +536,6 @@
           "group": "Click (or hover 150ms) opens a flyout menu to the right (8px offset) titled with the group name, listing children; parent shows active state when a child is active",
           "countBadge": "Becomes 8px dot (badgeBg) with 2px sidebar-bg ring at icon top-right; count shown in tooltip",
           "divider": "Shrinks to 28px centered",
-          "promoCard": "Becomes a 44px icon button with a thin circular progress ring (session time left); click opens the full card as a popover",
           "footer": "Icon-only chevrons-right button",
           "tooltips": "Every icon shows a right-side tooltip after 300ms (0ms when moving between items): label + kbd hint",
         },
@@ -527,14 +555,14 @@
       "search": "Trigger field: height 48, radius 12, surface, no border, 18px search icon, placeholder 'Quick search', kbd '⌘K' right. Hover: control shadow. Click or ⌘K opens commandPalette",
       "iconButton": "48×48, radius 12, surface, icon 20; hover surfaceMuted + icon nudge (scale 1.06); notification dot 8px secondary-500 with 2px surface ring and a soft one-time pulse on new item",
       "themeSwitcher": "iconButton (sun/moon/monitor). Click opens a small menu: Light · Dark · System (check on current). Switching plays a circular reveal from the button (450ms); fallback 200ms cross-fade. Never resets form drafts or selections",
-      "userChip": "Height 48, radius 12, surface, 32px round avatar, name body-sm 500 + email micro; opens account menu",
+      "userChip": "Height 48, radius 12, surface, 32px round avatar, name footnote 500 + email caption; opens account menu",
       "headerAction": "Height 48, radius 12, surface, icon + body 500",
     },
 
     "card": {
       "base": "surface, radius 16, padding 24, no border (light) / cardBorder (dark)",
-      "interactive": "Clickable cards: hover lifts -2px + cardHover shadow (200ms); press scale 0.99",
-      "header": "title-md + optional caption subtitle (2px gap); actions right",
+      "interactive": "Interactive cards/rows highlight by surface tone (surfaceMuted) without vertical lift on hover",
+      "header": "title + optional caption subtitle (2px gap); actions right",
       "headerActions": ["selectChip", "outlineButton", "iconButtonGhost (pencil, kebab)"],
     },
 
@@ -555,7 +583,7 @@
         "placeholder": "textPlaceholder; never used instead of a label",
         "autofill": "Override browser autofill tint to surfaceMuted + textPrimary",
       },
-      "affixes": "Leading icon 18 (textMuted) at 14px; prefix/suffix text chips (e.g. 'WIB', 'days') as micro 500 pill in surfaceSunken inside the field",
+      "affixes": "Leading icon 18 (textMuted) at 14px; prefix/suffix text chips (e.g. 'WIB', 'days') as caption 500 pill in surfaceSunken inside the field",
       "textarea": "Min 3 rows, auto-grows to 8 then scrolls with scrollFade; counter 'n / 500' turns warningText at ≥ 90%, danger at limit; subtle resize handle hidden",
       "numberStepper": "Field with − / + 32px ghost buttons inside right; value ticks with a 120ms vertical slide; hold-to-repeat",
       "dateTime": "Field shows 'DD MMM YYYY · HH:mm' + 'WIB' suffix chip; opens calendar popover (month header with ghost chevrons, 36px day cells radius 10, today = 1px ink ring, selected = ink fill + white text, range = primary-100 band) and a time column (scroll-snap list 32px rows); 'Now' quick action",
@@ -582,7 +610,7 @@
       "combobox": "For lists > 8 (equipment, brand, users): sticky 40px search row at top (no border, 16px search icon, divider below); matched characters in 500 textPrimary, rest textSecondary; 'No results' state with icon; keyboard ↑↓ Enter Esc",
       "multiSelect": "Selected values as 24px chips inside the trigger (surfaceSunken, radius 8, × on hover); overflow collapses to '+3' chip; chips animate in/out (scale + width)",
       "dropdownMenu": "Same panel/item specs; submenus open after 100ms hover with a forgiving pointer path (no accidental close), chevron-right meta",
-      "commandPalette": "Centered 640px dialog at 18vh, surfaceOverlay, radius 16; 56px search input (title-md size, no border); grouped results (Recent, Pages, Equipment, Batches) with item specs above; footer hint row (↑↓ navigate · ↵ open · esc close) in micro",
+      "commandPalette": "Centered 640px dialog at 18vh, surfaceOverlay, radius 16; 56px search input (title size, no border); grouped results (Recent, Pages, Equipment, Batches) with item specs above; footer hint row (↑↓ navigate · ↵ open · esc close) in caption",
       "tooltip": "tooltipBg/tooltipText, body-sm-12 500, padding 6 10, radius 8, 6px arrow; delay 400ms first, 0ms within a group",
       "popover": "panel specs with padding 16; optional 8px arrow",
       "dialog": "surface, radius 20, padding 24, overlay shadow, max-width 480/640; header title-lg + close ghost button; footer right-aligned buttons; scrim",
@@ -606,7 +634,7 @@
       "chartHeader": "Left: display-xl + caption. Right: selectChip + segmented icon toggle; legend below (10px square dots + body-sm, gap 16)",
       "barChart": {
         "height": { "base": 220, "lg": 280 },
-        "yAxis": "micro textPlaceholder, 4–5 ticks incl. negatives",
+        "yAxis": "caption textPlaceholder, 4–5 ticks incl. negatives",
         "grid": "1px divider lines",
         "bars": "Slot width ≈ 66%, radius 6, 4px gap between stacked segments",
         "positiveStack": "primary-500 base + accents.highlight cap",
@@ -615,8 +643,8 @@
         "activeBar": "Hovered/selected/latest slot: full colors + hatch; color cross-fades 160ms when moving between slots",
         "xAxis": "body-sm textMuted",
       },
-      "chartTooltip": "chartTooltipBg, 1px border, radius 10, padding 8/10, chartTooltip shadow; nano date header; rows = 6px dot + label + right value 500. Follows the active slot with a 120ms glide",
-      "kpiRail": "3 metricBlocks, 40px apart; values count up on load/change (600ms, ease-out)",
+      "chartTooltip": "chartTooltipBg, 1px border, radius 10, padding 8/10, chartTooltip shadow; caption date header; rows = 6px dot + label + right value 500. Follows the active slot with a 120ms glide",
+      "kpiRail": "3 metricBlocks, 40px apart; values render immediately at final value on mount (no count-up); changed values update within --duration-data (280ms)",
     },
     "capacityBar": {
       "geometry": "H24, radius 4, fill + 4px gap + track",
@@ -639,16 +667,16 @@
       "center": "display-md + caption at arc baseline",
     },
     "progressList": {
-      "row": "48px thumbnail tile (radius 12) + content: name body 500 | fraction right; bar H14 radius 4 (primary-400 on-track, secondary-400 behind) + hatch; helper micro",
+      "row": "48px thumbnail tile (radius 12) + content: name body 500 | fraction right; bar H14 radius 4 (primary-400 on-track, secondary-400 behind) + hatch; helper caption",
       "rowGap": 20,
     },
     "activityList": {
-      "row": "H56: 40px logo tile radius 10 + name body + date micro | value body 500 + status micro; hover = surfaceMuted row radius 12",
+      "row": "H56: 40px logo tile radius 10 + name body + date caption | value body 500 + status caption; hover = surfaceMuted row radius 12",
       "status": "Done = positiveText, Failed = negativeText, Pending = textMuted",
       "overflow": "Scroll inside card with scrollFade",
     },
     "heroCard": {
-      "card": "1.586:1, radius 12, heroCard gradient + contour + shadow; ink text; subtle 3D tilt (max 4°) following pointer on desktop",
+      "card": "1.586:1, radius 12, heroCard gradient + static contour + shadow; ink text; no 3D pointer tilt",
       "carousel": "Next card peeks ~80px; snap scroll, 12px gap",
     },
     "quickActionTiles": {
@@ -657,18 +685,18 @@
     },
     "badge": {
       "count": "Min 20px pill, ink colors",
-      "status": "H22, padding 0 8, pill, micro 500, 6px leading dot; light = palette-100 bg / palette-800 text; dark = palette-900 bg / palette-200 text",
+      "status": "H22, padding 0 8, pill, caption 500, 6px leading dot; light = palette-100 bg / palette-800 text; dark = palette-900 bg / palette-200 text",
     },
 
     // ── BAG MAP ──
     "bagMap": {
-      "container": "Each compartment in its own card section; compartment title body 500 + count micro",
+      "container": "Each compartment in its own card section; compartment title body 500 + count caption",
       "cell": "radius bagCell (3), gap 2; overview ≈ 10–12px, detail ≥ 32px desktop / ≥ 44px mobile; fill = ageScale (continuous), empty = ageScale.empty",
-      "detailCellContent": "Coordinate micro 500 (onText per stop) + age in days on hover",
+      "detailCellContent": "Coordinate caption 500 (onText per stop) + age in days on hover",
       "hover": "1px borderStrong ring + scale 1.08 (overview: ring only) + chartTooltip: coordinate, age (days + since date WIB), brand",
       "selected": "2px selectionRing outside a 1.5px selectionGap (double ring) + 10px check badge (detail view); pops in (scale 0.9→1, 160ms)",
       "multiSelect": "Drag-to-select marquee (1px ink dashed, ink @6% fill); shift-click range; floating selection bar at bottom: 'n positions selected' + clear + primary action, slides up 240ms",
-      "rowColumnLabels": "micro textMuted, sticky while scrolling; hovered cell highlights its row & column labels (textPrimary)",
+      "rowColumnLabels": "Map geometry labels (textMuted), sticky while scrolling; hovered cell highlights its row & column labels (textPrimary)",
       "spacerGaps": "Extra 8px margin only (no lines)",
       "legend": "ageScale.legend pinned above the map; clicking a bucket filters/dims other cells to 25% opacity (200ms)",
     },
@@ -684,33 +712,40 @@
     "error": "16px danger icon + body-sm danger text; retry ghost button",
   },
   "motion": {
-    "durations": { "instant": 80, "fast": 140, "base": 200, "moderate": 280, "slow": 400, "data": 600 },
+    "durations": {
+      "instant": 80,
+      "fast": 140,
+      "base": 200,
+      "moderate": 280,
+      "slow": 400,
+      "data": 280,
+      "feedback": 600,
+    },
     "easing": {
       "standard": "cubic-bezier(0.2, 0, 0, 1)",
       "enter": "cubic-bezier(0.16, 1, 0.3, 1)",
       "exit": "cubic-bezier(0.4, 0, 1, 1)",
       "drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
-      "spring": "stiffness 380, damping 32 (≈ no visible overshoot)",
     },
     "patterns": {
-      "overlayEnter": "opacity 0→1, scale 0.96→1, translate 4px from trigger side; transform-origin at trigger; 180ms enter",
-      "overlayExit": "opacity → 0, scale → 0.98; 120ms exit (exit is always faster than enter)",
+      "overlayEnter": "opacity 0→1, scale 0.96→1, translate 4px from trigger side; transform-origin at trigger; 140ms fast (180ms enter for popovers)",
+      "overlayExit": "opacity → 0, scale → 0.98; 100–120ms exit (exit is always faster than enter)",
       "dialogEnter": "scrim fade 200ms; panel scale 0.96→1 + y 8→0, 280ms enter",
-      "sheetEnter": "slide 100% → 0, 320ms drawer curve; drag follows finger 1:1, release snaps with spring",
+      "sheetEnter": "slide 100% → 0, 280–320ms drawer curve; drag follows finger 1:1, release snaps with critically damped spring",
       "pageEnter": "Cards fade up 8px, 40ms stagger, max 6 cards, first load of a route only",
-      "numbers": "KPI count-up 600ms; changed values roll digits vertically (tabular, no layout shift)",
-      "charts": "Bars grow from zero line (400ms, 30ms stagger); gauge/progress sweep 600ms",
-      "sharedIndicators": "Active nav indicator, segmented pill and menu highlight glide between positions (spring)",
-      "press": "Buttons/tiles scale 0.97 on press, 80ms",
+      "numbers": "No count-up on mount; changed values transition within --duration-data (280ms, tabular, no layout shift)",
+      "charts": "Bars grow from zero line on first data arrival (280–400ms); gauge/progress sweep with --duration-data",
+      "sharedIndicators": "Active nav indicator, segmented pill and menu highlight glide between positions",
+      "press": "Opt-in press scale 0.97 on small buttons/controls, 80ms; list rows use instant background highlight",
       "themeSwitch": "Circular reveal from switcher 450ms; fallback cross-fade 200ms",
-      "sidebar": "See components.sidebar.collapse.motion",
+      "sidebar": "Single layout change via View Transition (260ms drawer curve); labels fade/clip without per-frame width interpolation",
     },
     "rules": [
-      "Animate only opacity and transform (plus sidebar width/grid with the drawer curve).",
-      "Nothing above 400ms except data and theme reveal.",
+      "Animate only opacity and transform (sidebar collapse uses a single layout transition without per-frame width interpolation).",
+      "Nothing above 400ms except theme reveal and --duration-feedback (600ms).",
       "No looping animation except skeleton shimmer and spinners.",
     ],
-    "reducedMotion": "All movement replaced by ≤ 120ms opacity fades; no count-up, shimmer, tilt, shake or reveal",
+    "reducedMotion": "All movement replaced by ≤ 120ms opacity fades; no shimmer, shake or reveal",
   },
 
   // ─────────────────────────── ACCESSIBILITY ───────────────────────────
@@ -728,22 +763,24 @@
 
   // ─────────────────────── IMPLEMENTATION NOTES ───────────────────────
   "implementationNotes": {
-    "componentBase": "shadcn/ui allowed (Sidebar with icon-collapse, Select, Combobox = Command + Popover, DropdownMenu, Popover, Tooltip, Dialog, Sheet, Drawer for mobile bottom sheets, Calendar, Command, Tabs, Switch, Checkbox, RadioGroup, Input, Textarea, Skeleton, Sonner toast). Restyle fully through tokens — no default shadcn look (radius, shadows, colors, motion all from this file).",
-    "motionLib": "Layout/shared-element animations (gliding highlight, nav indicator, segmented pill, number roll) may use a motion library; simple enter/exit via CSS transitions/keyframes.",
-    "tokens": "Expose palettes + semantic tokens as CSS variables per theme; components consume semantic tokens only.",
+    "componentBase": "Built entirely in @plant/ui using React, semantic CSS layers (tokens, base, components, app, utilities), and native HTML <dialog> overlays (Sidebar, Select, Combobox, Overlay menu/dialog/sheet, Command palette, Toast, Confirm, Calendar, Tabs, Switch, Checkbox, Radio, Input, Textarea, Skeleton). No shadcn/ui or external toast/component libraries.",
+    "motionLib": "CSS transitions, @starting-style, View Transitions API, and lightweight ref/rAF drag-spring utilities in @plant/ui; no external animation library.",
+    "tokens": "Expose palettes + semantic tokens as CSS variables per theme in packages/ui/src/tokens.css; components consume semantic tokens only.",
   },
 
   // ──────────────── PATTERN MAPPING → Plant Area System ────────────────
   "patternMapping": {
-    "portal.appTiles": "Interactive cards: icon tile + app name + caption. Planned module = surfaceMuted, lavender 'Planned' badge, no link",
-    "bagFilter.kpiRail": "Total positions · Installed · Never installed · ≥1260 days",
-    "bagFilter.heroChart": "Installations per day (7d/30d), stacked by brand or new vs replacement",
-    "bagFilter.progressList": "Per-equipment coverage: '2,100 / 3,264 positions'",
-    "bagFilter.gauge": "% positions installed within user scope",
-    "bagFilter.distributionBar": "Age distribution — ageScale buckets",
-    "bagFilter.activityList": "Recent batches: WO / reason, brand, count, actor, WIB time",
+    "portal.appTiles": "Interactive PortalAppCard summaries (bag-filter, consumables, drawings, compressed-air) + dashed 'Segera hadir' tiles for planned modules (rca, part-cost); login/change-password forms hosted in apps/portal",
+    "bagFilter.kpiRail": "Total positions · Approaching threshold (1.050–1.259d) · ≥1260 days",
+    "bagFilter.heroChart": "Installations per quarter (Q1–Q4 WIB), stacked by brand",
+    "bagFilter.progressList": "Per-equipment critical age load and coverage",
+    "bagFilter.gauge": "Bag Health Index (% installed positions < 1260 days)",
+    "bagFilter.distributionBar": "Age distribution — 7 ageScale buckets",
+    "bagFilter.activityList": "Recent batches: unit, count, WO status, brand, actor, WIB time",
     "bagFilter.capacityBar": "Batch size n / 500 (≥ 450 → secondary)",
-    "bagFilter.installForm": "Sheet (desktop right / mobile bottom): equipment combobox, brand select, date-time WIB, reason textarea with counter, WO input, accent 'Save' button",
-    "sidebar.promoCard": "Session card (time left of the 8h session + Sign out; sessions cannot be extended)",
+    "bagFilter.installForm": "Sheet (desktop right / mobile bottom): compartment/area multi-select, brand select, date-time WIB, reason textarea with counter, WO input, accent 'Save' button",
+    "consumables.dashboard": "Hero Q1–Q4 transaction chart, 3 KPIs, opening readiness & attention cards, lime quick actions, recent R22 documents",
+    "drawings.dashboard": "Hero Q1–Q4 released drawing chart, KPI rail, lime quick actions, personal task queue, recent releases",
+    "compressedAir.dashboard": "Exception-first availability/PV pressure KPIs, area matrix, consolidated watchlist/action items, and trend charts",
   },
 }

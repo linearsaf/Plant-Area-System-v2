@@ -1,5 +1,8 @@
 # Audit UI/UX dan ergonomi halaman Compressed Air Supply (selain Dashboard)
 
+> [!NOTE]
+> **[HISTORICAL — IMPLEMENTED]** Dokumen audit UI/UX 9 Desember 2026 ini telah diimplementasikan, termasuk seluruh keputusan **D-01 hingga D-05** (termasuk token `--type-input-touch: 1rem` di `packages/ui/src/tokens.css`). Backend Compressed Air Supply juga telah dipindahkan ke crate Rust `services/crates/plant-cas/`.
+
 | Item          | Isi                                                                                                                                                                                                                                                                                                |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tanggal audit | 9 Desember 2026                                                                                                                                                                                                                                                                                    |

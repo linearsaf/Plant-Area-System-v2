@@ -1,5 +1,8 @@
 # Audit performa skema PostgreSQL
 
+> [!NOTE]
+> **[HISTORICAL — IMPLEMENTED (11 DES 2026)]** Dokumen ini adalah arsip audit performa PostgreSQL 11 Desember 2026; seluruh temuan (H1–L7) telah diimplementasikan. Sejak konsolidasi backend Rust, migrasi skema kini berada di `services/migrations/` via `sqlx::migrate!` dan implementasi backend berada di `services/plant-worker/` serta `services/crates/plant-*` (lihat [ADR 0003](adr/0003-sqlx-migrate-with-drizzle-adoption-bridge.md) & [ADR 0005](adr/0005-retire-ts-core-packages-and-unify-rust-ops.md)).
+
 Tanggal: 11 Desember 2026. Cakupan: lima database PostgreSQL 18.7 (`plant_auth`, `plant_bag_filter`, `plant_consumables`, `plant_drawings`, `plant_compressed_air`), baseline `packages/*/postgres-migrations/0000_baseline.sql`, schema Drizzle `packages/*/src/postgres-schema.ts`, dan query di `packages/*-core/src`.
 
 Semua angka diukur dengan `EXPLAIN ANALYZE` pada data `plant-v2-dev` (Docker Desktop, Windows). Angka produksi akan berbeda; yang penting adalah rasionya. Setiap skrip di bawah sudah dijalankan pada salinan database dev (`pg_dump` ke database scratch yang kemudian dihapus), bukan pada database dev itu sendiri.

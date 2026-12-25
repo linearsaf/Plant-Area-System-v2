@@ -1,5 +1,8 @@
 # Rencana implementasi v2
 
+> [!NOTE]
+> **[HISTORICAL — ARCHIVED OCT–NOV 2026]** Dokumen ini mencatat rencana implementasi fase awal (arsitektur MySQL + Drizzle + `apps/auth` + `packages/*-core`). Untuk arsitektur aktif berbasis PostgreSQL 18.7 dan workspace Rust (`plant-worker` + `drawings-renderer`), lihat [ADR 0001](adr/0001-two-rust-binaries-modular-workspace.md), [ADR 0002](adr/0002-native-rust-auth-replace-better-auth.md), [ADR 0003](adr/0003-sqlx-migrate-with-drizzle-adoption-bridge.md), [ADR 0004](adr/0004-ts-rs-contracts-and-storage-write-ownership.md), dan [ADR 0005](adr/0005-retire-ts-core-packages-and-unify-rust-ops.md).
+
 Baseline: PRD v2, 22 Oktober 2026. Source ekspor dipertahankan sebagai referensi, bukan fondasi deployment baru.
 
 | Tahap          | Hasil konkret                                                                           | Kriteria selesai                                                                  |
@@ -48,4 +51,4 @@ Urutan implementasi: (1) kontrak grant/scope dan migrasi aditif; (2) database ke
 
 ## Penyesuaian R22 satu stok
 
-Revisi 2 November 2026 mengganti scope dan pengelolaan lokasi Consumables dengan satu R22 internal. Tahapan R22, preflight dan validasi mengacu [rencana R22](design/CONSUMABLE-ROOM-R22-IMPLEMENTATION.md) dan [runbook rilis](deployment/R22-UPGRADE.md). Data lama yang perlu konsolidasi menghentikan migrasi; tidak ada penggabungan saldo otomatis.
+Revisi 2 November 2026 mengganti scope dan pengelolaan lokasi Consumables dengan satu R22 internal. Tahapan R22, preflight dan validasi mengacu [rencana R22](design/CONSUMABLE-ROOM-R22-IMPLEMENTATION.md) dan runbook rilis historis `docs/deployment/R22-UPGRADE.md` (sudah dihapus dari working tree). Data lama yang perlu konsolidasi menghentikan migrasi; tidak ada penggabungan saldo otomatis.

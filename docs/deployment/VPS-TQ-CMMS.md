@@ -1,10 +1,8 @@
 # Deployment VPS — tq-cmms.com
 
-Runbook ini disusun pada **24 Oktober 2026** untuk Ubuntu 24.04 x86_64, 5 vCPU, RAM sekitar 8,7 GB, disk 48,4 GB dengan sekitar 22 GB kosong. **Nginx sudah berjalan langsung pada host dan melayani website lain; Docker belum terpasang.** Domain `tq-cmms.com` masih disiapkan pemilik.
+Runbook ini adalah panduan deployment dan operasional produksi **tq-cmms.com** pada VPS Ubuntu 24.04 x86_64 bersama (5 vCPU, RAM ~8,7 GB, disk 48,4 GB). **Nginx sudah berjalan langsung pada host dan melayani website lain**; seluruh resource project diisolasi dalam project Compose **`tq-cmms`** di `/opt/tq-cmms`.
 
-Baca [handover OpenClaw](OPENCLAW-HANDOVER.md) untuk mandat eksekusi dan format laporan. Panduan ini menyiapkan deployment; penulisan dokumen bukan bukti bahwa VPS/domain sudah diuji atau aplikasi sudah dipublikasikan.
-
-**Jika membawa database aktual dari laptop:** gunakan [jalur migrasi database](DATABASE-LOCAL-TO-VPS.md) dan [prompt OpenClaw database](OPENCLAW-DATABASE-HANDOVER.md). Jalur tersebut memulihkan tiga database sebelum migrator, mempertahankan akun/password/grant, dan tidak menjalankan bootstrap atau impor master ulang. Blok instalasi kosong di bawah bukan langkah pengisian data untuk jalur restore.
+Untuk eksekusi harian di VPS oleh operator, gunakan skill [`tq-cmms-ops`](../../.agents/skills/tq-cmms-ops/SKILL.md) beserta helper `dc.sh`, `maintenance.py`, dan `postgres-backup.py`. Untuk detail operasional backup/restore PostgreSQL, lihat [Operasional PostgreSQL](POSTGRESQL-OPERATIONS.md).
 
 ## 1. Topologi yang digunakan
 
@@ -12,19 +10,28 @@ Baca [handover OpenClaw](OPENCLAW-HANDOVER.md) untuk mandat eksekusi dan format 
 Internet / browser
   https://tq-cmms.com:443
           |
-  Nginx host yang sudah ada + sertifikat Let's Encrypt
-          | HTTPS, verifikasi sertifikat backend aktif
-  127.0.0.1:18443 -> Nginx container project
-          | auth_request + guard server
-          +-- Portal       /
-          +-- Auth         /auth
-          +-- Bag Filter   /bag-filter
-          +-- Consumables  /consumables
-          +-- MySQL 8.4: plant_auth / plant_bag_filter / plant_consumables
-          +-- backup harian
+  Nginx host (publik 80/443) + sertifikat Let's Encrypt
+          | HTTPS, proxy_ssl_verify aktif
+  127.0.0.1:18443 -> Nginx container project (tq-cmms-nginx-1)
+          | auth_request (/_verify_*) -> plant-worker (/auth/internal/verify)
+          +-- API semua domain (/api/*, /auth/api/*, /auth/manage/*, /<app>/api/*)
+          |     -> plant-worker (Rust; pemilik 5 pool PostgreSQL, Typst, Excel, storage Drawing RW)
+          |        +-- drawings-renderer (Rust; PDFium + qpdf + WebP, storage Drawing RO)
+          |        +-- meilisearch (indeks pencarian sekunder, volume tq-cmms_meili-data)
+          +-- 5 stateless Next.js UI shell (nol koneksi PostgreSQL):
+          |     +-- portal         /  dan /auth/login, /auth/change-password
+          |     +-- bag-filter     /bag-filter
+          |     +-- consumables    /consumables
+          |     +-- drawings       /drawings
+          |     +-- compressed-air /compressed-air
+          +-- PostgreSQL 18.7 (volume tq-cmms_postgres-data):
+          |     plant_auth, plant_bag_filter, plant_consumables, plant_drawings, plant_compressed_air
+          +-- backup harian (01.00 WIB -> backups/plant-pg-*.tar)
 ```
 
-Nginx host tetap memiliki port publik **80/443**. Override VPS mengganti binding gateway project menjadi **127.0.0.1:18080/18443**; MySQL dan empat aplikasi tidak mempunyai port host. Jangan menjalankan Compose dasar sendirian pada VPS ini karena default-nya mencoba memakai port 80/443.
+Runtime aktif terdiri dari **11 layanan long-running** (tanpa container `auth` terpisah — autentikasi dilayani `plant-worker`) dan **5 job** (`migrate`, `bootstrap`, `drawings-ops`, `search-ops`, `restore`) yang memakai **7 image kustom `plant-*`**.
+
+Nginx host tetap memegang port publik **80/443**. Override `infra/deploy/compose.vps.yaml` mengganti binding gateway project menjadi **`127.0.0.1:18080/18443`**; PostgreSQL, Meilisearch, `plant-worker`, `drawings-renderer`, dan kelima UI shell tidak membuka port host. Jangan menjalankan `compose.yaml` sendirian di VPS ini karena default-nya mencoba mengikat port 80/443.
 
 Dua sertifikat mempunyai fungsi berbeda:
 
@@ -33,47 +40,50 @@ Dua sertifikat mempunyai fungsi berbeda:
 | Publik, Let's Encrypt      | `/etc/letsencrypt/live/tq-cmms.com/`                                                      | Browser ↔ Nginx host; renewal otomatis                                  |
 | Backend lokal, self-signed | `infra/certs/tls.crt`, `tls.key`; salinan certificate di `/etc/nginx/tq-cmms/backend.crt` | Nginx host ↔ gateway Docker; dipercaya secara eksplisit oleh Nginx host |
 
-Browser menerima sertifikat publik, bukan sertifikat backend. `proxy_ssl_verify` tetap aktif. Domain/path, origin HTTPS, dan cookie host-only tetap konsisten di seluruh aplikasi.
+Browser menerima sertifikat publik, bukan sertifikat backend. `proxy_ssl_verify` wajib tetap aktif. Domain/path, origin HTTPS, dan cookie host-only tetap konsisten di seluruh aplikasi.
 
-## 2. Kapasitas dan keputusan awal
+## 2. Kapasitas dan batas resource VPS
 
-Spesifikasi ini layak sebagai **kandidat pilot**, dengan asumsi beban awal ringan dan kapasitas terukur setelah instalasi. Angka benchmark jaringan/disk bukan pengukuran jumlah pengguna simultan aplikasi.
+Budget pada `infra/deploy/compose.vps.yaml` menjaga beban seluruh stack agar aman berbagi host dengan website lain:
 
-| Bagian                                | Batas awal override VPS                                            |
-| ------------------------------------- | ------------------------------------------------------------------ |
-| Auth, Portal, Bag Filter, Consumables | Masing-masing 512 MiB; heap Node 320 MiB; 0,75 CPU                 |
-| MySQL                                 | 1.280 MiB; buffer pool 384 MiB; maksimum 80 koneksi; binlog 7 hari |
-| Gateway / backup                      | 128 / 256 MiB                                                      |
-| Migrasi / bootstrap                   | 768 / 512 MiB; job sementara                                       |
-| Log Docker                            | Driver `local`, maksimum 3 × 10 MB per container, kompresi bawaan  |
+| Layanan                                                             | `mem_limit` |         `cpus` | Catatan                                                                                      |
+| ------------------------------------------------------------------- | ----------: | -------------: | -------------------------------------------------------------------------------------------- |
+| `postgres`                                                          |     `1280m` |          `1.0` | PostgreSQL 18.7, `shared_buffers=256MB`, `max_connections=80`, `pg_stat_statements`          |
+| `portal`, `bag-filter`, `consumables`, `drawings`, `compressed-air` |      `512m` |         `0.75` | Masing-masing `NODE_OPTIONS=--max-old-space-size=320`, stateless (0 koneksi PG)              |
+| `plant-worker`                                                      |      `384m` |         `1.25` | Auth + seluruh API 5 domain + Excel + Typst + background workers + Drawing RW (≤ 12/80 PG)   |
+| `drawings-renderer`                                                 |      `384m` |          `1.0` | 1 worker PDFium, `HEAVY_MEDIA_CONCURRENCY=1`, cache disk di volume `drawings-renderer-cache` |
+| `meilisearch`                                                       |      `512m` |          `0.5` | `MEILI_MAX_INDEXING_MEMORY=192Mb`, `MEILI_MAX_INDEXING_THREADS=1`                            |
+| `nginx`                                                             |      `128m` |          `0.5` | Binding loopback `127.0.0.1:18080/18443`, `.deploy/real-ip.conf`                             |
+| `backup`                                                            |      `256m` |          `0.5` | Sidecar dump harian PostgreSQL format 2                                                      |
+| `migrate` / `bootstrap` / `drawings-ops` / `search-ops`             |      `256m` | `0.75` / `0.5` | Job sementara memakai image `plant-worker`                                                   |
+| `restore`                                                           |      `512m` |          `1.0` | Job sementara memakai image PostgreSQL                                                       |
+| Log Docker (semua layanan)                                          |           — |              — | Driver `local`, maks. `3 × 10m` per container                                                |
 
-Batas runtime berjumlah sekitar **3,6 GiB**, bukan reservasi RAM atau jaminan kapasitas. Layanan VPS yang sudah ada memakai sekitar 3,7 GB pada snapshot pengguna. Periksa `MemAvailable`, OOM, serta beban aktual; naikkan batas hanya setelah memastikan ruang untuk layanan lain. Batas memori runtime tidak membatasi proses BuildKit.
-
-Build **satu image setiap kali**. Saat upgrade, gunakan maintenance dan hentikan aplikasi project selama build agar RAM tidak berebut. Sasaran awal: ≥15 GiB disk kosong sebelum build pertama, ≥8 GiB setelah deployment, dan ≥3 GiB RAM tersedia sebelum build serial. Ini adalah ambang operasional awal; hentikan dan investigasi jika tidak terpenuhi. Jangan menghapus data layanan lain untuk memenuhinya. Periksa swap yang sudah ada; menambah swap perlu keputusan kapasitas tersendiri dan tidak menggantikan RAM.
+Build **satu image setiap kali** secara serial (jangan `docker compose build` paralel). Saat upgrade, aktifkan maintenance dan hentikan layanan aplikasi sebelum build agar RAM tidak berebut dengan layanan lain di host. Sasaran ambang: ≥ 15 GiB disk kosong sebelum build pertama, ≥ 8 GiB setelah deployment, dan ≥ 3 GiB RAM tersedia sebelum build serial. Batas memori runtime tidak membatasi BuildKit.
 
 ## 3. Informasi yang harus tersedia
 
-Isi sebelum tahap yang bersangkutan, tanpa mengarang nilainya:
+Siapkan sebelum eksekusi tanpa mengarang nilai:
 
-- IPv4 publik VPS; IPv6 hanya jika routing dan Nginx IPv6 benar-benar berfungsi.
-- Akun SSH/sudo yang dipakai OpenClaw; port SSH aktual dan akses pemulihan dari panel VPS.
-- Email admin bootstrap yang nyata dan nama admin.
+- IPv4 publik VPS (IPv6 hanya jika routing dan Nginx IPv6 benar-benar berfungsi).
+- Akun SSH/sudo deployment, port SSH aktual, dan akses pemulihan panel VPS.
+- Email dan nama Admin sistem pertama (untuk instalasi kosong).
 - Email kontak ACME/Let's Encrypt yang dipantau.
-- Pemilik DNS/provider serta waktu perubahan record.
-- Tujuan backup di luar VPS, identitas penerima enkripsi, dan pemegang kunci pemulihan.
-- Commit/release yang akan dipakai serta daftar website lama untuk smoke test sebelum/sesudah.
+- Pemilik DNS/provider serta jadwal propagasi record.
+- Tujuan backup offsite (`onedrive:backup-vps`), public recipient `age` milik pemilik (private key tetap di luar VPS), dan konfigurasi rclone.
+- Full commit SHA di `origin/main` yang lulus CI serta daftar website lain di host untuk smoke test sebelum/sesudah.
 
-Tidak perlu mengirim password melalui percakapan. Generate rahasia di VPS, simpan privat, lalu serahkan melalui password manager atau kanal privat pemilik.
+Generate semua rahasia langsung di VPS, simpan privat, dan serahkan kredensial awal melalui kanal privat/password manager — jangan mencetak rahasia ke log atau chat.
 
 ## 4. Preflight VPS dan perlindungan layanan lama
 
-Perintah server dalam dokumen memakai **Bash**, bukan PowerShell. Jalankan per batch dengan penghentian saat error; jangan menempel seluruh dokumen sekaligus. Ganti contoh identitas sebelum eksekusi. Semua perubahan Nginx dibatasi pada vhost domain baru; jangan mengganti `nginx.conf`, default site, certificate website lain, atau proses OpenClaw.
+Perintah server dalam dokumen ini memakai **Bash**. Semua perubahan Nginx host dibatasi pada vhost domain `tq-cmms.com`; jangan mengubah `nginx.conf`, default site, atau sertifikat website lain.
 
 ```bash
 hostnamectl
 uname -m
 free -h
-df -h / /var /opt
+df -h / /var /opt /var/lib/docker
 df -i / /var
 swapon --show
 sudo ss -lntp
@@ -86,22 +96,18 @@ command -v docker || true
 command -v certbot || true
 ```
 
-Pastikan port 18080/18443 kosong. Inventarisasi paket Docker/containerd/runc, firewall/provider security group, serta konfigurasi Nginx aktif. `sudo nginx -T` boleh dibaca lokal untuk menemukan include/site, tetapi jangan menyalin seluruh output ke laporan karena konfigurasi layanan lain bisa mengandung rahasia. Catat health/status website lama sebelum perubahan. Jika akun bukan root, pastikan sudo berfungsi; tidak perlu memasukkan OpenClaw ke grup `docker` yang setara akses root.
-
-Backup konfigurasi Nginx dengan izin root:
+Pastikan port `18080`/`18443` kosong dan catat status website lain sebelum perubahan. Backup konfigurasi `/etc/nginx` sebelum modifikasi pertama:
 
 ```bash
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 sudo sh -c 'umask 077; tar -C /etc -czf "$1" nginx' sh "/root/nginx-before-tq-cmms-$STAMP.tar.gz"
 ```
 
-Jangan mengaktifkan/reset UFW atau mengganti aturan SSH secara membabi buta. Port publik yang diperlukan project hanya 80/443 melalui Nginx host. Pertahankan port SSH dan aturan layanan lama. Docker dapat melewati sebagian aturan UFW untuk published ports; perlindungan backend di sini berasal dari binding loopback, bukan asumsi bahwa UFW menutupnya.
+Jangan mereset UFW atau mengubah aturan SSH secara membabi buta. Perlindungan backend berasal dari binding loopback `127.0.0.1:18080/18443`, bukan asumsi UFW.
 
 ## 5. Instal Docker Engine dari repository resmi
 
-Ubuntu 24.04 amd64 didukung. Gunakan Engine stabil **minimal 28** dan Compose plugin **minimal 2.24.4** (`!override` memerlukan versi tersebut). Rekam versi terpasang; jangan memasang Docker Desktop pada VPS.
-
-Periksa dulu paket yang berkonflik (`docker.io`, `docker-compose`, `podman-docker`, `containerd`, `runc`). Jika paket tersebut sedang dipakai layanan lain, tinjau dampaknya sebelum mengubahnya. Pada kondisi VPS pengguna yang belum mempunyai Docker dan tidak mempunyai konflik:
+Gunakan Docker Engine stabil **≥ 28** dan Compose plugin **≥ 2.24.4** (diperlukan oleh `!override`). Jangan memasang Docker Desktop di VPS. Periksa paket berkonflik (`docker.io`, `docker-compose`, `podman-docker`) terlebih dahulu.
 
 ```bash
 sudo apt-get update
@@ -128,14 +134,14 @@ sudo docker run --rm hello-world
 sudo nginx -t
 ```
 
-Periksa lagi website lama setelah instalasi Docker. Tidak perlu Node.js/pnpm di host: build, migrasi, dan bootstrap memakai image repository dengan Node **26.12.1** serta pnpm **12.14.0**. Jangan mengganti versi dependency atau menjalankan auto-update paket aplikasi saat deployment.
+Tidak perlu memasang Node.js, pnpm, atau Rust di host: seluruh build, migrasi, bootstrap, dan CLI ops berjalan dalam image Docker (Node `26.12.1`, pnpm `12.14.0`, Rust `1.100.1`).
 
-## 6. Clone, direktori, dan release
+## 6. Clone, direktori, dan fungsi Compose
 
-Gunakan akun deployment non-root yang sudah disepakati; contoh ini memakai pemilik direktori berupa akun SSH aktif. Jika OpenClaw berjalan sebagai root, tetapkan akun deployment nyata terlebih dahulu, jangan tanpa sengaja menjadikan `root` sebagai identitas operasional yang dimaksud.
+Gunakan akun deployment non-root yang disepakati:
 
 ```bash
-DEPLOY_USER=$(id -un) # pastikan ini akun deployment yang benar
+DEPLOY_USER=$(id -un)
 sudo install -d -m 0750 -o "$DEPLOY_USER" -g "$(id -gn)" /opt/tq-cmms
 git clone https://github.com/linearsaf/Plant-Area-System-v2.git /opt/tq-cmms
 cd /opt/tq-cmms
@@ -143,31 +149,20 @@ git status --short
 git rev-parse HEAD
 ```
 
-Jika direktori sudah berisi checkout, **jangan clone ulang/menimpa**: identifikasi deployment existing dan gunakan prosedur upgrade. Catat full SHA dan pastikan CI commit/release lulus. Clone publik tidak membutuhkan personal access token. Jangan membawa `.test-runtime`, `testsprite_tests`, `.arsip`, volume database mentah, atau `node_modules` dari laptop. Data aktual dipindahkan terpisah melalui logical dump privat sesuai panduan migrasi database.
+Jika `/opt/tq-cmms` sudah berisi checkout produksi, **jangan clone ulang atau menimpa**: gunakan prosedur upgrade di §15.
 
-Definisikan fungsi untuk **seluruh perintah Compose produksi**; definisikan lagi jika membuka shell baru:
+Untuk **seluruh perintah Compose produksi**, selalu muat fungsi `dc` resmi dari `.agents/skills/tq-cmms-ops/scripts/dc.sh` di setiap shell baru:
 
 ```bash
 cd /opt/tq-cmms
-dc() {
-  local extra=()
-  if [ -f /opt/tq-cmms/.deploy/compose.mysql-pin.yaml ]; then
-    extra=(-f /opt/tq-cmms/.deploy/compose.mysql-pin.yaml)
-  fi
-  sudo docker compose --project-name tq-cmms \
-    --env-file /opt/tq-cmms/.env \
-    -f /opt/tq-cmms/compose.yaml \
-    -f /opt/tq-cmms/infra/deploy/compose.vps.yaml "${extra[@]}" "$@"
-}
+source .agents/skills/tq-cmms-ops/scripts/dc.sh
 ```
 
-Project name tetap **tq-cmms**; volume awal bernama **tq-cmms_mysql-data**. Jangan mengganti project name pada perintah berikutnya karena bisa membuat database kosong lain.
+Fungsi `dc` mengunci `--project-name tq-cmms`, `--env-file /opt/tq-cmms/.env`, `-f compose.yaml`, `-f infra/deploy/compose.vps.yaml`, dan otomatis menambahkan `-f infra/deploy/compose.drawings-s3.yaml` bila `DRAWINGS_STORAGE_DRIVER=s3` aktif di `.env` tanpa pernah menjalankan `source .env`. Project name wajib tetap **`tq-cmms`** sehingga volume database bernama **`tq-cmms_postgres-data`**, file Drawing **`tq-cmms_drawings-files`**, dan indeks pencarian **`tq-cmms_meili-data`**.
 
 ## 7. Rahasia, environment, dan certificate backend
 
-Untuk pemulihan database lokal, gunakan generator `.env` tanpa bootstrap pada panduan migrasi database, lalu lanjutkan langkah certificate/trust di bagian ini. Jangan menimpa `.env` yang sudah disiapkan.
-
-Contoh berikut **hanya instalasi pertama**: ia menolak menimpa `.env`. Masukkan email/nama admin aktual terlebih dahulu. `getpass` tidak diperlukan karena seluruh password digenerate lokal; script tidak mencetaknya.
+Generator berikut **hanya untuk instalasi pertama** (menolak menimpa `.env` yang sudah ada). Seluruh rahasia digenerate lokal tanpa dicetak ke terminal:
 
 ```bash
 cd /opt/tq-cmms
@@ -175,30 +170,52 @@ umask 077
 python3 - <<'PY'
 from pathlib import Path
 import secrets, subprocess
+
 email = input('Email admin bootstrap: ').strip().lower()
 name = input('Nama admin: ').strip()
 if '@' not in email or '.' not in email.split('@')[-1] or not name or len(name) > 100:
     raise SystemExit('Email/nama belum valid')
-if any(c in email + name for c in '\r\n'):
-    raise SystemExit('Input tidak boleh multi-baris')
-if '\\' in email + name:
-    raise SystemExit('Email/nama untuk bootstrap tidak boleh mengandung backslash')
+if any(c in email + name for c in '\r\n\\'):
+    raise SystemExit('Email/nama tidak boleh multi-baris atau mengandung backslash')
+
+yolo_emails = input('YOLO_ADMIN_EMAILS (kosongkan untuk nonaktif): ').strip().lower()
+if any(c in yolo_emails for c in '\r\n\\*'):
+    raise SystemExit('YOLO_ADMIN_EMAILS tidak valid')
+
 values = {
     'PUBLIC_ORIGIN': 'https://tq-cmms.com',
-    'HTTP_PORT': '18080', 'HTTPS_PORT': '18443',
-    'RELEASE_TAG': subprocess.check_output(['git','rev-parse','--short=12','HEAD'], text=True).strip(),
+    'HTTP_PORT': '18080',
+    'HTTPS_PORT': '18443',
+    'RELEASE_TAG': subprocess.check_output(['git', 'rev-parse', '--short=12', 'HEAD'], text=True).strip(),
     **{k: secrets.token_hex(32) for k in (
-        'MYSQL_ROOT_PASSWORD', 'AUTH_DB_PASSWORD', 'BAG_DB_PASSWORD',
-        'CONSUMABLES_DB_PASSWORD', 'AUTH_SECRET', 'SERVICE_TOKEN')},
-    'BOOTSTRAP_EMAIL': email, 'BOOTSTRAP_NAME': name,
+        'POSTGRES_PASSWORD',
+        'PLANT_POSTGRES_MIGRATION_PASSWORD',
+        'PLANT_POSTGRES_BACKUP_PASSWORD',
+        'AUTH_DB_PASSWORD',
+        'BAG_DB_PASSWORD',
+        'CONSUMABLES_DB_PASSWORD',
+        'DRAWINGS_DB_PASSWORD',
+        'COMPRESSED_AIR_DB_PASSWORD',
+        'SERVICE_TOKEN',
+        'MEILISEARCH_MASTER_KEY',
+    )},
+    'DRAWINGS_STORAGE_DRIVER': 'fs',
+    'DRAWINGS_MAX_PDF_MB': '25',
+    'DRAWINGS_PDF_COMPRESSION': 'on',
+    'YOLO_ADMIN_EMAILS': yolo_emails,
+    'ALLOW_PORTAL_ADMIN_APP_STATUS': 'no',
+    'BOOTSTRAP_EMAIL': email,
+    'BOOTSTRAP_NAME': name,
     'BOOTSTRAP_PASSWORD': secrets.token_hex(24),
 }
-# Quote human-entered values; generated secrets are hexadecimal and URL-safe.
+
 def quote(v):
     return "'" + v.replace('\\', '\\\\').replace("'", "\\'") + "'"
+
 with Path('.env').open('x') as f:
-    for k,v in values.items():
+    for k, v in values.items():
         f.write(f'{k}={quote(v) if k in ("BOOTSTRAP_NAME", "BOOTSTRAP_EMAIL") else v}\n')
+
 Path('.env').chmod(0o600)
 Path('.deploy').mkdir(mode=0o700, exist_ok=True)
 Path('.deploy/real-ip.conf').write_text('# Trust list will be populated after network creation.\n')
@@ -206,62 +223,65 @@ print('Environment dan placeholder Real-IP tersimpan; rahasia tidak dicetak.')
 PY
 ```
 
-Semua password database/secret independen. Jangan menjalankan `source .env`, mengaktifkan `set -x`, menempelkan `.env` ke laporan, atau menjalankan `docker compose config` tanpa `--quiet`/filter karena hasilnya memuat rahasia. Environment pada URL database dirakit Compose; URL database lokal di `.env.example` tidak diperlukan.
+Jangan pernah menjalankan `source .env`, `cat .env`, `set -x`, atau `dc config` tanpa `--quiet`. Jika mengaktifkan driver S3 (`DRAWINGS_STORAGE_DRIVER=s3`), tambahkan `DRAWINGS_S3_*` dan kredensial baca saja `DRAWINGS_RENDERER_S3_ACCESS_KEY_ID` / `DRAWINGS_RENDERER_S3_SECRET_ACCESS_KEY`.
 
-Periksa mode file dan buat sertifikat backend, tanpa menimpa key yang sudah ada:
+Buat pasangan certificate backend tanpa menimpa file yang sudah ada, dan siapkan direktori runtime/maintenance:
 
 ```bash
 if test -e infra/certs/tls.key || test -e infra/certs/tls.crt; then
   printf '%s\n' 'Certificate/key sudah ada; periksa sebelum melanjutkan.' >&2
   exit 1
 fi
-mkdir -p infra/certs
-chmod 700 infra/certs
+mkdir -p infra/certs backups
+chmod 700 infra/certs backups
 openssl req -x509 -newkey rsa:3072 -nodes -days 365 \
   -keyout infra/certs/tls.key -out infra/certs/tls.crt \
   -subj '/CN=tq-cmms.com' -addext 'subjectAltName=DNS:tq-cmms.com'
 chmod 600 infra/certs/tls.key
 chmod 644 infra/certs/tls.crt
-sudo install -d -m 0755 /etc/nginx/tq-cmms
+sudo install -d -m 0755 /etc/nginx/tq-cmms /var/lib/tq-cmms
 sudo install -m 0644 infra/certs/tls.crt /etc/nginx/tq-cmms/backend.crt
-sudo install -d -m 0755 /var/lib/tq-cmms
-mkdir -p backups
-chmod 700 backups
+sudo install -m 0644 infra/deploy/maintenance.html /etc/nginx/tq-cmms/maintenance.html
 dc config --quiet
 ```
 
-Hentikan rangkaian jika guard `test` gagal; jangan melanjutkan perintah certificate secara manual. Key backend boleh hanya terbaca akun deployment/root, sedangkan certificate publik untuk trust Nginx host mode 0644. Simpan `.env` dan key secara terenkripsi di luar VPS untuk pemulihan; keduanya tidak masuk Git/image.
+Simpan `.env` dan `infra/certs/` secara terenkripsi di luar VPS untuk pemulihan; keduanya tidak pernah masuk Git/image.
 
 ## 8. Build serial, database, migrasi, bootstrap
 
+Build **7 service unik secara serial** (satu per satu). Job `migrate`, `bootstrap`, `drawings-ops`, dan `search-ops` berbagi image `plant-worker` sehingga tidak perlu dibuild terpisah:
+
 ```bash
-for service in migrate auth portal bag-filter consumables; do
+for service in plant-worker drawings-renderer portal bag-filter consumables drawings compressed-air; do
   dc build "$service" || { printf 'Build %s gagal; berhenti.\n' "$service" >&2; exit 1; }
 done
 ```
 
-Lanjutkan hanya jika **kelima build** sukses. `migrate` menghasilkan image tools yang juga dipakai bootstrap/importer. Jangan memakai `docker compose build` paralel pada kapasitas VPS ini. Catat digest image Node/MySQL/Nginx dan image ID hasil build untuk inventaris release.
+Lanjutkan hanya jika ketujuh build sukses. Catat image ID ketujuh image `plant-*`.
 
-**Blok berikut hanya untuk instalasi database kosong tanpa paket data lokal.** Jika memulihkan data aktual, lanjutkan M5–M7 pada panduan migrasi: MySQL init → restore → fingerprint → migrator → pencabutan sesi → start. Jangan menjalankan bootstrap maupun start aplikasi dari blok ini sebelum restore.
+Untuk **instalasi database kosong**:
 
 ```bash
-dc up -d --wait --wait-timeout 180 mysql
+dc up -d --no-deps --wait --wait-timeout 180 postgres meilisearch
 dc up --no-deps --force-recreate --exit-code-from migrate migrate
-# Periksa exit code migrasi = 0 sebelum perintah berikutnya.
+# Pastikan exit code = 0 sebelum melanjutkan.
 dc --profile setup run --rm --no-deps bootstrap
-dc up -d --no-deps --wait --wait-timeout 180 auth
-dc up -d --no-deps --wait --wait-timeout 180 portal bag-filter consumables nginx backup
+dc up -d --no-deps --wait --wait-timeout 180 drawings-renderer plant-worker
+dc up -d --no-deps --wait --wait-timeout 180 portal bag-filter consumables drawings compressed-air
+dc up -d --no-deps --wait --wait-timeout 120 nginx backup
 dc ps -a
 dc exec -T nginx nginx -t
 ```
 
-Migrasi membuat tiga database/schema, katalog aplikasi, dan **6 equipment / 18.784 koordinat**. Tidak membuat transaksi Bag Filter atau material demo. Consumables mulai tanpa master internal, lokasi, inventory, atau saldo. Bootstrap hanya membuat admin saat database pengguna kosong, memberi admin Portal/Bag Filter/Consumables, dan mewajibkan ganti password pertama. Menjalankan ulang bootstrap tidak mereset password existing.
+(Untuk pemulihan dari arsip backup PostgreSQL, jalankan job `restore` pada volume kosong sebelum `migrate`, lalu cabut sesi dan jangan jalankan `bootstrap`; lihat [Operasional PostgreSQL](POSTGRESQL-OPERATIONS.md).)
 
-MySQL, Auth, Portal, Bag Filter, Consumables harus healthy; job migrate exited 0. Gateway tidak memiliki healthcheck Docker pada Compose dasar: pastikan `nginx -t` dan pemeriksaan HTTP berikut berhasil. Jika migrasi gagal, biarkan aplikasi berhenti dan periksa log; jangan reset volume.
+Job `migrate` (`sqlx::migrate!`) membuat skema lima database, katalog 4 aplikasi, 6 equipment Bag Filter (18.784 koordinat), 10 area / 78 aset Compressed Air Supply, dan master Discipline Drawing Control. Job `bootstrap` hanya membuat akun Admin sistem saat tabel `users` masih kosong dan mewajibkan ganti password pada login pertama.
+
+Pastikan seluruh **11 layanan runtime** healthy dan `migrate` keluar dengan kode `0`.
 
 ## 9. Real-IP dan verifikasi lokal sebelum DNS siap
 
-Gateway harus mengenali IP klien sebenarnya untuk rate limiting/audit. Host Nginx menimpa `X-Forwarded-For` dari browser. Gateway hanya mempercayai loopback dan **alamat gateway host milik kedua network project**, bukan semua IP Docker/Internet.
+Nginx host menimpa `X-Forwarded-For` dari browser; gateway Docker hanya mempercayai loopback dan alamat gateway kedua network project (`tq-cmms_gateway`, `tq-cmms_private`):
 
 ```bash
 {
@@ -278,9 +298,9 @@ dc exec -T nginx nginx -t
 dc exec -T nginx nginx -s reload
 ```
 
-Jika network dibuat ulang, generate ulang trust list. Periksa log untuk memastikan peer memang gateway host yang dikenal; jangan memperluas trust ke `0.0.0.0/0`. Certificate dan file Real-IP di-bind mount; sesudah mengganti file melalui rename atomik, **recreate container gateway** agar mount membaca inode baru. Menulis ulang file yang sama seperti contoh di atas lalu reload cukup untuk file trust existing.
+Jika network Docker dibuat ulang, generate ulang `.deploy/real-ip.conf`. Bila file diganti lewat rename atomik, recreate container `nginx` agar bind mount membaca inode baru.
 
-Uji backend tanpa DNS publik dan tanpa `-k`:
+Verifikasi backend loopback tanpa DNS publik dan tanpa `-k`:
 
 ```bash
 curl --cacert infra/certs/tls.crt \
@@ -291,23 +311,23 @@ curl --cacert infra/certs/tls.crt \
   --resolve tq-cmms.com:18443:127.0.0.1 -H 'Host: tq-cmms.com' \
   -sS -o /dev/null -w '%{http_code}\n' https://tq-cmms.com:18443/auth/login
 # 200
-sudo ss -lntp | grep -E ':(18080|18443|3306|3000|3001|3002|3003)\b' || true
+dc exec -T plant-worker /usr/local/bin/plant-worker --healthcheck
+dc exec -T drawings-renderer /usr/local/bin/drawings-renderer --healthcheck
+sudo ss -lntp | grep -E ':(18080|18443|5432|7700|8080|3000|3002|3003|3004|3005)\b' || true
 ```
 
-Yang boleh terlihat untuk project hanya **127.0.0.1:18080/18443**. Periksa juga `sudo docker port tq-cmms-nginx-1`; jangan menerima binding `0.0.0.0`/`[::]` untuk kedua port tersebut. Tidak boleh ada host port MySQL/Next. Dari mesin lain, koneksi ke `<IP_VPS>:18080/18443` harus ditolak/tidak dapat dicapai.
-
-Sampai titik ini statusnya **STAGED_WAITING_DNS**. Domain belum siap tidak menghalangi build/database, tetapi bukan alasan mengklaim HTTPS publik sudah berfungsi. Pertahankan `PUBLIC_ORIGIN=https://tq-cmms.com`; jangan menggantinya sementara menjadi IP atau localhost.
+Hanya **`127.0.0.1:18080`** dan **`127.0.0.1:18443`** yang boleh terlihat di host. Periksa `sudo docker port tq-cmms-nginx-1`; jangan terima binding `0.0.0.0`/`[::]`.
 
 ## 10. DNS dan vhost HTTP untuk ACME
 
-Pemilik mengatur record berikut, awalnya TTL sekitar 300 detik:
+Atur DNS (TTL awal ~300 detik):
 
 | Record | Nama                | Nilai                                                            |
 | ------ | ------------------- | ---------------------------------------------------------------- |
-| A      | `@` / `tq-cmms.com` | IPv4 publik VPS yang sudah dikonfirmasi                          |
-| AAAA   | `@`                 | Hanya jika IPv6 VPS benar dan port 80/443 dapat dicapai via IPv6 |
+| A      | `@` / `tq-cmms.com` | IPv4 publik VPS yang dikonfirmasi                                |
+| AAAA   | `@`                 | Hanya jika IPv6 VPS aktif dan port 80/443 dapat dicapai via IPv6 |
 
-Tidak memakai `www` pada rilis ini. Jangan membuat AAAA sembarang atau menambah `www` ke permintaan certificate sebelum DNS-nya tersedia. Periksa CAA bila ada; harus mengizinkan Let's Encrypt (`letsencrypt.org`). Bila provider mempunyai proxy/CDN, gunakan DNS-only dulu; CDN memerlukan tinjauan trust IP tambahan sebelum diaktifkan.
+Periksa propagasi DNS & CAA (`letsencrypt.org`):
 
 ```bash
 dig +short tq-cmms.com A @1.1.1.1
@@ -316,7 +336,7 @@ dig +short tq-cmms.com AAAA @1.1.1.1
 dig +short tq-cmms.com CAA
 ```
 
-Sesudah memastikan tidak ada vhost domain yang sama, pasang **hanya** file baru berikut. Contoh memakai layout Nginx Ubuntu `sites-available/sites-enabled`; jika instalasi existing memakai layout lain, gunakan include yang sudah ada tanpa mengubah layout global.
+Pasang vhost HTTP ACME tanpa menyentuh konfigurasi website lain:
 
 ```bash
 sudo install -d -m 0755 /var/www/letsencrypt/.well-known/acme-challenge
@@ -327,34 +347,32 @@ printf 'tq-cmms-acme-check\n' | sudo tee /var/www/letsencrypt/.well-known/acme-c
 curl -fsS http://tq-cmms.com/.well-known/acme-challenge/tq-cmms-probe
 ```
 
-Pastikan probe memberi isi yang benar **dari jaringan luar VPS**, termasuk IPv6 jika AAAA dipasang. Root HTTP sementara memberi 503 persiapan; ini disengaja. Jika symlink/file tujuan sudah ada, inspeksi dahulu, jangan menimpa atau menambah duplikat.
+Pastikan probe terbaca dari jaringan luar VPS sebelum meminta certificate.
 
 ## 11. Certificate publik dan aktivasi HTTPS
 
-Gunakan Certbot/ACME client yang sudah ada bila host telah memakainya. Periksa `certbot certificates` dan timer existing; jangan memasang dua instalasi Certbot apt/snap atau mengganti certificate layanan lain. Jika belum ada, contoh jalur apt Ubuntu:
+Gunakan Certbot yang sudah terpasang di host (jangan memasang dua instalasi Certbot apt/snap sekaligus):
 
 ```bash
 sudo apt-get install -y certbot
 certbot --version
-# Isi email kontak ACME nyata; bukan placeholder.
 read -r -p 'Email kontak ACME: ' ACME_EMAIL
 sudo certbot certonly --webroot -w /var/www/letsencrypt \
   --cert-name tq-cmms.com -d tq-cmms.com \
   --email "$ACME_EMAIL" --agree-tos --non-interactive
 ```
 
-Jangan mencoba issuance produksi berulang kali sebelum DNS/probe benar; rate limit CA bukan mekanisme retry jaringan. Jika nama certificate sudah ada, tinjau cakupannya sebelum melanjutkan. Setelah issuance berhasil dan file `/etc/letsencrypt/live/tq-cmms.com/` ada:
+Setelah `/etc/letsencrypt/live/tq-cmms.com/` terbit, aktifkan vhost HTTPS:
 
 ```bash
 sudo install -m 0644 infra/deploy/nginx-host.https.conf /etc/nginx/sites-available/tq-cmms.com
+sudo install -m 0644 infra/deploy/maintenance.html /etc/nginx/tq-cmms/maintenance.html
 sudo nginx -t && sudo systemctl reload nginx
 curl -fsS -o /dev/null -w '%{http_code}\n' https://tq-cmms.com/gateway-health
 curl -fsS -o /dev/null -w '%{http_code}\n' https://tq-cmms.com/auth/login
 ```
 
-Hasilnya 204 dan 200, tanpa `-k`. Jika `nginx -t` gagal, jangan reload; pulihkan file vhost tq-cmms HTTP yang terakhir valid. Jangan me-restart/stop Nginx host untuk mengambil certificate; webroot memakai proses yang sudah berjalan.
-
-Renewal hook khusus certificate ini, dengan pengecekan konfigurasi:
+Hasilnya `204` dan `200`, tanpa `-k`. Pasang deploy hook renewal khusus `tq-cmms.com`:
 
 ```bash
 sudo install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
@@ -366,233 +384,213 @@ set -eu
 /usr/bin/systemctl reload nginx
 SH
 sudo chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/50-tq-cmms-nginx
-sudo systemctl enable --now certbot.timer # hanya instalasi apt; pakai timer existing jika berbeda
-sudo systemctl list-timers --all | grep -Ei 'certbot|acme'
+sudo systemctl enable --now certbot.timer
 sudo certbot renew --cert-name tq-cmms.com --dry-run
 sudo env RENEWED_LINEAGE=/etc/letsencrypt/live/tq-cmms.com \
   /etc/letsencrypt/renewal-hooks/deploy/50-tq-cmms-nginx
 ```
 
-Dry-run memeriksa challenge renewal. Perintah hook terakhir memverifikasi reload dengan certificate aktif; tidak memasang certificate staging. Jangan membuat jadwal duplikat bila renewal telah dikelola sistem existing.
-
-Certificate backend 365 hari **tidak** diperbarui Certbot. Buat pengingat minimal 30 hari sebelum kedaluwarsa (`openssl x509 -checkend 2592000 -noout -in infra/certs/tls.crt`). Rotasi saat maintenance: simpan key/cert lama privat, generate pasangan baru ke file sementara, ganti file deployment dan trust host bersama, recreate gateway, uji backend, kemudian `nginx -t` dan reload host. Pulihkan keduanya jika verifikasi gagal; jangan mematikan `proxy_ssl_verify` sebagai jalan pintas.
+Certificate backend self-signed 365 hari **tidak** diperbarui Certbot. Pantau sisa masa berlakunya (`openssl x509 -checkend 2592000 -noout -in infra/certs/tls.crt`) dan rotasi saat maintenance dengan mengganti `infra/certs/tls.{key,crt}` beserta `/etc/nginx/tq-cmms/backend.crt`, recreate `nginx`, uji loopback, lalu `sudo nginx -t && sudo systemctl reload nginx`.
 
 ## 12. Penerimaan publik dan akun admin
 
-Jika maintenance domain diaktifkan saat restore/upgrade, selesaikan pemeriksaan backend/TLS terlebih dahulu, lalu hapus penandanya dengan `sudo rm -- /var/lib/tq-cmms/maintenance` untuk jendela penerimaan. Jika gagal, aktifkan kembali maintenance; jangan membuka sumber lokal lama sebelum meninjau apakah VPS sudah menerima transaksi baru.
-
-Uji dari laptop/jaringan lain, bukan hanya dari VPS:
-
-| Pemeriksaan tanpa sesi                                                         | Hasil yang diterima                            |
-| ------------------------------------------------------------------------------ | ---------------------------------------------- |
-| `http://tq-cmms.com/`                                                          | 308 menuju HTTPS domain yang sama              |
-| `/gateway-health` HTTPS                                                        | 204                                            |
-| `/auth/login` HTTPS                                                            | 200, certificate dipercaya browser             |
-| `/`, `/bag-filter`, `/consumables`, `/consumables/stock`                       | Redirect ke login pada domain yang sama        |
-| `/bag-filter/api/equipment`, `/consumables/api/inventory`                      | 401 dan `application/json`, bukan HTML         |
-| `/auth/internal/session`, `/consumables/internal/locations`, `/_verify_portal` | 404                                            |
-| `/auth/health/ready`, `/consumables/health/ready`                              | 404 publik; readiness diperiksa dari container |
-| Port 18080/18443/3306/3000 pada IP publik                                      | Tidak terekspos                                |
-
-Contoh API langsung, termasuk header identitas palsu:
+Saat maintenance aktif, nonaktifkan setelah pemeriksaan backend/TLS lulus dengan:
 
 ```bash
-curl -sS -D - https://tq-cmms.com/consumables/api/inventory
+sudo python3 .agents/skills/tq-cmms-ops/scripts/maintenance.py off
+```
+
+Uji dari jaringan luar VPS:
+
+| Pemeriksaan tanpa sesi                                                              | Hasil yang diterima                      |
+| ----------------------------------------------------------------------------------- | ---------------------------------------- |
+| `http://tq-cmms.com/`                                                               | `308` menuju `https://tq-cmms.com/`      |
+| `/gateway-health` HTTPS                                                             | `204`                                    |
+| `/auth/login` HTTPS                                                                 | `200`, certificate dipercaya browser     |
+| `/`, `/bag-filter`, `/consumables`, `/drawings`, `/compressed-air`                  | Redirect ke login pada domain yang sama  |
+| `/bag-filter/api/equipment`, `/consumables/api/inventory`, `/drawings/api/drawings` | `401` dan `application/json`, bukan HTML |
+| `/auth/internal/session`, `/drawings/internal/verify/x`, `/_verify_portal`          | `404`                                    |
+| `/auth/health/ready`, `/consumables/health/ready`, `/drawings/health/ready`         | `404` publik                             |
+| Port `18080`/`18443`/`5432`/`7700`/`8080` pada IP publik                            | Tidak terekspos                          |
+
+Uji penolakan header identitas palsu:
+
+```bash
 curl -sS -D - -H 'X-User-Role: admin' -H 'X-User-Id: forged' \
   https://tq-cmms.com/bag-filter/api/equipment
 ```
 
-Keduanya tetap 401 tanpa sesi. Jangan memasukkan service token ke request publik.
-
-Untuk instalasi kosong, pemilik mengambil email/password bootstrap melalui akses privat `.env` atau password manager, login, dan mengganti password sementara. Untuk database hasil restore, pemilik login dengan akun/password existing; tidak ada bootstrap atau pembuatan password pengganti. Jangan menampilkan password dalam laporan OpenClaw. Lanjutkan penerimaan sesuai jalur data:
-
-1. Buka Portal → Bag Filter → Consumables tanpa login ulang; reload dan deep link tidak merusak aset.
-2. Periksa enam equipment dan peta/orientasi. Instalasi kosong belum mempunyai riwayat; hasil restore wajib cocok dengan snapshot sumber.
-3. Pada instalasi kosong, Consumables kosong sampai master/lokasi didaftarkan. Pada hasil restore, master/lokasi/saldo/ledger existing harus tersedia sesuai cakupan akun.
-4. Tinjau pengguna serta grant sesuai equipment/lokasi melalui Kelola akses. Pertahankan izin hasil restore; admin Portal bukan otomatis operator semua aplikasi untuk akun baru.
-5. Uji terang/gelap, dropdown/hover, mobile, dan logout menutup sesi di semua aplikasi.
-6. Uji tindakan viewer dan scope menggunakan akun yang memang disiapkan untuk validasi, tanpa transaksi contoh pada data produksi.
-7. Untuk instalasi kosong, hapus nilai `BOOTSTRAP_PASSWORD` dari `.env` setelah credential admin baru tersimpan privat. Jalur restore tidak memakai nilai ini; jangan menjalankan bootstrap ulang.
-
-Periksa IP klien di log Nginx container setelah request publik. Bila semua klien tercatat sebagai gateway Docker, perbaiki trust list Real-IP; bila header `X-Forwarded-For` palsu dari luar mengubah IP, perbaiki overwrite header host. Cookie sesi tetap `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`.
-
-Periksa website lama kembali. Jangan menyatakan **LIVE_ACCEPTED** sebelum certificate valid, API/path benar, backup/renewal terverifikasi, dan login/SSO diterima pemilik.
+Wajib `401` JSON. Setelah pemilik login pertama kali dan mengganti password sementara (instalasi kosong), hapus nilai `BOOTSTRAP_PASSWORD` dari `.env` dan verifikasi SSO lintas Beranda, Bag Filter, Consumable Room R22, Drawing Control, dan Compressed Air Supply, serta logout dan kesehatan website lain di host.
 
 ## 13. Impor Consumables: jalur privat terpisah
 
-Bagian ini hanya untuk instalasi tanpa database hasil restore. Jika tiga database lokal sudah dipulihkan, master, lokasi, saldo dan ledger ikut paket; jangan mengimpor katalog atau mengulang saldo awal. Verifikasi data terhadap snapshot sumber.
-
-Clone GitHub **tidak membawa katalog 17.744 material**. Pemilik harus menyediakan file JSON format katalog lama melalui transfer privat. Jangan membuat master dummy agar dashboard terlihat penuh.
-
-Contoh file disimpan root-only di luar checkout, `/srv/tq-cmms-private/catalog.json`; catat checksum tanpa isi katalog:
+Hanya untuk instalasi baru tanpa database hasil restore. Katalog master privat tidak ikut Git/image; letakkan di `/srv/tq-cmms-private/catalog.json` (mode `0400`, pemilik `1000:1000` agar terbaca `USER worker` UID 1000 di `plant-worker`):
 
 ```bash
 sudo install -d -m 0700 /srv/tq-cmms-private
-# Transfer file pemilik melalui kanal privat, set mode0600, lalu verifikasi checksum.
+# Transfer file pemilik melalui kanal privat, lalu catat checksum tanpa mencetak isi:
 sudo sha256sum /srv/tq-cmms-private/catalog.json
+sudo chown 1000:1000 /srv/tq-cmms-private/catalog.json
+sudo chmod 0400 /srv/tq-cmms-private/catalog.json
+
 dc run --rm --no-deps \
   --volume /srv/tq-cmms-private/catalog.json:/imports/catalog.json:ro \
-  migrate exec tsx scripts/import-consumables.ts /imports/catalog.json --dry-run
-# Lanjutkan apply hanya bila dry-run valid dan sumber file telah dikonfirmasi pemilik.
+  plant-worker ops consumables import /imports/catalog.json --dry-run
+
+# Lanjutkan --apply hanya bila --dry-run valid dan pemilik mengonfirmasi file sumber:
 dc run --rm --no-deps \
   --volume /srv/tq-cmms-private/catalog.json:/imports/catalog.json:ro \
-  migrate exec tsx scripts/import-consumables.ts /imports/catalog.json --apply
-dc run --rm --no-deps migrate exec tsx scripts/reconcile-consumables.ts
+  plant-worker ops consumables import /imports/catalog.json --apply
+
+dc run --rm --no-deps plant-worker ops consumables reconcile
 ```
 
-Importer memvalidasi seluruh file, mengabaikan saldo/nilai finansial sumber, dan tidak membuat lokasi/inventory/transaksi. Batch/checksum sama dapat diproses ulang tanpa duplikasi; konflik master menghentikan impor. Hentikan aplikasi project saat impor bila RAM tidak cukup untuk job tools tambahan.
-
-Admin kemudian membuat lokasi aktual, mendaftarkan material stok, mengisi rak/isi pack yang diketahui, dan mencatat saldo awal fisik termasuk nol. Penerimaan/pemakaian menunggu status saldo awal dikonfirmasi. Jangan menjalankan suite integrasi/E2E atau script reset pada database produksi.
+Setelah impor selesai, Admin mendaftarkan material yang disimpan ke stok R22 dan mengonfirmasi saldo awal hasil hitung fisik. Jangan menjalankan suite uji atau reset di produksi.
 
 ## 14. Backup, pemulihan, dan pemantauan
 
-### Backup harian dan salinan di luar VPS
+### Backup harian dan offsite
 
-Sidecar membuat dump tiga database, konsisten untuk tabel transaksional, memverifikasi gzip, dan merotasi file lokal 14 hari. Hindari DDL/migrasi saat dump berjalan. Jadwalnya setiap 86.400 detik sejak container start, bukan jam kalender tertentu.
+Sidecar `backup` membuat paket TAR PostgreSQL format 2 (`backups/plant-pg-YYYYMMDDTHHMMSSZ.tar`) setiap hari pukul 01.00 WIB (retensi lokal 14 hari). Untuk backup sesuai permintaan dan verifikasi:
 
 ```bash
 dc run --rm --no-deps -e RUN_ONCE=true backup
-dc logs --tail=20 backup
-sudo find backups -maxdepth 1 -name 'plant-*.sql.gz' -type f -printf '%T@ %p\n' | sort -n | tail -3
+F=$(sudo python3 .agents/skills/tq-cmms-ops/scripts/postgres-backup.py select backups | python3 -c 'import json,sys;print(json.load(sys.stdin)["path"])')
+sudo python3 .agents/skills/tq-cmms-ops/scripts/postgres-backup.py verify "$F"
+sudo sha256sum "$F"
 ```
 
-File mode 0600 di folder backup dapat dimiliki root (container berjalan sebagai root); gunakan sudo untuk inspeksi, bukan `chmod 777`. Verifikasi `gzip -t` dan checksum; backup berisi akun/sesi/hash password sehingga bersifat rahasia. Amankan folder `backups` untuk root/akun deployment sebelum mulai.
+Di VPS produksi, jadwal harian (WIB) menjalankan:
 
-Sebelum data operasional penting dimasukkan, tetapkan tujuan **di luar VPS ini**. Salah satu jalur konkret adalah enkripsi `age` dengan public recipient pemilik, lalu `rsync` melalui SSH ke server backup. Private key dekripsi tidak perlu ada di VPS aplikasi. Nama host/user/path berikut harus diganti dengan tujuan nyata yang sudah diverifikasi:
+1. `01:00` — sidecar `backup` menulis `backups/plant-pg-<UTC>.tar`.
+2. `±01:30` — runner offsite mengenkripsi paket dengan `age` (recipient publik pemilik; private key di luar VPS) dan mengunggahnya ke `onedrive:backup-vps/tq-cmms-<stamp>Z` disertai verifikasi readback.
+3. `02:00` — `tq-cmms-drawings-offsite` (`drawings-offsite.py`) menyalin objek S3 Drawing (`r2:<bucket>/files` → `onedrive:backup-vps/drawings-files`) dengan `rclone copy --immutable --size-only` bila driver `s3` aktif.
+4. `02:30` — `tq-cmms-offsite-prune` (`offsite-prune.py`) menjaga retensi 90 hari dan selalu menyisakan 7 batch terbaru.
+5. `07:00` — health check terjadwal (`/var/lib/tq-cmms/health/latest.json`) dan laporan Telegram.
+
+Arsip konfigurasi terenkripsi (`.env`, `infra/certs/`, `.deploy/`) wajib ikut disalin ke offsite setelah perubahan rahasia atau sertifikat.
+
+### Restore drill pada project terpisah
+
+Uji backup pada project Compose terpisah dengan volume kosong (lihat juga [Operasional PostgreSQL](POSTGRESQL-OPERATIONS.md#restore-drill-pada-project-terpisah)). Jangan pernah menjalankan restore di atas database produksi yang berjalan:
 
 ```bash
-# Setelah age/rsync tersedia dan SSH host key tujuan diverifikasi di luar kanal ini:
-sudo apt-get install -y age rsync
-sudo install -d -m 0700 /srv/tq-cmms-private
-sudo age -r 'AGE_RECIPIENT_PUBLIK_PEMILIK' \
-  -o /srv/tq-cmms-private/plant-BACKUP_TIMESTAMP.sql.gz.age \
-  /opt/tq-cmms/backups/plant-BACKUP_TIMESTAMP.sql.gz
-sudo rsync -a --chmod=F600 /srv/tq-cmms-private/plant-BACKUP_TIMESTAMP.sql.gz.age \
-  BACKUP_USER@BACKUP_HOST:/ABSOLUTE_BACKUP_DIRECTORY/
+# Pilih paket plant-pg-*.tar yang sudah lulus postgres-backup.py verify
+ARCHIVE="plant-pg-YYYYMMDDTHHMMSSZ.tar"
+# Siapkan checkout/env drill terpisah (.deploy/restore.env) dengan password DB dari .env
+restore_dc=(sudo docker compose --env-file .deploy/restore.env -p tq-cmms-pg-restore-check -f compose.yaml)
+"${restore_dc[@]}" up -d --wait postgres
+"${restore_dc[@]}" --profile restore run --rm --no-deps restore "$ARCHIVE"
+"${restore_dc[@]}" --profile ops run --rm --no-deps drawings-ops ops drawings reconcile --hash
 ```
 
-Jangan mengeksekusi placeholder. Buat jadwal offsite milik project setelah destination/kunci tersedia, misalnya systemd timer tiap 30 menit menyalin **backup terbaru yang sudah selesai**, dengan checkpoint hanya setelah upload/checksum remote berhasil. Retensi offsite terpisah dari retensi lokal; penghapusan lokal tidak boleh menghapus seluruh salinan pemulihan. Sertakan `.env`, trust/certificate backend, dan catatan release pada arsip konfigurasi terenkripsi. Rekam nama timer, script, recipient fingerprint, tujuan, dan bukti satu upload/dekripsi di laporan handover. Jika tujuan belum diberikan, tandai **BACKUP_OFFSITE_PENDING**, bukan “backup lengkap”.
+Verifikasi jumlah baris kunci pada kelima database (`users`, `app_grants`, `coordinates`, `replacement_batches`, `installations`, `batch_cancellations`, `materials`, `inventory`, `stock_movements`, `stock_documents`, `drawings`, `drawing_files`, `cas_areas`, `cas_observations`, `cas_breakdowns`), cek rekonsiliasi saldo R22 (`ops consumables reconcile`, selisih harus 0), catat durasi, lalu bersihkan hanya resource project drill (`"${restore_dc[@]}" down -v` **khusus** project `tq-cmms-pg-restore-check`, bukan `tq-cmms`).
 
-### Restore drill pada database terpisah
+Pada **pemulihan bencana sebenarnya**:
 
-Sebelum go-live operasional, uji salah satu backup di MySQL sementara tanpa port publik. Jangan mengimpor ke database live untuk sekadar menguji file. Contoh berikut memakai resource bernama khusus dan tidak menghapus volume produksi:
+1. Pulihkan arsip ke instance PostgreSQL kosong (role dibuat `infra/postgres/init.sh`).
+2. Cabut seluruh sesi lama pada target `plant_auth`:
+   ```bash
+   dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_auth -c "DELETE FROM public.sessions;"
+   ```
+3. Untuk driver `s3`, verifikasi atau pulihkan objek Drawing dari OneDrive ke bucket lalu jalankan `dc --profile ops run --rm --no-deps drawings-ops ops drawings reconcile --hash`.
+4. Jalankan `migrate` hanya bila image target memerlukannya, start seluruh 11 layanan runtime berurutan, lalu bangun ulang indeks Meilisearch:
+   ```bash
+   dc --profile ops run --rm --no-deps search-ops ops search reindex
+   ```
+5. Lakukan smoke test sebelum membuka maintenance.
 
-```bash
-# Pilih nama backup yang benar, jangan pakai placeholder.
-BACKUP_FILE=/opt/tq-cmms/backups/plant-YYYYMMDDTHHMMSSZ.sql.gz
-sudo gzip -t "$BACKUP_FILE"
-sudo sha256sum "$BACKUP_FILE"
-umask 077
-python3 - <<'PY'
-from pathlib import Path
-keys = {'MYSQL_ROOT_PASSWORD','AUTH_DB_PASSWORD','BAG_DB_PASSWORD','CONSUMABLES_DB_PASSWORD'}
-lines = [s for s in Path('.env').read_text().splitlines() if s.split('=',1)[0] in keys]
-if len(lines) != 4: raise SystemExit('Empat password database diperlukan')
-Path('.deploy/restore.env').write_text('\n'.join(lines)+'\n')
-Path('.deploy/restore.env').chmod(0o600)
-PY
-sudo docker network create --internal tq-cmms-restore-check
-sudo docker run -d --rm --name tq-cmms-restore-check --network tq-cmms-restore-check \
-  --memory 1280m --cpus 1 \
-  --env-file /opt/tq-cmms/.deploy/restore.env \
-  --mount type=bind,src=/opt/tq-cmms/infra/mysql/init.sh,dst=/docker-entrypoint-initdb.d/01-plant.sh,readonly \
-  mysql:8.4
-```
-
-Jangan lanjut jika nama container/network sudah ada; tinjau run drill sebelumnya. Memori target sementara menambah sekitar 1,25 GiB: bila tidak cukup, jalankan drill di host lain atau maintenance dengan aplikasi project dihentikan.
-
-Tunggu inisialisasi final; koneksi TCP diperlukan agar tidak menguji server sementara milik entrypoint:
-
-```bash
-for attempt in $(seq 1 90); do
-  sudo docker exec tq-cmms-restore-check sh -c \
-    'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -uroot -e "USE plant_auth; USE plant_bag_filter; USE plant_consumables; SELECT 1"' \
-    >/dev/null 2>&1 && break
-  sleep 2
-done
-sudo docker exec tq-cmms-restore-check sh -c \
-  'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -uroot -e "SELECT 1"'
-sudo docker cp "$BACKUP_FILE" tq-cmms-restore-check:/tmp/restore.sql.gz
-sudo docker exec tq-cmms-restore-check bash -c \
-  'set -o pipefail; gzip -t /tmp/restore.sql.gz; gzip -dc /tmp/restore.sql.gz | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'
-sudo docker exec tq-cmms-restore-check sh -c \
-  'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -e "SELECT COUNT(*) AS users FROM plant_auth.users; SELECT COUNT(*) AS positions FROM plant_bag_filter.coordinates; SELECT COUNT(*) AS batches FROM plant_bag_filter.replacement_batches; SELECT COUNT(*) AS materials FROM plant_consumables.materials; SELECT COUNT(*) AS movements FROM plant_consumables.stock_movements; SELECT COUNT(*) AS differences FROM (SELECT i.id FROM plant_consumables.inventory i LEFT JOIN plant_consumables.stock_movements m ON m.inventory_id=i.id GROUP BY i.id,i.quantity HAVING i.quantity<>COALESCE(SUM(m.quantity),0)) d;"'
-```
-
-Bandingkan jumlah akun/grant, koordinat, batch/pemasangan/audit, master/inventory, ledger/audit/idempotensi, dan saldo terhadap titik backup. `differences` harus 0. Catat durasi dan backup yang diuji; target awal **RPO harian / RTO 4 jam** perlu dibuktikan pada data aktual.
-
-Setelah bukti tersimpan, hentikan **hanya target drill**; `--rm` membersihkan container/anonymous volume milik target tersebut:
-
-```bash
-sudo docker stop tq-cmms-restore-check
-sudo docker network rm tq-cmms-restore-check
-rm .deploy/restore.env
-```
-
-Untuk bencana sebenarnya, utamakan pemulihan ke VPS/volume baru: pasang release yang sesuai backup dan konfigurasi rahasia lama, jalankan MySQL kosong, import backup **sebelum** migrasi/bootstrapping aplikasi, verifikasi serta rekonsiliasi, cabut sesi hasil restore (`DELETE FROM plant_auth.sessions;` pada target pemulihan), lalu jalankan migrasi yang memang diperlukan dan buka trafik setelah smoke test. Jangan menimpa database berisi data terbaru atau menghapus volume lama tanpa keputusan pemulihan eksplisit.
-
-### Monitoring awal
+### Monitoring
 
 ```bash
 dc ps -a
+sudo TQ_DOCKER=docker bash .agents/skills/tq-cmms-ops/scripts/health-check.sh
 sudo docker stats --no-stream
 df -h / /var/lib/docker /opt/tq-cmms
 sudo docker system df
-dc logs --tail=80 auth portal bag-filter consumables nginx backup
+dc logs --tail=80 plant-worker drawings-renderer portal bag-filter consumables drawings compressed-air meilisearch nginx backup
 sudo tail -n 80 /var/log/nginx/tq-cmms.error.log
 openssl x509 -checkend 2592000 -noout -in infra/certs/tls.crt
 ```
 
-Pantau uptime `/gateway-health` serta `/auth/login` dari luar, OOM/restart/unhealthy, 5xx, disk/inode, usia backup terakhir (alarm >26 jam), kegagalan offsite, dan certificate publik/backend. `/gateway-health` saja tidak membuktikan database/Auth sehat: periksa readiness container serta smoke test login. Pastikan log domain baru tercakup `/etc/logrotate.d/nginx` existing; jangan mereset kebijakan global website lain. Jangan menaruh payload, cookie, token, atau SQL/katalog pada laporan publik.
+Periksa koneksi PostgreSQL secara read-only bila perlu memastikan tidak ada kebocoran koneksi:
+
+```bash
+dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_auth -c \
+  "BEGIN READ ONLY; SELECT datname, application_name, count(*) FROM pg_stat_activity WHERE datname LIKE 'plant_%' GROUP BY 1,2 ORDER BY 1,2; COMMIT;"
+```
 
 ## 15. Upgrade dan rollback
 
-Alur dari pekerjaan lokal/branch/CI sampai instruksi update OpenClaw tersedia di [panduan pengembangan sampai VPS](DEVELOPMENT-TO-VPS.md). Database produksi yang sudah menerima pencatatan tetap dipertahankan; jalur restore awal bukan proses update fitur.
-
-Simpan SHA/tag sebelumnya, image ID, `.env` privat, backup sebelum migrasi, serta vhost/trust yang sedang dipakai. Jangan menjalankan cleanup global `docker system prune -a --volumes` atau `down -v`.
+Alur dari branch fitur dan CI sampai pengiriman SHA ke operator ada di [Pengembangan lokal sampai pembaruan VPS](DEVELOPMENT-TO-VPS.md). Database produksi dan volume data selalu dipertahankan; jangan menjalankan `down -v`, `docker system prune`, atau bootstrap ulang.
 
 Urutan upgrade:
 
-1. Verifikasi CI release baru, kapasitas disk/RAM, kompatibilitas migrasi, dan source checkout bersih. Catat tag lama sebelum mengganti `RELEASE_TAG`.
-2. `sudo touch /var/lib/tq-cmms/maintenance`; hanya domain ini memberi 503. Hentikan project: `dc stop nginx portal bag-filter consumables auth backup`.
-3. Buat backup konsisten: `dc run --rm --no-deps -e RUN_ONCE=true backup`; verifikasi file dan salinan offsite.
-4. `git fetch origin`, checkout SHA release yang ditentukan; jangan `git reset --hard` untuk menutupi perubahan lokal yang belum ditinjau. File `.env`/certificate/backup tetap dipertahankan.
-5. Ubah hanya `RELEASE_TAG` di `.env` menjadi SHA pendek release baru. Build kelima image satu per satu seperti tahap 8; cek masing-masing hasilnya.
-6. Jalankan job migrasi dengan `dc up --no-deps --force-recreate --exit-code-from migrate migrate`. Jangan memakai container job lama melalui `start`.
-7. Start berurutan `auth`, lalu `portal bag-filter consumables nginx backup` dengan `--no-deps --wait`. Tidak perlu bootstrap ulang.
-8. Uji langsung backend loopback terlebih dahulu. Perbarui Real-IP bila network berubah; periksa trust certificate host jika certificate berubah.
-9. Hapus maintenance **hanya jika** pemeriksaan backend sukses: `sudo rm /var/lib/tq-cmms/maintenance`. Uji HTTPS publik, login/SSO, data dan aset, serta website lama. Jika gagal, aktifkan maintenance lagi.
+1. **Kunci release & verifikasi target:** catat `OLD_SHA=$(git rev-parse HEAD)`, `OLD_TAG` dari `.env`, dan image ID ketujuh image `plant-*`. Pastikan `git status --short` bersih, `<SHA>` adalah ancestor `origin/main`, CI lulus 100% untuk SHA persis itu, serta disk (≥ 8 GiB kosong) dan RAM (≥ 3 GiB tersedia) memadai.
+2. **Maintenance & hentikan penulis:**
+   ```bash
+   sudo python3 .agents/skills/tq-cmms-ops/scripts/maintenance.py on 20 "Pembaruan sistem"
+   dc stop nginx portal bag-filter consumables drawings compressed-air plant-worker drawings-renderer backup
+   ```
+   (Gunakan `maintenance.py on <menit> "<alasan>"` kembali jika ETA molor; periksa status dengan `maintenance.py status`.)
+3. **Backup pra-perubahan & offsite:**
+   ```bash
+   dc run --rm --no-deps -e RUN_ONCE=true backup
+   F=$(sudo python3 .agents/skills/tq-cmms-ops/scripts/postgres-backup.py select backups | python3 -c 'import json,sys;print(json.load(sys.stdin)["path"])')
+   sudo python3 .agents/skills/tq-cmms-ops/scripts/postgres-backup.py verify "$F" && sudo sha256sum "$F"
+   ```
+   Jalankan mekanisme offsite yang tercatat di `.deploy/HANDOVER-RESULT.md` dan verifikasi readback.
+4. **Checkout & `RELEASE_TAG`:** `git fetch origin && git checkout --detach <SHA>`, ubah hanya baris `RELEASE_TAG` menjadi 12 karakter SHA target, tambahkan variabel env baru bila ada catatan rilis, lalu `dc config --quiet`.
+5. **Build serial 7 image unik:**
+   ```bash
+   for service in plant-worker drawings-renderer portal bag-filter consumables drawings compressed-air; do
+     dc build "$service" || { printf 'Build %s gagal; berhenti.\n' "$service" >&2; exit 1; }
+   done
+   ```
+   (Build sebagian hanya jika diff terbatas pada satu `apps/<app>/` tanpa menyentuh `packages/`, `services/`, `infra/`, atau lockfile.)
+6. **Migrasi:** `dc up --no-deps --force-recreate --exit-code-from migrate migrate`. Hentikan urutan jika exit code ≠ `0`.
+7. **Start berurutan:**
+   ```bash
+   dc up -d --no-deps --wait --wait-timeout 120 postgres meilisearch
+   dc up -d --no-deps --wait --wait-timeout 180 drawings-renderer plant-worker
+   dc up -d --no-deps --wait --wait-timeout 180 portal bag-filter consumables drawings compressed-air
+   dc up -d --no-deps --wait --wait-timeout 120 nginx backup
+   dc exec -T nginx nginx -t
+   ```
+   Gunakan `--force-recreate nginx` bila template/include gateway berubah. Bila `infra/deploy/nginx-host.https.conf` atau `maintenance.html` berubah, salin ke `/etc/nginx/...` (setelah backup file lama), lalu `sudo nginx -t && sudo systemctl reload nginx`.
+8. **Verifikasi backend loopback:** uji `/gateway-health` (`204`), `/auth/login` (`200`), `dc ps -a` (11 layanan healthy), `--healthcheck` Rust, `pg_stat_activity` (≤ 12 koneksi dari `plant-worker`), dan `health-check.sh`. Generate ulang `.deploy/real-ip.conf` (§9) jika network berubah.
+9. **Buka maintenance & QA publik:** `sudo python3 .agents/skills/tq-cmms-ops/scripts/maintenance.py off`. Uji HTTPS publik, API tanpa sesi (`401` JSON), website lain di host, dan serahkan QA login/SSO kepada pemilik.
 
-Rollback aplikasi yang schema-nya kompatibel: kembalikan checkout dan `RELEASE_TAG` lama, pakai image lama yang masih disimpan, lalu start layanan runtime secara berurutan menggunakan **`--no-deps`**. Jangan menjalankan migrator lama/down migration secara otomatis. Migrasi equipment yang mengubah identitas koordinat memerlukan pasangan backup/image yang sesuai; periksa [OPERATIONS.md](../OPERATIONS.md).
+**Rollback:**
 
-Jika migrasi membuat rollback aplikasi tidak kompatibel, biarkan maintenance, pulihkan backup ke target terpisah dan validasi dahulu. Menyalakan image lama saja bukan rollback data. Simpan setidaknya satu set image release sebelumnya selama jendela rollback; tinjau build cache/image yang spesifik project sebelum cleanup. Jangan menghapus image website lain atau backup untuk membuat build lolos.
+- **Gagal sebelum migrasi atau migrasi aditif kompatibel:** `git checkout --detach "$OLD_SHA"`, kembalikan `RELEASE_TAG=$OLD_TAG`, lalu jalankan start berurutan (langkah 7) memakai image lama dengan `--no-deps`. Jangan menjalankan down migration otomatis.
+- **Skema/data tidak kompatibel:** pertahankan maintenance, ambil backup kondisi saat ini, lalu ajukan perbaikan maju atau restore terencana ke target terpisah setelah keputusan pemilik.
 
 ## 16. Troubleshooting
 
-| Gejala                                      | Pemeriksaan dan tindakan                                                                                        |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `bind: address already in use` untuk 80/443 | Pastikan fungsi `dc` menyertakan override VPS; jangan stop Nginx host                                           |
-| Port backend terbuka publik                 | Hentikan gateway project, tinjau merged bindings; aktifkan kembali hanya pada loopback                          |
-| 502 dari Nginx host                         | Periksa 127.0.0.1:18443, health aplikasi, certificate backend/trust/SNI, log domain; jangan disable TLS verify  |
-| Redirect loop / cookie login hilang         | Origin harus `https://tq-cmms.com`; Host dan prefix utuh; upstream host memakai HTTPS18443, bukan HTTP18080     |
-| API mengirim `<!DOCTYPE`                    | Periksa prefix/path dan `proxy_pass` tanpa suffix; API tanpa sesi harus JSON401                                 |
-| 403 sesudah login                           | Tinjau status akun/aplikasi dan grant equipment/lokasi; jangan memalsukan header role                           |
-| Consumables tidak berisi material           | Master privat belum diimpor atau daftar stok/lokasi belum di-onboard                                            |
-| Rate limiting menganggap semua klien sama   | Verifikasi overwrite XFF pada host dan exact peer trust pada gateway                                            |
-| ACME gagal                                  | A/AAAA/CAA, port80, webroot probe dari luar, permission, CDN/cache; jangan retry tanpa memperbaiki penyebab     |
-| Unhealthy / OOM                             | `docker inspect` status OOM/restart, log, MemAvailable; hentikan build paralel dan ukur sebelum mengubah budget |
-| Disk hampir penuh                           | Identifikasi cache/image/binlog/backup spesifik; verifikasi offsite; jangan prune volume/data global            |
-| Migrasi berhenti                            | Simpan log error tanpa rahasia, periksa koneksi/lock/konflik; jangan reset database                             |
+| Gejala                                            | Pemeriksaan dan tindakan                                                                                                                     |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bind: address already in use` untuk 80/443       | Pastikan memakai fungsi `dc` dari `scripts/dc.sh` (memuat `compose.vps.yaml`); jangan stop Nginx host                                        |
+| Port backend terbuka publik                       | Hentikan `nginx` project, periksa `docker port tq-cmms-nginx-1`; pastikan hanya `127.0.0.1:18080/18443`                                      |
+| `502` dari Nginx host                             | Periksa `127.0.0.1:18443`, health `plant-worker` & UI shell, `/etc/nginx/tq-cmms/backend.crt`, log domain; jangan matikan `proxy_ssl_verify` |
+| Redirect loop / cookie login hilang               | Pastikan `PUBLIC_ORIGIN=https://tq-cmms.com`, header `Host`/`X-Forwarded-Proto` utuh, dan upstream host ke HTTPS `18443`                     |
+| API mengirim `<!DOCTYPE`                          | Periksa routing `/api/*` dan `/<app>/api/*` menuju `plant_worker_upstream` serta `proxy_pass` tanpa suffix                                   |
+| `403` sesudah login                               | Periksa status akun/aplikasi dan grant modul di **Kelola akses**; jangan memalsukan header role                                              |
+| `503` pada tile/upload Drawing Control            | Cek health & log `drawings-renderer`, volume `drawings-renderer-cache`, serta kredensial/akses S3 (jika `DRAWINGS_STORAGE_DRIVER=s3`)        |
+| Pencarian lambat atau status Meilisearch fallback | Cek `dc ps meilisearch`, `search-ops ops search status`, dan bangun ulang dengan `search-ops ops search reindex`                             |
+| Rate limiting menganggap semua klien sama         | Verifikasi overwrite `X-Forwarded-For` di Nginx host dan trust list `.deploy/real-ip.conf` (§9)                                              |
+| ACME gagal                                        | Cek A/AAAA/CAA, port 80, probe webroot dari luar, izin direktori; perbaiki akar masalah sebelum retry                                        |
+| Unhealthy / OOM                                   | Cek `docker inspect` (`OOMKilled`), `dc logs`, `free -h`; pastikan tidak ada build paralel                                                   |
+| Disk hampir penuh                                 | Cek `df -h` & `docker system df`; hapus image `plant-*` lama di luar release aktif/rollback; jangan jalankan `docker system prune`           |
+| Migrasi gagal                                     | Pertahankan maintenance, simpan `dc logs --no-color migrate` & daftar `public._sqlx_migrations` ke evidence; jangan reset DB                 |
 
 ## 17. Bukti penyelesaian dan referensi
 
-Laporan akhir berisi SHA/tag, versi Docker/Compose/Nginx, binding port, status layanan, domain/DNS, issuer/expiry certificate, renewal dry-run, status HTTP/API/SSO, hasil pemeriksaan website lama, backup/offsite/restore, lokasi konfigurasi, serta pekerjaan tertunda. Bedakan **STAGED_WAITING_DNS**, **PUBLIC_HTTPS_READY**, **WAITING_OWNER_FIRST_LOGIN**, dan **LIVE_ACCEPTED**. Jangan mengisi “lulus” untuk tes yang belum dilakukan.
+Setiap pekerjaan di VPS dicatat pada `.deploy/ops-log/YYYY-MM.md` dan status deployment diperbarui di `.deploy/HANDOVER-RESULT.md` (mencakup SHA/tag sebelum → sesudah, tindakan, bukti HTTP/backup+SHA-256/jumlah baris, status domain, pekerjaan tertunda, dan langkah rollback).
 
-Konfigurasi pendamping diperiksa lokal pada 24 Oktober 2026: merge Compose valid, binding hanya loopback, environment dasar tetap, dan override resource/logging diterapkan. Sebanyak 24 blok Bash lulus pemeriksaan sintaks; dua blok Python dikompilasi dan generator `.env` dijalankan pada fixture. Kedua template Nginx diuji pada container terpisah, termasuk ACME webroot, redirect, TLS backend terverifikasi, prefix/Host, penolakan header palsu, maintenance, serta penolakan certificate backend yang salah (502). Tes fixture mengganti alamat upstream lokal dengan alias backend fixture; ini bukan pengujian VPS atau sertifikat Let's Encrypt aktual. Tidak menjalankan ulang build aplikasi/tes bisnis karena source aplikasi tidak berubah.
+Referensi primer:
 
-Dokumentasi Docker, Nginx, dan Certbot diperiksa melalui Context7. Referensi primer tambahan:
-
-- [Docker Engine pada Ubuntu](https://docs.docker.com/engine/install/ubuntu/), [binding port ke localhost](https://docs.docker.com/engine/network/port-publishing/).
+- [Docker Engine pada Ubuntu](https://docs.docker.com/engine/install/ubuntu/) & [binding port loopback](https://docs.docker.com/engine/network/port-publishing/).
 - [Merge dan override Compose](https://docs.docker.com/reference/compose-file/merge/), [batas memori service](https://docs.docker.com/reference/compose-file/services/#mem_limit), [log driver local](https://docs.docker.com/engine/logging/drivers/local/).
-- [Nginx HTTPS upstream](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_ssl_verify), [Real-IP trust](https://nginx.org/en/docs/http/ngx_http_realip_module.html).
-- [Certbot webroot dan renewal](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot), [HTTP-01 dan port80](https://letsencrypt.org/docs/allow-port-80/).
+- [Nginx HTTPS upstream](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_ssl_verify) & [Real-IP trust](https://nginx.org/en/docs/http/ngx_http_realip_module.html).
+- [Certbot webroot dan renewal](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot) & [PostgreSQL SQL dump](https://www.postgresql.org/docs/18/backup-dump.html).

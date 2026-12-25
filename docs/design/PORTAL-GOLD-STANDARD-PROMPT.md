@@ -1,5 +1,8 @@
 # Prompt: Portal setara gold standard Bag Filter
 
+> [!NOTE]
+> **[HISTORICAL — EXECUTED 2026-11-09]** Prompt implementasi Portal v3 ini telah dieksekusi pada 9 November 2026. Backend `packages/bag-core` dan `packages/consumables-core` yang dirujuk di bawah kini telah dipindahkan ke Rust `plant-worker` (`services/crates/plant-*`). Acuan aktif Beranda saat ini adalah [portal-brief.jsonc](portal-brief.jsonc).
+
 > Instruksi untuk coding agent. Sumber nilai dan spesifikasi: [portal-brief.jsonc](portal-brief.jsonc). Jika prompt ini dan JSONC berbeda, **JSONC yang berlaku**.
 > Audit dibuat 9 November 2026 terhadap commit `7f17b1e`, berdasarkan dua screenshot desktop dari pengguna (Portal sesudah revisi dan Ringkasan Bag Filter) serta source code.
 

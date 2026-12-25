@@ -15,21 +15,21 @@ Grafik pemasangan menampilkan Q1–Q4 menurut tanggal pemasangan WIB, dengan pil
 
 ## 2. Akun dan akses
 
-- Admin portal membuat/menonaktifkan akun, mengatur role dan equipment, mereset password, serta mengaktifkan/menonaktifkan aplikasi yang telah dirilis.
+- Admin sistem membuat/menonaktifkan akun, mengatur role dan equipment, mereset password, serta mengaktifkan/menonaktifkan aplikasi yang telah dirilis.
 - Tidak ada registrasi publik. Password sementara wajib diganti sebelum membuka portal operasional. Reset awal ditangani admin tanpa email.
 - Profil mencakup nama, email akun, dan jabatan. Jabatan tidak otomatis memberikan izin.
-- Login berlaku di Portal dan Bag Filter. Logout mengakhiri sesi tersebut; reset password, perubahan password, dan penonaktifan akun mencabut seluruh sesi.
+- Login berlaku di Beranda dan seluruh aplikasi operasional. Logout mengakhiri sesi tersebut; reset password, perubahan password, dan penonaktifan akun mencabut seluruh sesi.
 - Sesi database absolut delapan jam, tanpa refresh otomatis atau cache cookie. Pemeriksaan izin membaca status akun/grant terkini.
 - Perubahan akun, grant, katalog, dan transaksi mempunyai actor dan waktu server.
 
 | Peran               | Hak                                                              |
 | ------------------- | ---------------------------------------------------------------- |
-| Admin portal        | Akun, status aplikasi, role, scope equipment, audit administrasi |
+| Admin sistem        | Akun, status aplikasi, role, scope equipment, audit administrasi |
 | Viewer Bag Filter   | Peta, umur, history, timeline                                    |
 | Operator Bag Filter | Hak viewer + pemasangan/penggantian                              |
 | Admin Bag Filter    | Hak operator + audit aplikasi + pembatalan batch dalam scope     |
 
-Semua operasi Bag Filter mengikuti scope equipment. Admin portal tidak otomatis mengabaikan scope. Bootstrap memiliki admin portal dan admin Bag Filter untuk enam equipment. Saat upgrade, hanya akun bootstrap dari audit `bootstrap.created` mendapat scope L61/L62 otomatis; pengguna lain diatur melalui Kelola akses. Admin aktif terakhir tidak boleh dinonaktifkan/dicabut perannya.
+Semua operasi Bag Filter mengikuti scope equipment. Admin sistem tidak otomatis mengabaikan scope. Bootstrap memiliki Admin sistem dan admin Bag Filter untuk enam equipment. Saat upgrade, hanya akun bootstrap dari audit `bootstrap.created` mendapat scope L61/L62 otomatis; pengguna lain diatur melalui Kelola akses. Admin aktif terakhir tidak boleh dinonaktifkan/dicabut perannya.
 
 ## 3. Bag Filter
 
@@ -70,23 +70,27 @@ Total 18.784 posisi bag. Konfigurasi peta mengikuti equipment, dengan nomor bari
 
 ## 4. Arsitektur dan kontrak
 
-Monorepo pnpm, tiga Next.js App Router + TypeScript dengan output standalone dan React bawaan Next.js.
+Monorepo pnpm dengan lima stateless Next.js App Router UI shell (`apps/`), tiga package TypeScript bersama (`packages/contracts` dengan binding DTO `ts-rs` di `src/generated/`, `packages/server`, `packages/ui`), serta workspace Rust `1.100.1` (`services/`, nol `openssl-sys`) yang terdiri atas dua biner (`plant-worker` dan `drawings-renderer`) dan enam crate domain (`plant-common`, `plant-auth`, `plant-bag`, `plant-cas`, `plant-consumables`, `plant-drawings`). Layanan `apps/auth` terpisah serta backend TypeScript/ORM sebelumnya telah dipensiunkan (lihat [ADR 0001](adr/0001-two-rust-binaries-modular-workspace.md)–[0005](adr/0005-retire-ts-core-packages-and-unify-rust-ops.md)).
 
-| Aplikasi   | Prefix        | Database                             |
-| ---------- | ------------- | ------------------------------------ |
-| Portal     | `/`           | Tidak mengakses database operasional |
-| Auth       | `/auth`       | `plant_auth`                         |
-| Bag Filter | `/bag-filter` | `plant_bag_filter`                   |
+| Komponen / Aplikasi   | Prefix / Peran                                         | Akses data                                                                                                                                                                       |
+| --------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Beranda (`portal`)    | `/` (termasuk `/auth/login` & `/auth/change-password`) | Stateless UI shell; tanpa koneksi database langsung                                                                                                                              |
+| Bag Filter            | `/bag-filter`                                          | Stateless UI shell; API dilayani `plant-worker` (`plant_bag_filter`)                                                                                                             |
+| Consumable Room R22   | `/consumables`                                         | Stateless UI shell; API dilayani `plant-worker` (`plant_consumables`)                                                                                                            |
+| Drawing Control       | `/drawings`                                            | Stateless UI shell; API dilayani `plant-worker` (`plant_drawings`) + `drawings-renderer`                                                                                         |
+| Compressed Air Supply | `/compressed-air`                                      | Stateless UI shell; API dilayani `plant-worker` (`plant_compressed_air`)                                                                                                         |
+| `plant-worker`        | Backend terpadu Rust                                   | Pemilik tunggal 5 pool PostgreSQL 18.7 (`plant_auth` + 4 domain), storage RW Drawings, Meilisearch outbox, Typst PDF, Excel `calamine`, `sqlx::migrate!`, CLI `plant-worker ops` |
+| `drawings-renderer`   | Sidecar Rust stateless                                 | Bebas database; kompresi PDF/gambar, WebP preview/tile & QR stamp (storage baca-saja `fs` `:ro` atau S3)                                                                         |
 
-Nginx mempertahankan prefix `basePath`. Navigasi antar aplikasi memakai dokumen penuh. Hanya Nginx membuka port publik; aplikasi dan MySQL berada di jaringan internal. SSO memakai sesi satu domain; OIDC/SAML merupakan tahap berikutnya.
+Nginx mempertahankan prefix `basePath`. Navigasi antar aplikasi memakai dokumen penuh. Hanya Nginx membuka port publik; lima UI shell Next.js, `plant-worker`, `drawings-renderer`, PostgreSQL 18.7, dan Meilisearch berada di jaringan internal. SSO memakai sesi satu domain; OIDC/SAML merupakan tahap berikutnya.
 
-Baseline dikunci di manifest/lockfile: Node 26.12.1, Next.js 16.4.2, React 19.3.1, Better Auth 1.7.12, Drizzle ORM 0.45.4, Drizzle Kit 0.31.11, mysql2 3.24.6, pnpm 12.14.0. Database MySQL 8.4 LTS. Node 26 masih Current pada tanggal baseline; jadwal LTS 28 Oktober 2026.
+Baseline aktual dikunci di manifest/lockfile: Node `26.12.1`, pnpm `12.14.0`, Next.js `16.4.6`, React `19.3.1`, Rust `1.100.1`, PostgreSQL `18.7`, dan Meilisearch. Migrasi SQL berada di `services/migrations/` dan dieksekusi oleh `plant-worker` melalui `sqlx::migrate!`. Keputusan arsitektur terdokumentasi di [ADR 0001](adr/0001-two-rust-binaries-modular-workspace.md), [ADR 0002](adr/0002-native-rust-auth-replace-better-auth.md), [ADR 0003](adr/0003-sqlx-migrate-with-drizzle-adoption-bridge.md), [ADR 0004](adr/0004-ts-rs-contracts-and-storage-write-ownership.md), dan [ADR 0005](adr/0005-retire-ts-core-packages-and-unify-rust-ops.md).
 
-Better Auth memakai adapter Drizzle/MySQL. Cookie host-only, Secure, HttpOnly, SameSite=Lax, Path=/. Nginx `auth_request` memeriksa sesi/aplikasi, dan server/API kembali meminta identitas kepada Auth lewat token layanan internal. Header identitas browser dihapus dan tidak dipercaya. Endpoint internal diblokir di gateway. Auth gagal dihubungi menutup akses dengan 503. API memberikan JSON 401/403, bukan HTML login. Tujuan kembali setelah login divalidasi.
+Autentikasi dikelola secara native oleh `plant-worker` (`plant-auth`: hashing Argon2id + sesi database absolut 8 jam di `plant_auth`). Cookie host-only, Secure, HttpOnly, SameSite=Lax, Path=/. Nginx `auth_request` memeriksa sesi/aplikasi terhadap `plant-worker`, dan server/API meneruskan otorisasi lewat layanan internal. Header identitas browser dihapus dan tidak dipercaya. Endpoint internal diblokir di gateway. Kegagalan autentikasi menutup akses dengan 503. API memberikan JSON 401/403, bukan HTML login. Tujuan kembali setelah login divalidasi.
 
-Origin wajib cocok untuk operasi tulis. Login dibatasi 10 kegagalan per akun/IP selama 15 menit melalui tabel database dengan lock transaksi. Endpoint bawaan Better Auth yang dipublikasikan hanya sign-in dan sign-out; endpoint pengelolaan khusus memakai guard sendiri.
+Origin wajib cocok untuk operasi tulis. Login dibatasi 10 kegagalan per akun/IP selama 15 menit melalui tabel database dengan lock transaksi.
 
-Kontrak HTTP lengkap ada di `API.md`. Payload batch: `equipmentCode`, `positions`, `installedAt`, `brand`, `reason`, `wo?`. Actor ditentukan server. Header `Idempotency-Key` wajib, 8–128 karakter; sama actor/key/payload mengembalikan batch semula, payload berbeda 409. Batch, seluruh pemasangan, dan audit atomik. Nama actor disimpan sebagai snapshot, tanpa foreign key antar database.
+Kontrak HTTP lengkap ada di [API.md](API.md). Payload batch: `equipmentCode`, `positions`, `installedAt`, `brand`, `reason`, `wo?`. Actor ditentukan server. Header `Idempotency-Key` wajib, 8–128 karakter; sama actor/key/payload mengembalikan batch semula, payload berbeda 409. Batch, seluruh pemasangan, dan audit atomik. Nama actor disimpan sebagai snapshot, tanpa foreign key antar database.
 
 ## 5. Operasional dan penerimaan
 
@@ -102,7 +106,7 @@ Approval transaksi, edit/pembatalan sebagian, pemindahan equipment otomatis, imp
 
 ### Pembatalan record penggantian
 
-Admin Bag Filter dapat membatalkan seluruh posisi dalam satu batch melalui **Riwayat pekerjaan → Batalkan record**, tetap mengikuti scope equipment. Alasan wajib 1–500 karakter. Viewer, operator, dan admin portal tanpa grant admin Bag Filter tidak dapat membatalkan.
+Admin Bag Filter dapat membatalkan seluruh posisi dalam satu batch melalui **Riwayat pekerjaan → Batalkan record**, tetap mengikuti scope equipment. Alasan wajib 1–500 karakter. Viewer, operator, dan Admin sistem tanpa grant admin Bag Filter tidak dapat membatalkan.
 
 Batch dan pemasangan asli tetap tersimpan. Riwayat pekerjaan/koordinat menampilkan **Dibatalkan**, alasan, pembatal, serta waktu WIB; record batal tidak memiliki umur pemakaian atau status terpasang sekarang. Kondisi bag dihitung ulang dari pemasangan sah terbaru menurut tanggal pemasangan lalu ID. Bila tidak ada pemasangan sah, posisi kembali Belum tercatat. Pemasangan sah sesudah record yang dibatalkan tetap berlaku.
 
@@ -110,7 +114,7 @@ Seluruh KPI, grafik, cakupan, distribusi umur, aktivitas dan pencarian operasion
 
 ## Referensi dokumentasi
 
-Dokumentasi diperiksa melalui Context7 (`/vercel/next.js`, `/better-auth/better-auth`, `/drizzle-team/drizzle-orm-docs`, `/websites/nginx_en`) dan implementasi package yang dipin. Rujukan: [Next.js Multi-Zones](https://nextjs.org/docs/app/guides/multi-zones), [Better Auth sessions](https://better-auth.com/docs/concepts/session-management), [Drizzle MySQL](https://orm.drizzle.team/docs/get-started-mysql), [Nginx auth_request](https://nginx.org/en/docs/http/ngx_http_auth_request_module.html), [Node release schedule](https://github.com/nodejs/Release/blob/main/schedule.json).
+Rujukan arsitektur aktif berada pada [ADR 0001](adr/0001-two-rust-binaries-modular-workspace.md)–[0005](adr/0005-retire-ts-core-packages-and-unify-rust-ops.md), [API.md](API.md), dan [OPERATIONS.md](OPERATIONS.md). Dokumentasi platform: [Next.js Multi-Zones](https://nextjs.org/docs/app/guides/multi-zones), [Nginx auth_request](https://nginx.org/en/docs/http/ngx_http_auth_request_module.html), dan [Node release schedule](https://github.com/nodejs/Release/blob/main/schedule.json).
 
 # Perluasan rilis: Consumable Room v1
 
@@ -132,6 +136,10 @@ Pada layar sentuh, tap bag memilih/membatalkan posisi tanpa membuka tooltip dan 
 
 Satu CTA **Catat penggantian** pada bilah bawah hanya muncul setelah ada pilihan dan disembunyikan selama sheet terbuka. Pilih banyak adalah aksi sekunder. Urungkan pilihan terakhir dan Hapus semua pilihan adalah aksi ringan. Pilihan/draft tetap tersimpan saat sheet ditutup. Hak viewer, batas 500, transaksi dan idempotensi tetap berlaku. Penghapusan tampilan sesi/sidebar logout tidak mengubah sesi absolut delapan jam atau pencabutannya.
 
-# Perluasan rilis: Drawing Database v1
+# Perluasan rilis: Drawing Control v1
 
-Mulai November 2026, Drawing Database menjadi aplikasi operasional kelima pada `/drawings`, memakai SSO, grant role-only, shell, tema dan pola operasional yang sama. Persyaratan lengkap pada [PRD Drawing Database](DRAWING-DATABASE-PRD.md). Data dimulai kosong; drawing lama masuk lewat Upload Old Drawing. Kartu Portal, lonceng aktivitas dan pencarian cepat memuat data Drawing Database hanya bagi pengguna ber-grant; perilaku Bag Filter dan Consumable Room tidak berubah.
+Mulai November 2026, **Drawing Control** menjadi modul operasional pada `/drawings`, memakai SSO, grant role-only, shell, tema, dan pola operasional yang sama. Persyaratan lengkap pada [PRD Drawing Control](DRAWING-DATABASE-PRD.md). Data dimulai kosong; arsip lama masuk sebagai **Legacy Drawing** lewat **Unggah Legacy**. Kartu Beranda, lonceng aktivitas, dan pencarian cepat memuat data Drawing Control hanya bagi pengguna ber-grant; perilaku modul lain tidak berubah.
+
+# Perluasan rilis: Compressed Air Supply v1
+
+Mulai Desember 2026, **Compressed Air Supply** menjadi modul operasional pada `/compressed-air` di bawah Drawing Control pada navigasi `Ruang kerja`, memakai SSO, grant role dengan scope area, shell, dan tema yang sama. Persyaratan lengkap pada [PRD Compressed Air Supply](COMPRESSED-AIR-PRD.md). Modul ini mencakup 10 area (38 kompresor CX/CP, 30 air dryer AY, 10 pressure vessel PV), inspeksi harian, manajemen breakdown persisten, dashboard availabilitas dan tren multi-level, Watchlist, ekspor XLSX, serta impor data historis CSV/Excel (`.csv`, `.xlsx`, `.xls`). Kartu Beranda dan navigasi hanya tampil bagi pengguna ber-grant.

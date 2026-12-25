@@ -1,5 +1,8 @@
 # Prompt lanjutan: font Inter, Portal yang siap bertambah aplikasi, dan posisi menu header
 
+> [!NOTE]
+> **[HISTORICAL — EXECUTED 2026-11-08; §3 SUPERSEDED BY `portal-brief.jsonc`]** Prompt lanjutan ini telah dieksekusi pada 8 November 2026 (lihat [laporan eksekusi](../testing/ui-audit-2026-11/REPORT.md)). Spesifikasi Beranda/Portal pada §3 telah digantikan oleh [portal-brief.jsonc](portal-brief.jsonc).
+
 > Instruksi untuk coding agent. Dokumen ini melanjutkan [UI-AUDIT-PORTAL-CONSUMABLES.md](UI-AUDIT-PORTAL-CONSUMABLES.md) dan [laporan eksekusinya](../testing/ui-audit-2026-11/REPORT.md).
 > Audit dibuat pada 8 November 2026 terhadap commit `ec6369b`, dari source dan screenshot di `docs/testing/ui-audit-2026-11/after/`. Aplikasi tidak dijalankan saat audit. Temuan posisi menu (§4) dihitung dari kode, jadi wajib dikonfirmasi dengan screenshot sebelum diperbaiki.
 

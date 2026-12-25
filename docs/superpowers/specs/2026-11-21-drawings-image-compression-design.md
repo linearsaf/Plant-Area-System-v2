@@ -1,5 +1,8 @@
 # Desain: kompresi gambar Drawing Database ke WebP
 
+> [!NOTE]
+> **[HISTORICAL — IMPLEMENTED & MIGRATED TO RUST]** Aturan bisnis kompresi WebP (sisi terpanjang ≤ 2560 px, stripping EXIF/XMP, thumbnail ≤ 480 px, batas 10 gambar/item) tetap berlaku, namun implementasi server telah dipindahkan dari `sharp` / `packages/drawings-core` ke Rust `drawings-renderer` + `services/crates/plant-drawings`. Container Next.js `drawings` kini merupakan UI shell stateless dengan anggaran memori `512m` (lihat [ADR 0001](../../adr/0001-two-rust-binaries-modular-workspace.md) & [ADR 0004](../../adr/0004-ts-rs-contracts-and-storage-write-ownership.md)).
+
 Tanggal: 2026-11-21 · Cakupan: gambar referensi Drawing Request dan lampiran keputusan reject.
 
 ## Maksud
@@ -36,8 +39,8 @@ Pengguna juga mengambil foto dari beberapa sudut, sehingga batas jumlah gambar d
 ## Kondisi saat ini
 
 - Client: [image-upload.tsx](../../../apps/drawings/app/image-upload.tsx) mengirim file mentah ke `POST /drawings/api/uploads?kind=image`, batas 3 dan 5 MB.
-- Server: `stageUpload` di [files.ts](../../../packages/drawings-core/src/files.ts) memeriksa magic bytes (`detectImage`), menyimpan body apa adanya dengan key `files/<tahun>/<id>.<ext>`, lalu mencatat `drawing_files` (size, SHA-256).
-- Batas jumlah: `IMAGE_MAX_PER_ITEM = 3` ([config.ts](../../../packages/drawings-core/src/config.ts)), `max(3)` di [drawings-requests.ts](../../../packages/contracts/src/drawings-requests.ts) dan [drawings-workflow.ts](../../../packages/contracts/src/drawings-workflow.ts), konstanta `MAX` di client.
+- Server: `stageUpload` di `packages/drawings-core/src/files.ts` (kini di `services/crates/plant-drawings/`) memeriksa magic bytes (`detectImage`), menyimpan body apa adanya dengan key `files/<tahun>/<id>.<ext>`, lalu mencatat `drawing_files` (size, SHA-256).
+- Batas jumlah: `IMAGE_MAX_PER_ITEM = 3` (`packages/drawings-core/src/config.ts`), `max(3)` di [drawings-requests.ts](../../../packages/contracts/src/drawings-requests.ts) dan [drawings-workflow.ts](../../../packages/contracts/src/drawings-workflow.ts), konstanta `MAX` di client.
 - Tampilan: [requests-ui.tsx](../../../apps/drawings/app/requests-ui.tsx) dan [workflow-panel.tsx](../../../apps/drawings/app/workflow-panel.tsx) menampilkan file penuh sebagai thumbnail.
 - `serveFile` mengirim `Cache-Control: private, no-store`, sehingga setiap kunjungan mengunduh ulang semua gambar.
 - Container VPS `drawings`: `mem_limit: 768m`, `cpus: 0.75`, `--max-old-space-size=512` ([compose.vps.yaml](../../../infra/deploy/compose.vps.yaml)).
@@ -101,7 +104,7 @@ Modul baru `packages/drawings-core/src/images.ts` dengan `sharp` sebagai depende
 5. **Thumbnail** dari file final (pass-through atau hasil konversi):
    `resize(480, 480, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 70 })`. Langkah ini juga men-decode seluruh gambar, sehingga file pass-through yang rusak tetap tertolak.
 6. Size dan SHA-256 dihitung ulang dari file final dan thumbnail, bukan dari body upload.
-7. Simpan dua objek: `files/<tahun>/<id>.webp` dan `files/<tahun>/<id>.thumb.webp`. `storageKey`/`assertKey` di [storage.ts](../../../packages/drawings-core/src/storage.ts) diperluas untuk varian thumbnail.
+7. Simpan dua objek: `files/<tahun>/<id>.webp` dan `files/<tahun>/<id>.thumb.webp`. `storageKey`/`assertKey` di `packages/drawings-core/src/storage.ts` diperluas untuk varian thumbnail.
 8. Catat `drawing_files` dengan `mime = 'image/webp'`, `originalName` berekstensi `.webp`, beserta kolom thumbnail. Audit `file.staged` menambah `converted` (boolean) dan `uploadedSize`.
 9. Bila pencatatan database gagal, kedua objek dihapus. File sementara selalu dihapus di `finally`.
 

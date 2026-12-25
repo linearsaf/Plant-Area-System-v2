@@ -1,5 +1,8 @@
 # Laporan Audit Visual & Verifikasi Polish Portal v3
 
+> [!NOTE]
+> **[HISTORICAL — 2026-11-09]** Laporan verifikasi visual ini mencatat eksekusi Portal v3 pada 9 November 2026 (fase 2 aplikasi aktif). Berkas screenshot `.png` dan `measurements.json` yang dirujuk di bawah telah dihapus dari working tree Git untuk mengurangi bloat biner dan tetap tersedia di git history.
+
 > Mengacu pada [PORTAL-GOLD-STANDARD-PROMPT.md](../../design/PORTAL-GOLD-STANDARD-PROMPT.md) dan [portal-brief.jsonc](../../design/portal-brief.jsonc).
 > Tanggal verifikasi: 9 November 2026.
 > Target implementasi: Menyetarakan Portal SSO (`/`) dengan gold standard Ringkasan Bag Filter (`/bag-filter`).

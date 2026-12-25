@@ -1,5 +1,8 @@
 # Laporan perbaikan UI Portal dan Consumable Room
 
+> [!NOTE]
+> **[HISTORICAL — 2026-11-07..08]** Laporan audit visual dan follow-up ini mencatat eksekusi perbaikan UI pada 7–8 November 2026. Skrip `scripts/capture-ui-audit.ts` serta berkas media/screenshot di `before/`, `after/`, `followup/`, dan `media/` telah dihapus dari working tree Git untuk mengurangi bloat biner dan tetap tersedia di git history; berkas pengukuran JSON di `measurements/` tetap dipertahankan.
+
 Tanggal: 7 November 2026 (WIB). Acuan: [audit UI](../../design/UI-AUDIT-PORTAL-CONSUMABLES.md), PRD v2, PRD R22, dan skill `apple-design`.
 
 **Selesai: seluruh 38 temuan telah ditangani dalam lima fase; suite penerimaan akhir lulus.**
@@ -61,20 +64,20 @@ Working tree awal bersih pada `2633b1c`; tidak ada perubahan pengguna yang ditim
 
 Matriks wajib lengkap: enam halaman × empat lebar (375, 768, 1280, 1536 px) × dua tema. Tersedia tambahan delapan gambar per fase untuk Bag Filter dan Auth, sehingga total **64 sebelum + 64 sesudah**. Setiap nama gambar mempunyai pasangan yang sama pada kedua folder.
 
-| Halaman       | Sebelum                                                | Sesudah                                               |
-| ------------- | ------------------------------------------------------ | ----------------------------------------------------- |
-| Portal        | [1280 terang](before/portal-1280-light.png)            | [1280 terang](after/portal-1280-light.png)            |
-| Ringkasan R22 | [1280 terang](before/consumables-1280-light.png)       | [1280 terang](after/consumables-1280-light.png)       |
-| Cari material | [1280 terang](before/consumables-stock-1280-light.png) | [1280 terang](after/consumables-stock-1280-light.png) |
-| Consume Order | [375 terang](before/consumables-consume-375-light.png) | [375 terang](after/consumables-consume-375-light.png) |
-| Picklist      | [375 gelap](before/consumables-picklist-375-dark.png)  | [375 gelap](after/consumables-picklist-375-dark.png)  |
-| Riwayat       | [1280 gelap](before/consumables-history-1280-dark.png) | [1280 gelap](after/consumables-history-1280-dark.png) |
-| Bag Filter    | [1280 terang](before/bag-filter-1280-light.png)        | [1280 terang](after/bag-filter-1280-light.png)        |
-| Auth          | [375 gelap](before/auth-login-375-dark.png)            | [375 gelap](after/auth-login-375-dark.png)            |
+| Halaman       | Sebelum                                    | Sesudah                                   |
+| ------------- | ------------------------------------------ | ----------------------------------------- |
+| Portal        | `before/portal-1280-light.png`             | `after/portal-1280-light.png`             |
+| Ringkasan R22 | `before/consumables-1280-light.png`        | `after/consumables-1280-light.png`        |
+| Cari material | `before/consumables-stock-1280-light.png`  | `after/consumables-stock-1280-light.png`  |
+| Consume Order | `before/consumables-consume-375-light.png` | `after/consumables-consume-375-light.png` |
+| Picklist      | `before/consumables-picklist-375-dark.png` | `after/consumables-picklist-375-dark.png` |
+| Riwayat       | `before/consumables-history-1280-dark.png` | `after/consumables-history-1280-dark.png` |
+| Bag Filter    | `before/bag-filter-1280-light.png`         | `after/bag-filter-1280-light.png`         |
+| Auth          | `before/auth-login-375-dark.png`           | `after/auth-login-375-dark.png`           |
 
-Matriks penuh: [folder sebelum](before/) dan [folder sesudah](after/). Skrip reproduksi: `node --env-file=.test-runtime/host.env --import tsx scripts/capture-ui-audit.ts after`. Argumen `before` dipakai pada source awal sebelum perubahan; jangan menimpa baseline yang tersimpan. Skrip menolak deployment selain test localhost:8443 dan marker data nyata.
+Matriks penuh (tersedia di git history): `before/` dan `after/`. Skrip reproduksi historis: `node --env-file=.test-runtime/host.env --import tsx scripts/capture-ui-audit.ts after`. Argumen `before` dipakai pada source awal sebelum perubahan; jangan menimpa baseline yang tersimpan. Skrip menolak deployment selain test localhost:8443 dan marker data nyata.
 
-[Video gesture drawer](media/drawer-gesture.webm) memperlihatkan rubber-band, pembalikan drag, serta flick pendek untuk menutup. Tes memakai input touch Chromium melalui CDP, bukan hanya event pointer sintetis. Utilitas momentum juga mempunyai unit test.
+Video gesture drawer (`media/drawer-gesture.webm`, tersedia di git history) memperlihatkan rubber-band, pembalikan drag, serta flick pendek untuk menutup. Tes memakai input touch Chromium melalui CDP, bukan hanya event pointer sintetis. Utilitas momentum juga mempunyai unit test.
 
 Layout dashboard penuh, feature widget dan warna/koordinat peta Bag Filter dipertahankan. Perubahan visual global yang disengaja adalah font sistem, token tipe/leading/spacing/radius dan fallback overlay. `map.css` hanya dibungkus layer; skala umur, seleksi double ring, dan geometri peta tetap sama. Nama eyebrow/header Bag Filter tidak diubah. Pemeriksaan AST memastikan seluruh deklarasi 192 rule peta dan 10 rule brand tetap identik setelah normalisasi whitespace: [preservation.json](measurements/preservation.json). Lingkungan screenshot memakai Next development, sehingga indikator development dapat terlihat.
 
@@ -144,43 +147,43 @@ Tanggal: 8 November 2026 (WIB). Acuan: [UI Follow-up — Font Inter, Sidebar, Po
   - Sebelum (`aadfe58~1`): Aktivitas `left: 1208, right: 1528` (pemicu `right: 1272`, meleset `+256 px`); Akun `left: 1208, right: 1528` (pemicu `right: 1512`, meleset `+16 px`).
   - Sesudah (`aadfe58`): Aktivitas `left: 916, right: 1296` atau sejajar tepi kanan pemicu (`|menu.right - trigger.right| = 0 px`); Akun `left: 1192, right: 1512` (`|menu.right - trigger.right| = 0 px`).
 
-### Pasangan gambar sebelum dan sesudah (`followup/`)
+### Pasangan gambar sebelum dan sesudah (`followup/`, tersedia di git history)
 
 #### 1. Posisi menu header (§4)
 
-| Varian                  | Sebelum                                                 | Sesudah                                                |
-| ----------------------- | ------------------------------------------------------- | ------------------------------------------------------ |
-| Aktivitas · 1280 terang | [sebelum](followup/menu-activity-1280-light-before.png) | [sesudah](followup/menu-activity-1280-light-after.png) |
-| Aktivitas · 1280 gelap  | [sebelum](followup/menu-activity-1280-dark-before.png)  | [sesudah](followup/menu-activity-1280-dark-after.png)  |
-| Aktivitas · 1536 terang | [sebelum](followup/menu-activity-1536-light-before.png) | [sesudah](followup/menu-activity-1536-light-after.png) |
-| Aktivitas · 1536 gelap  | [sebelum](followup/menu-activity-1536-dark-before.png)  | [sesudah](followup/menu-activity-1536-dark-after.png)  |
-| Akun · 1280 terang      | [sebelum](followup/menu-account-1280-light-before.png)  | [sesudah](followup/menu-account-1280-light-after.png)  |
-| Akun · 1280 gelap       | [sebelum](followup/menu-account-1280-dark-before.png)   | [sesudah](followup/menu-account-1280-dark-after.png)   |
-| Akun · 1536 terang      | [sebelum](followup/menu-account-1536-light-before.png)  | [sesudah](followup/menu-account-1536-light-after.png)  |
-| Akun · 1536 gelap       | [sebelum](followup/menu-account-1536-dark-before.png)   | [sesudah](followup/menu-account-1536-dark-after.png)   |
+| Varian                  | Sebelum                                        | Sesudah                                       |
+| ----------------------- | ---------------------------------------------- | --------------------------------------------- |
+| Aktivitas · 1280 terang | `followup/menu-activity-1280-light-before.png` | `followup/menu-activity-1280-light-after.png` |
+| Aktivitas · 1280 gelap  | `followup/menu-activity-1280-dark-before.png`  | `followup/menu-activity-1280-dark-after.png`  |
+| Aktivitas · 1536 terang | `followup/menu-activity-1536-light-before.png` | `followup/menu-activity-1536-light-after.png` |
+| Aktivitas · 1536 gelap  | `followup/menu-activity-1536-dark-before.png`  | `followup/menu-activity-1536-dark-after.png`  |
+| Akun · 1280 terang      | `followup/menu-account-1280-light-before.png`  | `followup/menu-account-1280-light-after.png`  |
+| Akun · 1280 gelap       | `followup/menu-account-1280-dark-before.png`   | `followup/menu-account-1280-dark-after.png`   |
+| Akun · 1536 terang      | `followup/menu-account-1536-light-before.png`  | `followup/menu-account-1536-light-after.png`  |
+| Akun · 1536 gelap       | `followup/menu-account-1536-dark-before.png`   | `followup/menu-account-1536-dark-after.png`   |
 
 #### 2. Font Inter & Sidebar S1–S2 (§1 & §2)
 
-| Varian                               | Sebelum                                                                                                 | Sesudah                                                                                                                           |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Sidebar Portal · 1280 terang         | [sebelum](followup/sidebar-portal-1280-light-before.png)                                                | [sesudah](followup/sidebar-portal-1280-light-after.png)                                                                           |
-| Sidebar Portal · 1280 gelap          | [sebelum](followup/sidebar-portal-1280-dark-before.png)                                                 | [sesudah](followup/sidebar-portal-1280-dark-after.png)                                                                            |
-| Sidebar Bag Filter · 1280 terang     | [sebelum](followup/sidebar-bag-filter-1280-light-before.png)                                            | [sesudah](followup/sidebar-bag-filter-1280-light-after.png)                                                                       |
-| Sidebar Bag Filter · 1280 gelap      | [sebelum](followup/sidebar-bag-filter-1280-dark-before.png)                                             | [sesudah](followup/sidebar-bag-filter-1280-dark-after.png)                                                                        |
-| Font Auth · 1280 terang/gelap        | [terang sebelum](before/auth-login-1280-light.png) / [gelap sebelum](before/auth-login-1280-dark.png)   | [terang sesudah](followup/font-auth-1280-light-after.png) / [gelap sesudah](followup/font-auth-1280-dark-after.png)               |
-| Font Portal · 1280 terang/gelap      | [terang sebelum](before/portal-1280-light.png) / [gelap sebelum](before/portal-1280-dark.png)           | [terang sesudah](followup/font-portal-1280-light-after.png) / [gelap sesudah](followup/font-portal-1280-dark-after.png)           |
-| Font Bag Filter · 1280 terang/gelap  | [terang sebelum](before/bag-filter-1280-light.png) / [gelap sebelum](before/bag-filter-1280-dark.png)   | [terang sesudah](followup/font-bag-filter-1280-light-after.png) / [gelap sesudah](followup/font-bag-filter-1280-dark-after.png)   |
-| Font Consumables · 1280 terang/gelap | [terang sebelum](before/consumables-1280-light.png) / [gelap sebelum](before/consumables-1280-dark.png) | [terang sesudah](followup/font-consumables-1280-light-after.png) / [gelap sesudah](followup/font-consumables-1280-dark-after.png) |
+| Varian                               | Sebelum                                                                  | Sesudah                                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Sidebar Portal · 1280 terang         | `followup/sidebar-portal-1280-light-before.png`                          | `followup/sidebar-portal-1280-light-after.png`                                                     |
+| Sidebar Portal · 1280 gelap          | `followup/sidebar-portal-1280-dark-before.png`                           | `followup/sidebar-portal-1280-dark-after.png`                                                      |
+| Sidebar Bag Filter · 1280 terang     | `followup/sidebar-bag-filter-1280-light-before.png`                      | `followup/sidebar-bag-filter-1280-light-after.png`                                                 |
+| Sidebar Bag Filter · 1280 gelap      | `followup/sidebar-bag-filter-1280-dark-before.png`                       | `followup/sidebar-bag-filter-1280-dark-after.png`                                                  |
+| Font Auth · 1280 terang/gelap        | `before/auth-login-1280-light.png` / `before/auth-login-1280-dark.png`   | `followup/font-auth-1280-light-after.png` / `followup/font-auth-1280-dark-after.png`               |
+| Font Portal · 1280 terang/gelap      | `before/portal-1280-light.png` / `before/portal-1280-dark.png`           | `followup/font-portal-1280-light-after.png` / `followup/font-portal-1280-dark-after.png`           |
+| Font Bag Filter · 1280 terang/gelap  | `before/bag-filter-1280-light.png` / `before/bag-filter-1280-dark.png`   | `followup/font-bag-filter-1280-light-after.png` / `followup/font-bag-filter-1280-dark-after.png`   |
+| Font Consumables · 1280 terang/gelap | `before/consumables-1280-light.png` / `before/consumables-1280-dark.png` | `followup/font-consumables-1280-light-after.png` / `followup/font-consumables-1280-dark-after.png` |
 
 #### 3. Hub Portal berbasis katalog (§3)
 
-| Lebar & Tema     | Sebelum                                          | Sesudah                                         |
-| ---------------- | ------------------------------------------------ | ----------------------------------------------- |
-| 375 px · terang  | [sebelum](followup/portal-375-light-before.png)  | [sesudah](followup/portal-375-light-after.png)  |
-| 375 px · gelap   | [sebelum](followup/portal-375-dark-before.png)   | [sesudah](followup/portal-375-dark-after.png)   |
-| 768 px · terang  | [sebelum](followup/portal-768-light-before.png)  | [sesudah](followup/portal-768-light-after.png)  |
-| 768 px · gelap   | [sebelum](followup/portal-768-dark-before.png)   | [sesudah](followup/portal-768-dark-after.png)   |
-| 1280 px · terang | [sebelum](followup/portal-1280-light-before.png) | [sesudah](followup/portal-1280-light-after.png) |
-| 1280 px · gelap  | [sebelum](followup/portal-1280-dark-before.png)  | [sesudah](followup/portal-1280-dark-after.png)  |
-| 1536 px · terang | [sebelum](followup/portal-1536-light-before.png) | [sesudah](followup/portal-1536-light-after.png) |
-| 1536 px · gelap  | [sebelum](followup/portal-1536-dark-before.png)  | [sesudah](followup/portal-1536-dark-after.png)  |
+| Lebar & Tema     | Sebelum                                 | Sesudah                                |
+| ---------------- | --------------------------------------- | -------------------------------------- |
+| 375 px · terang  | `followup/portal-375-light-before.png`  | `followup/portal-375-light-after.png`  |
+| 375 px · gelap   | `followup/portal-375-dark-before.png`   | `followup/portal-375-dark-after.png`   |
+| 768 px · terang  | `followup/portal-768-light-before.png`  | `followup/portal-768-light-after.png`  |
+| 768 px · gelap   | `followup/portal-768-dark-before.png`   | `followup/portal-768-dark-after.png`   |
+| 1280 px · terang | `followup/portal-1280-light-before.png` | `followup/portal-1280-light-after.png` |
+| 1280 px · gelap  | `followup/portal-1280-dark-before.png`  | `followup/portal-1280-dark-after.png`  |
+| 1536 px · terang | `followup/portal-1536-light-before.png` | `followup/portal-1536-light-after.png` |
+| 1536 px · gelap  | `followup/portal-1536-dark-before.png`  | `followup/portal-1536-dark-after.png`  |

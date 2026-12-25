@@ -1,5 +1,8 @@
 # Audit interaksi UI — 23 Oktober 2026
 
+> [!NOTE]
+> **[HISTORICAL — 2026-10-23]** Laporan ini mencatat hasil audit interaksi UI pada fase awal 4 aplikasi (`portal`, `auth`, `bag-filter`, `consumables`) dengan fondasi MySQL 8.4. Sistem aktif saat ini mencakup 5 aplikasi stateless Next.js dengan backend terpadu Rust (`plant-worker`) dan PostgreSQL 18.7.
+
 Perbaikan hover dan dropdown sudah diterapkan pada komponen bersama. Build produksi lokal diperbarui pada `https://localhost:8443`. Pengujian ini mencakup Portal, Auth, Bag Filter, dan Consumable Room; tidak dilakukan pada deployment produksi.
 
 ## Bug yang diperbaiki

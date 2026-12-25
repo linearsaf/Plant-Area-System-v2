@@ -1,78 +1,66 @@
 # Pengembangan lokal sampai pembaruan VPS
 
-> **Mulai November 2026** pembaruan di VPS dijalankan **Antigravity CLI (`agy`)** dengan skill [`tq-cmms-ops`](../../.agents/skills/tq-cmms-ops/SKILL.md). Prompt update di §7 dikirim ke agy; sebutan "OpenClaw" di bawah berarti operator agy.
+> Pembaruan di VPS dijalankan oleh operator **Antigravity CLI (`agy`)** menggunakan skill [`tq-cmms-ops`](../../.agents/skills/tq-cmms-ops/SKILL.md). Prompt update pada §7 dikirim langsung ke operator.
 
-Alur setelah go-live `tq-cmms.com`, berdasarkan konfirmasi pemilik pada 25 Oktober 2026:
+Alur kerja produksi `tq-cmms.com`:
 
 ```text
-Development lokal terisolasi → branch fitur → pengujian → push/PR
-→ merge main → CI commit rilis lulus → OpenClaw deploy SHA tertentu
+Development lokal terisolasi → branch fitur → pengujian (TS + Rust) → push/PR
+→ merge main → CI commit rilis lulus → operator deploy full SHA
 → pemeriksaan produksi → penerimaan pemilik
 ```
 
-**Pembaruan membawa kode dan migrasi yang direview. Database VPS tetap menjadi sumber data produksi.** Dump laptop dari migrasi awal tidak diunggah ulang untuk memperbarui fitur.
+**Pembaruan membawa kode dan migrasi SQL yang telah direview. Database PostgreSQL VPS tetap menjadi sumber data produksi.**
 
-Tooling development lokal tersedia melalui `scripts/dev.ts` dan perintah `pnpm dev:*`; runtime telah diverifikasi pada PC Windows pada 25 Oktober 2026. Pekerjaan ini tidak mengubah VPS. Panduan eksekusi server tetap [runbook VPS bagian 15](VPS-TQ-CMMS.md#15-upgrade-dan-rollback).
+Tooling development lokal tersedia melalui `scripts/dev.ts` dan perintah `pnpm dev:*`. Pekerjaan lokal tidak pernah menyentuh VPS. Panduan eksekusi di server mengacu pada [runbook VPS bagian 15](VPS-TQ-CMMS.md#15-upgrade-dan-rollback).
 
 ## 1. Pisahkan lingkungan lebih dahulu
 
-| Lingkungan                                                     | Tujuan                              | Aturan                                                                                                              |
-| -------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| VPS `/opt/tq-cmms`, project `tq-cmms`                          | Produksi                            | Data operasional dan akun aktual; akses melalui domain produksi                                                     |
-| Source di workspace PC `plant-area-system` saat ini            | Pengembangan kode                   | Tetap digunakan; tidak perlu clone kedua di PC                                                                      |
-| Container/volume lama project `plant-v2-test` di PC            | Arsip sumber migrasi                | Data nyata dipertahankan; aplikasi tetap berhenti dan MySQL baca saja                                               |
-| Runtime development `plant-v2-dev` di PC                       | Pengujian fitur lokal               | Container, volume, database, port dan rahasia sendiri                                                               |
-| Workspace MacBook, misalnya `~/Developer/plant-area-system-v2` | Pengembangan kode dan runtime lokal | Clone GitHub; dependency, konfigurasi dan database Mac sendiri (`~/Developer/plant-area-system` v1 lama tetap utuh) |
-| GitHub Actions                                                 | Validasi otomatis                   | Runner dan database uji terpisah; fixture sintetis                                                                  |
+| Lingkungan                                               | Tujuan                              | Aturan                                                                      |
+| -------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------- |
+| VPS `/opt/tq-cmms`, project `tq-cmms`                    | Produksi                            | Data operasional dan akun aktual; akses melalui `https://tq-cmms.com`       |
+| Source di workspace PC `plant-area-system`               | Pengembangan kode                   | Workspace aktif untuk edit, validasi, dan commit                            |
+| Runtime development `plant-v2-dev`                       | Pengujian fitur lokal               | Container, volume PostgreSQL, port, dan rahasia terisolasi (`.deploy/dev/`) |
+| Lingkungan uji `plant-v2-test`                           | Integration, E2E, & tes operasi     | Docker Engine lokal terpisah/disposable (`127.0.0.1:8443` / `13306`)        |
+| Workspace MacBook (mis. `~/Developer/plant-area-system`) | Pengembangan kode dan runtime lokal | Clone GitHub dengan dependency, konfigurasi, dan volume development sendiri |
+| GitHub Actions                                           | Validasi otomatis                   | Runner dan database uji terpisah dengan fixture sintetis                    |
 
-Sesuai pilihan pemilik, **folder PC saat ini tetap workspace aktif**. Yang dibekukan adalah container/database sumber migrasi, bukan source code Git. Mengedit source, menjalankan typecheck/unit/build, dan commit tetap dapat dilakukan di folder yang sama.
+Pastikan Docker context menunjuk engine lokal perangkat (named pipe / unix socket), bukan engine VPS. Ikuti [Development lokal di README](../../README.md#development-lokal) untuk persiapan awal:
 
-Pemisahan folder bukan syarat utama isolasi Docker. Nama project yang sama pada Docker Engine yang sama dapat memakai container/volume yang sama. Runtime development pada PC harus memakai identitas Compose yang berbeda dari arsip `plant-v2-test`. Pastikan Docker context menunjuk engine lokal perangkat, bukan engine VPS.
+- Project Compose `plant-v2-dev` dengan volume PostgreSQL development sendiri (`plant-v2-dev_postgres-data`).
+- Gateway HTTPS `https://localhost:9443`, HTTP loopback `9080`, PostgreSQL loopback `14306`, Meilisearch loopback `17700`.
+- Seluruh binding host hanya `127.0.0.1`; `PUBLIC_ORIGIN=https://localhost:9443`.
+- Rahasia, override Compose, dan sertifikat localhost tersimpan di `.deploy/dev/` (diabaikan Git/Docker).
+- Mulai dengan data sintetis; jangan pernah memakai kredensial atau data produksi pada runtime development.
 
-Gunakan [Runtime PostgreSQL di README](../../README.md#runtime-postgresql) untuk setup development lokal.
+Jalankan `pnpm dev:setup`, lalu `pnpm dev:up` dari root workspace. `dev:up` membangun `plant-worker` dan image dev `plant-tools:dev`, menjalankan migrator `sqlx::migrate!` (`migrate --seed`), menjalankan `bootstrap` idempoten bila `users` masih kosong, lalu menyalakan `drawings-renderer`, `plant-worker`, `meilisearch`, **5 layanan Next.js stateless** (`portal`, `bag-filter`, `consumables`, `drawings`, `compressed-air`), dan gateway `nginx`.
 
-- Jalankan project Compose `plant-v2-dev` dengan volume PostgreSQL development sendiri.
-- Gateway: `https://localhost:9443`, HTTP loopback `9080`, PostgreSQL melalui loopback `14306`.
-- Semua binding host hanya `127.0.0.1`; `PUBLIC_ORIGIN=https://localhost:9443`.
-- Rahasia/override lokal dalam `.deploy/dev/` yang sudah diabaikan Git/Docker; tag image development sendiri, misalnya `dev`.
-- Sertifikat localhost development dalam `.deploy/dev/certs/`, terpisah dari certificate/source deployment lama.
-- Mulai dengan data sintetis. Jika debugging memerlukan data perusahaan, gunakan salinan yang telah disamarkan dan tetap privat; kredensial produksi tidak dipakai untuk development.
+> Layanan `apps/auth` sudah pensiun: autentikasi, API seluruh domain, migrasi, dan bootstrap kini ditangani oleh backend Rust `plant-worker`.
 
-Jalankan `pnpm dev:setup`, lalu `pnpm dev:up` dari root workspace dengan Docker lokal aktif. Setup memvalidasi identitas project, volume dan binding loopback; membuat rahasia/certificate sendiri; serta menolak context remote atau resource existing tanpa profil yang sesuai. `dev:up` membangun tools, memigrasikan database baru, menjalankan bootstrap idempoten, dan menyalakan enam layanan Next.js, renderer Drawing, dan gateway. Setup ulang mempertahankan credential/certificate.
+URL browser: **`https://localhost:9443`**. Akun awal `developer@example.test`; password sementara tersimpan privat di `.deploy/dev/stack.env` (`BOOTSTRAP_PASSWORD`) dan wajib diganti pada login pertama (lihat `.deploy/dev/DEV-HANDOVER.md`).
 
-URL browser: **https://localhost:9443**. Certificate self-signed belum dipercaya OS/browser, sehingga peringatan certificate dapat muncul. Email awal `developer@example.test`; password sementara tersimpan privat sebagai `BOOTSTRAP_PASSWORD` pada `.deploy/dev/stack.env` dan wajib diganti. Pada PC yang telah diverifikasi, password development setelah uji awal ada di `.deploy/dev/login.env`. Lihat `.deploy/dev/DEV-HANDOVER.md`; jangan commit file rahasia atau memakai password produksi. Jika password diganti lagi, gunakan password terbaru.
+Perintah bantu:
 
-`pnpm dev:status` memeriksa container, `pnpm dev:logs` menampilkan log, `pnpm dev:smoke` menjalankan verifikasi smoke browser/API khusus terhadap `plant-v2-dev` (`https://localhost:9443`), dan `pnpm dev:down` menghentikan runtime tanpa menghapus volume. Development dimulai tanpa master perusahaan, pemasangan bag atau transaksi stok. Runtime telah diverifikasi secara native baik pada PC Windows maupun MacBook Apple Silicon (`arm64`).
+- `pnpm dev:status` — status container `plant-v2-dev`.
+- `pnpm dev:logs` — log 5 UI shell, `drawings-renderer`, `plant-worker`, `meilisearch`, dan `nginx`.
+- `pnpm dev:smoke` — verifikasi smoke browser/API terhadap `https://localhost:9443`.
+- `pnpm dev:down` — hentikan runtime tanpa menghapus volume.
 
-PC dan Mac dapat memakai nama project/port development yang sama apabila masing-masing memakai Docker Engine lokalnya sendiri. Volume di PC tidak menjadi volume Mac dan data development tidak otomatis tersinkron.
+`pnpm dev:up` memasang `apps/*/app` dan `packages/*/src` sebagai bind mount baca saja untuk hot reload Next.js di balik gateway HTTPS yang sama. Setelah perubahan dependency, kode Rust `services/`, atau migrasi SQL, jalankan `pnpm dev:up` ulang. Bila menjalankan Next.js langsung di host dengan `pnpm dev`, port yang dipakai adalah **`3000`** (`portal`), **`3002`** (`bag-filter`), **`3003`** (`consumables`), **`3004`** (`drawings`), dan **`3005`** (`compressed-air`), serta tetap membutuhkan `plant-worker`, `drawings-renderer`, PostgreSQL, dan gateway secara manual.
 
-### Batas script uji saat ini
+Pada PC Windows, jalankan `. .\scripts\activate-dev.ps1` pada setiap terminal PowerShell baru agar Node `26.12.1` dan pnpm `12.14.0` aktif.
 
-Suite sekarang memakai `plant-v2-test`, PostgreSQL di port `13306`, dan HTTPS di port `8443`. Pada PC sumber, project lama dengan nama yang sama berisi arsip data nyata dan masih memakai MySQL di port `13306`. Ikuti [pemeriksaan lingkungan uji di README](../../README.md#lingkungan-uji-lokal-terpisah).
+### Lingkungan uji lokal (`plant-v2-test`)
 
-Jangan menjalankan script tersebut dari clone baru pada Docker Engine laptop yang sama hanya karena direktori berbeda. Jangan menyalin `.test-runtime` lama atau menghapus penanda `REAL-DATA-PRESENT.json` untuk meloloskan guard.
-
-Untuk menjalankan seluruh suite lokal dengan identitas baru, script dan guard perlu dibuat dapat dikonfigurasi secara konsisten, lalu diuji isolasinya. Sampai pekerjaan itu selesai, jalankan pengujian integrasi/E2E/operasional lengkap melalui CI pada runner terpisah. Pemeriksaan unit, typecheck dan build yang tidak membutuhkan database tetap dapat dilakukan lokal.
-
-`pnpm dev:up` menjalankan enam layanan Next.js melalui gateway HTTPS dengan prefix/origin yang sama. Source app dan package bersama dipasang sebagai bind mount baca saja, sedangkan dependency Linux tetap di image. Hot reload app dan UI bersama telah diuji. Setelah perubahan dependency, konfigurasi build yang tidak terpasang, atau migrasi, jalankan `dev:up` lagi. Perintah `pnpm dev` menjalankan layanan pada port host `3000`–`3005` dan tetap memerlukan pengaturan environment/gateway manual.
-
-Pada PC Windows, setiap terminal PowerShell baru menjalankan `. .\scripts\activate-dev.ps1` agar Node 26.12.1 dan pnpm 12.14.0 lokal didahulukan terhadap launcher NVM. Jika `pnpm -v` saja menghasilkan `error: CommandNotFound`, perintah development belum sempat berjalan; periksa aktivasi/instalasi pnpm pada README.
-
-### Runtime MySQL pada rilis lama
-
-Pada checkout rilis MySQL, pool development dipertahankan pada `globalThis` selama hot reload, sedangkan wrapper Drizzle mengikuti schema module terbaru. Pool Auth administratif dan adapter login tetap terpisah. Jika runtime lama sudah mencapai `Too many connections`, restart aplikasi MySQL yang terdampak pada project `plant-v2-dev` lama untuk melepaskan socket lama. Setelah readiness pulih, periksa login dan jumlah koneksi; tidak perlu mereset database atau menaikkan batas koneksi MySQL.
+Suite integrasi (`pnpm test:integration`), E2E (`pnpm test:e2e`), dan uji operasi (`scripts/test-operations.ts`, `scripts/test-gateway-recovery.ts`) memakai project `plant-v2-test` (PostgreSQL `127.0.0.1:13306`, HTTPS `8443`). Ikuti [Lingkungan uji lokal terpisah di README](../../README.md#lingkungan-uji-lokal-terpisah) sebelum menjalankannya, dan jangan pernah menghapus penanda `REAL-DATA-PRESENT.json` atau mengarahkan suite uji ke database berisi data nyata.
 
 ## 2. Kerjakan satu perubahan pada branch fitur
 
-Mulai dari `main` terbaru pada checkout development, lalu gunakan branch seperti `feat/consumables-export` atau `fix/bag-tooltip`. Untuk satu pekerjaan, kumpulkan implementasi, migrasi bila diperlukan, pengujian yang relevan, serta dokumentasi dalam perubahan yang dapat direview.
-
-Edit source di `apps/` dan `packages/`; jangan mengedit symlink package di `node_modules/@plant/*`. Gunakan versi Node.js 26.12.1 dan pnpm 12.14.0 yang dipin repository. Instal dependency dengan lockfile; perubahan versi dependency dilakukan sebagai perubahan yang disengaja.
+Mulai dari `main` terbaru dan buat branch fitur seperti `feat/consumables-export` atau `fix/bag-tooltip`. Edit source di `apps/*`, `packages/*`, dan `services/*` (crate `services/crates/plant-*`, binary `services/plant-worker/`, `services/drawings-renderer/`, serta migrasi SQL `services/migrations/`). Gunakan Node `26.12.1`, pnpm `12.14.0`, dan Rust `1.100.1` (`services/Cargo.toml`) sesuai pin repositori.
 
 ### Menyiapkan workspace MacBook pertama kali
 
-Untuk setup di MacBook, ikuti [Runtime PostgreSQL di README](../../README.md#runtime-postgresql) setelah menyiapkan clone. [Prompt MacBook untuk rilis MySQL](CLAUDE-CODE-MACBOOK.md) mendokumentasikan setup sebelum migrasi.
-
-Pasang Git, Node.js 26.12.1 sesuai arsitektur Mac, dan Docker dengan Linux containers serta Compose. Jalankan perintah berikut di Mac, bukan pada terminal PC:
+Pasang Git, Node.js `26.12.1` sesuai arsitektur Mac, dan Docker (Linux containers + Compose):
 
 ```sh
 mkdir -p "$HOME/Developer"
@@ -83,147 +71,130 @@ npm install --global pnpm@12.14.0
 pnpm install --frozen-lockfile
 ```
 
-Pastikan Node yang aktif sesuai `.node-version` sebelum instalasi dependency. Atur identitas Git dan autentikasi push GitHub pada Mac melalui SSH atau credential manager; jangan menaruh token dalam URL repository atau file project. Path workspace Mac boleh disesuaikan.
-
-Clone membawa source dan lockfile. Generate environment, sertifikat localhost dan database development Mac secara terpisah. `.tools` PC berisi binary Windows; `node_modules` PC, volume database, `.test-runtime`, `.deploy`, `.env`, `.arsip`, workbook internal dan recovery key tidak disalin sebagai paket workspace Mac. Jika ada kebutuhan recovery/impor khusus, penyerahannya dilakukan sebagai pekerjaan privat tersendiri.
-
-Panduan atau script baru yang masih hanya ada di working tree PC harus di-commit/push sebelum tersedia melalui clone Mac. Menulis panduan ini belum membuat workspace atau runtime Mac.
+Ikuti [Development lokal di README](../../README.md#development-lokal) untuk membuat `.deploy/dev/` dan volume PostgreSQL development Mac secara terpisah. Jangan menyalin `node_modules`, `.deploy`, `.test-runtime`, `.env`, atau data privat antar perangkat.
 
 ### Berpindah PC → Mac → PC
 
-GitHub menjadi tempat sinkronisasi **kode yang sudah di-commit**. Perubahan editor yang belum di-commit, database lokal, akun development, sesi browser dan konfigurasi ignored tidak ikut `push`/`pull`.
-
-1. Sebelum pindah perangkat, simpan dan commit file terkait pekerjaan pada branch fitur, lalu push branch tersebut. Commit checkpoint pada branch fitur boleh dipakai untuk melanjutkan pekerjaan yang belum siap rilis; jangan merge ke `main` sampai pemeriksaan rilis lulus.
-2. Di perangkat tujuan, pastikan perubahan lokal sudah disimpan/di-commit. Fetch GitHub dan lanjutkan branch fitur yang sama.
-3. Setelah pull, sesuaikan dependency dengan lockfile. Jika ada migrasi, terapkan pada database development perangkat itu memakai konfigurasi development; jangan mengarahkan URL ke VPS atau arsip sumber.
-4. Setelah selesai bekerja, commit/push lagi. Perangkat satunya mengambil commit tersebut sebelum melanjutkan.
-
-Contoh branch yang telah di-commit pada PC dan siap dibawa ke Mac:
+GitHub menyinkronkan **kode yang sudah di-commit** (bukan file ignored, database lokal, atau sesi browser):
 
 ```sh
+# Push branch dari perangkat aktif
 git push -u origin feat/consumables-export
-```
 
-Pada Mac, **pertama kali** ketika branch itu belum ada secara lokal:
-
-```sh
+# Pertama kali di perangkat tujuan
 git fetch origin
 git switch --track origin/feat/consumables-export
 git pull --ff-only
 pnpm install --frozen-lockfile
-```
 
-Pada perpindahan berikutnya, ketika branch lokal sudah ada, baik PC maupun Mac:
-
-```sh
+# Perpindahan berikutnya
 git status
 git switch feat/consumables-export
 git pull --ff-only
 pnpm install --frozen-lockfile
 ```
 
-Nama branch contoh disesuaikan dengan pekerjaan. Jangan melanjutkan switch/pull bila masih ada perubahan lokal yang belum diamankan. `--ff-only` berhenti jika kedua perangkat membuat riwayat yang berbeda; review dan integrasikan commit, bukan memaksa salah satunya dengan force push atau reset.
-
-Untuk satu fitur, kerjakan branch tersebut secara bergantian pada satu perangkat aktif. Untuk dua pekerjaan paralel, gunakan dua branch berbeda dan gabungkan melalui PR. Workspace kode tidak disinkronkan melalui OneDrive; OneDrive `backup-vps` tetap untuk backup offsite yang terenkripsi.
+Gunakan `--ff-only` (tanpa force push/reset bila riwayat berbeda). Jangan menyinkronkan workspace kode lewat OneDrive; OneDrive `backup-vps` dikhususkan untuk backup offsite terenkripsi.
 
 ## 3. Verifikasi sebelum rilis
 
-Pemeriksaan dasar dari checkout development:
+Pemeriksaan TypeScript / Next.js dari root workspace:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test
+pnpm format:check
 pnpm build
 ```
 
-Tambahkan pemeriksaan sesuai perubahan: UI pada tema terang/gelap dan desktop/mobile; API pada izin/scope serta idempotensi; perubahan database pada migrasi dari schema lama dan pemeliharaan data existing. Gunakan database uji terpisah, bukan koneksi produksi atau arsip sumber.
+Pemeriksaan Rust & kontrak bersama (wajib bila menyentuh `services/` atau `@plant/contracts`):
 
-Commit/push branch, lalu buka PR ke `main`. Review perilaku, risiko data, kebutuhan environment dan prosedur rollback sebelum merge. Setelah merge, verifikasi CI **SHA pada main yang akan dirilis**, bukan hanya hasil branch sebelum merge.
+- Unit test Rust terkunci: `cargo test --locked` di direktori `services/` (atau melalui container `rust:1.100.1-bookworm`).
+- **Nol `openssl-sys`:** pastikan tidak ada dependensi `openssl-sys` pada `services/Cargo.lock` (TLS memakai `rustls`).
+- **Nol drift `ts-rs`:** pastikan hasil generate DTO TypeScript di `packages/contracts/src/generated/` sinkron dengan struct Rust tanpa diff tersisa.
+- **Integrasi PostgreSQL:** jalankan `pnpm test:integration` terhadap runtime uji `plant-v2-test` (mengeksekusi `cargo test --locked -p plant-worker --test critical_integration -- --ignored --test-threads=1` melalui Docker `rust:1.100.1-bookworm`).
+- Untuk perubahan skill operasional VPS (`.agents/skills/tq-cmms-ops/`), jalankan self-test `health-check.test.py`, `health-report.test.sh`, `notify.py --self-test`, dan `postgres-backup.test.py`.
 
-Workflow `.github/workflows/ci.yml` saat diperiksa mencakup typecheck, unit, integrasi PostgreSQL, build container, browser, operasi backup/restore dan gateway recovery. **Workflow ini belum mempunyai job deployment VPS.** Push/merge tidak mengirim kode ke server melalui workflow tersebut; deploy dilakukan OpenClaw atau automation server terpisah yang memang telah dipasang.
+Tambahkan verifikasi sesuai perubahan: UI tema terang/gelap & desktop/mobile, izin/scope & idempotensi API, serta migrasi SQL pada data existing. Setelah PR di-merge ke `main`, verifikasi CI lulus untuk **full SHA di `main`** yang akan dirilis.
+
+Workflow `.github/workflows/ci.yml` memverifikasi typecheck, format, unit TS & Rust, integrasi PostgreSQL, build container, E2E, operasi backup/restore, dan gateway recovery. Workflow ini tidak men-deploy otomatis ke VPS; deployment dilakukan operator menggunakan full SHA yang lulus CI.
 
 ## 4. Bedakan jenis pembaruan
 
-| Jenis perubahan                                       | Yang dibawa ke VPS                                                                         |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| UI satu aplikasi                                      | Source/image aplikasi terkait; periksa dependensi shared                                   |
-| `packages/ui`, kontrak, server guard atau autentikasi | Rilis layanan yang terdampak secara serempak        |
-| Struktur database                                     | File migrasi baru beserta metadata/checkpoint yang diperlukan; uji pada data existing      |
-| Konfigurasi/environment                               | Tambahan atau perubahan variabel yang disebutkan eksplisit; rahasia existing dipertahankan |
-| Nginx/Compose                                         | Konfigurasi yang direview bersama override VPS untuk rilis yang dipilih               |
+| Jenis perubahan                                                    | Yang dibawa ke VPS                                                                            |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| UI satu aplikasi (`apps/<app>/`) tanpa perubahan shared/Rust/infra | Image UI shell terkait; periksa kompatibilitas kontrak API                                    |
+| `packages/*` (`contracts`, `server`, `ui`)                         | Build serial image UI shell yang terdampak                                                    |
+| `services/plant-worker` atau `services/crates/plant-*`             | Build `plant-worker` (otomatis mencakup `migrate`, `bootstrap`, `drawings-ops`, `search-ops`) |
+| `services/drawings-renderer`                                       | Build `drawings-renderer`                                                                     |
+| Struktur database (`services/migrations/<domain>/`)                | File migrasi SQL baru (dieksekusi `sqlx::migrate!` oleh `migrate`); uji pada data existing    |
+| Konfigurasi/environment atau Nginx/Compose                         | Perubahan variabel env eksplisit (rahasia lama dipertahankan) & recreate `nginx` bila perlu   |
 
-Perubahan schema dilakukan melalui migrasi baru pada database produksi existing. Jangan mengedit migrasi awal yang sudah pernah diterapkan atau memakai `drizzle-kit push` untuk mengganti proses rilis produksi. Perubahan destruktif seperti penghapusan/rename kolom memerlukan strategi kompatibilitas dan migrasi data tersendiri.
+Seluruh perubahan skema database wajib berupa file migrasi SQL aditif baru di `services/migrations/{auth,bag_filter,compressed_air,consumables,drawings}/` yang dieksekusi `sqlx::migrate!` melalui job `migrate`. Jangan mengubah file migrasi yang sudah pernah diterapkan di produksi dan jangan memakai schema push langsung. Perubahan destruktif wajib memakai pola tambah dahulu → pindah pemakaian → hapus pada rilis terpisah.
 
-Gunakan [panduan pembaruan rilis](../../.agents/skills/tq-cmms-ops/references/update-release.md) untuk cakupan build dan urutan layanan. Build satu aplikasi cukup bila dependensi dan kompatibilitasnya sudah diperiksa.
+Lihat [panduan update release](../../.agents/skills/tq-cmms-ops/references/update-release.md) untuk cakupan build dan urutan layanan.
 
-## 5. OpenClaw memperbarui VPS berdasarkan full SHA
+## 5. Operator memperbarui VPS berdasarkan full SHA
 
-Berikan full commit SHA yang CI-nya lulus, ringkasan perubahan, kebutuhan migrasi/environment, cakupan aplikasi, dan waktu maintenance. Langkah deployment mengikuti runbook:
+Berikan full commit SHA di `origin/main` yang CI-nya lulus, ringkasan perubahan, kebutuhan migrasi/environment, cakupan aplikasi/service, dan jendela maintenance. Langkah eksekusi di VPS:
 
-1. Periksa release aktif, kapasitas, image/tag rollback, working tree VPS serta status backup/offsite. Jika ada perbaikan source yang dibuat OpenClaw langsung di VPS, review dan bawa kembali ke GitHub terlebih dahulu; rahasia dan konfigurasi privat tetap lokal server.
-2. Aktifkan maintenance khusus domain dan hentikan layanan aplikasi project agar pencatatan berhenti. Database produksi dan volume data dipertahankan. Nginx host dan website lain tetap berjalan.
-3. Buat paket backup database sebelum perubahan. Validasi paket dan salinan offsite terenkripsi sesuai runbook rilis. Simpan konfigurasi privat dan catat rilis sebelumnya.
-4. Fetch GitHub dan checkout full SHA target yang disetujui. Perbarui `RELEASE_TAG` untuk image baru tanpa menimpa variabel rahasia lain.
-5. Gunakan fungsi `dc` produksi dengan override Compose milik rilis yang dituju. Pin MySQL hanya berlaku untuk prosedur pada checkout rilis lama. Build image serial sesuai cakupan rilis dan budget RAM/disk VPS.
-6. Jika rilis membutuhkan migrasi, jalankan job migrator baru secara terkontrol. Cek hasil/checkpoint dan rekonsiliasi Consumables. Jangan menjalankan bootstrap atau mengimpor ulang dump/master laptop. Untuk rilis tanpa perubahan migrasi/checkpoint, tidak perlu membuat operasi data tambahan hanya untuk mengganti UI.
-7. Start Auth, lalu app yang diperbarui dan gateway/backup secara berurutan dengan `--no-deps`. Periksa readiness, backend HTTPS yang tervalidasi dan data sebelum membuka maintenance.
-8. Buka maintenance untuk QA publik dan penerimaan pemilik. Periksa login existing, SSO, scope, halaman/aset/API, fitur yang berubah, serta website lama. Simpan bukti hasil aktual dan SHA aktif.
-
-VPS saat ini membangun image sendiri; build dapat memperpanjang maintenance. Pendekatan berikutnya dapat memindahkan build ke CI dan registry, lalu VPS hanya menarik image rilis. Pipeline itu belum tersedia dalam repository ini.
+1. Periksa release aktif (`OLD_SHA`/`OLD_TAG`), kapasitas disk/RAM, image rollback `plant-*`, kebersihan working tree VPS, dan status backup/offsite.
+2. Aktifkan maintenance domain dengan `maintenance.py on <menit> "<alasan>"` dan hentikan penulis (`nginx`, 5 UI shell, `plant-worker`, `drawings-renderer`, `backup`). Database PostgreSQL, volume data, Nginx host, dan website lain tetap terjaga.
+3. Buat paket backup PostgreSQL pra-perubahan (`RUN_ONCE=true backup`), verifikasi dengan `postgres-backup.py verify`, dan jalankan/verifikasi offsite terenkripsi.
+4. `git fetch origin` dan `git checkout --detach <FULL_SHA>`. Perbarui hanya `RELEASE_TAG` di `.env` (dan tambahkan variabel baru bila ada dalam catatan rilis) tanpa menimpa rahasia existing.
+5. Gunakan fungsi `dc` dari `.agents/skills/tq-cmms-ops/scripts/dc.sh`. Build image yang dibutuhkan secara **serial** (satu per satu; maksimal 7 service unik: `plant-worker`, `drawings-renderer`, `portal`, `bag-filter`, `consumables`, `drawings`, `compressed-air`).
+6. Jalankan job migrator (`dc up --no-deps --force-recreate --exit-code-from migrate migrate`) yang mengeksekusi `sqlx::migrate!` dan memverifikasi seed/checkpoint secara idempoten. Jangan menjalankan `bootstrap` atau menimpa database.
+7. Start berurutan dengan `--no-deps --wait`: `postgres` & `meilisearch` → `drawings-renderer` & `plant-worker` → 5 UI shell (`portal`, `bag-filter`, `consumables`, `drawings`, `compressed-air`) → `nginx` & `backup`. Periksa healthcheck backend loopback, `pg_stat_activity`, dan `health-check.sh` sebelum membuka maintenance.
+8. Nonaktifkan maintenance (`maintenance.py off`) untuk QA publik dan penerimaan pemilik: cek HTTPS publik, login/SSO, fitur yang berubah, dan website lain di host. Catat bukti aktual dan SHA aktif di `.deploy/ops-log/`.
 
 ## 6. Jika pembaruan gagal
 
-Jika belum ada migrasi atau schema tetap kompatibel, kembalikan image/kode ke SHA sebelumnya memakai konfigurasi dan volume data existing. Jangan menjalankan down migration otomatis.
+Jika kegagalan terjadi sebelum migrasi atau skema tetap kompatibel mundur, kembalikan checkout dan `RELEASE_TAG` ke SHA sebelumnya lalu start layanan runtime berurutan memakai image lama dengan `--no-deps`. Jangan menjalankan down migration otomatis.
 
-Jika schema atau data tidak lagi kompatibel, aktifkan maintenance, simpan backup keadaan terbaru, lalu pilih perbaikan lanjutan atau restore terencana ke target terpisah. Restore backup lama dapat menghilangkan transaksi yang dibuat setelah backup; transaksi tersebut harus dipertahankan/direkonsiliasi. Rollback aplikasi tidak selalu berarti rollback database.
+Jika skema atau data tidak lagi kompatibel dengan image lama, pertahankan maintenance, simpan backup keadaan terbaru, lalu pilih perbaikan maju atau restore terencana ke target terpisah setelah keputusan pemilik. Restore backup lama menghilangkan transaksi setelah titik backup sehingga memerlukan rekonsiliasi pemilik terlebih dahulu.
 
-Arsip database laptop tetap bukan tujuan rollback produksi setelah VPS menerima transaksi baru.
+## 7. Prompt update untuk operator VPS
 
-## 7. Prompt update untuk OpenClaw
-
-Ganti placeholder sebelum mengirim. Ini mandat pembaruan berikutnya, bukan pengulangan instalasi/restore awal.
+Ganti placeholder sebelum mengirim ke operator `agy`:
 
 ```text
 Perbarui deployment tq-cmms.com ke full commit SHA: <FULL_SHA_YANG_CI_NYA_LULUS>.
 Ringkasan perubahan: <RINGKASAN>.
-Cakupan aplikasi/shared package: <CAKUPAN>.
+Cakupan aplikasi/service/shared package: <CAKUPAN>.
 Migrasi database/checkpoint: <TIDAK_ADA_ATAU_DAFTAR>.
 Perubahan environment: <TIDAK_ADA_ATAU_NAMA_VARIABEL_TANPA_SECRET>.
 Waktu maintenance: <JENDELA_YANG_DISETUJUI>.
 
-Ikuti docs/deployment/VPS-TQ-CMMS.md bagian upgrade/rollback dan
-docs/deployment/DEVELOPMENT-TO-VPS.md. Verifikasi CI SHA target, kondisi
-working tree VPS, release aktif serta image rollback sebelum perubahan.
+Ikuti skill tq-cmms-ops, docs/deployment/VPS-TQ-CMMS.md §15, dan
+docs/deployment/DEVELOPMENT-TO-VPS.md §5–6. Verifikasi CI SHA target di
+origin/main, kebersihan working tree VPS, release aktif, kapasitas disk/RAM,
+serta ketujuh image rollback plant-* sebelum perubahan.
 
-Pertahankan database produksi, volume, akun, hak akses, konfigurasi domain/TLS,
-rahasia, serta tujuan offsite OneDrive yang aktif.
-Backup sebelum perubahan dan verifikasi salinan offsite terenkripsi.
-Jangan menjalankan bootstrap, reset, impor master atau restore dump laptop.
+Pertahankan database PostgreSQL produksi, volume, akun, hak akses, konfigurasi
+domain/TLS, rahasia, serta tujuan offsite OneDrive yang aktif.
+Jalankan backup PostgreSQL pra-perubahan, verifikasi dengan postgres-backup.py,
+dan verifikasi salinan offsite terenkripsi.
+Jangan menjalankan bootstrap, reset, down -v, atau docker system prune.
 
-Terapkan maintenance khusus project, fetch/checkout SHA target, ubah hanya
-release/env yang memang diperlukan, build serial, migrasi bila diperlukan,
-dan start terkontrol sesuai cakupan. Tidak melakukan git reset --hard untuk
-menutupi perubahan server yang belum direview atau cleanup volume global.
+Aktifkan maintenance dengan maintenance.py, fetch/checkout SHA target, ubah
+hanya RELEASE_TAG/env yang memang diperlukan, build serial, jalankan migrator
+sqlx, dan start berurutan (postgres/meilisearch -> drawings-renderer/plant-worker
+-> 5 UI apps -> nginx/backup).
 
-Verifikasi backend sebelum membuka maintenance, lalu QA publik dan
-penerimaan fitur oleh pemilik. Jika gagal, pertahankan data terbaru dan
-ikuti rollback kompatibel. Jangan menimpa database dengan backup lama
-tanpa rekonsiliasi transaksi setelah backup.
+Verifikasi backend loopback sebelum membuka maintenance, lalu QA publik dan
+serahkan penerimaan fitur ke pemilik. Jika gagal, pertahankan data terbaru dan
+ikuti rollback kompatibel tanpa down migration.
 
 Laporkan SHA sebelum/sesudah, migrasi, backup/offsite, health, downtime,
 hasil QA/SSO/fitur, serta langkah rollback. Jangan mencetak rahasia.
 ```
 
-## 8. Pemeriksaan dan referensi
+## 8. Referensi
 
-Panduan disesuaikan dengan `compose.yaml`, script pengujian, `package.json`, dan workflow CI repository. Rancangan development baru, automatic deployment, serta pembaruan VPS tidak dijalankan pada pekerjaan dokumentasi ini. Source migrasi lokal tetap beku.
-
-Dokumentasi diperiksa melalui Context7:
-
-- [Docker Compose — project name dan scope resource](https://docs.docker.com/compose/how-tos/project-name/).
-- [Docker Compose — pembaruan container dan volume](https://docs.docker.com/reference/cli/docker/compose/up/).
-- [GitHub Actions — continuous deployment perlu workflow deployment](https://docs.github.com/en/actions/get-started/continuous-deployment).
-- [Git — pull fast-forward dan penanganan riwayat yang berbeda](https://git-scm.com/docs/git-pull).
-
-Dokumen pendamping: [runbook VPS](VPS-TQ-CMMS.md), [operasional](../OPERATIONS.md), [panduan pemindahan awal database](DATABASE-LOCAL-TO-VPS.md).
+- [Runbook VPS tq-cmms.com](VPS-TQ-CMMS.md)
+- [Operasional sistem](../OPERATIONS.md)
+- [Operasional PostgreSQL](POSTGRESQL-OPERATIONS.md)
+- [Runbook Drawing Control](DRAWING-DATABASE-RELEASE.md)
+- [Docker Compose — project name dan pembaruan container](https://docs.docker.com/compose/how-tos/project-name/)
+- [Git — pull fast-forward](https://git-scm.com/docs/git-pull)

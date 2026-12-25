@@ -1,5 +1,8 @@
 # Prompt: Perbaikan UI Portal dan Consumable Room berdasarkan audit `apple-design`
 
+> [!NOTE]
+> **[HISTORICAL — EXECUTED 2026-11-07]** Prompt audit UI ini telah dieksekusi pada 7 November 2026 (lihat [laporan eksekusi](../testing/ui-audit-2026-11/REPORT.md)). Sebagian keputusan di dokumen ini (termasuk font sistem & desain Portal awal) telah digantikan oleh [UI-FOLLOWUP-FONT-PORTAL-MENU.md](UI-FOLLOWUP-FONT-PORTAL-MENU.md) dan [portal-brief.jsonc](portal-brief.jsonc).
+
 > Dokumen ini adalah instruksi untuk coding agent. Bacalah seluruhnya sebelum mengubah kode.
 > Audit dibuat pada 7 November 2026 dari pembacaan source code (statis) terhadap working tree saat ini.
 > Aplikasi belum dijalankan saat audit, sehingga setiap temuan visual wajib dikonfirmasi dengan screenshot sebelum dan sesudah perubahan.

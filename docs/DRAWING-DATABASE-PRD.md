@@ -1,32 +1,29 @@
-# Drawing Database v1 — PRD dan prompt implementasi
+# Drawing Control v1 — PRD
 
-> Catatan Desember 2026: nama tampilan aplikasi kini **Drawing Control**, halaman Portal tampil sebagai **Beranda**, dan role admin portal tampil sebagai **Admin sistem**. Standardisasi terminologi _mechanical engineering drawing_ diterapkan pada label UI/notifikasi/QR stamp: 3 gerbang menjadi **Draft Review → Technical Check → Approval** (selaras _title block_ `Drawn → Ckd. by → Appr.`), label role menjadi **Viewer · Drafter · Drafting SPV · Engineer (Checker) · Approver · Admin**, status rilis menjadi **Released / Obsolete / Void** (**Released Drawing**), arsip scan menjadi **Legacy Drawing** (**Unggah Legacy**), dan QR stamp memakai **Released by / Released / Status: Released · Rev X**. Kode role, enum status, route `/drawings`, dan nama database tidak berubah.
+> Catatan standarisasi: nama tampilan aplikasi adalah **Drawing Control**, halaman Portal tampil sebagai **Beranda**, dan role admin portal tampil sebagai **Admin sistem**. Standardisasi terminologi _mechanical engineering drawing_ diterapkan pada seluruh label UI, notifikasi, dokumen, dan QR stamp: 3 gerbang menjadi **Draft Review → Technical Check → Approval** (selaras _title block_ `Drawn → Ckd. by → Appr.`), label role menjadi **Viewer · Drafter · Drafting SPV · Engineer (Checker) · Approver · Admin**, status rilis menjadi **Released / Obsolete / Void** (**Released Drawing**), arsip scan menjadi **Legacy Drawing** (**Unggah Legacy**), pembuatan draft menjadi **Buat drawing**, dan QR stamp memakai **Released by / Released / Status: Released · Rev X**. Kode role internal (`leader`, `approver`, `head`), enum status (`waiting_check`, `waiting_approval_1`, `waiting_approval_2`, `completed`), route `/drawings`, endpoint (`approve-l1`, `approve-l2`), dan nama tabel/kolom database (`plant_drawings`) tetap dipertahankan demi kompatibilitas.
 
-Disusun 14 November 2026 untuk TQ-CMMS (Plant Area System v2). Status: diimplementasikan pada branch `feat/drawing-database` (Fase 1–6, November 2026); hasil aktual di [VALIDATION](VALIDATION.md). Area dihapus atas keputusan pemilik 15 November 2026. Drawing Database menjadi aplikasi operasional kelima pada `/drawings`, memakai SSO, grant, UI dan pola operasional yang sama dengan Bag Filter dan Consumable Room.
+Disusun 14 November 2026 untuk TQ-CMMS (Plant Area System v2) dan diselaraskan dengan arsitektur backend Rust terpadu (`plant-worker` + `services/crates/plant-drawings` + sidecar `drawings-renderer` + PostgreSQL 18.7). Hasil verifikasi aktual dicatat di [VALIDATION.md](VALIDATION.md). Area dihapus atas keputusan pemilik 15 November 2026. **Drawing Control** adalah modul operasional pada `/drawings`, memakai SSO, grant, UI, dan pola operasional yang sama dengan Bag Filter, Consumable Room, dan Compressed Air Supply.
 
 Sumber penyusunan:
 
-- **Platform:** repo ini pada commit `957aa0d` (`apps/`, `packages/`, `infra/`, `scripts/`, `docs/`).
-- **Referensi alur kerja:** repo terpisah DrafTerra (`C:\Users\a_sfn\@Project\Drawing-Management`, commit `1dabb0d`). Yang diambil hanya logic, alur kerja dan role. Teknologi, tampilan, autentikasi, brand dan pengelolaan user DrafTerra tidak dibawa.
-- **Dokumentasi library:** diperiksa lewat Context7. Daftar ID ada di bagian akhir.
-
-Versi terstruktur dokumen ini: [drawing-database-brief.jsonc](design/drawing-database-brief.jsonc). Bila keduanya berbeda, dokumen ini yang berlaku. Bagian 15 adalah prompt yang diserahkan ke developer atau coding agent.
+- **Platform:** repositori TQ-CMMS (`apps/drawings`, `packages/`, `services/crates/plant-drawings`, `services/plant-worker`, `services/drawings-renderer`, `services/migrations/drawings/`, `infra/`, `docs/`).
+- **Referensi alur kerja:** repositori eksternal terpisah (`Drawing-Management`) hanya sebagai acuan awal logika, alur kerja, dan peran. Teknologi, tampilan, autentikasi, merek, dan pengelolaan user referensi tersebut tidak dibawa.
 
 ## 1. Keputusan yang sudah dikunci
 
-| #   | Keputusan                                                                                                                                                                                           | Asal                                      |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| K1  | Login, sesi, akun, reset password dan grant tetap dikelola Auth/Portal TQ-CMMS. Drawing Database tidak mempunyai tabel user, halaman login, Request Access atau User Management sendiri.            | Instruksi pemilik                         |
-| K2  | UI melebur dengan TQ-CMMS: `@plant/ui`, token, shell, tema dan pola halaman yang sama. Tidak ada Tailwind, palet atau brand DrafTerra.                                                              | Instruksi pemilik                         |
-| K3  | Teknologi mengikuti platform: Next.js 16.4.2 App Router, React 19.3.1, Drizzle ORM 0.45.4, MySQL 8.4, zod 4.5.4, Node 26.12.1, pnpm 12.14.0.                                                        | Instruksi pemilik                         |
-| K4  | File disimpan di object storage eksternal S3-compatible. Layanannya belum disiapkan, sehingga implementasi memakai abstraksi storage dengan driver `s3` (target) dan `fs` (development, sementara). | Jawaban pemilik, 14 Nov 2026              |
-| K5  | Data mulai kosong. Tidak ada migrasi dari database DrafTerra. Drawing lama masuk lewat Upload Old Drawing.                                                                                          | Jawaban pemilik                           |
-| K6  | Bukti approval berupa stamp di halaman 1, dibuat satu kali saat revisi Completed dari data approval. File asli tidak diubah. Approver tidak dapat mematikan stamp.                                  | Jawaban pemilik                           |
-| K7  | Final Drawing tetap dapat dibuka selama revisi berikutnya diproses.                                                                                                                                 | Jawaban pemilik                           |
-| K8  | Maker-checker: pembuat drawing tidak dapat melakukan Check atau Approval atas drawing sendiri, termasuk Admin.                                                                                      | Jawaban pemilik                           |
-| K9  | Void dengan alasan menggantikan hapus permanen. Data, file dan audit tidak dihapus.                                                                                                                 | Jawaban pemilik                           |
-| K10 | Discipline berupa master yang dikelola admin, bukan teks bebas. Area tidak dipakai; lokasi cukup diwakili HAC/SAC.                                                                                  | Jawaban pemilik; Area dihapus 15 Nov 2026 |
-| K11 | PDF viewer dibangun in-page dengan komponen viewer PDF.js (`pdfjs-dist`), bukan iframe.                                                                                                             | Instruksi pemilik + temuan §12            |
+| #   | Keputusan                                                                                                                                                                                                                                                                                                            | Asal                                      |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| K1  | Login, sesi, akun, reset password dan grant tetap dikelola autentikasi terpusat (`plant-auth`) dan Beranda TQ-CMMS. Drawing Control tidak mempunyai tabel user, halaman login, Request Access atau User Management sendiri.                                                                                          | Instruksi pemilik                         |
+| K2  | UI melebur dengan TQ-CMMS: `@plant/ui`, token, shell, tema dan pola halaman yang sama. Tidak ada Tailwind, palet atau merek eksternal.                                                                                                                                                                               | Instruksi pemilik                         |
+| K3  | Teknologi mengikuti platform: Next.js `16.4.6` App Router + React `19.3.1` (stateless UI shell), workspace Rust `1.100.1` (`plant-worker` + crate `plant-drawings` + sidecar `drawings-renderer`, nol `openssl-sys`), PostgreSQL `18.7` (`sqlx::migrate!`), `zod` `4.6.7` / `ts-rs`, Node `26.12.1`, pnpm `12.14.0`. | Instruksi pemilik + ADR 0001–0005         |
+| K4  | File disimpan di object storage eksternal S3-compatible. Implementasi memakai abstraksi storage Rust dengan driver `s3` (target produksi) dan `fs` (development / sementara).                                                                                                                                        | Jawaban pemilik, 14 Nov 2026              |
+| K5  | Data mulai kosong. Tidak ada migrasi dari database lama. Arsip drawing lama masuk sebagai **Legacy Drawing** lewat **Unggah Legacy**.                                                                                                                                                                                | Jawaban pemilik                           |
+| K6  | Bukti persetujuan berupa stamp QR vektor di halaman 1, dibuat satu kali saat revisi menjadi **Released** dari data persetujuan. File asli tidak diubah. Approver tidak dapat mematikan stamp.                                                                                                                        | Jawaban pemilik                           |
+| K7  | **Released Drawing** tetap dapat dibuka selama revisi berikutnya diproses.                                                                                                                                                                                                                                           | Jawaban pemilik                           |
+| K8  | Maker-checker: pembuat drawing tidak dapat melakukan **Draft Review**, **Technical Check**, atau **Approval** atas drawing sendiri, termasuk Admin.                                                                                                                                                                  | Jawaban pemilik                           |
+| K9  | **Void** dengan alasan menggantikan hapus permanen. Data, file dan audit tidak dihapus.                                                                                                                                                                                                                              | Jawaban pemilik                           |
+| K10 | Discipline berupa master yang dikelola admin, bukan teks bebas. Area tidak dipakai; lokasi cukup diwakili HAC/SAC.                                                                                                                                                                                                   | Jawaban pemilik; Area dihapus 15 Nov 2026 |
+| K11 | PDF viewer dibangun in-page dengan komponen viewer PDF.js (`pdfjs-dist`) serta mode tile viewer Rust (`drawings-renderer`), bukan iframe.                                                                                                                                                                            | Instruksi pemilik + temuan §12            |
 
 ## 2. Lingkup
 
@@ -34,16 +31,16 @@ Versi terstruktur dokumen ini: [drawing-database-brief.jsonc](design/drawing-dat
 
 **Tidak termasuk:**
 
-- Autentikasi, Request Access publik, reset password, account settings/avatar dan User Management. Semua sudah ditangani Auth/Portal (K1).
+- Autentikasi, Request Access publik, reset password, account settings/avatar dan User Management. Semua sudah ditangani autentikasi terpusat dan Beranda (K1).
 - Notifikasi email. Platform tidak memakai SMTP dan jaringan container tidak mempunyai akses keluar.
 - Anotasi PDF, pembanding visual antar revisi, tanda tangan digital legal, integrasi SAP/DMS, aplikasi mobile native. Semuanya juga di luar lingkup referensi.
-- Migrasi data DrafTerra (K5) dan thumbnail PDF sisi server.
+- Migrasi data dari sistem referensi lama (K5).
 
 ## 3. Peran dan izin
 
-Grant berbentuk `{ appId: "drawings", role }`, satu role per pengguna, diatur admin portal melalui **Kelola akses**. Status admin portal dan jabatan tidak otomatis memberi hak. Tidak ada scope equipment atau lokasi.
+Grant berbentuk `{ appId: "drawings", role }`, satu role per pengguna, diatur Admin sistem melalui **Kelola akses**. Status Admin sistem dan jabatan tidak otomatis memberi hak. Tidak ada scope equipment atau lokasi.
 
-| Label              | Role API   | Padanan DrafTerra | Ringkasan hak                                                                     |
+| Label              | Role API   | Padanan referensi | Ringkasan hak                                                                     |
 | ------------------ | ---------- | ----------------- | --------------------------------------------------------------------------------- |
 | Viewer             | `viewer`   | CONSUMER          | Membaca, print dan download Released Drawing; membuat Drawing Request             |
 | Drafter            | `drafter`  | DRAFTER           | Membuat drawing, mengedit dan kirim draft miliknya, menjawab penugasan            |
@@ -57,13 +54,13 @@ Grant berbentuk `{ appId: "drawings", role }`, satu role per pengguna, diatur ad
 | Aksi                                                  | viewer | drafter                   | leader | approver | head     | admin    |
 | ----------------------------------------------------- | ------ | ------------------------- | ------ | -------- | -------- | -------- |
 | Lihat, print, download Released Drawing               | Ya     | Ya                        | Ya     | Ya       | Ya       | Ya       |
-| Lihat drawing yang belum final                        | Tidak  | Milik sendiri             | Ya     | Ya       | Ya       | Ya       |
+| Lihat drawing yang belum dirilis                      | Tidak  | Milik sendiri             | Ya     | Ya       | Ya       | Ya       |
 | Buat Drawing Request                                  | Ya     | Tidak                     | Tidak  | Ya       | Ya       | Ya       |
 | Review request (assign atau reject)                   | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
 | Terima/tolak assignment request                       | Tidak  | Ditugaskan                | Tidak  | Tidak    | Tidak    | Tidak    |
 | Buat drawing, edit draft, Kirim ke Draft Review       | Tidak  | Milik sendiri             | Tidak  | Tidak    | Tidak    | Ya       |
 | Buat revisi baru dari Released Drawing                | Tidak  | Owner                     | Tidak  | Tidak    | Tidak    | Ya       |
-| Batalkan revisi yang belum final                      | Tidak  | Owner                     | Tidak  | Tidak    | Tidak    | Ya       |
+| Batalkan revisi yang belum dirilis                    | Tidak  | Owner                     | Tidak  | Tidak    | Tidak    | Ya       |
 | Draft Review dan menyusun rencana persetujuan         | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
 | Ganti Engineer (Checker) / Approver saat menunggu     | Tidak  | Tidak                     | Ya     | Tidak    | Tidak    | Ya       |
 | Technical Check                                       | Tidak  | Tidak                     | Tidak  | Assignee | Tidak    | Assignee |
@@ -78,8 +75,8 @@ Aturan tambahan:
 - **Assignee wajib.** Technical Check dan Approval hanya dapat diputus oleh pengguna yang ditugaskan pada revisi itu. Admin tidak dapat melewati routing; ia harus menjadi assignee.
 - **Maker-checker (K8).** Untuk satu revisi, pengguna yang menjadi owner drawing, pembuat revisi, atau pengirim (submitter) pada siklus berjalan tidak dapat memutus Draft Review, Technical Check maupun Approval. Server menolak dengan 403 `MAKER_CHECKER`, dan pengguna tersebut tidak dapat dipilih sebagai Engineer (Checker) maupun Approver. Berlaku juga bagi Admin.
 - **Owner.** Owner adalah "Drawn by", pemilik drawing secara bisnis. Hak edit, submit, revisi baru dan pembatalan revisi mengikuti owner, bukan pengunggah.
-- **Viewer** hanya melihat revisi final yang sedang berlaku. Revisi obsolete dan revisi dalam proses tidak dapat dibuka Viewer, termasuk lewat URL langsung.
-- Izin diperiksa di server pada setiap request memakai identitas dari Auth. Kontrol yang disembunyikan di UI bukan batas keamanan.
+- **Viewer** hanya melihat Released Drawing yang sedang berlaku. Revisi obsolete dan revisi dalam proses tidak dapat dibuka Viewer, termasuk lewat URL langsung.
+- Izin diperiksa di server (`plant-worker`) pada setiap request memakai sesi dari `plant-auth`. Kontrol yang disembunyikan di UI bukan batas keamanan.
 
 ## 4. Alur kerja
 
@@ -110,11 +107,11 @@ Alur utama mengikuti siklus _mechanical engineering drawing_ (`Drawn → Ckd. by
 | `draft`, tiga status rejected | Kirim ke Draft Review              | owner, admin                | `waiting_check`       |
 | `waiting_check`               | Draft Review disetujui + rencana   | leader, admin (bukan maker) | `waiting_approval_1`  |
 | `waiting_check`               | Draft Review ditolak               | leader, admin (bukan maker) | `check_rejected`      |
-| `waiting_approval_1`          | Approve, revisi mempunyai Approver | assignee L1                 | `waiting_approval_2`  |
-| `waiting_approval_1`          | Approve, tanpa Approver            | assignee L1                 | `completed`           |
-| `waiting_approval_1`          | Reject                             | assignee L1                 | `approval_1_rejected` |
-| `waiting_approval_2`          | Approve                            | assignee L2                 | `completed`           |
-| `waiting_approval_2`          | Reject                             | assignee L2                 | `approval_2_rejected` |
+| `waiting_approval_1`          | Approve, revisi mempunyai Approver | assignee Technical Check    | `waiting_approval_2`  |
+| `waiting_approval_1`          | Approve, tanpa Approver            | assignee Technical Check    | `completed`           |
+| `waiting_approval_1`          | Reject                             | assignee Technical Check    | `approval_1_rejected` |
+| `waiting_approval_2`          | Approve                            | assignee Approval           | `completed`           |
+| `waiting_approval_2`          | Reject                             | assignee Approval           | `approval_2_rejected` |
 | `completed`                   | Revisi berikutnya menjadi Released | sistem                      | `obsolete`            |
 | `draft`, tiga status rejected | Batalkan revisi (alasan wajib)     | owner, admin                | `cancelled`           |
 | (baru)                        | Unggah Legacy                      | leader, admin               | `completed`           |
@@ -146,7 +143,7 @@ Setiap kirim ulang menaikkan nomor **siklus** revisi. Keputusan Draft Review, Te
 
 Drafting SPV atau Admin mengisi nomor, nama, HAC/SAC, discipline, nomor revisi, **Drawn by**, **Catatan Legacy Drawing** (wajib) dan file PDF. Drawn by harus pengguna aktif ber-role `drafter`, atau pengunggah sendiri. Drawing langsung `completed` dengan sumber `legacy`, tanpa persetujuan digital, rencana persetujuan maupun stamp, dan diberi badge **Legacy Drawing**. Pengunggah tercatat sebagai **Uploaded by**. Revisi berikutnya masuk alur normal.
 
-**Impor arsip massal.** Arsip lama dalam jumlah besar diimpor operator lewat `pnpm drawings:import-legacy` dari manifest di luar repositori. Setiap baris melewati aturan yang sama dengan form Unggah Legacy (validasi isian dan PDF, storage, audit, badge Legacy Drawing). Karena pembuat aslinya bukan pengguna sistem, **Drawn by** dicatat sebagai nama dari manifest dan pengunggah tetap menjadi owner; pengecualian ini hanya tersedia bagi skrip impor, tidak lewat API. Langkah operasinya ada di runbook rilis §6.
+**Impor arsip massal.** Arsip lama dalam jumlah besar diimpor operator lewat `plant-worker ops drawings import-legacy --dir <folder> ...` dari manifest di luar repositori. Setiap baris melewati aturan yang sama dengan form Unggah Legacy (validasi isian dan PDF, storage, audit, badge Legacy Drawing). Karena pembuat aslinya bukan pengguna sistem, **Drawn by** dicatat sebagai nama dari manifest dan pengunggah tetap menjadi owner; pengecualian ini hanya tersedia bagi CLI impor, tidak lewat API. Langkah operasinya ada di [runbook rilis](deployment/DRAWING-DATABASE-RELEASE.md) dan [OPERATIONS.md](OPERATIONS.md).
 
 ### 4.6 Drawing Request
 
@@ -192,14 +189,14 @@ Pemohon melihat request miliknya; Drafter melihat request yang ditugaskan kepada
 | Description     | Opsional, maksimal 2000 karakter                                                                                                                                          |
 | Revision Number | 1–20 karakter `[A-Za-z0-9.-]`, default `0`, unik per drawing di antara revisi yang tidak cancelled                                                                        |
 | Change Note     | Opsional, maksimal 1000 karakter                                                                                                                                          |
-| File            | Satu PDF per revisi. Wajib saat Submit dan Upload Old Drawing.                                                                                                            |
+| File            | Satu PDF per revisi. Wajib saat Kirim ke Draft Review dan Unggah Legacy.                                                                                                  |
 
 Aturan yang dikunci:
 
-1. Revisi baru selalu baris baru; revisi Completed tidak pernah diubah.
-2. Approval plan disusun per revisi: L1 wajib, L2 opsional.
+1. Revisi baru selalu baris baru; revisi Released (`completed`) tidak pernah diubah.
+2. Rencana persetujuan disusun per revisi: Engineer (Checker) wajib, Approver opsional.
 3. Reject wajib bercatatan dan selalu kembali ke owner.
-4. Legacy import tidak membuat keputusan approval maupun approval plan.
+4. Unggah Legacy tidak membuat keputusan persetujuan maupun rencana persetujuan.
 5. Master yang dinonaktifkan tetap tampil pada drawing lama, tetapi tidak dapat dipilih untuk data baru. Discipline diberi nilai awal Mechanical, Piping, Structural, Electrical, Instrumentation, Civil.
 6. Actor dan waktu ditentukan server. Waktu disimpan UTC dan ditampilkan WIB. Nama actor disimpan sebagai snapshot; tidak ada foreign key lintas database.
 7. Setiap perubahan dicatat pada audit dalam transaksi yang sama.
@@ -212,39 +209,39 @@ Aturan yang dikunci:
 
 Body JSON platform dibatasi 128 KB, sehingga file tidak dikirim bersama data.
 
-1. `POST /drawings/api/uploads?kind=pdf|image` dengan body biner, `Content-Type` sesuai file, `Content-Length`, dan `X-File-Name` (percent-encoded). Server mengalirkan body ke file sementara sambil menghitung ukuran dan SHA-256, memvalidasi, menyimpan ke storage, lalu mengembalikan `{ fileId, name, size, sha256, pageCount }` dengan status `staged`.
-2. Mutasi JSON (buat/edit drawing, request, keputusan reject) merujuk `fileId`. Server memastikan file masih `staged`, milik actor, dan jenisnya sesuai, lalu menandainya `attached`.
+1. `POST /drawings/api/uploads?kind=pdf|image` dengan body biner, `Content-Type` sesuai file, `Content-Length`, dan `X-File-Name` (percent-encoded). `plant-worker` (`services/crates/plant-drawings`) mengalirkan body sambil menghitung ukuran dan SHA-256, memvalidasi serta mengoptimasi berkas melalui sidecar Rust `drawings-renderer`, menyimpan ke storage sebagai pemilik tunggal penulisan, lalu mengembalikan `{ fileId, name, size, sha256, pageCount }` dengan status `staged`.
+2. Mutasi JSON (buat/edit drawing, request, keputusan reject) merujuk `fileId`. `plant-worker` memastikan file masih `staged`, milik actor, dan jenisnya sesuai, lalu menandainya `attached`.
 
-Validasi PDF: tipe dan magic bytes `%PDF-`, ukuran maksimal `DRAWINGS_MAX_PDF_MB` (default 25), dapat di-parse, minimal 1 halaman, tidak terenkripsi atau berpassword, dan lolos **uji stamp** (stamp dicoba di memori lalu dibuang) supaya kegagalan stamp tidak baru muncul saat Final Approval. Gambar: JPEG, PNG atau WebP berdasarkan magic bytes, maksimal 25 MB per file mentah dan 120 MP, maksimal 10 per request atau keputusan. SVG ditolak.
+Validasi PDF: tipe dan magic bytes `%PDF-`, ukuran maksimal `DRAWINGS_MAX_PDF_MB` (default 25), dapat di-parse, minimal 1 halaman, tidak terenkripsi atau berpassword, dan lolos **uji stamp** (stamp dicoba di memori oleh `drawings-renderer` lalu dibuang) supaya kegagalan stamp tidak baru muncul saat **Approval**. Gambar: JPEG, PNG atau WebP berdasarkan magic bytes, maksimal 25 MB per file mentah dan 120 MP, maksimal 10 per request atau keputusan. SVG ditolak.
 
-Kompresi PDF hybrid (diaktifkan default lewat `DRAWINGS_PDF_COMPRESSION=on`, dapat dimatikan sementara dengan `off`): sebelum disimpan ke storage, PDF melewati (1) re-kompresi raster selektif memakai `@cantoo/pdf-lib` dan `sharp` untuk Image XObject RGB/Gray 8-bit berukuran besar/tak terkompresi (tanpa `SMask`, `Mask`, `ImageMask`, custom `Decode`, atau `Predictor > 1`; resolusi target ~220 DPI proporsional terhadap ukuran halaman dalam rentang 2560–7000 px, baseline JPEG kualitas 82, `4:4:4` untuk RGB) sehingga vektor, teks, font, layer OCG, dan gambar 1-bit monochrome tetap utuh; serta (2) optimasi struktural lossless dan linearisasi memakai `qpdf` (`--recompress-flate --compression-level=9 --object-streams=generate --linearize`). Hasil hanya dipakai bila lebih kecil minimal 2% dan ≥ 1 KB, `pageCount` tetap sama, dan tetap lolos uji stamp; bila tidak, file asli disimpan (_never-worse_). File `issued` hasil `stampPdf` juga memakai `useObjectStreams: true` dan optimasi `qpdf`.
+Kompresi PDF hybrid (diaktifkan default lewat `DRAWINGS_PDF_COMPRESSION=on`, dapat dimatikan sementara dengan `off`): dijalankan oleh sidecar Rust `drawings-renderer` sebelum berkas disimpan ke storage oleh `plant-worker`. PDF melewati (1) re-kompresi raster selektif untuk Image XObject RGB/Gray 8-bit berukuran besar/tak terkompresi (tanpa `SMask`, `Mask`, `ImageMask`, custom `Decode`, atau `Predictor > 1`; resolusi target ~220 DPI proporsional terhadap ukuran halaman dalam rentang 2560–7000 px, baseline JPEG kualitas 82, `4:4:4` untuk RGB) sehingga vektor, teks, font, layer OCG, dan gambar 1-bit monochrome tetap utuh; serta (2) optimasi struktural lossless dan linearisasi memakai `qpdf` (`--recompress-flate --compression-level=9 --object-streams=generate --linearize`). Hasil hanya dipakai bila lebih kecil minimal 2% dan ≥ 1 KB, `pageCount` tetap sama, dan tetap lolos uji stamp; bila tidak, file asli disimpan (_never-worse_). File `issued` hasil stamping QR juga melewati optimasi `qpdf`.
 
-Kompresi gambar (desain [2026-11-21](superpowers/specs/2026-11-21-drawings-image-compression-design.md)): browser mengecilkan foto ke WebP (kualitas 0,82; JPEG 0,85 bila browser tidak bisa meng-encode WebP) dengan sisi terpanjang ≤ 2560 px sebelum upload. Server menyimpan WebP apa adanya hanya bila statis, tanpa EXIF/XMP/IPTC/orientasi, ≤ 2560 px dan ≤ 1,5 MB; selainnya dikonversi dengan `sharp` (orientasi diterapkan, metadata termasuk GPS dibuang, WebP kualitas 80). Setiap gambar mendapat thumbnail WebP ≤ 480 px. Maksimal 2 konversi berjalan bersamaan per proses; antrean lebih dari 30 detik → 503 `IMAGE_BUSY`. Gambar sebelum perubahan ini tetap JPEG/PNG tanpa thumbnail.
+Kompresi gambar (desain awal [2026-11-21](superpowers/specs/2026-11-21-drawings-image-compression-design.md), dieksekusi di Rust pada `drawings-renderer`): browser mengecilkan foto ke WebP (kualitas 0,82; JPEG 0,85 bila browser tidak bisa meng-encode WebP) dengan sisi terpanjang ≤ 2560 px sebelum upload. Server menyimpan WebP apa adanya hanya bila statis, tanpa EXIF/XMP/IPTC/orientasi, ≤ 2560 px dan ≤ 1,5 MB; selainnya dikonversi oleh `drawings-renderer` (orientasi diterapkan, metadata termasuk GPS dibuang, WebP kualitas 80) beserta thumbnail WebP ≤ 480 px. Konkurensi media berat dibatasi (`HEAVY_MEDIA_CONCURRENCY=1` di VPS 384 MB) agar pemakaian memori tetap stabil; antrean melampaui batas waktu menjawab 503 `IMAGE_BUSY`. Gambar historis sebelum perubahan ini tetap JPEG/PNG tanpa thumbnail.
 
-File `staged` yang tidak dipakai dalam 24 jam dan file draft yang diganti sebelum pernah di-submit dibersihkan. File yang pernah di-submit disimpan permanen.
+File `staged` yang tidak dipakai dalam 24 jam dan file draft yang diganti sebelum pernah di-submit dibersihkan oleh housekeeping `plant-worker`. File yang pernah di-submit disimpan permanen.
 
 ### 6.2 Storage (K4)
 
-Satu antarmuka (`put`, `get` dengan rentang byte, `head`, `delete`) dengan dua driver:
+Satu antarmuka storage Rust (`put`, `get` dengan rentang byte, `head`, `delete`) di `plant-worker` (read-write) dengan akses baca-saja pada `drawings-renderer` (`fs` `:ro` atau kredensial baca-saja `DRAWINGS_RENDERER_S3_*`). Dua driver tersedia:
 
-- **`s3`** — target produksi. `@aws-sdk/client-s3` dengan `endpoint`, `region`, `forcePathStyle`, dan `requestChecksumCalculation`/`responseChecksumValidation` bernilai `WHEN_REQUIRED` agar kompatibel dengan penyedia non-AWS. Bucket privat, tanpa ACL publik, tanpa presigned URL ke browser.
-- **`fs`** — development, CI, dan sementara sampai bucket siap. Volume Docker `drawings-files` di `/data/drawings`, di luar folder `public`.
+- **`s3`** — target produksi. Klien Rust S3-compatible (tanpa `openssl-sys`) dengan `endpoint`, `region`, `forcePathStyle`, bucket privat, tanpa ACL publik, dan tanpa presigned URL ke browser.
+- **`fs`** — development, CI, dan sementara sampai bucket siap. Volume Docker `drawings-files` di `/data/drawings`, di luar folder publik; `plant-worker` memasang volume read-write sedangkan `drawings-renderer` memasangnya `:ro`.
 
 Key dibuat server (`files/<tahun>/<fileId>.pdf`, gambar `files/<tahun>/<fileId>.webp` dan thumbnail `files/<tahun>/<fileId>.thumb.webp`), tidak pernah ditimpa, dan tidak memuat input pengguna. Database menyimpan key, nama asli, MIME, ukuran, SHA-256 dan jumlah halaman, serta key, ukuran dan SHA-256 thumbnail.
 
 Konsekuensi yang harus disiapkan:
 
-- Jaringan `private` pada Compose bersifat `internal`, tanpa akses keluar. Driver `s3` membutuhkan jaringan tambahan `egress` yang hanya dipasang pada layanan `drawings`, tanpa port terbuka. Akses keluar container itu sebaiknya dibatasi firewall host ke alamat penyedia.
-- Perpindahan `fs → s3` memakai `pnpm drawings:storage-copy` yang menyalin setiap objek, memverifikasi SHA-256, dan dapat diulang. Setelah lolos, ubah environment dan restart.
-- `pnpm drawings:reconcile` membandingkan tabel file dengan isi storage (keberadaan, ukuran, opsional hash) secara read-only.
+- Jaringan `private` pada Compose bersifat `internal`, tanpa akses keluar. Driver `s3` membutuhkan jaringan tambahan `egress` yang hanya dipasang pada `plant-worker` dan `drawings-renderer` (melalui `infra/deploy/compose.drawings-s3.yaml`), bukan pada UI shell `apps/drawings`, tanpa port terbuka. Akses keluar container sebaiknya dibatasi firewall host ke alamat penyedia.
+- Perpindahan `fs → s3` memakai `plant-worker ops drawings storage-copy [--dry-run]` yang menyalin setiap objek, memverifikasi SHA-256, dan dapat diulang. Setelah lolos, ubah environment dan restart.
+- `plant-worker ops drawings reconcile [--hash]` membandingkan tabel file dengan isi storage (keberadaan, ukuran, opsional hash) secara read-only.
 
 ### 6.3 Penyajian file
 
-`GET /drawings/api/revisions/:id/file` memeriksa izin, memilih file (issued untuk Completed/Obsolete, file kerja untuk status lain), lalu mengalirkannya dari storage tanpa memuat seluruh file ke memori.
+`GET /drawings/api/revisions/:id/file` (dilayani `plant-worker`) memeriksa izin, memilih file (issued untuk Released/Obsolete, file kerja untuk status lain), lalu mengalirkannya dari storage tanpa memuat seluruh file ke memori.
 
 - Mendukung `Range: bytes=a-b` → 206 dengan `Content-Range`; rentang tidak valid 416. Header: `Accept-Ranges: bytes`, `Content-Length`, `ETag` dari SHA-256, `Cache-Control: private, no-cache, no-transform`, `X-Content-Type-Options: nosniff`, tanpa `Content-Encoding`.
 - `disposition=inline|attachment` dan `intent=view|print|download`. Nama unduhan `<DrawingNumber>_Rev-<n>.pdf`.
-- Download dan print hanya untuk revisi Completed. Setiap klik dicatat pada audit (`file.downloaded`, `file.printed`). Permintaan rentang dari viewer (`intent=view`) tidak dicatat.
+- Download dan print hanya untuk revisi **Released** (`completed`). Setiap klik dicatat pada audit (`file.downloaded`, `file.printed`). Permintaan rentang dari viewer (`intent=view`) tidak dicatat.
 - Baik PDF maupun gambar lampiran memakai `Cache-Control: private, no-cache, no-transform` dan ETag SHA-256: izin tetap diperiksa setiap permintaan (dan audit download/print tetap dicatat), lalu permintaan penuh non-range dengan `If-None-Match` yang cocok dijawab `304` tanpa membaca storage. Gambar lampiran disajikan lewat `GET /drawings/api/attachments/:id` (`?variant=thumb` untuk thumbnail) dengan pemeriksaan izin terhadap induknya.
 
 ### 6.4 Stamp approval (K6)
@@ -271,8 +268,8 @@ Dibangun sebagai Client Component in-page dari komponen resmi `pdfjs-dist/web/pd
 | Zoom          | 10%–800%, preset Auto, Width (fit lebar), Page (fit halaman), 100%. Ctrl/Cmd+scroll dan pinch berpusat di kursor. Tombol `+`, `-`, `0`.                                                            |
 | Navigasi      | Indikator dan lompat halaman, sebelumnya/berikutnya, PgUp/PgDn, Home/End. Geser dengan drag saat diperbesar.                                                                                       |
 | Fitur         | Putar 90°, layar penuh, buka di tab baru, download dan print sesuai izin.                                                                                                                          |
-| Watermark     | Overlay CSS non-interaktif untuk revisi belum final, Obsolete dan Cancelled. File tidak diubah.                                                                                                    |
-| Print         | Membuka file Completed di tab baru (`disposition=inline&intent=print`) agar pencetakan memakai PDF asli berbasis vektor.                                                                           |
+| Watermark     | Overlay CSS non-interaktif untuk revisi belum Released, Obsolete dan Dibatalkan. File tidak diubah.                                                                                                |
+| Print         | Membuka file Released di tab baru (`disposition=inline&intent=print`) agar pencetakan memakai PDF asli berbasis vektor.                                                                            |
 | State         | Skeleton saat memuat, pesan khusus untuk 403/404/413/503 dan PDF rusak, tombol coba lagi, state kosong bila revisi belum berfile.                                                                  |
 | Tema          | Toolbar dan latar mengikuti token terang/gelap. Kertas tetap putih.                                                                                                                                |
 | Aksesibilitas | Toolbar dapat dioperasikan keyboard, setiap tombol berlabel, fokus terlihat, target sentuh ≥ 44 px, menghormati reduced motion. Tidak menimpa Ctrl/Cmd+K dan Ctrl/Cmd+B milik shell.               |
@@ -283,57 +280,56 @@ Teknis:
 - Dimuat dengan `next/dynamic` `{ ssr: false }` dari Client Component. Worker: `new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url)` (build platform memakai webpack).
 - Aset `cmaps`, `standard_fonts`, `wasm` dan `iccs` disalin dari `node_modules/pdfjs-dist` ke `apps/drawings/public/pdfjs/` oleh skrip yang dijalankan di awal `dev` dan `build`. Folder hasil salinan tidak di-commit.
 - CSP gateway saat ini belum mengizinkan WebAssembly. Lokasi `/drawings` memerlukan CSP sendiri (§8.4). Tanpa itu dekoder WebAssembly PDF.js (JPEG 2000, JBIG2, manajemen warna) tidak dapat dijalankan; sebagian hanya mempunyai jalur cadangan JavaScript yang lebih lambat.
-- Pin versi `pdfjs-dist` persis. Referensi memakai 5.6.205; pada versi itu folder `cmaps`, `iccs`, `standard_fonts`, `wasm` serta opsi `enableDetailCanvas`, `maxCanvasPixels` dan `maxCanvasDim` tersedia. Nama opsi dapat berubah antar versi mayor, jadi periksa lewat Context7 untuk versi yang dipin.
+- Pin versi `pdfjs-dist` persis di `apps/drawings/package.json` (saat ini `6.4.299`; folder `cmaps`, `iccs`, `standard_fonts`, `wasm` serta opsi `enableDetailCanvas`, `maxCanvasPixels` dan `maxCanvasDim` tersedia).
 
 ### 7.1 Tile viewer (sidecar `drawings-renderer`)
 
 Revisi berfile memakai tile di perangkat mobile/touch. Di desktop, tile dipakai ketika PDF mempunyai minimal 20 halaman, berukuran minimal 8 MiB, atau memuat lembar dengan sisi minimal 2.300 pt (termasuk A1/A0). PDF desktop ringan dan staged upload memakai PDF.js, dengan text layer yang dapat dipilih. Pada mode tile, **Buka di tab baru** membuka PDF asli. [PRD MVP tile viewer](DRAWING-RUST-TILE-VIEWER-PRD.md)
 
-- Sidecar Rust `drawings-renderer` (`axum` + `pdfium-render`, `services/drawings-renderer/`) hanya di jaringan `private`, tanpa kredensial database/S3. Next.js `drawings` memeriksa `revisionFile(actor, id, 'view')`, lalu meminta metadata halaman, preview WebP (≤ 1280 px) dan tile WebP 512 px (z 0–3 hingga 350 DPI). Saat cache sidecar kosong, PDF dialirkan dari storage `fs`/`s3` sekali per SHA-256.
+- Sidecar Rust `drawings-renderer` (`axum` + `pdfium-render`, `services/drawings-renderer/`) bersifat stateless bebas-database di jaringan `private`, dengan akses baca-saja ke origin storage (`fs` volume `:ro` atau S3 `GetObject` lewat `DRAWINGS_RENDERER_S3_*`). Setelah `plant-worker` memverifikasi otorisasi dan metadata revisi, `plant-worker` meneruskan permintaan metadata halaman, preview WebP (≤ 1280 px), dan tile WebP 512 px (z 0–3 hingga 350 DPI) ke `drawings-renderer` (disertai preview warmer latar belakang lewat `preview_warm_jobs`).
 - Scroll tetap kontinu dengan maksimal delapan elemen halaman dan 32 tile yang terpasang bersamaan. Jika level yang tajam melampaui anggaran viewport, viewer memakai level lebih rendah atau preview. Rotasi 90° memakai CSS. Mobile mendukung pinch 1–6× dan double-tap 2,75×. Desktop mendukung drag, Ctrl/Cmd+scroll, tombol keyboard dan zoom 0,5–8× terhadap lebar pas.
 - Renderer yang tidak tersedia atau gagal membaca PDF memicu fallback. PDF.js desktop membatasi kanvas per halaman, melepas halaman yang jauh dari viewport, dan menonaktifkan prefetch ketika byte range dapat dinegosiasikan. Healthcheck `/drawings/health/ready` tidak bergantung pada sidecar.
-- Toolbar bersama kedua viewer: **Buka di tab baru** dan **Print** (Final Drawing) tampil langsung di baris utama; menu `...` dihapus. Pada toolbar ≤440 px (ponsel) Print disembunyikan. Di viewer lebar dengan mouse, toolbar mengambang berupa kaca buram bersudut squircle dan memudar setelah 2,5 detik tanpa aktivitas; gerak mouse, scroll, atau fokus keyboard memunculkannya lagi, dan toolbar tidak pernah hilang saat di-hover atau berisi fokus keyboard. Di ponsel, toolbar tetap satu baris di atas gambar; saat layar penuh toolbar mengambang di bawah gambar dan satu ketukan pada gambar menyembunyikan atau memunculkannya (setelah jendela double-tap 320 ms, sehingga double-tap tetap zoom).
+- Toolbar bersama kedua viewer: **Buka di tab baru** dan **Print** (Released Drawing) tampil langsung di baris utama; menu `...` dihapus. Pada toolbar ≤440 px (ponsel) Print disembunyikan. Di viewer lebar dengan mouse, toolbar mengambang berupa kaca buram bersudut squircle dan memudar setelah 2,5 detik tanpa aktivitas; gerak mouse, scroll, atau fokus keyboard memunculkannya lagi, dan toolbar tidak pernah hilang saat di-hover atau berisi fokus keyboard. Di ponsel, toolbar tetap satu baris di atas gambar; saat layar penuh toolbar mengambang di bawah gambar dan satu ketukan pada gambar menyembunyikan atau memunculkannya (setelah jendela double-tap 320 ms, sehingga double-tap tetap zoom).
 
 ## 8. Arsitektur dan integrasi platform
 
-### 8.1 Bagian baru dan yang berubah
+### 8.1 Komponen arsitektur aktual
 
-| Bagian                     | Perubahan                                                                                                                                                                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/drawings`            | Baru. Next.js standalone, `basePath: '/drawings'`, port dev 3004, header keamanan seperti aplikasi lain.                                                                                                                                    |
-| `packages/drawings-core`   | Baru. Schema Drizzle, migrasi, koneksi, service transaksi, storage, stamp, idempotensi, audit.                                                                                                                                              |
-| `packages/contracts`       | `drawings.ts`: role, label, status, tabel transisi, `canDraw`, `nextRevisionNo`, schema zod, tipe DTO. `Grant` ditambah `DrawingsGrant`. `appCatalog` `drawings` menjadi `active` dengan `path` dan `portalSummary`.                        |
-| `packages/auth-core`       | `decodeGrant`, `setAppGrant` dan `setApplicationStatus` menerima `drawings`. Fungsi direktori pengguna per aplikasi/role.                                                                                                                   |
-| `apps/auth`                | `internal/verify` mengenali `drawings`. Endpoint internal baru `GET /auth/internal/directory?app=drawings` (token layanan) berisi id, nama, jabatan dan role pengguna aktif.                                                                |
-| `packages/server`          | Helper pembaca body biner beraliran dengan batas ukuran.                                                                                                                                                                                    |
-| `packages/ui`              | `Workspace`: `active` menerima `drawings`, grup navigasi baru, sumber activity/discovery. Komponen khusus drawing (viewer, status badge, panel keputusan) ditempatkan di aplikasi kecuali dipakai ulang.                                    |
-| `apps/portal`              | Form **Akses Drawing Database** pada Kelola akses; kartu Portal aktif.                                                                                                                                                                      |
-| `compose.yaml`, `infra/`   | Layanan `drawings`, database dan user `plant_drawings`, volume `drawings-files`, route dan CSP Nginx, batas upload, backup, Dockerfile menyiapkan `/data/drawings` milik user `node`.                                                       |
-| `scripts/`                 | Provisioning database untuk volume MySQL yang sudah ada (pola `provisionConsumables`), `migrate.ts`, `bootstrap.ts`, `dev.ts`, `prepare-test.ts`, backup, uji operasi, `drawings:storage-copy`, `drawings:reconcile`, penyalin aset PDF.js. |
-| `.github/workflows/ci.yml` | Log diagnosis dan stack uji memuat `drawings`; layanan S3-compatible (SeaweedFS; image MinIO tidak lagi tersedia) hanya pada stack uji untuk driver `s3`.                                                                                   |
-
-Migrasi data Auth `drawings-v1` (pola `migrateConsumablesCatalog`): mengubah status katalog `planned → active`, mengisi path, dan memberi role `admin` kepada akun bootstrap. Pengguna lain diatur lewat Kelola akses.
+| Bagian                                                     | Peran                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/drawings`                                            | Stateless Next.js `16.4.6` / React `19.3.1` UI shell (`basePath: '/drawings'`, port dev 3004), tanpa koneksi database maupun SDK storage; seluruh panggilan API diteruskan ke `plant-worker`.                                                                                                                            |
+| `services/crates/plant-drawings` & `services/plant-worker` | Domain backend Rust, handler API `/drawings/api/*`, pemilik tunggal pool PostgreSQL `plant_drawings` dan storage read-write (`fs`/`s3`), `sqlx::migrate!` (`services/migrations/drawings/`), `search_outbox` (Meilisearch), preview warmer (`preview_warm_jobs`), housekeeping, dan CLI `plant-worker ops drawings ...`. |
+| `services/drawings-renderer`                               | Sidecar Rust stateless bebas-DB untuk validasi & kompresi PDF/gambar, WebP preview & tile, saran posisi QR, dan stamping PDF `issued` (akses baca-saja ke storage `fs` `:ro` atau S3).                                                                                                                                   |
+| `services/crates/plant-auth`                               | Autentikasi native Argon2id + sesi di `plant-worker`, otorisasi grant `drawings`, dan direktori pengguna per aplikasi/role.                                                                                                                                                                                              |
+| `packages/contracts`                                       | `drawings.ts` + binding DTO hasil `ts-rs` di `packages/contracts/src/generated/`: role, label baku, status, tabel transisi, `canDraw`, `nextRevisionNo`, schema zod, `DrawingsGrant`, dan `appCatalog`.                                                                                                                  |
+| `packages/server`                                          | Helper otorisasi halaman/API stateless dan forwarding ke `plant-worker`.                                                                                                                                                                                                                                                 |
+| `packages/ui`                                              | `Workspace`: `active` menerima `drawings`, grup navigasi, sumber activity/discovery. Komponen khusus drawing (viewer, status badge, panel keputusan) ditempatkan di `apps/drawings` kecuali dipakai ulang.                                                                                                               |
+| `apps/portal`                                              | Halaman `/auth/login` & `/auth/change-password`, form **Akses Drawing Control** pada Kelola akses, serta kartu Beranda aktif.                                                                                                                                                                                            |
+| `compose.yaml`, `infra/`                                   | Layanan `drawings`, `plant-worker`, `drawings-renderer`, database PostgreSQL `plant_drawings`, volume `drawings-files`, overlay S3 `compose.drawings-s3.yaml`, route & CSP Nginx, dan backup `infra/postgres/backup.sh`.                                                                                                 |
+| `scripts/`, `.github/workflows/ci.yml`                     | Skrip dev/uji (`scripts/dev.ts`, `scripts/copy-pdfjs-assets.mjs`), CI `cargo test --locked`, `pnpm typecheck`, `pnpm test`, serta stack uji PostgreSQL + S3-compatible (SeaweedFS).                                                                                                                                      |
 
 ### 8.2 Database `plant_drawings`
 
-Kredensial runtime hanya DML; migrasi memakai kredensial DDL lewat job `migrate`. ID `varchar(36)`, waktu `timestamp(3)` UTC.
+Berjalan di **PostgreSQL 18.7** dan dikelola penuh oleh `plant-worker` melalui `sqlx::migrate!` dari `services/migrations/drawings/` (`0000_baseline.sql`, `0001_perf_audit.sql`, `0002_qr_stamp.sql`, `0003_search_outbox.sql`, `0004_preview_warm_jobs.sql`). Next.js UI shell tidak terhubung langsung ke database.
 
-| Tabel                     | Isi utama                                                                                                                                                        |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `disciplines`             | Nama unik, aktif, urutan, versi                                                                                                                                  |
-| `drawings`                | Nomor, nama, HAC/SAC, discipline, deskripsi, owner, uploader, sumber, legacy note, penunjuk revisi kerja dan rilis, status kerja, request asal, data void, versi |
-| `drawing_revisions`       | Drawing, nomor revisi, status, siklus, file kerja, file issued, change note, submitter, waktu submit/completed/obsolete, data pembatalan                         |
-| `revision_approval_steps` | Revisi, level (1/2), assignee, penugas, waktu; unik per revisi+level                                                                                             |
-| `approval_actions`        | Revisi, siklus, level (0/1/2), keputusan, catatan, actor, role actor, file yang ditinjau; unik per revisi+siklus+level                                           |
-| `drawing_hacs`            | HAC/SAC lain per drawing (relasi banyak) beserta urutannya; HAC utama tetap di `drawings`                                                                        |
-| `drawing_files`           | Jenis, tujuan, key storage, nama asli, MIME, ukuran, SHA-256, jumlah halaman, status (`staged`/`attached`/`orphaned`), pemilik, rujukan induk                    |
-| `drawing_requests`        | Nomor, pemohon, HAC/SAC, deskripsi, keperluan, status, reviewer, drafter, catatan, drawing hasil, alasan tutup, versi                                            |
-| `drawing_sequences`       | Sekuens nomor request per tahun                                                                                                                                  |
-| `drawing_notifications`   | Penerima, jenis, judul, isi, tautan, `source_key` unik, waktu dibaca                                                                                             |
-| `drawing_audit`           | Actor, aksi, target, drawing terkait, detail JSON, waktu                                                                                                         |
-| `drawing_idempotency`     | Actor, key, hash payload, respons tersimpan; unik per actor+key                                                                                                  |
+| Tabel                     | Isi utama                                                                                                                                                         |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `disciplines`             | Nama unik, aktif, urutan, versi                                                                                                                                   |
+| `drawings`                | Nomor, nama, HAC/SAC, discipline, deskripsi, owner, uploader, sumber, legacy note, penunjuk revisi kerja dan rilis, status kerja, request asal, data void, versi  |
+| `drawing_revisions`       | Drawing, nomor revisi, status, siklus, file kerja, file issued, change note, submitter, waktu submit/completed/obsolete, data pembatalan, token & posisi QR stamp |
+| `revision_approval_steps` | Revisi, level (1/2), assignee, penugas, waktu; unik per revisi+level                                                                                              |
+| `approval_actions`        | Revisi, siklus, level (0/1/2), keputusan, catatan, actor, role actor, file yang ditinjau; unik per revisi+siklus+level                                            |
+| `drawing_hacs`            | HAC/SAC lain per drawing (relasi banyak) beserta urutannya; HAC utama tetap di `drawings`                                                                         |
+| `drawing_files`           | Jenis, tujuan, key storage, nama asli, MIME, ukuran, SHA-256, jumlah halaman, status (`staged`/`attached`/`orphaned`), pemilik, rujukan induk                     |
+| `drawing_requests`        | Nomor, pemohon, HAC/SAC, deskripsi, keperluan, status, reviewer, drafter, catatan, drawing hasil, alasan tutup, versi                                             |
+| `drawing_sequences`       | Sekuens nomor request per tahun                                                                                                                                   |
+| `drawing_notifications`   | Penerima, jenis, judul, isi, tautan, `source_key` unik, waktu dibaca                                                                                              |
+| `drawing_audit`           | Actor, aksi, target, drawing terkait, detail JSON, waktu                                                                                                          |
+| `drawing_idempotency`     | Actor, key, hash payload, respons tersimpan; unik per actor+key                                                                                                   |
+| `search_outbox`           | Antrean sinkronisasi asinkron katalog drawing ke Meilisearch                                                                                                      |
+| `preview_warm_jobs`       | Antrean pemanasan awal preview WebP halaman PDF pada `drawings-renderer`                                                                                          |
 
-Keunikan nomor drawing di antara yang tidak void dan nomor revisi di antara yang tidak cancelled memakai kolom generated (`generatedAlwaysAs`) berindeks unik, karena MySQL tidak mempunyai partial index. Indeks lain mengikuti kueri daftar: status+waktu, owner, HAC/SAC, assignee+level, penerima+waktu.
+Keunikan nomor drawing di antara yang tidak void dan nomor revisi di antara yang tidak cancelled ditegakkan memakai partial unique index PostgreSQL. Indeks lain mengikuti kueri daftar: status+waktu, owner, HAC/SAC, assignee+level, penerima+waktu.
 
 ### 8.3 API
 
@@ -341,7 +337,7 @@ Base `/drawings/api`. Mengikuti kontrak platform: identitas dari cookie sesi, `O
 
 | Method     | Path                                                                                                  | Keterangan                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| GET        | `/portal-summary`, `/dashboard?year=`, `/activity`, `/discovery?q=`                                   | Kartu Portal, ringkasan, lonceng, command palette            |
+| GET        | `/portal-summary`, `/dashboard?year=`, `/activity`, `/discovery?q=`                                   | Kartu Beranda, ringkasan, lonceng, command palette           |
 | GET        | `/tasks`, `/tasks/count`                                                                              | Tugas saya                                                   |
 | GET        | `/drawings?tab=&q=&status=&disciplineId=&ownerId=&revision=&from=&to=&cursor=`                        | Library; `tab` = `released`, `wip`, `void`                   |
 | GET        | `/drawings/:id`, `/drawings/:id/timeline?cursor=`                                                     | Detail, revisi, approval plan, riwayat, izin actor; audit    |
@@ -350,7 +346,7 @@ Base `/drawings/api`. Mengikuti kontrak platform: identitas dari cookie sesi, `O
 | GET        | `/requests?scope=&status=&cursor=`, `/requests/:id`                                                   | Drawing Request                                              |
 | GET        | `/people?for=`, `/masters`, `/hac-suggestions?q=`, `/notifications?filter=&cursor=`, `/audit?cursor=` | Kandidat, master, saran, notifikasi, audit admin             |
 | POST       | `/uploads?kind=`                                                                                      | Upload biner                                                 |
-| POST       | `/drawings`, `/drawings/legacy`                                                                       | Create Drawing (opsi `submit`), Upload Old Drawing           |
+| POST       | `/drawings`, `/drawings/legacy`                                                                       | Buat drawing (opsi `submit`), Unggah Legacy                  |
 | PATCH      | `/drawings/:id`                                                                                       | Edit draft atau koreksi admin                                |
 | POST       | `/drawings/:id/revisions`, `/drawings/:id/void`, `/drawings/:id/owner`                                | Revisi baru, void, alih owner                                |
 | POST       | `/revisions/:id/submit`, `/check`, `/approve-l1`, `/approve-l2`, `/cancel`                            | Transisi alur                                                |
@@ -388,7 +384,7 @@ Semua halaman memakai `Shell`, `Heading`, `Select`, `Input`, `Textarea`, `Overla
 Halaman lain: detail `/drawings/library/[id]`, edit `/drawings/library/[id]/edit`, ruang tinjau Draft Review / Technical Check / Approval `/drawings/library/[id]/review`, viewer penuh `/drawings/view/[revisionId]`, `/drawings/requests/new`, `/drawings/requests/[id]`.
 
 - **Ringkasan** memakai `.dashboard-grid`: hero grafik Released Drawing terbit per kuartal (tahun WIB, pilihan tahun), KPI (Released Drawing, dalam proses, menunggu tindakan, ditolak), antrean tugas, dan aktivitas terbaru. Viewer hanya melihat angka Released Drawing.
-- **Drawing Library**: tab Final / Proses (dan Batal untuk admin), pencarian nomor/nama/HAC/SAC (termasuk HAC/SAC lain), filter status, discipline, owner, revisi dan rentang tanggal WIB. Daftar ringkas sebagai bawaan, tampilan kartu sebagai pilihan yang diingat browser.
+- **Drawing Library**: tab Released / Proses (dan Void/Batal untuk admin), pencarian nomor/nama/HAC/SAC (termasuk HAC/SAC lain), filter status, discipline, owner, revisi dan rentang tanggal WIB. Daftar ringkas sebagai bawaan, tampilan kartu sebagai pilihan yang diingat browser.
 - **Detail**: metadata, Current Revision, panel viewer, riwayat revisi, riwayat persetujuan (dengan thumbnail lampiran), jejak aktivitas, dan tombol aksi sesuai izin. Form memakai sheet kanan/bawah; keputusan dan aksi destruktif memakai dialog konfirmasi; hasil memakai toast.
 - **Ruang tinjau**: viewer besar berdampingan dengan panel keputusan (ringkasan, pemilihan Engineer (Checker) / Approver saat Draft Review, catatan, lampiran reject). Di bawah 960 px tersusun vertikal.
 - **Status** tidak menambah palet: Draft netral; Waiting netral dengan ikon jam; Rejected memakai warna perhatian (pumpkin); Released lime; Obsolete dan Void/Dibatalkan teredam. Arti selalu dibawa label teks, bukan warna saja.
@@ -396,11 +392,15 @@ Halaman lain: detail `/drawings/library/[id]`, edit `/drawings/library/[id]/edit
 
 ## 10. Operasional
 
-- **Environment baru:** `DRAWINGS_DB_PASSWORD`, `DRAWINGS_DATABASE_URL`, `DRAWINGS_MIGRATION_DATABASE_URL`, `DRAWINGS_STORAGE_DRIVER`, `DRAWINGS_STORAGE_PATH`, `DRAWINGS_S3_ENDPOINT`, `DRAWINGS_S3_REGION`, `DRAWINGS_S3_BUCKET`, `DRAWINGS_S3_ACCESS_KEY_ID`, `DRAWINGS_S3_SECRET_ACCESS_KEY`, `DRAWINGS_S3_FORCE_PATH_STYLE`, `DRAWINGS_MAX_PDF_MB`.
-- **Anggaran VPS:** layanan `drawings` diberi `mem_limit: 1536m`, `cpus: 1.5` dan `--max-old-space-size=512`, lebih besar dari aplikasi lain (512m/320) karena memproses PDF dan mengonversi gambar dengan `sharp` (memori libvips di luar heap V8). Uji 2026-11-21 di image produksi dengan batas tersebut: dua konversi bersamaan (JPEG 27 MB dan PNG 99 MP) mencapai puncak RSS 432 MB. Uji dengan PDF 25 MB sebelum menetapkan angka akhir.
-- **Backup:** `plant_drawings` ditambahkan ke `infra/mysql/backup.sh`, `scripts/database-backup.mjs` dan uji restore. File: versioning dan retensi bucket pada driver `s3`; arsip harian volume dengan retensi 14 hari pada driver `fs`. File bersifat append-only, sehingga restore database ke waktu T tetap konsisten dengan storage yang lebih baru.
-- **Health:** `/drawings/health/live` dan `/drawings/health/ready` (database + Auth). Kegagalan storage tidak menjatuhkan readiness; operasi file menjawab 503 `STORAGE_UNAVAILABLE`.
-- **Rilis:** runbook `docs/deployment/DRAWING-DATABASE-RELEASE.md` mencakup backup awal, provisioning database pada volume yang sudah ada, migrasi aditif, perubahan Nginx gateway dan host, penambahan `.env`, urutan `up`, smoke test, dan rollback. Produksi diperbarui lewat SHA yang lolos CI.
+- **Environment:** `DRAWINGS_DATABASE_URL`, `DRAWINGS_STORAGE_DRIVER`, `DRAWINGS_STORAGE_PATH`, `DRAWINGS_S3_ENDPOINT`, `DRAWINGS_S3_REGION`, `DRAWINGS_S3_BUCKET`, `DRAWINGS_S3_ACCESS_KEY_ID`, `DRAWINGS_S3_SECRET_ACCESS_KEY`, `DRAWINGS_S3_FORCE_PATH_STYLE`, `DRAWINGS_RENDERER_S3_*` (baca-saja untuk sidecar saat driver `s3`), `DRAWINGS_MAX_PDF_MB`, `DRAWINGS_PDF_COMPRESSION`.
+- **Anggaran VPS (`infra/deploy/compose.vps.yaml`):**
+  - `drawings` (stateless Next.js UI shell): `mem_limit: 512m`, `cpus: 0.75`, `NODE_OPTIONS=--max-old-space-size=320` (bebas proses berat PDF/gambar/DB).
+  - `plant-worker` (pemilik 5 pool PostgreSQL, seluruh API backend, storage RW Drawings, Meilisearch outbox, preview warmer): `mem_limit: 384m`, `cpus: 1.25`.
+  - `drawings-renderer` (sidecar PDFium + kompresi PDF/gambar + tile WebP + QR stamp, `HEAVY_MEDIA_CONCURRENCY=1`): `mem_limit: 384m`, `cpus: 1.0`.
+- **Backup:** `plant_drawings` tercakup di `infra/postgres/backup.sh` dan uji restore PostgreSQL. File: versioning dan retensi bucket pada driver `s3`; arsip harian volume `drawings-files` dengan retensi 14 hari pada driver `fs`. File bersifat append-only, sehingga restore database ke waktu T tetap konsisten dengan storage yang lebih baru.
+- **Health:** `/drawings/health/live` dan `/drawings/health/ready` (UI shell + backend `plant-worker` / PostgreSQL). Kegagalan storage tidak menjatuhkan readiness; operasi file menjawab 503 `STORAGE_UNAVAILABLE`. Kegagalan `drawings-renderer` memicu fallback ke PDF.js pada viewer atau menjawab 503 `RENDERER_UNAVAILABLE` pada operasi stamp/render.
+- **CLI operasional:** `plant-worker ops drawings reconcile [--hash]`, `plant-worker ops drawings storage-copy [--dry-run]`, `plant-worker ops drawings import-legacy --dir <folder> ...`, dan `plant-worker ops search status|reindex --target drawings`.
+- **Rilis:** runbook [DRAWING-DATABASE-RELEASE.md](deployment/DRAWING-DATABASE-RELEASE.md) dan [OPERATIONS.md](OPERATIONS.md) mencakup backup, migrasi `sqlx::migrate!`, konfigurasi Nginx gateway dan host, smoke test, dan rollback. Produksi diperbarui lewat SHA yang lolos CI.
 
 ## 11. Kriteria penerimaan
 
@@ -430,33 +430,33 @@ Halaman lain: detail `/drawings/library/[id]`, edit `/drawings/library/[id]/edit
 - Range request menghasilkan 206 yang benar pada driver `fs` dan `s3`.
 - Stamp benar pada halaman berotasi 0/90/180/270 dan waktu tertulis WIB; SHA-256 file asli tidak berubah.
 - Viewer: PDF multi-halaman dan lembar A1/A0 dapat di-zoom sampai 800% tanpa membekukan tab; rotasi, layar penuh dan keyboard berfungsi; tidak ada pelanggaran CSP pada konsol; berjalan di Chromium dan WebKit, terang/gelap, 390 px dan 1440 px.
-- Print dan download hanya untuk Completed dan tercatat di audit. Membuka file di tab baru berfungsi di Chrome, Edge, Firefox dan Safari dengan header keamanan gateway.
+- Print dan download hanya untuk **Released** (`completed`) dan tercatat di audit. Membuka file di tab baru berfungsi di Chrome, Edge, Firefox dan Safari dengan header keamanan gateway.
 
 **Operasi**
 
-- Upgrade dari deployment berisi data Bag Filter dan Consumables tanpa mengubah datanya. Backup/restore mencakup `plant_drawings`. Restart layanan tidak menghilangkan file.
-- `pnpm typecheck`, `pnpm test`, integrasi MySQL, E2E, uji operasi dan `format:check` lulus. Hasil aktual dicatat di `docs/VALIDATION.md`.
+- Upgrade dari deployment berisi data Bag Filter, Consumables, dan Compressed Air Supply tanpa mengubah datanya. Backup/restore PostgreSQL (`infra/postgres/backup.sh`) mencakup `plant_drawings`. Restart layanan tidak menghilangkan file.
+- `pnpm typecheck`, `pnpm test`, `cargo test --locked` (termasuk uji integrasi PostgreSQL pada `plant-worker`), nol `openssl-sys` di `services/Cargo.lock`, nol drift `ts-rs` di `packages/contracts/src/generated/`, E2E, uji operasi, dan `pnpm format:check` lulus. Hasil aktual dicatat di [VALIDATION.md](VALIDATION.md).
 
-## 12. Perbedaan terhadap referensi DrafTerra
+## 12. Perbedaan terhadap referensi awal
 
-| Perilaku referensi (terverifikasi di source)                                                                                                               | Di TQ-CMMS                                                                     | Alasan                                         |
+| Perilaku referensi (terverifikasi di source awal)                                                                                                          | Di TQ-CMMS                                                                     | Alasan                                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------- |
 | Visibilitas Consumer/Drafter memakai `currentStatus`; begitu revisi baru dibuat status menjadi DRAFT dan drawing hilang dari Consumer.                     | Penunjuk rilis terpisah dari revisi kerja.                                     | K7                                             |
 | `deleteDrawing` menghapus drawing, file, dan audit log terkait.                                                                                            | Void tanpa penghapusan.                                                        | K9                                             |
 | Discipline teks bebas.                                                                                                                                     | Master.                                                                        | K10                                            |
-| Tidak ada pemeriksaan pembuat ≠ pemutus. Admin dapat membuat drawing lalu melakukan Check, dan Approval bila menjadi assignee.                             | Maker-checker.                                                                 | K8                                             |
-| Stamp ditulis ke salinan file pada setiap approval, di dalam transaksi database; approver dapat mematikannya.                                              | Stamp sekali saat Completed, di luar transaksi, selalu aktif, tanpa catatan.   | K6                                             |
+| Tidak ada pemeriksaan pembuat ≠ pemutus. Admin dapat membuat drawing lalu melakukan review maupun persetujuan bila menjadi assignee.                       | Maker-checker.                                                                 | K8                                             |
+| Stamp ditulis ke salinan file pada setiap persetujuan, di dalam transaksi database; approver dapat mematikannya.                                           | Stamp sekali saat Released, di luar transaksi, selalu aktif, tanpa catatan.    | K6                                             |
 | File berada di `public/uploads` dan route `/uploads/[...path]` menyajikannya tanpa pemeriksaan sesi.                                                       | Storage privat, semua akses lewat API berizin.                                 | Keamanan dokumen                               |
 | Lampiran reject menerima SVG; gambar referensi menerima semua `image/*`.                                                                                   | JPEG/PNG/WebP dengan pemeriksaan magic bytes.                                  | SVG dapat membawa skrip                        |
-| Viewer berupa `pdfjs-viewer.html` di dalam iframe: mengunduh seluruh file, merender semua halaman setiap ganti zoom, zoom 60–200%, tanpa cari/navigasi.    | Viewer in-page §7.                                                             | K11; iframe diblokir `X-Frame-Options: DENY`   |
+| Viewer berupa `pdfjs-viewer.html` di dalam iframe: mengunduh seluruh file, merender semua halaman setiap ganti zoom, zoom 60–200%, tanpa cari/navigasi.    | Viewer in-page §7 (PDF.js + tile viewer Rust `drawings-renderer`).             | K11; iframe diblokir `X-Frame-Options: DENY`   |
 | Print memakai iframe tersembunyi berisi blob.                                                                                                              | Tab baru dengan PDF asli.                                                      | Kebijakan frame gateway; kualitas vektor       |
 | Daftar drawing dan request dipaginasi di memori setelah seluruh baris dimuat.                                                                              | Filter dan pagination cursor di server.                                        | Pola platform                                  |
 | Saat Drafter menerima request: dibuat PDF placeholder, nomor `REQ-…`, discipline "Pending", dan request langsung CLOSED. Status IN_PROGRESS tidak dipakai. | Draft tanpa file dan tanpa nomor; request `in_progress` sampai drawing terbit. | Menghindari data palsu; pemohon dapat memantau |
 | Revisi baru dan edit memeriksa `createdBy` (pengunggah), sehingga Drafter pemilik drawing legacy tidak dapat merevisi.                                     | Hak mengikuti owner (Drawn by); owner dapat dialihkan.                         | Sesuai maksud "Drawn by"                       |
-| Hanya Draft Leader yang dapat mereview request.                                                                                                            | Admin juga dapat, sebagai cadangan.                                            | Konsisten dengan peran Admin                   |
+| Hanya `DRAFT_LEADER` yang dapat mereview request.                                                                                                          | Admin juga dapat, sebagai cadangan.                                            | Konsisten dengan peran Admin                   |
 | Keputusan hanya dijaga `expectedStatus`; tanpa idempotensi.                                                                                                | `expectedVersion` + `Idempotency-Key`.                                         | Pola platform                                  |
 | `download_logs` terpisah dari audit.                                                                                                                       | Satu tabel audit (`file.downloaded`, `file.printed`).                          | Penyederhanaan                                 |
-| Notifikasi antrean disebar ke semua Draft Leader.                                                                                                          | Antrean dihitung dari state; notifikasi hanya untuk penerima perorangan.       | Tidak ada tabel user lokal                     |
+| Notifikasi antrean disebar ke semua `DRAFT_LEADER`.                                                                                                        | Antrean dihitung dari state; notifikasi hanya untuk penerima perorangan.       | Tidak ada tabel user lokal                     |
 | Login, Request Access, reset password, account settings, User Management, email.                                                                           | Tidak dibuat.                                                                  | K1                                             |
 
 ## 13. Saran lanjutan (belum masuk lingkup)
@@ -474,84 +474,16 @@ Halaman lain: detail `/drawings/library/[id]`, edit `/drawings/library/[id]/edit
 
 Nilai bawaan di bawah dipakai sampai ada keputusan lain.
 
-| #   | Pertanyaan                                                                                                         | Bawaan dokumen ini                                   |
-| --- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| Q1  | Penyedia object storage, region, kredensial dan kebijakan egress. Bolehkah go-live sementara dengan driver `fs`?   | Development dengan `fs`; produksi menunggu keputusan |
-| Q2  | Apakah HAC/SAC wajib berformat `XXX-XXX` seperti Consumables? Drawing umum/area mungkin tidak punya kode tersebut. | Format bebas ternormalisasi, 1–40 karakter           |
-| Q3  | Batas ukuran PDF dan anggaran memori VPS.                                                                          | 25 MB; 768 MB, naik ke 1536 MB (2026-11-21, sharp)   |
-| Q4  | (Dihapus 15 Nov 2026: Area tidak dipakai.)                                                                         | –                                                    |
-| Q5  | Penyesuaian §12 yang bukan K7–K10 (alur request, owner, admin review).                                             | Diterapkan seperti tertulis                          |
+| #   | Pertanyaan                                                                                                         | Bawaan dokumen ini                                                                           |
+| --- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Q1  | Penyedia object storage, region, kredensial dan kebijakan egress. Bolehkah go-live sementara dengan driver `fs`?   | Development dengan `fs`; produksi menunggu keputusan                                         |
+| Q2  | Apakah HAC/SAC wajib berformat `XXX-XXX` seperti Consumables? Drawing umum/area mungkin tidak punya kode tersebut. | Format bebas ternormalisasi, 1–40 karakter                                                   |
+| Q3  | Batas ukuran PDF dan anggaran memori VPS.                                                                          | 25 MB; anggaran VPS aktual: `drawings` 512m + `plant-worker` 384m + `drawings-renderer` 384m |
+| Q4  | (Dihapus 15 Nov 2026: Area tidak dipakai.)                                                                         | –                                                                                            |
+| Q5  | Penyesuaian §12 yang bukan K7–K10 (alur request, owner, admin review).                                             | Diterapkan seperti tertulis                                                                  |
 
-## 15. Prompt implementasi untuk developer
+## 15. Referensi aktif
 
-> Serahkan bagian ini beserta seluruh dokumen kepada developer atau coding agent.
-
-### 15.1 Peran dan tujuan
-
-Kamu adalah senior full-stack engineer di monorepo **Plant Area System v2 / TQ-CMMS** (pnpm, Next.js App Router, TypeScript, Drizzle/MySQL 8.4, Nginx, Docker Compose). Bangun aplikasi baru **Drawing Database** pada `/drawings` sesuai PRD ini. Repo `C:\Users\a_sfn\@Project\Drawing-Management` (DrafTerra) hanya referensi logic, alur kerja dan role. Jangan menyalin stack, komponen UI, autentikasi, tabel user, brand atau asetnya, dan jangan menjadikannya dependency.
-
-### 15.2 Bacaan wajib sebelum menulis kode
-
-1. Dokumen ini dan `docs/design/drawing-database-brief.jsonc`.
-2. `README.md`, `AGENTS.md`, `docs/PRD-v2.md`, `docs/API.md`, `docs/UI-THEME.md`, `docs/OPERATIONS.md`, `docs/CONSUMABLE-ROOM-PRD.md`.
-3. Pola platform yang ditiru:
-   - `packages/contracts/src/index.ts` dan `consumables.ts` (grant, izin, `appCatalog`, `PortalSummary`, `AppError`).
-   - `packages/server/src/index.ts` (`apiIdentity`, `pageIdentity`, `verifyOrigin`, `readJson`, `failure`).
-   - `packages/auth-core/src/index.ts`, `apps/auth/app/internal/*`, `apps/auth/app/manage/[...segments]/route.ts`.
-   - `packages/consumables-core/src/{schema,database,support,documents}.ts` (transaksi, kunci baris, idempotensi, sekuens, cursor, audit).
-   - `apps/consumables/` (konfigurasi Next, layout, route API, health).
-   - `packages/ui/src/{workspace,sidebar-navigation,overlay,fields,confirm,dashboard}.tsx`, `tokens.css`.
-   - `compose.yaml`, `infra/nginx/default.conf.template`, `infra/deploy/*`, `infra/mysql/*`, `infra/Dockerfile`.
-   - `scripts/{migrate,bootstrap,consumables-migration,dev,prepare-test,database-backup,test-operations}.*`, `.github/workflows/ci.yml`.
-4. Referensi DrafTerra: `docs/Drawing_Management_APP-PRD.md`, `docs/roles/*.md`, `docs/UI_WORDING_GUIDE.md`, `src/lib/utils/permissions.ts`, `src/lib/db/schema.ts`, `src/server/services/{approval,approval-plan,drawing,revision,drawing-request,notification,dashboard}.service.ts`, `src/server/storage/pdf-signature.ts`.
-
-Setelah membaca, tulis rencana singkat (file yang disentuh per fase, urutan migrasi, risiko) dan minta persetujuan sebelum mulai Fase 1.
-
-### 15.3 Aturan kerja
-
-- Ikuti K1–K11. Bila PRD bertentangan dengan referensi, PRD yang berlaku. Bila menemukan hal yang belum diputuskan, pakai bawaan §14 dan catat di laporan.
-- Pakai Context7 sebelum memakai API library (`/vercel/next.js`, `/mozilla/pdf.js`, `/drizzle-team/drizzle-orm-docs`, `/aws/aws-sdk-js-v3`, `/cantoo-scribe/pdf-lib` atau `/hopding/pdf-lib`, `/websites/nginx_en`). Pin versi persis untuk setiap dependency baru.
-- Jangan mengubah perilaku Bag Filter, Consumables, Auth atau Portal selain yang tercantum di §8.1. Perubahan pada `packages/ui` dan `packages/contracts` harus aditif dan tidak mengubah tampilan aplikasi lain.
-- Migrasi bersifat aditif. Jangan mereset database, jangan menyentuh VPS, arsip `plant-v2-test` milik PC sumber, atau data nyata. Ikuti aturan lingkungan uji di README.
-- Logic domain (izin, transisi, penomoran) berupa fungsi murni di `@plant/contracts` dengan unit test. Service di `@plant/drawings-core`. Route handler hanya memetakan HTTP.
-- Tidak ada I/O file atau panggilan jaringan di dalam transaksi database.
-- Rahasia, dump, sertifikat dan file perusahaan tidak masuk Git atau image.
-- Satu commit per langkah yang lolos pemeriksaan. Jangan commit hasil salinan aset PDF.js atau file uji besar.
-
-### 15.4 Fase
-
-Setiap fase berakhir dalam keadaan dapat dijalankan dan lolos `pnpm typecheck`, `pnpm test`, serta build aplikasi yang disentuh.
-
-**Fase 1 — Fondasi dan akses.** Kontrak role/grant/katalog; `auth-core` (grant, verify, direktori); database, user, provisioning dan migrasi kosong; `apps/drawings` dengan layout, Shell, health dan halaman Ringkasan kosong; layanan Compose; route Nginx; form akses di Portal; stack dev dan uji. _Selesai bila:_ login → `/drawings` tampil dengan navigasi sesuai role; tanpa grant 403; aplikasi lain tidak berubah; uji integrasi dan E2E platform yang ada tetap lulus.
-
-**Fase 2 — File dan viewer.** Abstraksi storage dengan driver `fs` dan `s3` (uji `s3` terhadap layanan S3-compatible pada stack uji); upload dua tahap; endpoint file dengan Range; batas body Nginx gateway dan host; CSP `/drawings`; viewer §7. _Selesai bila:_ PDF contoh dapat diunggah dan dibuka di viewer lewat gateway HTTPS tanpa pelanggaran CSP; kriteria file dan viewer §11 lulus kecuali stamp.
-
-**Fase 3 — Drawing inti.** Master Discipline; Create Drawing dan edit draft; Upload Old Drawing; Library dengan filter dan pagination; detail dengan riwayat revisi dan jejak aktivitas; void; alih owner; audit. _Selesai bila:_ drawing legacy tampil bagi Viewer dan dapat dicetak/diunduh; aturan visibilitas per role lulus uji integrasi.
-
-**Fase 4 — Alur approval.** Submit, Check dan approval plan, Approval L1, Final Approval, reject dengan lampiran, siklus, maker-checker, ganti approver, stamp dan file issued, obsolete, revisi baru, pembatalan revisi, Tugas saya. _Selesai bila:_ kriteria alur dan integritas §11 lulus, termasuk uji konkurensi.
-
-**Fase 5 — Request, notifikasi dan ringkasan.** Alur Drawing Request lengkap; notifikasi; dashboard; `portal-summary`; `activity` dan `discovery` terhubung ke shell; kartu Portal aktif. _Selesai bila:_ seluruh cabang request lulus dan Portal menampilkan kartu Drawing Database dengan data nyata.
-
-**Fase 6 — Pengerasan dan rilis.** Halaman audit; `drawings:reconcile` dan `drawings:storage-copy`; backup/restore dan uji operasi; E2E penuh (role, tema, mobile, WebKit); pembaruan `README.md`, `AGENTS.md`, `docs/PRD-v2.md`, `docs/API.md`, `docs/UI-THEME.md`, `docs/OPERATIONS.md`, `.env.example`; runbook rilis; catatan hasil aktual di `docs/VALIDATION.md`; pembaruan graph Graphify. _Selesai bila:_ seluruh §11 lulus pada stack uji bersih dan pada upgrade dari data yang sudah ada.
-
-### 15.5 Hal yang sering salah
-
-- `init.sh` MySQL hanya berjalan pada volume kosong. Deployment yang sudah ada membutuhkan provisioning eksplisit sebelum migrasi.
-- `migrate.ts` hanya memperbarui nama katalog; perubahan status `planned → active` harus lewat migrasi data.
-- Volume bernama dimiliki root, sedangkan image berjalan sebagai `node`. Siapkan direktori dan kepemilikannya di Dockerfile.
-- Worker PDF.js memakai CSP dari respons skripnya sendiri. CSP `/drawings` harus dipasang juga pada `/drawings/_next/`.
-- `add_header` di tingkat lokasi menghapus header yang diwarisi.
-- Kompresi atau buffering pada respons file merusak range request. Pastikan tidak ada `Content-Encoding`.
-- `request.formData()` memuat seluruh file ke memori. Pakai aliran body.
-- Font standar `pdf-lib` gagal pada karakter di luar WinAnsi.
-- Container tidak memakai zona waktu WIB.
-
-### 15.6 Laporan akhir tiap fase
-
-Ringkas perubahan, daftar file, hasil pemeriksaan yang benar-benar dijalankan (perintah dan angkanya), hal yang belum diverifikasi, penyimpangan dari PRD beserta alasannya, dan pertanyaan terbuka. Jangan menyatakan lulus tanpa bukti.
-
-## Referensi dokumentasi
-
-Context7: `/vercel/next.js` (streaming file dan `formData` pada Route Handler, `next/dynamic` tanpa SSR), `/mozilla/pdf.js` (komponen viewer, opsi `getDocument`, antrean render, CSP viewer), `/wojtekmaj/react-pdf` (pembanding), `/cantoo-scribe/pdf-lib` (penanganan enkripsi), `/drizzle-team/drizzle-orm-docs` (generated column MySQL), `/aws/aws-sdk-js-v3` (endpoint kustom, checksum, Range), `/websites/nginx_en` (`client_max_body_size`, pewarisan `add_header`).
-
-Belum diverifikasi saat dokumen ini ditulis: versi terbaru `pdfjs-dist`, `pdf-lib`/`@cantoo/pdf-lib` dan `@aws-sdk/client-s3` di registry npm, perilaku tab PDF bawaan tiap browser terhadap header keamanan gateway, serta kebutuhan memori nyata untuk PDF 25 MB. Ketiganya menjadi butir verifikasi Fase 2 dan Fase 4.
+- **Arsitektur & ADR:** [ADR 0001](adr/0001-two-rust-binaries-modular-workspace.md) (dua biner Rust), [ADR 0002](adr/0002-native-rust-auth-replace-better-auth.md) (autentikasi native Rust), [ADR 0003](adr/0003-sqlx-migrate-with-drizzle-adoption-bridge.md) (`sqlx::migrate!`), [ADR 0004](adr/0004-ts-rs-contracts-and-storage-write-ownership.md) (kontrak `ts-rs` & kepemilikan penulisan storage), [ADR 0005](adr/0005-retire-ts-core-packages-and-unify-rust-ops.md) (unifikasi CLI `plant-worker ops`).
+- **Dokumen produk & platform:** [PRD-v2.md](PRD-v2.md), [API.md](API.md), [UI-THEME.md](UI-THEME.md), [DRAWING-RUST-TILE-VIEWER-PRD.md](DRAWING-RUST-TILE-VIEWER-PRD.md), [OPERATIONS.md](OPERATIONS.md), [DRAWING-DATABASE-RELEASE.md](deployment/DRAWING-DATABASE-RELEASE.md), dan [VALIDATION.md](VALIDATION.md).
+- **Implementasi aktif:** UI shell di `apps/drawings/`, kontrak bersama dan binding `ts-rs` di `packages/contracts/` (`src/drawings.ts` & `src/generated/`), domain backend Rust di `services/crates/plant-drawings/` dan `services/plant-worker/`, sidecar render/kompresi/stamp di `services/drawings-renderer/`, serta migrasi PostgreSQL di `services/migrations/drawings/`.
