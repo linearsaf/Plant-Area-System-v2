@@ -15,6 +15,7 @@ use object_store::{
     PutOptions, PutPayload,
 };
 use plant_common::errors::AppError;
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
@@ -201,6 +202,52 @@ impl DrawingsStorage {
 
     pub fn driver(&self) -> &'static str {
         self.driver
+    }
+
+    pub fn fs_root(&self) -> Option<&Path> {
+        self.fs_root.as_deref()
+    }
+
+    /// Returns object byte size if present, or `Ok(None)` when missing.
+    pub async fn head_size(&self, key: &str) -> Result<Option<u64>, AppError> {
+        let obj_path = validate_storage_key(key)?;
+        self.ensure_readable().await;
+        match self.store.head(&obj_path).await {
+            Ok(meta) => Ok(Some(meta.size as u64)),
+            Err(object_store::Error::NotFound { .. }) => Ok(None),
+            Err(_) => Err(storage_unavailable()),
+        }
+    }
+
+    /// Computes lowercase hex SHA-256 while streaming chunks from storage (constant memory).
+    pub async fn sha256_object(&self, key: &str) -> Result<String, AppError> {
+        let obj_path = validate_storage_key(key)?;
+        self.ensure_readable().await;
+        let result = self
+            .store
+            .get(&obj_path)
+            .await
+            .map_err(|_| storage_unavailable())?;
+        let mut stream = result.into_stream();
+        let mut hasher = Sha256::new();
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk.map_err(|_| storage_unavailable())?;
+            hasher.update(&bytes);
+        }
+        Ok(hex::encode(hasher.finalize()))
+    }
+
+    /// Lists all logical keys under the configured storage root/bucket.
+    pub async fn list_all_keys(&self) -> Result<Vec<String>, AppError> {
+        self.ensure_readable().await;
+        let mut stream = self.store.list(None);
+        let mut keys = Vec::new();
+        while let Some(item) = stream.next().await {
+            let meta = item.map_err(|_| storage_unavailable())?;
+            keys.push(meta.location.to_string());
+        }
+        keys.sort();
+        Ok(keys)
     }
 
     /// Ensures the local `fs` volume root, `files/`, and existing `files/<YYYY>/` directories are

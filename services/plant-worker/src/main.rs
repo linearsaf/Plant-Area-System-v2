@@ -3,6 +3,7 @@ mod config;
 mod db;
 mod handlers;
 mod models;
+mod ops;
 mod routes;
 mod services;
 mod state;
@@ -33,6 +34,9 @@ fn main() {
     }
     if args.get(1).map(String::as_str) == Some("bootstrap") {
         std::process::exit(run_bootstrap_cli());
+    }
+    if args.get(1).map(String::as_str) == Some("ops") {
+        std::process::exit(ops::run(&args[2..]));
     }
 
     init_tracing();

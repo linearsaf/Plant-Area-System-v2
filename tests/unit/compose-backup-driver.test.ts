@@ -69,3 +69,28 @@ test('a database-only backup leaves plant-worker and drawings-renderer on fs', (
     restore: 's3',
   });
 });
+
+test('drawings-ops and search-ops use the plant-worker image', () => {
+  const required = [...readFileSync('compose.yaml', 'utf8').matchAll(/\$\{([A-Z0-9_]+):\?/g)].map(
+    ([, name]) => name,
+  );
+  const dir = mkdtempSync(join(tmpdir(), 'compose-ops-'));
+  try {
+    const file = join(dir, 'test.env');
+    writeFileSync(
+      file,
+      required.map((name) => `${name}=x\n`).join(''),
+    );
+    const config = JSON.parse(
+      execFileSync(
+        'docker',
+        ['compose', '--env-file', file, '-f', 'compose.yaml', '--profile', '*', 'config', '--format', 'json'],
+        { encoding: 'utf8' },
+      ),
+    );
+    assert.match(config.services['drawings-ops'].image, /^plant-worker:/);
+    assert.match(config.services['search-ops'].image, /^plant-worker:/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

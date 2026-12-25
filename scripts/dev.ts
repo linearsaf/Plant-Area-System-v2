@@ -405,7 +405,7 @@ try {
   }
   if (command === 'up') {
     await execute(compose(['build', 'plant-worker']));
-    await execute(compose(['--profile', 'ops', 'build', 'drawings-ops']));
+    await execute(['build', '-f', 'infra/Dockerfile', '--target', 'tools', '-t', 'plant-tools:dev', '.']);
     await execute(compose(['up', '-d', '--no-deps', '--wait', '--wait-timeout', '180', 'postgres']));
     await execute(
       compose([
