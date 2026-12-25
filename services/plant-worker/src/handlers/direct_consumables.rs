@@ -13,7 +13,7 @@ use plant_common::errors::AppError;
 use plant_common::origin::verify_origin;
 use plant_consumables::reads::{
     DocumentListParams, InventoryListParams, MaterialListParams, MeiliQueryCtx, MovementListParams,
-    can_consume, cost_center_label, format_quantity_id,
+    can_consume, cost_center_label, format_material_display, format_quantity_id,
 };
 use plant_consumables::writes::{StockActor, WriteError};
 use serde::Deserialize;
@@ -314,19 +314,15 @@ pub async fn document_pdf(
             .lines
             .iter()
             .map(|l| {
-                let primary_name = l
-                    .common_name
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(&l.description)
-                    .to_string();
+                let (primary_name, spec) =
+                    format_material_display(l.common_name.as_deref(), &l.description);
                 let has_sap = l.sap_quantity.as_deref().is_some_and(|s| !s.is_empty())
                     && l.sap_unit.as_deref().is_some_and(|s| !s.is_empty());
                 ConsumablesPdfLine {
                     line_no: l.line_no.unwrap_or(1).max(1) as u32,
                     mmid: l.mmid.clone(),
                     primary_name,
-                    description: l.description.clone(),
+                    description: spec,
                     quantity_display: format_quantity_id(l.quantity.trim_start_matches('-')),
                     unit: l.unit.clone(),
                     sap_quantity_display: if has_sap {
@@ -463,6 +459,7 @@ pub struct InventoryQuery {
     pub category: Option<String>,
     pub active: Option<String>,
     pub availability: Option<String>,
+    pub sort: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<String>,
 }
@@ -487,6 +484,7 @@ pub async fn list_inventory(
             category: query.category.as_deref(),
             active: query.active.as_deref(),
             availability: query.availability.as_deref(),
+            sort: query.sort.as_deref(),
             cursor: query.cursor.as_deref(),
             limit,
         },

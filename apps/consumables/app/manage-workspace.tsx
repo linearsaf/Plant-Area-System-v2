@@ -19,6 +19,7 @@ import {
 } from '@plant/ui';
 import {
   formatDate,
+  formatMaterialDisplay,
   formatQuantity,
   localDecimal,
   decimalUnits,
@@ -520,6 +521,7 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
             </div>
             {(items as InventoryItem[]).map((m) => {
               const isZero = m.initialized && decimalUnits(m.quantity) === 0n;
+              const display = formatMaterialDisplay(m);
               const rowButton = (
                 <button
                   type="button"
@@ -528,10 +530,10 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
                   onClick={() => setSelectedStock(m)}
                 >
                   <span>
-                    <strong>{m.commonName || m.description}</strong>
+                    <strong>{display.title}</strong>
                     <span className="r22-row-sub">
                       <span className="code-text">{m.mmid}</span>
-                      {m.commonName ? ` · ${m.description}` : ''}
+                      {display.spec ? ` · ${display.spec}` : ''}
                     </span>
                     {(m.critical || !m.active || !m.inventoryActive) && (
                       <span className="r22-inline-badges">
@@ -595,6 +597,7 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
               <span>Status R22</span>
             </div>
             {(items as Material[]).map((m) => {
+              const display = formatMaterialDisplay(m);
               const rowButton = (
                 <button
                   type="button"
@@ -606,10 +609,10 @@ export function ManageWorkspace({ identity: _identity }: { identity: Identity })
                     <strong className="code-text">{m.mmid}</strong>
                   </span>
                   <span>
-                    <strong>{m.commonName || m.description}</strong>
-                    {(m.commonName || m.category) && (
+                    <strong>{display.title}</strong>
+                    {(display.spec || m.category) && (
                       <span className="r22-row-sub">
-                        {[m.commonName ? m.description : '', m.category].filter(Boolean).join(' · ')}
+                        {[display.spec, m.category].filter(Boolean).join(' · ')}
                       </span>
                     )}
                     {(m.critical ||
@@ -986,14 +989,17 @@ function StockActionSheet({
     { id: 'status', label: 'Status stok' },
   ];
 
+  const display = formatMaterialDisplay(item);
+
   return (
     <div className="r22-sheet-body">
       <div className="r22-sheet-summary">
         <div className="r22-sheet-summary-head">
           <div>
-            <h3>{item.commonName || item.description}</h3>
+            <h3>{display.title}</h3>
             <p className="muted">
-              <span className="code-text">{item.mmid}</span> · {item.description}
+              <span className="code-text">{item.mmid}</span>
+              {display.spec ? ` · ${display.spec}` : ''}
             </p>
           </div>
           <Button type="button" className="secondary small" onClick={onEditMaster}>
@@ -1532,13 +1538,13 @@ function CatalogEnrollSearch({
               >
                 <div className="r22-search-option-top">
                   <strong>
-                    <span className="code-text">{m.mmid}</span> · {m.commonName || m.description}
+                    <span className="code-text">{m.mmid}</span> · {formatMaterialDisplay(m).title}
                   </strong>
                   <span className={`badge ${m.inventoryId ? 'neutral' : 'success'}`}>
                     {m.inventoryId ? 'Sudah di R22' : 'Belum di R22'}
                   </span>
                 </div>
-                <small>{m.description}</small>
+                {formatMaterialDisplay(m).spec && <small>{formatMaterialDisplay(m).spec}</small>}
                 <span>
                   {m.inventoryId
                     ? 'Sudah terdaftar di stok R22 · Klik untuk membuka kelola stok'
@@ -1656,13 +1662,18 @@ function EnrollmentSheet({
         <CatalogEnrollSearch onSelectNew={(m) => setSelected(m)} onOpenExisting={onOpenExisting} />
       ) : (
         <div className="r22-selected-card">
-          <div>
-            <small className="code-text">{selected.mmid}</small>
-            <strong>{selected.commonName || selected.description}</strong>
-            <small className="muted">
-              {selected.description} · Satuan {selected.unit}
-            </small>
-          </div>
+          {(() => {
+            const display = formatMaterialDisplay(selected);
+            return (
+              <div>
+                <small className="code-text">{selected.mmid}</small>
+                <strong>{display.title}</strong>
+                <small className="muted">
+                  {[display.spec, `Satuan ${selected.unit}`].filter(Boolean).join(' · ')}
+                </small>
+              </div>
+            );
+          })()}
           {!enrolledId && (
             <Button
               type="button"

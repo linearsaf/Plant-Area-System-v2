@@ -1,4 +1,5 @@
 import {
+  cleanMaterialText,
   requestStatusLabels,
   stockDocumentLabels,
   type RequestStatus,
@@ -353,8 +354,8 @@ export function buildMaterialSummary(
   m: QuickSearchMaterialItem,
   query: string,
 ): { label: string; detail: string } {
-  const common = cleanMaterialName(m.commonName);
-  const desc = cleanMaterialName(m.description);
+  const common = cleanMaterialText(m.commonName);
+  const desc = cleanMaterialText(m.description);
   const mainTitle = common || desc;
   const label = mainTitle ? `${m.mmid} · ${mainTitle}` : m.mmid;
   const category = m.category?.trim() || '';
@@ -369,7 +370,7 @@ export function buildMaterialSummary(
   if (desc) {
     detailParts.push(truncateText(desc, 72));
   }
-  const aliases = cleanMaterialName(m.aliases);
+  const aliases = cleanMaterialText(m.aliases);
   if (
     aliases &&
     normalize(aliases) !== normalize(common) &&
@@ -386,15 +387,6 @@ export function buildMaterialSummary(
   }
 
   return { label, detail: detailParts.join(' · ') };
-}
-
-function cleanMaterialName(value: string | null | undefined): string {
-  return (
-    value
-      ?.trim()
-      .replace(/^komponen\s*\/\s*material\s*:\s*/i, '')
-      .trim() || ''
-  );
 }
 
 export function buildStockDocumentSummary(

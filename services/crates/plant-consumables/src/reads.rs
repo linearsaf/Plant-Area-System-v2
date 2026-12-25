@@ -20,8 +20,8 @@ use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 
 use crate::models::{
     ConsumablesAuditItemDto, ConsumablesAuditPageDto, ConsumablesPortalTrendDto,
-    ConsumablesTrendSeriesDto, DocumentDetailDto, InventoryItemDto, InventoryPageDto,
-    MaterialDetailDto, MaterialDto, MaterialPageDto, MaterialSearchResponseDto,
+    ConsumablesTrendSeriesDto, DocumentDetailDto, InventoryCountsDto, InventoryItemDto,
+    InventoryPageDto, MaterialDetailDto, MaterialDto, MaterialPageDto, MaterialSearchResponseDto,
     MaterialSearchResultDto, MovementDetailDto, MovementDto, MovementPageDto, NextLocalMmidDto,
     ReconciliationDiffDto, ReconciliationResponseDto, StockDashboardDto, StockDashboardQuarterDto,
     StockDocumentDto, StockDocumentPageDto, StringListDto,
@@ -163,6 +163,59 @@ pub fn format_int_id(n: usize) -> String {
 pub fn normalize_hec(value: &str) -> String {
     let upper = value.trim().to_uppercase();
     upper.strip_prefix("TQ.").unwrap_or(&upper).to_string()
+}
+
+/// Strips raw SAP import prefix `Komponen/material:` (case-insensitive, flexible whitespace)
+/// without altering stored database values.
+pub fn clean_material_text(value: &str) -> String {
+    let trimmed = value.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(after_komponen) = lower.strip_prefix("komponen") {
+        let rest_len = after_komponen.len();
+        let orig_after_komponen = &trimmed[trimmed.len() - rest_len..];
+        let trimmed_slash = orig_after_komponen.trim_start();
+        if let Some(after_slash) = trimmed_slash.strip_prefix('/') {
+            let trimmed_mat = after_slash.trim_start();
+            let lower_mat = trimmed_mat.to_ascii_lowercase();
+            if let Some(after_mat) = lower_mat.strip_prefix("material") {
+                let orig_after_mat = &trimmed_mat[trimmed_mat.len() - after_mat.len()..];
+                let trimmed_colon = orig_after_mat.trim_start();
+                if let Some(after_colon) = trimmed_colon.strip_prefix(':') {
+                    return after_colon.trim().to_string();
+                }
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+fn normalize_compare(value: &str) -> String {
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Returns `(primary_title, technical_spec)` where `technical_spec` is empty when identical
+/// to `primary_title` after cleaning and normalizing whitespace/case.
+pub fn format_material_display(
+    common_name: Option<&str>,
+    description: &str,
+) -> (String, String) {
+    let common = common_name.map(clean_material_text).unwrap_or_default();
+    let desc = clean_material_text(description);
+    let title = if !common.is_empty() {
+        common.clone()
+    } else {
+        desc.clone()
+    };
+    if common.is_empty() || desc.is_empty() || normalize_compare(&common) == normalize_compare(&desc)
+    {
+        (title, String::new())
+    } else {
+        (title, desc)
+    }
 }
 
 pub fn format_next_local_mmid<'a>(existing: impl IntoIterator<Item = &'a str>) -> String {
@@ -709,8 +762,58 @@ pub struct InventoryListParams<'a> {
     pub category: Option<&'a str>,
     pub active: Option<&'a str>,
     pub availability: Option<&'a str>,
+    pub sort: Option<&'a str>,
     pub cursor: Option<&'a str>,
     pub limit: Option<i64>,
+}
+
+const INVENTORY_COUNTS_SELECT: &str = r#"
+    SELECT COUNT(*)::bigint AS all_count,
+           COUNT(*) FILTER (WHERE i.initialized AND i.quantity > 0)::bigint AS available,
+           COUNT(*) FILTER (WHERE i.initialized AND i.quantity = 0)::bigint AS empty,
+           COUNT(*) FILTER (WHERE NOT i.initialized)::bigint AS uncounted,
+           COUNT(*) FILTER (WHERE m.critical AND i.initialized AND i.quantity = 0)::bigint AS critical
+    FROM inventory i
+    JOIN materials m ON m.id = i.material_id
+    JOIN locations l ON l.id = i.location_id
+"#;
+
+const INVENTORY_CLEAN_NAME_ORDER_EXPR: &str = r#"
+    LOWER(BTRIM(REGEXP_REPLACE(
+        COALESCE(NULLIF(BTRIM(m.common_name COLLATE "C"), ''), m.description COLLATE "C"),
+        '^komponen\s*/\s*material\s*:\s*',
+        '',
+        'i'
+    )))
+"#;
+
+fn inventory_counts_from_row(row: &sqlx::postgres::PgRow) -> Result<InventoryCountsDto, sqlx::Error> {
+    Ok(InventoryCountsDto {
+        all: row.try_get::<i64, _>("all_count")?.max(0) as usize,
+        available: row.try_get::<i64, _>("available")?.max(0) as usize,
+        empty: row.try_get::<i64, _>("empty")?.max(0) as usize,
+        uncounted: row.try_get::<i64, _>("uncounted")?.max(0) as usize,
+        critical: row.try_get::<i64, _>("critical")?.max(0) as usize,
+    })
+}
+
+fn push_inventory_order(qb: &mut QueryBuilder<'_, Postgres>, sort: Option<&str>) {
+    match sort {
+        Some("name_asc") => {
+            qb.push(" ORDER BY ");
+            qb.push(INVENTORY_CLEAN_NAME_ORDER_EXPR);
+            qb.push(" ASC, m.mmid ASC, i.id ASC");
+        }
+        Some("qty_asc") => {
+            qb.push(" ORDER BY i.quantity ASC, m.mmid ASC, i.id ASC");
+        }
+        Some("qty_desc") => {
+            qb.push(" ORDER BY i.quantity DESC, m.mmid ASC, i.id ASC");
+        }
+        _ => {
+            qb.push(" ORDER BY m.mmid ASC, i.id ASC");
+        }
+    }
 }
 
 pub async fn list_inventory(
@@ -724,6 +827,12 @@ pub async fn list_inventory(
     {
         return Err(AppError::bad_request("Filter ketersediaan tidak valid."));
     }
+    let sort = params.sort.filter(|s| !s.is_empty());
+    if let Some(s) = sort
+        && !matches!(s, "mmid_asc" | "name_asc" | "qty_asc" | "qty_desc")
+    {
+        return Err(AppError::bad_request("Urutan tidak valid."));
+    }
     let q = params.q.unwrap_or("").trim();
     if q.chars().count() > 200 {
         return Err(AppError::bad_request("Pencarian maksimal 200 karakter."));
@@ -733,7 +842,7 @@ pub async fn list_inventory(
     let category = params.category.filter(|s| !s.is_empty());
     let material_id = params.material_id.filter(|s| !s.is_empty());
 
-    let push_common = |qb: &mut QueryBuilder<'_, Postgres>| {
+    let push_base = |qb: &mut QueryBuilder<'_, Postgres>| {
         qb.push(" WHERE i.location_id = ");
         qb.push_bind(R22_ROOM_ID);
         if let Some(mid) = material_id {
@@ -747,21 +856,22 @@ pub async fn list_inventory(
         if !include_inactive {
             qb.push(" AND i.active AND m.active AND l.active");
         }
-        match availability {
-            Some("available") => {
-                qb.push(" AND i.initialized AND i.quantity > 0");
-            }
-            Some("empty") => {
-                qb.push(" AND i.initialized AND i.quantity = 0");
-            }
-            Some("uncounted") => {
-                qb.push(" AND NOT i.initialized");
-            }
-            Some("critical") => {
-                qb.push(" AND m.critical AND i.initialized AND i.quantity = 0");
-            }
-            _ => {}
+    };
+
+    let push_availability = |qb: &mut QueryBuilder<'_, Postgres>| match availability {
+        Some("available") => {
+            qb.push(" AND i.initialized AND i.quantity > 0");
         }
+        Some("empty") => {
+            qb.push(" AND i.initialized AND i.quantity = 0");
+        }
+        Some("uncounted") => {
+            qb.push(" AND NOT i.initialized");
+        }
+        Some("critical") => {
+            qb.push(" AND m.critical AND i.initialized AND i.quantity = 0");
+        }
+        _ => {}
     };
 
     if !q.is_empty() && material_id.is_none() {
@@ -770,7 +880,7 @@ pub async fn list_inventory(
             category,
             in_stock_only: true,
             master_only: false,
-            critical_only: availability == Some("critical"),
+            critical_only: false,
         });
         if let Some(ids) =
             meili_search_ids(pool, meili, "material", IDX_MATERIALS, q, filter, 500).await?
@@ -779,9 +889,17 @@ pub async fn list_inventory(
                 return Ok(InventoryPageDto {
                     items: Vec::new(),
                     next_cursor: None,
+                    counts: InventoryCountsDto::default(),
                 });
             }
             let offset = decode_search_cursor(params.cursor).unwrap_or(0);
+
+            let mut count_qb = QueryBuilder::<Postgres>::new(INVENTORY_COUNTS_SELECT);
+            push_base(&mut count_qb);
+            count_qb.push(" AND m.id = ANY(");
+            count_qb.push_bind(ids.clone());
+            count_qb.push(")");
+
             let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
             qb.push(MAT_SELECT_COLS);
             qb.push(
@@ -791,17 +909,28 @@ pub async fn list_inventory(
                    JOIN materials m ON m.id = i.material_id
                    JOIN locations l ON l.id = i.location_id"#,
             );
-            push_common(&mut qb);
+            push_base(&mut qb);
+            push_availability(&mut qb);
             qb.push(" AND m.id = ANY(");
             qb.push_bind(ids.clone());
-            qb.push(") ORDER BY array_position(");
-            qb.push_bind(ids);
-            qb.push("::text[], m.id::text) ASC LIMIT ");
+            qb.push(")");
+            if sort.is_some() {
+                push_inventory_order(&mut qb, sort);
+            } else {
+                qb.push(" ORDER BY array_position(");
+                qb.push_bind(ids);
+                qb.push("::text[], m.id::text) ASC");
+            }
+            qb.push(" LIMIT ");
             qb.push_bind((limit + 1) as i64);
             qb.push(" OFFSET ");
             qb.push_bind(offset as i64);
 
-            let rows = qb.build().fetch_all(pool).await.map_err(db_err)?;
+            let (count_row, rows) = tokio::try_join!(
+                async { count_qb.build().fetch_one(pool).await.map_err(db_err) },
+                async { qb.build().fetch_all(pool).await.map_err(db_err) }
+            )?;
+            let counts = inventory_counts_from_row(&count_row).map_err(db_err)?;
             let has_more = rows.len() > limit;
             let items = rows
                 .iter()
@@ -816,12 +945,33 @@ pub async fn list_inventory(
                 } else {
                     None
                 },
+                counts,
             });
         }
     }
 
-    let cursor = decode_fallback_cursor(params.cursor, q)?;
+    let custom_sort = matches!(sort, Some("name_asc" | "qty_asc" | "qty_desc"));
+    let cursor = if custom_sort {
+        match params.cursor.filter(|s| !s.is_empty()) {
+            Some(raw) => match decode_search_cursor(Some(raw)) {
+                Some(offset) => FallbackCursor::SearchOffset(offset),
+                None => return Err(AppError::bad_request("Cursor tidak valid.")),
+            },
+            None => FallbackCursor::SearchOffset(0),
+        }
+    } else {
+        decode_fallback_cursor(params.cursor, q)?
+    };
     let terms = like_terms(q)?;
+
+    let mut count_qb = QueryBuilder::<Postgres>::new(INVENTORY_COUNTS_SELECT);
+    push_base(&mut count_qb);
+    for term in &terms {
+        count_qb.push(" AND m.search_text LIKE plant_fold(");
+        count_qb.push_bind(term.clone());
+        count_qb.push(")");
+    }
+
     let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
     qb.push(MAT_SELECT_COLS);
     qb.push(
@@ -831,29 +981,37 @@ pub async fn list_inventory(
            JOIN materials m ON m.id = i.material_id
            JOIN locations l ON l.id = i.location_id"#,
     );
-    push_common(&mut qb);
+    push_base(&mut qb);
+    push_availability(&mut qb);
     for term in &terms {
         qb.push(" AND m.search_text LIKE plant_fold(");
         qb.push_bind(term.clone());
         qb.push(")");
     }
-    if let FallbackCursor::Keyset(Some((ref sort, ref id))) = cursor {
+    if let FallbackCursor::Keyset(Some((ref sort_key, ref id))) = cursor {
         qb.push(" AND (m.mmid > ");
-        qb.push_bind(sort.clone());
+        qb.push_bind(sort_key.clone());
         qb.push(" OR (m.mmid = ");
-        qb.push_bind(sort.clone());
+        qb.push_bind(sort_key.clone());
         qb.push(" AND i.id > ");
         qb.push_bind(id.clone());
         qb.push("))");
     }
-    qb.push(" ORDER BY m.mmid ASC, i.id ASC LIMIT ");
+    push_inventory_order(&mut qb, sort);
+    qb.push(" LIMIT ");
     qb.push_bind((limit + 1) as i64);
-    if let FallbackCursor::SearchOffset(offset) = cursor {
+    if let FallbackCursor::SearchOffset(offset) = cursor
+        && offset > 0
+    {
         qb.push(" OFFSET ");
         qb.push_bind(offset as i64);
     }
 
-    let rows = qb.build().fetch_all(pool).await.map_err(db_err)?;
+    let (count_row, rows) = tokio::try_join!(
+        async { count_qb.build().fetch_one(pool).await.map_err(db_err) },
+        async { qb.build().fetch_all(pool).await.map_err(db_err) }
+    )?;
+    let counts = inventory_counts_from_row(&count_row).map_err(db_err)?;
     let has_more = rows.len() > limit;
     let items = rows
         .iter()
@@ -871,7 +1029,11 @@ pub async fn list_inventory(
     } else {
         None
     };
-    Ok(InventoryPageDto { items, next_cursor })
+    Ok(InventoryPageDto {
+        items,
+        next_cursor,
+        counts,
+    })
 }
 
 pub async fn list_categories(pool: &PgPool) -> Result<StringListDto, AppError> {
@@ -1849,6 +2011,7 @@ pub async fn discovery(
                 category: None,
                 active: None,
                 availability: None,
+                sort: None,
                 cursor: None,
                 limit: Some(limit),
             },
@@ -1933,6 +2096,39 @@ mod tests {
         );
         assert_eq!(cost_center_label("UNKNOWN"), "UNKNOWN");
         assert_eq!(normalize_hec(" tq.452-bu1 "), "452-BU1");
+    }
+
+    #[test]
+    fn clean_material_text_and_display_strip_prefix_and_dedupe() {
+        assert_eq!(
+            clean_material_text("Komponen/material: THINNER;A SPECIAL;5L"),
+            "THINNER;A SPECIAL;5L"
+        );
+        assert_eq!(
+            clean_material_text("  komponen / material :  BUSH;P/N: 361  "),
+            "BUSH;P/N: 361"
+        );
+        assert_eq!(
+            format_material_display(
+                Some("Baut kepala segi enam"),
+                "BOLT;HEX;M10;30MM"
+            ),
+            (
+                "Baut kepala segi enam".to_string(),
+                "BOLT;HEX;M10;30MM".to_string()
+            )
+        );
+        assert_eq!(
+            format_material_display(
+                Some("Komponen/material: THINNER;A SPECIAL;5L"),
+                "thinner;a special;5l"
+            ),
+            ("THINNER;A SPECIAL;5L".to_string(), String::new())
+        );
+        assert_eq!(
+            format_material_display(None, "Komponen/material: SEAL;OIL;45X62X8"),
+            ("SEAL;OIL;45X62X8".to_string(), String::new())
+        );
     }
 
     #[test]

@@ -1,6 +1,13 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+export type FilterChipOption<Value extends string> = {
+  value: Value;
+  label: string;
+  count?: number;
+  indicatorTone?: 'warning' | 'danger';
+};
+
 export function FilterChipRow<Value extends string>({
   label,
   className,
@@ -12,7 +19,7 @@ export function FilterChipRow<Value extends string>({
   label: string;
   className: string;
   chipClassName: string;
-  options: readonly { value: Value; label: string }[];
+  options: readonly FilterChipOption<Value>[];
   value: Value;
   onChange: (value: Value) => void;
 }) {
@@ -84,7 +91,13 @@ export function FilterChipRow<Value extends string>({
               revealFrame.current = requestAnimationFrame(() => reveal(chip, reduced ? 'auto' : 'smooth'));
             }}
           >
-            {option.label}
+            {option.indicatorTone && (
+              <span className={`filter-chip-dot is-${option.indicatorTone}`} aria-hidden="true" />
+            )}
+            <span>{option.label}</span>
+            {typeof option.count === 'number' && (
+              <span className="filter-chip-count">{option.count.toLocaleString('id-ID')}</span>
+            )}
           </button>
         ))}
       </div>

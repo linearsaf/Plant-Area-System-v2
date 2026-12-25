@@ -4,6 +4,7 @@ import {
   TableSkeleton,
   EmptyState,
   Button,
+  Icon,
   Input,
   Select,
   Textarea,
@@ -22,6 +23,7 @@ import {
   costCenterLabel,
   decimalUnits,
   decimalString,
+  formatMaterialDisplay,
   formatQuantity,
   localDecimal,
   R22_COST_CENTERS,
@@ -301,7 +303,7 @@ export function Picklist({ identity }: { identity: Identity }) {
     }));
     setFocus(material.id);
     feedback.added(cartLineKey({ material }));
-    setMessage(`${material.commonName || material.description} ditambahkan`);
+    setMessage(`${formatMaterialDisplay(material).title} ditambahkan`);
   };
   useEffect(() => {
     if (!focus) return;
@@ -480,7 +482,10 @@ export function Picklist({ identity }: { identity: Identity }) {
             <div>
               <h2>Informasi picklist</h2>
             </div>
-            <span className="badge neutral">Stok masuk</span>
+            <span className="badge success r22-flow-badge">
+              <Icon name="arrow" className="r22-flow-icon is-in" />
+              Stok masuk
+            </span>
           </div>
           <fieldset className="r22-fieldset" disabled={busy || loaded !== key}>
             <div className="form-grid">
@@ -497,6 +502,7 @@ export function Picklist({ identity }: { identity: Identity }) {
                   aria-describedby={showWoError ? `${formId}-wo-err` : undefined}
                   onBlur={() => setTouchedWo(true)}
                   onChange={(e) => update({ wo: e.target.value })}
+                  placeholder="Contoh: WO-2026-001"
                 />
                 {showWoError && (
                   <p id={`${formId}-wo-err`} className="r22-field-error">
@@ -556,7 +562,7 @@ export function Picklist({ identity }: { identity: Identity }) {
                   maxLength={100}
                   value={draft.functionalLocation}
                   onChange={(e) => update({ functionalLocation: e.target.value })}
-                  placeholder="TQ.452-BU1 - deskripsi equipment"
+                  placeholder="Contoh: TQ.452-BU1 - deskripsi equipment"
                 />
               </div>
               <div className="r22-field r22-span-all">
@@ -566,6 +572,7 @@ export function Picklist({ identity }: { identity: Identity }) {
                   maxLength={500}
                   value={draft.note}
                   onChange={(e) => update({ note: e.target.value })}
+                  placeholder="Contoh: penggantian bearing atau keperluan kerja"
                 />
               </div>
             </div>
@@ -663,10 +670,18 @@ export function Picklist({ identity }: { identity: Identity }) {
                     {i + 1}
                   </span>
                   <div className="r22-picklist-material" role="cell">
-                    <strong>{m.commonName || m.description}</strong>
-                    <small className="r22-picklist-description">
-                      <span className="code-text">{m.mmid}</span> · {m.description}
-                    </small>
+                    {(() => {
+                      const display = formatMaterialDisplay(m);
+                      return (
+                        <>
+                          <strong>{display.title}</strong>
+                          <small className="r22-picklist-description">
+                            <span className="code-text">{m.mmid}</span>
+                            {display.spec ? ` · ${display.spec}` : ''}
+                          </small>
+                        </>
+                      );
+                    })()}
                     <div className="r22-picklist-meta">
                       {isCustom ? (
                         <small>
@@ -932,8 +947,32 @@ export function Picklist({ identity }: { identity: Identity }) {
           </div>
         </section>
         <section className="panel r22-picklist-submit">
-          <div>
+          <div className="r22-picklist-submit-info">
             <strong>{draft.lines.length} item dalam Picklist</strong>
+            <ul className="r22-checklist is-inline" aria-label="Kelengkapan syarat picklist">
+              {[
+                { key: 'wo', label: 'Nomor WO', done: !woError, warn: showWoError },
+                {
+                  key: 'cc',
+                  label: 'Cost Center',
+                  done: !costCenterError,
+                  warn: showCostCenterError,
+                },
+                {
+                  key: 'lines',
+                  label: 'Minimal 1 material',
+                  done: draft.lines.length > 0,
+                  warn: submitted && !draft.lines.length,
+                },
+              ].map((item) => (
+                <li key={item.key} className={item.done ? 'is-done' : item.warn ? 'is-warn' : 'is-pending'}>
+                  <span className="r22-check-mark" aria-hidden="true">
+                    {item.done ? <Icon name="check" /> : <span className="r22-check-dot" />}
+                  </span>
+                  <span>{item.label}</span>
+                </li>
+              ))}
+            </ul>
             <p className="fine">
               Seluruh baris diterima dalam satu transaksi. Kuantitas berbeda satuan tidak dijumlahkan.
             </p>

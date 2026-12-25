@@ -4,6 +4,7 @@ import { Button, Input, Overlay } from '@plant/ui';
 import {
   decimalUnits,
   decimalString,
+  formatMaterialDisplay,
   formatQuantity,
   localDecimal,
   validateStockQuantity,
@@ -101,13 +102,16 @@ export function QuantityDialog({
             }
           }}
         >
-          <div>
-            <p className="fine code-text">{material.mmid}</p>
-            <h2>{material.commonName || material.description}</h2>
-            {material.commonName && material.commonName !== material.description && (
-              <p className="muted">{material.description}</p>
-            )}
-          </div>
+          {(() => {
+            const display = formatMaterialDisplay(material);
+            return (
+              <div>
+                <p className="fine code-text">{material.mmid}</p>
+                <h2>{display.title}</h2>
+                {display.spec && <p className="muted">{display.spec}</p>}
+              </div>
+            );
+          })()}
 
           <div className="stock-preview">
             <span>Stok tersedia</span>

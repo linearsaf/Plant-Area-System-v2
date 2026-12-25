@@ -1,7 +1,12 @@
 'use client';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '@plant/ui';
-import { decimalUnits, formatQuantity, type MaterialSearchResult } from '@plant/contracts';
+import {
+  decimalUnits,
+  formatMaterialDisplay,
+  formatQuantity,
+  type MaterialSearchResult,
+} from '@plant/contracts';
 import { stockApi } from './r22-api';
 
 export type MaterialSearchMode = 'consume' | 'return' | 'catalog';
@@ -258,8 +263,7 @@ export function MaterialSearch({
             items.map((m, i) => {
               const state = evaluateOption(m, effectiveMode);
               const disabled = !state.selectable;
-              const titleText = m.commonName || m.description;
-              const showDesc = Boolean(m.commonName && m.commonName !== m.description);
+              const display = formatMaterialDisplay(m);
               return (
                 <div
                   role="option"
@@ -279,7 +283,7 @@ export function MaterialSearch({
                 >
                   <div className="r22-search-option-top">
                     <strong>
-                      <span className="code-text">{m.mmid}</span> · {titleText}
+                      <span className="code-text">{m.mmid}</span> · {display.title}
                     </strong>
                     {!state.selectable ? (
                       <span
@@ -291,7 +295,7 @@ export function MaterialSearch({
                       <span className={`badge ${state.badgeTone || 'neutral'}`}>{state.badge}</span>
                     ) : null}
                   </div>
-                  {showDesc && <small>{m.description}</small>}
+                  {display.spec && <small>{display.spec}</small>}
                   <span>
                     {m.inventoryId
                       ? m.initialized

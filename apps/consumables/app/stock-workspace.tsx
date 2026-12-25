@@ -2,9 +2,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Button,
+  FilterChipRow,
   Icon,
-  Input,
   Overlay,
+  Select,
   Toast,
   TableSkeleton,
   EmptyState,
@@ -12,22 +13,43 @@ import {
   cartLineKey,
   readCart,
   useDebouncedValue,
+  type FilterChipOption,
 } from '@plant/ui';
 import { AddToOrder } from './add-to-order';
 import {
   canConsume,
   decimalUnits,
   formatDate,
+  formatMaterialDisplay,
   formatQuantity,
+  formatRelativeWib,
+  inventorySorts,
+  resolveStockStatus,
   type Identity,
   type Material,
+  type InventoryCounts,
   type InventoryItem,
+  type InventorySort,
+  type Movement,
 } from '@plant/contracts';
 
-type ListPage = { items: InventoryItem[]; nextCursor: string | null; checked: string };
+type ListPage = {
+  items: InventoryItem[];
+  nextCursor: string | null;
+  counts: InventoryCounts | null;
+  checked: string;
+};
 type ToastState = { message: string; action?: { label: string; onClick: () => void } } | null;
+type SortChoice = '' | InventorySort;
+type RecentMovesState = {
+  materialId: string;
+  items: Movement[];
+  loading: boolean;
+  error: boolean;
+};
 
 const api = '/consumables/api';
+const PAGE_SIZE = 50;
 const ALL_AVAILABILITY_CHIPS = [
   ['', 'Semua'],
   ['available', 'Tersedia'],
@@ -36,6 +58,13 @@ const ALL_AVAILABILITY_CHIPS = [
   ['critical', 'Kritis stok nol'],
 ] as const;
 const CORE_AVAILABILITY_VALUES = new Set(['', 'available', 'empty']);
+const MOVEMENT_TYPE_LABELS: Record<Movement['type'], string> = {
+  opening: 'Saldo awal',
+  receipt: 'Penerimaan',
+  issue: 'Pemakaian',
+  return: 'Return Order',
+  adjustment: 'Koreksi',
+};
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const r = await fetch(api + path, { cache: 'no-store', signal }),
@@ -53,9 +82,21 @@ function readCartSummary(userId: string, lineKey: string) {
   return { consume, returnQty };
 }
 
+function formatSignedDelta(value: string): { text: string; tone: 'positive' | 'negative' | 'neutral' } {
+  try {
+    const units = decimalUnits(value, true);
+    if (units > 0n) return { text: `+${formatQuantity(value)}`, tone: 'positive' };
+    if (units < 0n) return { text: `−${formatQuantity(value.replace(/^-/, ''))}`, tone: 'negative' };
+    return { text: formatQuantity(value), tone: 'neutral' };
+  } catch {
+    return { text: value, tone: 'neutral' };
+  }
+}
+
 export function StockWorkspace({ identity }: { identity: Identity }) {
   const [query, setQuery] = useState(''),
     [availability, setAvailability] = useState(''),
+    [sort, setSort] = useState<SortChoice>(''),
     [showInactive, setShowInactive] = useState(false),
     [urlReady, setUrlReady] = useState(false);
   const [result, setResult] = useState<ListPage | null>(null),
@@ -70,40 +111,93 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
       stock: InventoryItem | null;
     } | null>(null),
     [detailLoading, setDetailLoading] = useState(false),
+    [recentMoves, setRecentMoves] = useState<RecentMovesState>({
+      materialId: '',
+      items: [],
+      loading: false,
+      error: false,
+    }),
+    [copiedMmid, setCopiedMmid] = useState(''),
     [cartVersion, setCartVersion] = useState(0);
 
   const admin = canConsume(identity, 'manage');
   const canSeeInactive = admin || canConsume(identity, 'receive');
   const items = result?.items ?? [];
   const next = result?.nextCursor ?? null;
+  const counts = result?.counts ?? null;
   const checked = result?.checked ?? '';
   const ready = !!result;
   const busy = loading || !result;
 
   const debouncedQuery = useDebouncedValue(query);
   const detailRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => detailRequest.current?.abort(), []);
+  const movesRequest = useRef<AbortController | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const openMaterial = useCallback(async (id: string) => {
-    detailRequest.current?.abort();
+  useEffect(
+    () => () => {
+      detailRequest.current?.abort();
+      movesRequest.current?.abort();
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    },
+    [],
+  );
+
+  const loadRecentMovements = useCallback((materialId: string) => {
+    movesRequest.current?.abort();
     const c = new AbortController();
-    detailRequest.current = c;
-    setDetailLoading(true);
-    try {
-      const value = await get<{
-        material: Material;
-        stock: InventoryItem | null;
-      }>('/materials/' + encodeURIComponent(id), c.signal);
-      if (!c.signal.aborted) {
-        setDetail({
-          material: value.material,
-          stock: value.stock || null,
-        });
+    movesRequest.current = c;
+    setRecentMoves({ materialId, items: [], loading: true, error: false });
+    get<{ items: Movement[] }>('/movements?' + new URLSearchParams({ materialId, limit: '5' }), c.signal)
+      .then((d) => {
+        if (!c.signal.aborted) {
+          setRecentMoves({ materialId, items: d.items.slice(0, 5), loading: false, error: false });
+        }
+      })
+      .catch((e) => {
+        if (!c.signal.aborted && (e as Error).name !== 'AbortError') {
+          setRecentMoves({ materialId, items: [], loading: false, error: true });
+        }
+      });
+  }, []);
+
+  const openMaterial = useCallback(
+    async (id: string) => {
+      detailRequest.current?.abort();
+      const c = new AbortController();
+      detailRequest.current = c;
+      setDetailLoading(true);
+      setCopiedMmid('');
+      loadRecentMovements(id);
+      try {
+        const value = await get<{
+          material: Material;
+          stock: InventoryItem | null;
+        }>('/materials/' + encodeURIComponent(id), c.signal);
+        if (!c.signal.aborted) {
+          setDetail({
+            material: value.material,
+            stock: value.stock || null,
+          });
+        }
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') setError((e as Error).message);
+      } finally {
+        if (!c.signal.aborted) setDetailLoading(false);
       }
-    } catch (e) {
-      if ((e as Error).name !== 'AbortError') setError((e as Error).message);
-    } finally {
-      if (!c.signal.aborted) setDetailLoading(false);
+    },
+    [loadRecentMovements],
+  );
+
+  const copyMmid = useCallback(async (mmid: string) => {
+    try {
+      await navigator.clipboard.writeText(mmid);
+      setCopiedMmid(mmid);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopiedMmid(''), 1800);
+    } catch {
+      setToast({ message: `MMID: ${mmid}` });
     }
   }, []);
 
@@ -111,6 +205,8 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
     const p = new URLSearchParams(window.location.search);
     if (['available', 'empty', 'uncounted', 'critical'].includes(p.get('availability') || ''))
       setAvailability(p.get('availability')!);
+    const rawSort = p.get('sort') || '';
+    if ((inventorySorts as readonly string[]).includes(rawSort)) setSort(rawSort as InventorySort);
     if (p.get('q')) setQuery(p.get('q')!.slice(0, 200));
     if (p.get('material')) void openMaterial(p.get('material')!);
     setUrlReady(true);
@@ -120,23 +216,28 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
     if (!urlReady) return;
     const p = new URLSearchParams();
     if (availability) p.set('availability', availability);
+    if (sort && (sort !== 'mmid_asc' || debouncedQuery.trim())) p.set('sort', sort);
     if (debouncedQuery.trim()) p.set('q', debouncedQuery.trim());
     const nextSearch = p.toString();
     const target = window.location.pathname + (nextSearch ? '?' + nextSearch : '');
     if (window.location.pathname + window.location.search !== target) {
       window.history.replaceState(null, '', target);
     }
-  }, [urlReady, availability, debouncedQuery]);
+  }, [urlReady, availability, sort, debouncedQuery]);
 
   const load = useCallback(
     async (signal: AbortSignal) => {
       const p = new URLSearchParams({ q: debouncedQuery });
       if (cursor) p.set('cursor', cursor);
       if (availability) p.set('availability', availability);
+      if (sort) p.set('sort', sort);
       if (canSeeInactive && showInactive) p.set('active', 'all');
-      return get<{ items: InventoryItem[]; nextCursor: string | null }>('/inventory?' + p, signal);
+      return get<{ items: InventoryItem[]; nextCursor: string | null; counts?: InventoryCounts }>(
+        '/inventory?' + p,
+        signal,
+      );
     },
-    [debouncedQuery, cursor, availability, canSeeInactive, showInactive],
+    [debouncedQuery, cursor, availability, sort, canSeeInactive, showInactive],
   );
 
   useEffect(() => {
@@ -149,13 +250,14 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
         setResult({
           items: d.items,
           nextCursor: d.nextCursor,
+          counts: d.counts ?? null,
           checked: new Date().toISOString(),
         });
       })
       .catch((e) => {
         if (!controller.signal.aborted) {
           setError((e as Error).message);
-          setResult((old) => old ?? { items: [], nextCursor: null, checked: '' });
+          setResult((old) => old ?? { items: [], nextCursor: null, counts: null, checked: '' });
         }
       })
       .finally(() => {
@@ -167,19 +269,74 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
   useEffect(() => {
     setCursor(null);
     setBack([]);
-  }, [debouncedQuery, availability, showInactive]);
+  }, [debouncedQuery, availability, sort, showInactive]);
 
-  const visibleChips = admin
-    ? ALL_AVAILABILITY_CHIPS
-    : ALL_AVAILABILITY_CHIPS.filter(
-        ([value]) => CORE_AVAILABILITY_VALUES.has(value) || value === availability,
-      );
+  const hasSearch = debouncedQuery.trim().length > 0;
+  const countForChip = (value: string): number | undefined => {
+    if (!counts) return undefined;
+    if (value === '') return counts.all;
+    if (value === 'available') return counts.available;
+    if (value === 'empty') return counts.empty;
+    if (value === 'uncounted') return counts.uncounted;
+    if (value === 'critical') return counts.critical;
+    return undefined;
+  };
+
+  const visibleChips: FilterChipOption<string>[] = (
+    admin
+      ? ALL_AVAILABILITY_CHIPS
+      : ALL_AVAILABILITY_CHIPS.filter(
+          ([value]) => CORE_AVAILABILITY_VALUES.has(value) || value === availability,
+        )
+  ).map(([value, label]) => ({
+    value,
+    label,
+    count: countForChip(value),
+    indicatorTone: counts
+      ? value === 'empty' && counts.empty > 0
+        ? 'warning'
+        : value === 'critical' && counts.critical > 0
+          ? 'danger'
+          : undefined
+      : undefined,
+  }));
+
+  const categoryTotal = countForChip(availability);
+  const pageStart = back.length * PAGE_SIZE + 1;
+  const pageEnd = back.length * PAGE_SIZE + items.length;
+  const hasActiveFilter = Boolean(availability || query.trim() || showInactive || sort);
+  const effectiveSortSelect: SortChoice = hasSearch ? sort : sort || 'mmid_asc';
+
+  let statusText = '';
+  if (!ready) {
+    statusText = 'Memuat daftar material…';
+  } else if (items.length === 0) {
+    statusText = '0 material cocok';
+  } else if (typeof categoryTotal === 'number') {
+    statusText =
+      back.length === 0 && !next
+        ? `${items.length.toLocaleString('id-ID')} material`
+        : `Menampilkan ${pageStart.toLocaleString('id-ID')}–${pageEnd.toLocaleString('id-ID')} dari ${categoryTotal.toLocaleString('id-ID')} material`;
+  } else {
+    statusText =
+      back.length === 0 && !next
+        ? `${items.length.toLocaleString('id-ID')} material cocok`
+        : `Menampilkan ${pageStart.toLocaleString('id-ID')}–${pageEnd.toLocaleString('id-ID')} material cocok${next ? '' : ' · halaman terakhir'}`;
+  }
 
   const activeStock = detail?.stock || null;
+  const detailDisplay = detail ? formatMaterialDisplay(detail.material) : null;
+  const detailStatus = activeStock ? resolveStockStatus(activeStock) : null;
+  const detailZero = Boolean(activeStock?.initialized && decimalUnits(activeStock.quantity) === 0n);
   const cartSummary = activeStock
     ? readCartSummary(identity.id, activeStock.id)
     : { consume: '', returnQty: '' };
   void cartVersion;
+
+  const hasRelatedLinks = Boolean(
+    (detail?.stock && canConsume(identity, 'receive') && detail.stock.initialized) || detail?.stock || admin,
+  );
+  const visibleMoves = detail && recentMoves.materialId === detail.material.id ? recentMoves : null;
 
   const paging = (
     <div className="stock-pagination">
@@ -241,32 +398,45 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
           </Button>
         </div>
 
-        <div className="r22-manage-chips" role="group" aria-label="Filter kondisi stok">
-          {visibleChips.map(([value, label]) => (
-            <button
-              key={value || 'all'}
-              type="button"
-              className={`r22-filter-chip${availability === value ? ' active' : ''}`}
-              aria-pressed={availability === value}
-              onClick={() => setAvailability(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <FilterChipRow
+          label="Filter kondisi stok"
+          className="r22-manage-chips"
+          chipClassName="r22-filter-chip"
+          options={visibleChips}
+          value={availability}
+          onChange={setAvailability}
+        />
 
-        <div className="stock-filters r22-manage-filters r22-stock-filters">
-          <label>
-            Cari stok R22
-            <Input
+        <div className="r22-stock-search-bar">
+          <div className="r22-stock-search-field">
+            <Icon name="search" className="r22-stock-search-icon" />
+            <input
+              ref={searchInputRef}
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="MMID, nama, alias…"
+              aria-label="Cari stok R22"
+              placeholder="Cari stok R22 berdasarkan MMID, nama, spesifikasi, atau alias…"
+              autoComplete="off"
+              spellCheck={false}
             />
-          </label>
+            {query && (
+              <button
+                type="button"
+                className="r22-search-clear"
+                aria-label="Hapus pencarian"
+                title="Hapus pencarian"
+                onClick={() => {
+                  setQuery('');
+                  searchInputRef.current?.focus();
+                }}
+              >
+                <Icon name="x" />
+              </button>
+            )}
+          </div>
           {canSeeInactive && (
-            <label className="r22-checkbox-row r22-filter-checkbox">
+            <label className="r22-checkbox-row r22-stock-inactive-toggle">
               <input
                 type="checkbox"
                 checked={showInactive}
@@ -277,47 +447,95 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
           )}
         </div>
 
-        <div className="stock-table stock-table-r22" aria-busy={busy}>
+        <div className="r22-list-status">
+          <span role="status" aria-live="polite">
+            {statusText}
+          </span>
+          <div className="r22-list-status-meta">
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className="r22-reset-filter-btn"
+                onClick={() => {
+                  setQuery('');
+                  setAvailability('');
+                  setSort('');
+                  setShowInactive(false);
+                }}
+              >
+                Reset filter
+              </button>
+            )}
+            <div className="r22-sort-control">
+              <span className="r22-sort-label">Urutkan</span>
+              <Select
+                searchable={false}
+                aria-label="Urutkan daftar material"
+                value={effectiveSortSelect}
+                onChange={(e) => {
+                  const nextSort = e.target.value as SortChoice;
+                  if (!hasSearch && nextSort === 'mmid_asc') setSort('');
+                  else setSort(nextSort);
+                }}
+              >
+                {hasSearch && <option value="">Relevansi</option>}
+                <option value="mmid_asc">MMID (0–9)</option>
+                <option value="name_asc">Nama material (A–Z)</option>
+                <option value="qty_asc">Saldo terendah</option>
+                <option value="qty_desc">Saldo tertinggi</option>
+              </Select>
+            </div>
+          </div>
+        </div>
+
+        <div className="stock-table stock-table-browse" aria-busy={busy}>
           <div className="stock-table-head">
-            <span>Material</span>
+            <span>MMID</span>
+            <span>Material &amp; spesifikasi</span>
+            <span>Status</span>
             <span>Saldo</span>
+            <span aria-hidden="true" />
           </div>
           {items.map((m) => {
+            const display = formatMaterialDisplay(m);
+            const status = resolveStockStatus(m);
             const isZero = m.initialized && decimalUnits(m.quantity) === 0n;
+            const selected = activeStock?.inventoryId === m.inventoryId;
             return (
               <button
                 type="button"
-                className={`stock-table-row${activeStock?.inventoryId === m.inventoryId ? ' selected' : ''}`}
+                className={`stock-table-row${selected ? ' selected' : ''}`}
                 key={m.inventoryId}
+                aria-current={selected ? 'true' : undefined}
                 onClick={() => void openMaterial(m.id)}
               >
-                <span>
-                  <strong>{m.commonName || m.description}</strong>
-                  <span className="r22-row-sub">
-                    <span className="code-text">{m.mmid}</span>
-                    {m.commonName ? ` · ${m.description}` : ''}
+                <span className="r22-col-mmid">
+                  <span className="code-text r22-mmid-code">{m.mmid}</span>
+                </span>
+                <span className="r22-col-material">
+                  <span className="r22-material-title-row">
+                    <strong className="r22-material-title">{display.title}</strong>
+                    {m.critical && status.code !== 'critical' && <span className="badge orange">Kritis</span>}
                   </span>
-                  {(m.critical || !m.active || !m.inventoryActive) && (
-                    <span className="r22-inline-badges">
-                      {m.critical && <span className="badge orange">Kritis</span>}
-                      {(!m.active || !m.inventoryActive) && <span className="badge neutral">Nonaktif</span>}
+                  {display.spec && <span className="r22-material-spec">{display.spec}</span>}
+                </span>
+                <span className="r22-col-status">
+                  <span className={`badge ${status.tone}`}>{status.label}</span>
+                </span>
+                <span className="r22-col-qty">
+                  {m.initialized ? (
+                    <span className={`r22-qty-value${isZero ? ' r22-qty-zero' : ''}`}>
+                      <strong>{formatQuantity(m.quantity)}</strong>
+                      <span className="r22-qty-unit">{m.unit}</span>
+                    </span>
+                  ) : (
+                    <span className="r22-qty-uncounted" aria-label="Belum dihitung">
+                      —
                     </span>
                   )}
                 </span>
-                <span data-label="Saldo">
-                  {m.initialized ? (
-                    <>
-                      <strong className={isZero ? 'r22-qty-zero' : undefined}>
-                        {formatQuantity(m.quantity)} <small>{m.unit}</small>
-                      </strong>
-                      {isZero && <small className="r22-qty-zero-label">Stok nol</small>}
-                    </>
-                  ) : (
-                    <>
-                      <span className="badge orange">Belum dihitung</span>
-                      <small>Konfirmasi saldo awal</small>
-                    </>
-                  )}
+                <span className="r22-col-chevron" aria-hidden="true">
+                  <Icon name="chevron" />
                 </span>
               </button>
             );
@@ -327,74 +545,81 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
               <TableSkeleton rows={5} />
             ) : (
               <EmptyState
-                title="Tidak ada material sesuai filter."
-                description="Coba ubah kata kunci atau filter kondisi stok."
+                title="Tidak ada material sesuai filter"
+                description="Ubah kata kunci pencarian atau pilih kategori kondisi stok lainnya."
               />
             ))}
         </div>
 
         {paging}
-        <p className="fine">
-          Pengecekan tidak mencadangkan barang. Saldo diperiksa kembali ketika transaksi disimpan.
-        </p>
       </section>
 
       <Overlay
         open={!!detail}
         onClose={() => {
           detailRequest.current?.abort();
+          movesRequest.current?.abort();
           setDetail(null);
           setDetailLoading(false);
+          setCopiedMmid('');
         }}
-        title={detail ? `${detail.material.mmid} · Detail material` : 'Detail material'}
+        title="Detail material"
         kind="sheet"
-        className="r22-manage-sheet"
+        className="r22-manage-sheet r22-stock-detail-sheet"
         onNavigate={(direction) => {
           const i = items.findIndex((m) => m.id === detail?.material.id);
           const nextItem = items[i + direction];
           if (i >= 0 && nextItem) void openMaterial(nextItem.id);
         }}
       >
-        {detail && (
+        {detail && detailDisplay && (
           <div className="r22-sheet-body" aria-busy={detailLoading}>
-            <div className="r22-sheet-summary">
-              <div className="r22-sheet-summary-head">
-                <div>
-                  <h3>{detail.material.commonName || detail.material.description}</h3>
-                  <p className="muted">
-                    <span className="code-text">{detail.material.mmid}</span>
-                    {detail.material.commonName ? ` · ${detail.material.description}` : ''}
-                  </p>
-                  {(detail.material.critical || !detail.material.active) && (
-                    <div className="r22-inline-badges">
-                      {detail.material.critical && <span className="badge orange">Kritis</span>}
-                      {!detail.material.active && <span className="badge neutral">Nonaktif</span>}
-                    </div>
+            <div className="r22-sheet-summary r22-detail-hero">
+              <div className="r22-detail-id-row">
+                <div className="r22-detail-id-group">
+                  <span className="code-text r22-mmid-pill">{detail.material.mmid}</span>
+                  <button
+                    type="button"
+                    className="r22-copy-btn"
+                    aria-label={copiedMmid === detail.material.mmid ? 'MMID disalin' : 'Salin MMID'}
+                    title={copiedMmid === detail.material.mmid ? 'MMID disalin' : 'Salin MMID'}
+                    onClick={() => void copyMmid(detail.material.mmid)}
+                  >
+                    <Icon name={copiedMmid === detail.material.mmid ? 'check' : 'copy'} />
+                    <span>{copiedMmid === detail.material.mmid ? 'Disalin' : 'Salin'}</span>
+                  </button>
+                  {detail.material.critical && detailStatus?.code !== 'critical' && (
+                    <span className="badge orange">Kritis</span>
                   )}
                 </div>
                 {detailLoading && <small className="muted">Memuat…</small>}
               </div>
 
-              {activeStock ? (
+              <div className="r22-detail-heading">
+                <h3 className="r22-detail-title">{detailDisplay.title}</h3>
+                {detailDisplay.spec && <p className="r22-detail-spec">{detailDisplay.spec}</p>}
+              </div>
+
+              {activeStock && detailStatus ? (
                 <>
-                  <div className="r22-sheet-stats">
-                    <div>
+                  <div className="r22-detail-balance">
+                    <div className="r22-detail-balance-main">
                       <small>Saldo saat ini</small>
                       {activeStock.initialized ? (
-                        <strong
-                          className={decimalUnits(activeStock.quantity) === 0n ? 'r22-qty-zero' : undefined}
-                        >
-                          {formatQuantity(activeStock.quantity)} {activeStock.unit}
-                        </strong>
+                        <div className={`r22-detail-qty${detailZero ? ' r22-qty-zero' : ''}`}>
+                          <strong>{formatQuantity(activeStock.quantity)}</strong>
+                          <span>{activeStock.unit}</span>
+                        </div>
                       ) : (
-                        <span className="badge orange">Belum dihitung</span>
+                        <div className="r22-detail-qty r22-qty-uncounted">
+                          <strong>—</strong>
+                          <span>Perlu saldo awal</span>
+                        </div>
                       )}
                     </div>
-                    <div>
+                    <div className="r22-detail-balance-status">
                       <small>Status stok</small>
-                      <span className={`badge ${activeStock.inventoryActive ? 'success' : 'neutral'}`}>
-                        {activeStock.inventoryActive ? 'Aktif' : 'Nonaktif'}
-                      </span>
+                      <span className={`badge ${detailStatus.tone}`}>{detailStatus.label}</span>
                     </div>
                   </div>
 
@@ -452,36 +677,109 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
               ))}
             </dl>
 
-            <div className="r22-stock-secondary-actions">
-              {detail.stock && canConsume(identity, 'receive') && detail.stock.initialized && (
-                <a
-                  className="button secondary small"
-                  href={`/consumables/picklist?material=${encodeURIComponent(detail.stock.id)}`}
-                >
-                  Penerimaan Picklist
-                </a>
-              )}
-              {detail.stock && (
-                <a
-                  className="button secondary small"
-                  href={`/consumables/history?material=${encodeURIComponent(detail.stock.id)}`}
-                >
-                  Riwayat
-                </a>
-              )}
-              {admin && (
-                <a
-                  className="button secondary small"
-                  href={
-                    detail.stock
-                      ? `/consumables/manage?tab=inventory&material=${encodeURIComponent(detail.material.id)}`
-                      : `/consumables/manage?tab=materials&material=${encodeURIComponent(detail.material.id)}`
-                  }
-                >
-                  {detail.stock ? 'Kelola stok' : 'Kelola / daftarkan ke R22'}
-                </a>
-              )}
-            </div>
+            {hasRelatedLinks && (
+              <section className="r22-drawer-section" aria-label="Tautan terkait">
+                <h4 className="r22-drawer-section-label">Tautan terkait</h4>
+                <div className="r22-related-list">
+                  {detail.stock && canConsume(identity, 'receive') && detail.stock.initialized && (
+                    <a
+                      className="r22-related-link"
+                      href={`/consumables/picklist?material=${encodeURIComponent(detail.stock.id)}`}
+                    >
+                      <span>Penerimaan Picklist</span>
+                      <Icon name="arrow" />
+                    </a>
+                  )}
+                  {detail.stock && (
+                    <a
+                      className="r22-related-link"
+                      href={`/consumables/history?material=${encodeURIComponent(detail.stock.id)}`}
+                    >
+                      <span>Riwayat</span>
+                      <Icon name="arrow" />
+                    </a>
+                  )}
+                  {admin && (
+                    <a
+                      className="r22-related-link"
+                      href={
+                        detail.stock
+                          ? `/consumables/manage?tab=inventory&material=${encodeURIComponent(detail.material.id)}`
+                          : `/consumables/manage?tab=materials&material=${encodeURIComponent(detail.material.id)}`
+                      }
+                    >
+                      <span>{detail.stock ? 'Kelola stok' : 'Kelola / daftarkan ke R22'}</span>
+                      <Icon name="arrow" />
+                    </a>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {detail.stock && (
+              <section className="r22-drawer-section" aria-label="Aktivitas terakhir">
+                <div className="r22-drawer-section-head">
+                  <h4 className="r22-drawer-section-label">Aktivitas terakhir</h4>
+                  <a
+                    className="r22-drawer-more-link"
+                    href={`/consumables/history?material=${encodeURIComponent(detail.stock.id)}`}
+                  >
+                    Lihat semua riwayat
+                    <Icon name="arrow" />
+                  </a>
+                </div>
+                {!visibleMoves || visibleMoves.loading ? (
+                  <div className="r22-move-skeleton" aria-hidden="true">
+                    <span className="skeleton" />
+                    <span className="skeleton" />
+                    <span className="skeleton" />
+                  </div>
+                ) : visibleMoves.error ? (
+                  <p className="fine">Riwayat terbaru belum dapat dimuat.</p>
+                ) : !visibleMoves.items.length ? (
+                  <p className="fine">Belum ada transaksi tercatat untuk material ini.</p>
+                ) : (
+                  <div className="r22-move-list">
+                    {visibleMoves.items.map((mv) => {
+                      const delta = formatSignedDelta(mv.quantity);
+                      const trimmedWo = mv.wo.trim();
+                      const formattedWo = trimmedWo
+                        ? /^wo[\s\-:#]/i.test(trimmedWo)
+                          ? trimmedWo
+                          : `WO ${trimmedWo}`
+                        : '';
+                      const contextParts = [mv.reference, formattedWo, mv.actorName].filter(Boolean);
+                      const href = mv.documentId
+                        ? `/consumables/history?document=${encodeURIComponent(mv.documentId)}`
+                        : `/consumables/history?movement=${encodeURIComponent(mv.id)}`;
+                      return (
+                        <a key={mv.id} className="r22-move-row" href={href}>
+                          <span className="r22-move-main">
+                            <span className="r22-move-top">
+                              <strong>{MOVEMENT_TYPE_LABELS[mv.type]}</strong>
+                              <small title={formatDate(mv.createdAt)}>
+                                {formatRelativeWib(mv.createdAt) || formatDate(mv.createdAt)}
+                              </small>
+                            </span>
+                            {contextParts.length > 0 && (
+                              <small className="r22-move-meta">{contextParts.join(' · ')}</small>
+                            )}
+                          </span>
+                          <span className="r22-move-qty">
+                            <strong className={`r22-move-delta is-${delta.tone}`}>
+                              {delta.text} {mv.unit}
+                            </strong>
+                            <small>
+                              Saldo {formatQuantity(mv.balanceAfter)} {mv.unit}
+                            </small>
+                          </span>
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         )}
       </Overlay>

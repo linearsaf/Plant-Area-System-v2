@@ -4,6 +4,7 @@ import {
   TableSkeleton,
   EmptyState,
   Button,
+  Icon,
   Input,
   Overlay,
   Toast,
@@ -20,6 +21,7 @@ import {
   canConsume,
   normalizeHec,
   HEC_PATTERN,
+  formatMaterialDisplay,
   formatQuantity,
   decimalUnits,
   decimalString,
@@ -258,10 +260,11 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
     setError('');
     setErrorKind('');
     feedback.added(entryKey);
-    setMessage(`${m.commonName || m.description} ditambahkan`);
+    setMessage(`${formatMaterialDisplay(m).title} ditambahkan`);
   };
 
   const title = type === 'consume' ? 'Consume Order' : 'Return Order';
+  const actorLabel = type === 'return' ? 'Pengembali' : 'Peminta';
 
   const normalizedHec = normalizeHec(draft.hec);
   const hecError = !draft.hec.trim()
@@ -273,7 +276,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
 
   const requesterError =
     canOnbehalf && draft.onbehalf && !draft.requesterName.trim()
-      ? 'Nama peminta wajib diisi saat mencatat untuk pengguna lain.'
+      ? `Nama ${actorLabel.toLowerCase()} wajib diisi saat mencatat untuk pengguna lain.`
       : '';
   const showRequesterError = (touchedRequester || submitted) && !!requesterError;
 
@@ -281,6 +284,29 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
   const lineChecks = draft.lines.map((l) => validateCartLine(l, type));
   const invalidLineCount = lineChecks.filter((c) => !c.valid).length;
   const conflictCount = conflicts.length;
+  const lineIssueCount = Math.max(invalidLineCount, conflictCount);
+
+  const checklistItems = [
+    {
+      key: 'hec',
+      label: 'HAC/SAC (format XXX-XXX)',
+      done: !hecError,
+      warn: showHecError,
+    },
+    {
+      key: 'actor',
+      label: actorLabel,
+      done: !requesterError && Boolean(self),
+      warn: showRequesterError,
+    },
+    {
+      key: 'lines',
+      label: lineIssueCount > 0 ? `${lineIssueCount} material perlu diperbaiki` : 'Minimal 1 material',
+      done: draft.lines.length > 0 && lineIssueCount === 0,
+      warn: lineIssueCount > 0,
+    },
+  ];
+  const allReady = checklistItems.every((item) => item.done);
 
   let readiness: { text: string; tone: 'ready' | 'warn' | 'muted' } = {
     text: 'Siap disimpan',
@@ -288,13 +314,12 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
   };
   if (!draft.lines.length) {
     readiness = { text: 'Tambahkan minimal 1 material', tone: 'muted' };
-  } else if (invalidLineCount > 0 || conflictCount > 0) {
-    const count = Math.max(invalidLineCount, conflictCount);
-    readiness = { text: `${count} item perlu diperbaiki`, tone: 'warn' };
+  } else if (lineIssueCount > 0) {
+    readiness = { text: `${lineIssueCount} item perlu diperbaiki`, tone: 'warn' };
   } else if (hecError) {
     readiness = { text: 'Isi HAC/SAC (format XXX-XXX)', tone: 'warn' };
   } else if (requesterError) {
-    readiness = { text: 'Isi nama peminta', tone: 'warn' };
+    readiness = { text: `Isi nama ${actorLabel.toLowerCase()}`, tone: 'warn' };
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -462,7 +487,10 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
               <div>
                 <h2>Informasi {title}</h2>
               </div>
-              <span className="badge neutral">{type === 'consume' ? 'Stok keluar' : 'Stok masuk'}</span>
+              <span className={`badge ${type === 'consume' ? 'orange' : 'success'} r22-flow-badge`}>
+                <Icon name="arrow" className={`r22-flow-icon ${type === 'consume' ? 'is-out' : 'is-in'}`} />
+                {type === 'consume' ? 'Stok keluar' : 'Stok masuk'}
+              </span>
             </div>
             <fieldset disabled={busy || loaded !== storageKey} className="r22-fieldset">
               <div className="form-grid r22-order-grid">
@@ -488,7 +516,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                       setTouchedHec(true);
                       update({ hec: normalizeHec(draft.hec) });
                     }}
-                    placeholder="452-BU1"
+                    placeholder="Contoh: 452-BU1"
                   />
                   {showHecError && (
                     <p id={`${formId}-hec-err`} className="r22-field-error">
@@ -510,6 +538,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                     maxLength={100}
                     aria-invalid="false"
                     onChange={(e) => update({ wo: e.target.value })}
+                    placeholder="Contoh: WO-2026-001"
                   />
                 </div>
                 {type === 'return' && (
@@ -521,6 +550,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                       maxLength={100}
                       aria-invalid="false"
                       onChange={(e) => update({ sourceRef: e.target.value })}
+                      placeholder="Contoh: R22-CO-2026-000163"
                     />
                   </div>
                 )}
@@ -542,13 +572,13 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                     <input
                       type="checkbox"
                       role="switch"
-                      checked={draft.onbehalf}
+                      checked={!draft.onbehalf}
                       onChange={(e) => {
-                        update({ onbehalf: e.target.checked });
-                        if (!e.target.checked) setTouchedRequester(false);
+                        update({ onbehalf: !e.target.checked });
+                        if (e.target.checked) setTouchedRequester(false);
                       }}
                     />
-                    Catat untuk pengguna lain
+                    Catat untuk diri sendiri
                   </label>
                 )}
                 {!(canOnbehalf && draft.onbehalf) && (
@@ -561,7 +591,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                 <div className="form-grid r22-onbehalf-fields">
                   <div className="r22-field">
                     <label htmlFor={`${formId}-requester`}>
-                      <span>Nama peminta</span>
+                      <span>{type === 'return' ? 'Nama pengembali' : 'Nama peminta'}</span>
                     </label>
                     <Input
                       id={`${formId}-requester`}
@@ -664,10 +694,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                     ? `${problem.error}${problem.error.includes('Tersedia') || problem.error.includes('mencukupi') ? '' : ` Tersedia: ${formatQuantity(problem.available)} ${l.material.unit}`}`
                     : check.error;
                   const errId = `${formId}-qty-err-${rowKey}`;
-                  const titleText = l.material.commonName || l.material.description;
-                  const showDesc = Boolean(
-                    l.material.commonName && l.material.commonName !== l.material.description,
-                  );
+                  const display = formatMaterialDisplay(l.material);
                   return (
                     <div
                       data-cart-material={rowKey}
@@ -679,10 +706,10 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                         {i + 1}
                       </span>
                       <div className="r22-cart-material" role="cell">
-                        <strong>{titleText}</strong>
+                        <strong>{display.title}</strong>
                         <small>
                           <span className="code-text">{l.material.mmid}</span>
-                          {showDesc ? ` · ${l.material.description}` : ''}
+                          {display.spec ? ` · ${display.spec}` : ''}
                         </small>
                         <small
                           className={`r22-stock-preview-line ${check.projectedZero ? 'r22-qty-zero' : ''}`}
@@ -768,17 +795,35 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
             <dd>{draft.lines.length} item</dd>
             <dt>HAC/SAC</dt>
             <dd className="code-text">{normalizedHec || 'Belum diisi'}</dd>
-            <dt>Peminta</dt>
+            <dt>{actorLabel}</dt>
             <dd>{self || 'Belum diisi'}</dd>
           </dl>
-          <p className={`r22-readiness is-${readiness.tone}`}>{readiness.text}</p>
-          <p className="fine">
-            Seluruh item disimpan bersama. Stok diperiksa kembali oleh server saat disimpan.
-          </p>
+          <div className="r22-checklist-block">
+            <span className={`r22-checklist-title${allReady ? ' is-ready' : ''}`}>
+              {allReady ? 'Siap disimpan' : 'Kelengkapan order'}
+            </span>
+            <ul className="r22-checklist" aria-label="Kelengkapan syarat order">
+              {checklistItems.map((item) => (
+                <li key={item.key} className={item.done ? 'is-done' : item.warn ? 'is-warn' : 'is-pending'}>
+                  <span className="r22-check-mark" aria-hidden="true">
+                    {item.done ? <Icon name="check" /> : <span className="r22-check-dot" />}
+                  </span>
+                  <span>{item.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
           <Button className="primary" busy={busy} disabled={!draft.lines.length || loaded !== storageKey}>
             Simpan order
           </Button>
-          <small>Order langsung final setelah konfirmasi. Tidak ada reservasi stok.</small>
+          <p className="r22-summary-note">
+            <Icon name="info" />
+            <span>
+              {type === 'consume'
+                ? 'Order langsung final setelah konfirmasi. Stok diperiksa kembali saat disimpan dan tidak dicadangkan sebelumnya.'
+                : 'Pengembalian langsung final setelah konfirmasi dan otomatis menambah saldo stok R22.'}
+            </span>
+          </p>
         </aside>
       </form>
 
@@ -809,7 +854,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                 <dd>{pendingConfirm.wo || 'Tanpa WO'}</dd>
               </div>
               <div>
-                <dt>Peminta</dt>
+                <dt>{actorLabel}</dt>
                 <dd>
                   {pendingConfirm.requesterName}
                   {pendingConfirm.requesterNik ? ` (${pendingConfirm.requesterNik})` : ''}
@@ -835,7 +880,7 @@ export function OrderCart({ identity, type }: { identity: Identity; type: 'consu
                 {pendingConfirm.lines.map((line) => (
                   <li key={line.lineKey} className="r22-confirm-line">
                     <div className="r22-confirm-line-info">
-                      <strong>{line.material.commonName || line.material.description}</strong>
+                      <strong>{formatMaterialDisplay(line.material).title}</strong>
                       <small className="code-text">{line.material.mmid}</small>
                     </div>
                     <div className="r22-confirm-line-qty">
