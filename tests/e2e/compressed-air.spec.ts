@@ -11,23 +11,14 @@ import {
 } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { createUser, setAppGrant, changePassword, closeAuthDb } from '@plant/auth-core';
-import { wibDate, type CasRole, type Identity } from '@plant/contracts';
+import { wibDate, type CasRole, type Grant } from '@plant/contracts';
+import { cleanupE2eUsers, createE2eUser, signInAsBootstrapAdmin } from './helpers/fixture-client';
 
 const origin = process.env.PUBLIC_ORIGIN!;
 const suffix = randomUUID().slice(0, 8);
 const password = 'Compressed-air-e2e-password-2026';
 type Person = { id: string; email: string; api: APIRequestContext };
 const people: Partial<Record<'inspector' | 'viewer' | 'admin' | 'outsider', Person>> = {};
-const operator: Identity = {
-  id: randomUUID(),
-  name: 'Compressed Air E2E',
-  email: `cas-e2e-${suffix}@example.test`,
-  position: '',
-  portalAdmin: true,
-  mustChangePassword: false,
-  grants: [],
-};
 const today = wibDate();
 // Small areas without a Raw Mill context; the first one without a session today is used.
 const candidates = ['rmk2-non-process', 'rmk1-non-process'] as const;
@@ -64,25 +55,30 @@ async function choose(scope: ReturnType<Page['getByRole']>, name: string, option
 }
 
 test.beforeAll(async () => {
-  const temporary = 'Compressed-air-temporary-2026';
   const roles: [keyof typeof people, CasRole | null][] = [
     ['inspector', 'inspector'],
     ['viewer', 'viewer'],
     ['admin', 'admin'],
     ['outsider', null],
   ];
-  for (const [key, role] of roles) {
-    const email = `cas-${key}-${suffix}@example.test`;
-    const { id } = await createUser(operator, { name: `E2E ${key} ${suffix}`, email, password: temporary });
-    if (role)
-      await setAppGrant(operator, id, 'compressed-air', { appId: 'compressed-air', role, areas: 'all' });
-    // The sidebar shows only granted apps; the inspector also sees Drawing Control to check the order.
-    if (key === 'inspector')
-      await setAppGrant(operator, id, 'drawings', { appId: 'drawings', role: 'viewer' });
-    await changePassword({ ...operator, id }, temporary, password);
-    people[key] = { id, email, api: await signIn(email) };
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    for (const [key, role] of roles) {
+      const email = `cas-${key}-${suffix}@example.test`;
+      const grants: Grant[] = [];
+      if (role) grants.push({ appId: 'compressed-air', role, areas: 'all' });
+      // The sidebar shows only granted apps; the inspector also sees Drawing Control to check the order.
+      if (key === 'inspector') grants.push({ appId: 'drawings', role: 'viewer' });
+      const { id } = await createE2eUser(
+        adminCtx,
+        { name: `E2E ${key} ${suffix}`, email, password, grants },
+        origin,
+      );
+      people[key] = { id, email, api: await signIn(email) };
+    }
+  } finally {
+    await adminCtx.dispose();
   }
-  await closeAuthDb();
   for (const id of candidates) {
     const r = await people.viewer!.api.get(`/compressed-air/api/inspections/${id}/${today}`);
     expect(r.status()).toBe(200);

@@ -3,17 +3,11 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { request, type APIRequestContext } from '@playwright/test';
-import { eq } from 'drizzle-orm';
 import {
-  authSchema,
-  changePassword,
-  closeAuthDb,
-  createUser,
-  getAuthDb,
-  setAppGrant,
-  setGrant,
-} from '@plant/auth-core';
-import type { Identity } from '@plant/contracts';
+  cleanupE2eUsers,
+  createE2eUser,
+  signInAsBootstrapAdmin,
+} from '../tests/e2e/helpers/fixture-client.ts';
 
 if (process.env.TEST_DATABASE !== '1' || process.env.PUBLIC_ORIGIN !== 'https://localhost:8443')
   throw Error('Only the isolated test deployment may be used.');
@@ -39,15 +33,7 @@ const names = [
   'plant-v2-test-compressed-air-1',
 ];
 const services = ['bag-filter', 'consumables', 'drawings', 'compressed-air'];
-const actor: Identity = {
-  id: randomUUID(),
-  name: 'Gateway recovery test',
-  email: `gateway-${randomUUID()}@example.test`,
-  position: '',
-  portalAdmin: true,
-  mustChangePassword: false,
-  grants: [],
-};
+const actorEmail = `gateway-${randomUUID()}@example.test`;
 
 async function verifyRoutes(client: APIRequestContext) {
   for (const [path, property] of [
@@ -89,21 +75,34 @@ let userId: string | undefined,
 const sentinels: string[] = [];
 const client = await request.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
 try {
-  const temporary = randomUUID(),
-    password = randomUUID() + randomUUID();
-  userId = (await createUser(actor, { ...actor, password: temporary })).id;
-  await setGrant(actor, userId, { appId: 'bag-filter', role: 'admin', equipment: ['L61-BF1'] });
-  await setAppGrant(actor, userId, 'consumables', { appId: 'consumables', role: 'admin' });
-  await setAppGrant(actor, userId, 'drawings', { appId: 'drawings', role: 'admin' });
-  await setAppGrant(actor, userId, 'compressed-air', {
-    appId: 'compressed-air',
-    role: 'admin',
-    areas: 'all',
-  });
-  await changePassword({ ...actor, id: userId }, temporary, password);
+  const password = randomUUID() + randomUUID();
+  const adminCtx = await signInAsBootstrapAdmin(process.env.PUBLIC_ORIGIN!);
+  try {
+    userId = (
+      await createE2eUser(
+        adminCtx,
+        {
+          name: 'Gateway recovery test',
+          email: actorEmail,
+          position: '',
+          password,
+          portalAdmin: true,
+          grants: [
+            { appId: 'bag-filter', role: 'admin', equipment: ['L61-BF1'] },
+            { appId: 'consumables', role: 'admin' },
+            { appId: 'drawings', role: 'admin' },
+            { appId: 'compressed-air', role: 'admin', areas: 'all' },
+          ],
+        },
+        process.env.PUBLIC_ORIGIN!,
+      )
+    ).id;
+  } finally {
+    await adminCtx.dispose();
+  }
   const login = await client.post('/auth/api/sign-in/email', {
     headers: { origin: process.env.PUBLIC_ORIGIN! },
-    data: { email: actor.email, password },
+    data: { email: actorEmail, password },
   });
   assert.equal(login.status(), 200, 'Temporary application admin can sign in');
   await verifyRoutes(client);
@@ -202,18 +201,9 @@ try {
     if (stopped) await docker([...compose, 'up', '-d', '--no-deps', '--wait', ...services]);
   } finally {
     try {
-      if (userId)
-        await getAuthDb().transaction(async (tx) => {
-          await tx.delete(authSchema.session).where(eq(authSchema.session.userId, userId!));
-          await tx.delete(authSchema.grants).where(eq(authSchema.grants.userId, userId!));
-          await tx.delete(authSchema.account).where(eq(authSchema.account.userId, userId!));
-          await tx.delete(authSchema.user).where(eq(authSchema.user.id, userId!));
-          await tx.delete(authSchema.audit).where(eq(authSchema.audit.actorId, actor.id));
-          await tx.delete(authSchema.audit).where(eq(authSchema.audit.actorId, userId!));
-        });
+      if (userId) cleanupE2eUsers([userId]);
     } finally {
       await client.dispose();
-      await closeAuthDb();
     }
   }
 }

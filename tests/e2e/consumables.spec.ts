@@ -1,20 +1,15 @@
 import { test, expect, request as requests, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
-import { getConsumablesDb, closeConsumablesDb } from '@plant/consumables-core';
-import * as s from '@plant/consumables-core/schema';
-import {
-  createUser,
-  updateUserAccess,
-  setAppGrant,
-  setGrant,
-  setApplicationStatus,
-  changePassword,
-  closeAuthDb,
-  getAuthDb,
-  authSchema,
-} from '@plant/auth-core';
 import { canManageApplicationStatus, isYoloAdmin, parseYoloAdmins, type Identity } from '@plant/contracts';
+import {
+  cleanupE2eConsumablesByActors,
+  cleanupE2eConsumablesByMmids,
+  cleanupE2eUsers,
+  createE2eUser,
+  setE2eAppStatusSql,
+  setE2eMaterialIdSql,
+  signInAsBootstrapAdmin,
+} from './helpers/fixture-client';
 const suffix = randomUUID().slice(0, 8),
   email = `r22-browser-${suffix}@example.test`,
   password = 'R22-browser-password-2026',
@@ -51,13 +46,29 @@ async function login(page: Page) {
   await page.waitForURL((u) => u.pathname === '/');
 }
 test.beforeAll(async () => {
-  userId = (await createUser(admin, { name: admin.name, email, password: temporary })).id;
-  await updateUserAccess(admin, userId, { active: true, portalAdmin: true });
-  await setAppGrant(admin, userId, 'consumables', { appId: 'consumables', role: 'admin' });
-  await setGrant(admin, userId, { appId: 'bag-filter', role: 'viewer', equipment: ['L61-BF1'] });
-  await changePassword({ ...admin, id: userId }, temporary, password);
-  await closeAuthDb();
-  client = await requests.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
+  const origin = process.env.PUBLIC_ORIGIN!;
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    userId = (
+      await createE2eUser(
+        adminCtx,
+        {
+          name: admin.name,
+          email,
+          password,
+          portalAdmin: true,
+          grants: [
+            { appId: 'consumables', role: 'admin' },
+            { appId: 'bag-filter', role: 'viewer', equipment: ['L61-BF1'] },
+          ],
+        },
+        origin,
+      )
+    ).id;
+  } finally {
+    await adminCtx.dispose();
+  }
+  client = await requests.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
   expect((await post(client, '/auth/api/sign-in/email', { email, password })).ok()).toBeTruthy();
   const generatedMaterialId = (
     await save('/consumables/api/materials', {
@@ -74,10 +85,7 @@ test.beforeAll(async () => {
   ).id;
   // Reproduce pre-existing development IDs through the real browser/API workflow.
   materialId = 'mat-' + suffix;
-  await getConsumablesDb()
-    .update(s.materials)
-    .set({ id: materialId })
-    .where(eq(s.materials.id, generatedMaterialId));
+  setE2eMaterialIdSql(generatedMaterialId, materialId);
   materials.push(materialId);
   await save('/consumables/api/inventory', { materialId });
 });
@@ -87,29 +95,11 @@ test.beforeEach(async ({ page }) => {
 test.afterAll(async () => {
   const ids = [userId, ...roleUsers].filter(Boolean);
   try {
-    await getConsumablesDb().transaction(async (tx) => {
-      if (ids.length) {
-        await tx.delete(s.idempotency).where(inArray(s.idempotency.actorId, ids));
-        await tx.delete(s.audit).where(inArray(s.audit.actorId, ids));
-      }
-      if (materials.length) {
-        await tx.delete(s.movements).where(inArray(s.movements.materialId, materials));
-        await tx.delete(s.inventory).where(inArray(s.inventory.materialId, materials));
-        await tx.delete(s.materials).where(inArray(s.materials.id, materials));
-      }
-      if (ids.length) await tx.delete(s.documents).where(inArray(s.documents.actorId, ids));
-    });
-    if (ids.length)
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(inArray(authSchema.session.userId, ids));
-        await tx.delete(authSchema.account).where(inArray(authSchema.account.userId, ids));
-        await tx.delete(authSchema.grants).where(inArray(authSchema.grants.userId, ids));
-        await tx.delete(authSchema.user).where(inArray(authSchema.user.id, ids));
-        await tx.delete(authSchema.audit).where(inArray(authSchema.audit.actorId, [admin.id, ...ids]));
-      });
+    cleanupE2eConsumablesByMmids([mmid, 'R22-UUID-' + suffix]);
+    cleanupE2eConsumablesByActors(ids);
+    cleanupE2eUsers(ids);
   } finally {
     await client?.dispose();
-    await Promise.all([closeAuthDb(), closeConsumablesDb()]);
   }
 });
 test('single R22 stock: opening, persistent Consume/Return carts, print, correction and cross-app SSO', async ({
@@ -426,12 +416,11 @@ test('gateway, four roles, role-only grant, rejected location fields, revocation
     );
     const configured = parseYoloAdmins(process.env.YOLO_ADMIN_EMAILS)[0];
     if (configured) {
-      const appActor = { ...admin, email: configured };
-      await setApplicationStatus(appActor, 'consumables', 'disabled');
+      await setE2eAppStatusSql('consumables', 'disabled');
       try {
         expect((await client.get('/consumables/api/inventory')).status()).toBe(403);
       } finally {
-        await setApplicationStatus(appActor, 'consumables', 'active');
+        await setE2eAppStatusSql('consumables', 'active');
       }
     }
   }

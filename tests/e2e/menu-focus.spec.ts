@@ -1,39 +1,38 @@
 import { test, expect, request, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
-import {
-  createUser,
-  setGrant,
-  setAppGrant,
-  changePassword,
-  getAuthDb,
-  closeAuthDb,
-  authSchema,
-} from '@plant/auth-core';
-import { equipmentCodes, type Identity } from '@plant/contracts';
+import { equipmentCodes } from '@plant/contracts';
+import { cleanupE2eUsers, createE2eUser, signInAsBootstrapAdmin } from './helpers/fixture-client';
 
 const email = `menu-anchor-${randomUUID()}@example.test`,
   password = randomUUID() + randomUUID();
-const actor: Identity = {
-  id: randomUUID(),
-  email,
-  name: 'Operator Menu Uji',
-  position: '',
-  portalAdmin: true,
-  mustChangePassword: false,
-  grants: [],
-};
+const actorName = 'Operator Menu Uji';
 let userId: string, client: APIRequestContext;
 
 test.beforeAll(async () => {
-  const temporary = randomUUID();
-  userId = (await createUser(actor, { email, password: temporary, name: actor.name })).id;
-  await setGrant(actor, userId, { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] });
-  await setAppGrant(actor, userId, 'consumables', { appId: 'consumables', role: 'admin' });
-  await changePassword({ ...actor, id: userId }, temporary, password);
-  client = await request.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
+  const origin = process.env.PUBLIC_ORIGIN!;
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    userId = (
+      await createE2eUser(
+        adminCtx,
+        {
+          email,
+          password,
+          name: actorName,
+          grants: [
+            { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] },
+            { appId: 'consumables', role: 'admin' },
+          ],
+        },
+        origin,
+      )
+    ).id;
+  } finally {
+    await adminCtx.dispose();
+  }
+  client = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
   const result = await client.post('/auth/api/sign-in/email', {
-    headers: { origin: process.env.PUBLIC_ORIGIN! },
+    headers: { origin },
     data: { email, password },
   });
   expect(result.ok()).toBeTruthy();
@@ -41,18 +40,9 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   try {
-    if (userId)
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(eq(authSchema.session.userId, userId));
-        await tx.delete(authSchema.grants).where(eq(authSchema.grants.userId, userId));
-        await tx.delete(authSchema.account).where(eq(authSchema.account.userId, userId));
-        await tx.delete(authSchema.user).where(eq(authSchema.user.id, userId));
-        await tx.delete(authSchema.audit).where(eq(authSchema.audit.actorId, userId));
-        await tx.delete(authSchema.audit).where(eq(authSchema.audit.actorId, actor.id));
-      });
+    if (userId) cleanupE2eUsers([userId]);
   } finally {
     await client?.dispose();
-    await closeAuthDb();
   }
 });
 
@@ -66,7 +56,7 @@ test('account menu separates pointer and keyboard focus in light at 1280px', asy
   await page.addInitScript(() => localStorage.setItem('plant-ui-theme', 'light'));
   await page.goto('/');
   const trigger = page.getByRole('button', { name: 'Menu akun', exact: true }),
-    menu = page.getByRole('dialog', { name: actor.name, exact: true }),
+    menu = page.getByRole('dialog', { name: actorName, exact: true }),
     first = menu.getByRole('link', { name: 'Profil saya', exact: true }),
     second = menu.getByRole('link', { name: 'Ganti password', exact: true });
   await expect(trigger).toBeEnabled();
@@ -192,7 +182,7 @@ test('header menus, select, and sidebar flyout anchor accurately at 1024px (over
   const accountBox = await measureMenu(
     page,
     page.getByRole('button', { name: 'Menu akun', exact: true }),
-    page.getByRole('dialog', { name: actor.name, exact: true }),
+    page.getByRole('dialog', { name: actorName, exact: true }),
     'bottom-end',
   );
 

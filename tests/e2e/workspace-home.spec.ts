@@ -1,29 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
-import {
-  authSchema,
-  changePassword,
-  closeAuthDb,
-  createUser,
-  getAuthDb,
-  setAppGrant,
-} from '@plant/auth-core';
-import type { Grant, Identity } from '@plant/contracts';
+import type { Grant } from '@plant/contracts';
+import { cleanupE2eUsers, createE2eUser, signInAsBootstrapAdmin } from './helpers/fixture-client';
 
 const origin = process.env.PUBLIC_ORIGIN!;
 const suffix = randomUUID().slice(0, 8);
 const temporary = `Home-temporary-${suffix}`;
 const password = `Home-password-${suffix}`;
-const actor: Identity = {
-  id: randomUUID(),
-  name: 'Workspace home E2E',
-  email: `workspace-home-${suffix}@example.test`,
-  position: '',
-  portalAdmin: true,
-  mustChangePassword: false,
-  grants: [],
-};
 
 const bagFilterGrant: Grant = { appId: 'bag-filter', role: 'viewer', equipment: ['L61-BF1'] };
 const drawingsGrant: Grant = { appId: 'drawings', role: 'drafter' };
@@ -37,33 +20,31 @@ test.beforeAll(async () => {
     { key: 'zero', grants: [] },
     { key: 'temporary-drawing', grants: [drawingsGrant] },
   ];
-  for (const scenario of cases) {
-    const email = `home-${scenario.key}-${suffix}@example.test`;
-    const user = await createUser(actor, { name: `Home ${scenario.key}`, email, password: temporary });
-    users.set(scenario.key, { id: user.id, email });
-    for (const grant of scenario.grants) await setAppGrant(actor, user.id, grant.appId, grant);
-    if (scenario.key !== 'temporary-drawing') {
-      await changePassword({ ...actor, id: user.id }, temporary, password);
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    for (const scenario of cases) {
+      const email = `home-${scenario.key}-${suffix}@example.test`;
+      const keepTemp = scenario.key === 'temporary-drawing';
+      const user = await createE2eUser(
+        adminCtx,
+        {
+          name: `Home ${scenario.key}`,
+          email,
+          password: keepTemp ? temporary : password,
+          grants: scenario.grants,
+          keepMustChangePassword: keepTemp,
+        },
+        origin,
+      );
+      users.set(scenario.key, user);
     }
+  } finally {
+    await adminCtx.dispose();
   }
-  await closeAuthDb();
 });
 
 test.afterAll(async () => {
-  const ids = [...users.values()].map(({ id }) => id);
-  try {
-    if (ids.length) {
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(inArray(authSchema.session.userId, ids));
-        await tx.delete(authSchema.account).where(inArray(authSchema.account.userId, ids));
-        await tx.delete(authSchema.grants).where(inArray(authSchema.grants.userId, ids));
-        await tx.delete(authSchema.audit).where(inArray(authSchema.audit.actorId, [...ids, actor.id]));
-        await tx.delete(authSchema.user).where(inArray(authSchema.user.id, ids));
-      });
-    }
-  } finally {
-    await closeAuthDb();
-  }
+  cleanupE2eUsers([...users.values()].map(({ id }) => id));
 });
 
 async function signIn(page: Page, key: string, credential = password) {

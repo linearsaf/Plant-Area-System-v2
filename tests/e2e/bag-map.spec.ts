@@ -1,59 +1,46 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
-import { authSchema, getAuthDb, closeAuthDb, createUser, setGrant, changePassword } from '@plant/auth-core';
-import { getBagDb, closeBagDb, bagSchema } from '@plant/bag-core';
 import {
   equipmentCodes,
   formatPercent,
   getEquipment,
   equipmentPositions,
   positionKey,
-  type Identity,
 } from '@plant/contracts';
+import {
+  cleanupE2eBagByActors,
+  cleanupE2eUsers,
+  createE2eUser,
+  signInAsBootstrapAdmin,
+} from './helpers/fixture-client';
 
 const origin = process.env.PUBLIC_ORIGIN!;
 const email = `map-${randomUUID()}@example.test`;
 const password = 'Map-browser-test-password-2026';
 let userId: string;
 test.beforeAll(async () => {
-  const [bootstrap] = await getAuthDb()
-    .select()
-    .from(authSchema.user)
-    .where(eq(authSchema.user.email, process.env.BOOTSTRAP_EMAIL!));
-  if (!bootstrap) throw Error('Bootstrap is required');
-  const actor = { ...bootstrap, mustChangePassword: false, grants: [] } as Identity;
-  const temporary = 'Map-temporary-password-2026';
-  const user = await createUser(actor, { email, password: temporary, name: 'Map browser', position: 'Test' });
-  userId = user.id;
-  await setGrant(actor, userId, { appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] });
-  await changePassword({ ...actor, id: userId, email, name: 'Map browser' }, temporary, password);
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    const user = await createE2eUser(
+      adminCtx,
+      {
+        email,
+        password,
+        name: 'Map browser',
+        position: 'Test',
+        grants: [{ appId: 'bag-filter', role: 'admin', equipment: [...equipmentCodes] }],
+      },
+      origin,
+    );
+    userId = user.id;
+  } finally {
+    await adminCtx.dispose();
+  }
 });
 test.afterAll(async () => {
-  try {
-    if (userId) {
-      const batches = await getBagDb()
-        .select({ id: bagSchema.batches.id })
-        .from(bagSchema.batches)
-        .where(eq(bagSchema.batches.actorId, userId));
-      if (batches.length)
-        await getBagDb().transaction(async (tx) => {
-          const ids = batches.map((b) => b.id);
-          await tx.delete(bagSchema.bagAudit).where(inArray(bagSchema.bagAudit.batchId, ids));
-          await tx.delete(bagSchema.installations).where(inArray(bagSchema.installations.batchId, ids));
-          await tx.delete(bagSchema.batches).where(inArray(bagSchema.batches.id, ids));
-        });
-    }
-    if (userId)
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(eq(authSchema.session.userId, userId));
-        await tx.delete(authSchema.account).where(eq(authSchema.account.userId, userId));
-        await tx.delete(authSchema.grants).where(eq(authSchema.grants.userId, userId));
-        await tx.delete(authSchema.user).where(eq(authSchema.user.id, userId));
-      });
-  } finally {
-    await closeAuthDb();
-    await closeBagDb();
+  if (userId) {
+    cleanupE2eBagByActors([userId]);
+    cleanupE2eUsers([userId]);
   }
 });
 

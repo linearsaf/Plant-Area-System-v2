@@ -32,6 +32,7 @@ try {
     BOOTSTRAP_EMAIL: 'pilot@example.test',
     BOOTSTRAP_NAME: 'Pilot Admin',
     BOOTSTRAP_PASSWORD: randomBytes(18).toString('hex'),
+    YOLO_ADMIN_EMAILS: 'pilot@example.test',
     POSTGRES_PASSWORD: root,
     PLANT_POSTGRES_MIGRATION_PASSWORD: randomBytes(24).toString('hex'),
     PLANT_POSTGRES_BACKUP_PASSWORD: randomBytes(24).toString('hex'),

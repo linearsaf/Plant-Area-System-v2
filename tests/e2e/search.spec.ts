@@ -1,44 +1,23 @@
 import { expect, request as requests, test, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import {
-  authSchema,
-  changePassword,
-  closeAuthDb,
-  createUser,
-  getAuthDb,
-  resetSearchSettings,
-  setAppGrant,
-  updateUserAccess,
-} from '@plant/auth-core';
-import {
-  closeConsumablesDb,
-  consumablesSchema,
-  getConsumablesDb,
-  saveMaterial,
-} from '@plant/consumables-core';
-import type { Identity } from '@plant/contracts';
-import { inArray } from 'drizzle-orm';
+  cleanupE2eConsumablesByActors,
+  cleanupE2eConsumablesByMmids,
+  cleanupE2eUsers,
+  createE2eUser,
+  resetE2eSearchSettingsSql,
+  signInAsBootstrapAdmin,
+} from './helpers/fixture-client';
 
 const origin = process.env.PUBLIC_ORIGIN!;
 const suffix = randomUUID().slice(0, 6).toUpperCase();
 const adminEmail = `search-admin-${suffix}@example.test`;
 const viewerEmail = `search-viewer-${suffix}@example.test`;
 const password = 'Search-e2e-password-2026';
-const temporary = 'Search-temporary-2026';
-
-const actor: Identity = {
-  id: randomUUID(),
-  name: 'Search E2E Bootstrap',
-  email: adminEmail,
-  position: '',
-  portalAdmin: true,
-  mustChangePassword: false,
-  grants: [],
-};
 
 let adminUserId = '';
 let viewerUserId = '';
-let createdMaterialId = '';
+const mmid = `E2E-SRCH-${suffix}`;
 
 async function login(page: Page, email: string) {
   await page.goto('/auth/login');
@@ -50,77 +29,71 @@ async function login(page: Page, email: string) {
 }
 
 test.beforeAll(async () => {
-  const adminUser = await createUser(actor, {
-    name: `Search Admin ${suffix}`,
-    email: adminEmail,
-    password: temporary,
-  });
-  adminUserId = adminUser.id;
-  await updateUserAccess(actor, adminUserId, { active: true, portalAdmin: true });
-  await setAppGrant(actor, adminUserId, 'consumables', { appId: 'consumables', role: 'admin' });
-  await changePassword({ ...actor, id: adminUserId }, temporary, password);
+  const adminCtx = await signInAsBootstrapAdmin(origin);
+  try {
+    const adminUser = await createE2eUser(
+      adminCtx,
+      {
+        name: `Search Admin ${suffix}`,
+        email: adminEmail,
+        password,
+        portalAdmin: true,
+        grants: [{ appId: 'consumables', role: 'admin' }],
+      },
+      origin,
+    );
+    adminUserId = adminUser.id;
 
-  const viewerUser = await createUser(actor, {
-    name: `Search Viewer ${suffix}`,
-    email: viewerEmail,
-    password: temporary,
-  });
-  viewerUserId = viewerUser.id;
-  await updateUserAccess(actor, viewerUserId, { active: true, portalAdmin: false });
-  await setAppGrant(actor, viewerUserId, 'consumables', { appId: 'consumables', role: 'viewer' });
-  await changePassword({ ...actor, id: viewerUserId }, temporary, password);
+    const viewerUser = await createE2eUser(
+      adminCtx,
+      {
+        name: `Search Viewer ${suffix}`,
+        email: viewerEmail,
+        password,
+        portalAdmin: false,
+        grants: [{ appId: 'consumables', role: 'viewer' }],
+      },
+      origin,
+    );
+    viewerUserId = viewerUser.id;
+  } finally {
+    await adminCtx.dispose();
+  }
 
-  const savedMat = await saveMaterial(
-    { ...actor, id: adminUserId, grants: [{ appId: 'consumables', role: 'admin' }] },
-    {
-      mmid: `E2E-SRCH-${suffix}`,
-      description: `Solenoid Brass Valve ${suffix}`,
-      commonName: 'Katup Brass',
-      aliases: 'brass solenoid',
-      unit: 'EA',
-      category: 'Mechanical',
-      mrpType: 'PD',
-      critical: false,
-      packSize: '1.000000',
-      active: true,
-    },
-  );
-  createdMaterialId = savedMat.id!;
-
-  await closeAuthDb();
-  await closeConsumablesDb();
+  const userApi = await requests.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+  try {
+    const signRes = await userApi.post('/auth/api/sign-in/email', {
+      headers: { origin },
+      data: { email: adminEmail, password },
+    });
+    expect(signRes.ok(), await signRes.text()).toBeTruthy();
+    const matRes = await userApi.post('/consumables/api/materials', {
+      headers: { origin, 'Idempotency-Key': randomUUID() },
+      data: {
+        mmid,
+        description: `Solenoid Brass Valve ${suffix}`,
+        commonName: 'Katup Brass',
+        aliases: 'brass solenoid',
+        unit: 'EA',
+        category: 'Mechanical',
+        mrpType: 'PD',
+        critical: false,
+        packSize: '1.000000',
+        active: true,
+      },
+    });
+    expect(matRes.ok(), await matRes.text()).toBeTruthy();
+  } finally {
+    await userApi.dispose();
+  }
 });
 
 test.afterAll(async () => {
   const userIds = [adminUserId, viewerUserId].filter(Boolean);
-  try {
-    await resetSearchSettings(actor).catch(() => {});
-    await getConsumablesDb().transaction(async (tx) => {
-      if (userIds.length) {
-        await tx.delete(consumablesSchema.audit).where(inArray(consumablesSchema.audit.actorId, userIds));
-      }
-      if (createdMaterialId) {
-        await tx
-          .delete(consumablesSchema.inventory)
-          .where(inArray(consumablesSchema.inventory.materialId, [createdMaterialId]));
-        await tx
-          .delete(consumablesSchema.materials)
-          .where(inArray(consumablesSchema.materials.id, [createdMaterialId]));
-      }
-    });
-    if (userIds.length) {
-      await getAuthDb().transaction(async (tx) => {
-        await tx.delete(authSchema.session).where(inArray(authSchema.session.userId, userIds));
-        await tx.delete(authSchema.account).where(inArray(authSchema.account.userId, userIds));
-        await tx.delete(authSchema.grants).where(inArray(authSchema.grants.userId, userIds));
-        await tx.delete(authSchema.audit).where(inArray(authSchema.audit.actorId, [...userIds, actor.id]));
-        await tx.delete(authSchema.user).where(inArray(authSchema.user.id, userIds));
-      });
-    }
-  } finally {
-    await closeAuthDb();
-    await closeConsumablesDb();
-  }
+  resetE2eSearchSettingsSql();
+  cleanupE2eConsumablesByMmids([mmid]);
+  cleanupE2eConsumablesByActors(userIds);
+  cleanupE2eUsers(userIds);
 });
 
 test('Admin Search Settings tab, reindex, sandbox, RBAC 403, global Ctrl+K, and mobile layout', async ({

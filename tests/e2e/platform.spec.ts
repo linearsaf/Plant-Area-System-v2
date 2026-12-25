@@ -1,7 +1,6 @@
 import { test, expect, type APIRequestContext, type Locator } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
-import { getAuthDb, authSchema, resetPassword, setApplicationStatus, closeAuthDb } from '@plant/auth-core';
+import { resetBootstrapAdminForE2e, setE2eAppStatusSql } from './helpers/fixture-client';
 import { canManageApplicationStatus, parseYoloAdmins, type Identity } from '@plant/contracts';
 const origin = process.env.PUBLIC_ORIGIN!,
   temporary = process.env.BOOTSTRAP_PASSWORD!,
@@ -29,17 +28,16 @@ async function openInstallation(page: import('@playwright/test').Page) {
 }
 let bootstrapActor: Identity;
 test.beforeAll(async () => {
-  const [admin] = await getAuthDb()
-    .select()
-    .from(authSchema.user)
-    .where(eq(authSchema.user.email, process.env.BOOTSTRAP_EMAIL!));
-  if (!admin) throw Error('Run bootstrap before browser tests.');
-  bootstrapActor = { ...admin, mustChangePassword: false, grants: [] } as Identity;
-  await resetPassword(bootstrapActor, admin.id, temporary);
-  await closeAuthDb();
-});
-test.afterAll(async () => {
-  await closeAuthDb();
+  const adminId = await resetBootstrapAdminForE2e(temporary);
+  bootstrapActor = {
+    id: adminId,
+    name: 'Bootstrap Admin',
+    email: process.env.BOOTSTRAP_EMAIL!,
+    position: '',
+    portalAdmin: true,
+    mustChangePassword: false,
+    grants: [],
+  };
 });
 test('SSO, first password change, gateway isolation, map, batch, mobile, permissions and logout', async ({
   page,
@@ -519,12 +517,11 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
     ).toBe(403);
     const configured = parseYoloAdmins(process.env.YOLO_ADMIN_EMAILS)[0];
     if (configured) {
-      const appActor = { ...bootstrapActor, email: configured };
-      await setApplicationStatus(appActor, 'bag-filter', 'disabled');
+      await setE2eAppStatusSql('bag-filter', 'disabled');
       try {
         expect((await viewer.request.get('/bag-filter/api/equipment')).status()).toBe(403);
       } finally {
-        await setApplicationStatus(appActor, 'bag-filter', 'active');
+        await setE2eAppStatusSql('bag-filter', 'active');
       }
     }
   }
