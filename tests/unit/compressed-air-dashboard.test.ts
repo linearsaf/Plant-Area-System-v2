@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { PlantDashboard } from '@plant/compressed-air-core';
+import type { PlantDashboard } from '@plant/contracts';
 import { actionQueue, rankAreas } from '../../apps/compressed-air/app/dashboard-model';
 
 type Area = PlantDashboard['areas'][number];

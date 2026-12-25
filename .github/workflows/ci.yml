@@ -61,8 +61,10 @@ jobs:
           docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml --profile setup run --rm --no-deps bootstrap
           WORKER_SEARCH_OUTBOX_ENABLED=off WORKER_PREVIEW_WARMER_ENABLED=off WORKER_HOUSEKEEPING_ENABLED=off \
             docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --no-build --no-deps --wait plant-worker
-      - name: Database integration tests
-        run: node --env-file=.test-runtime/host.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts
+      - name: Database integration tests (Rust)
+        run: |
+          docker run --rm --network host --env-file .test-runtime/host.env -v "$PWD:/repo" -w /repo/services -e CARGO_TARGET_DIR=/tmp/cargo-target rust:1.100.1-bookworm \
+            cargo test --locked -p plant-worker --test critical_integration -- --ignored --test-threads=1
       - name: Build independent containers and start HTTPS gateway
         if: steps.e2e.outputs.mode != 'none'
         run: |
