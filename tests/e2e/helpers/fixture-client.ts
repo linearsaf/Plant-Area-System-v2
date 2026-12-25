@@ -279,11 +279,47 @@ export async function resetBootstrapAdminForE2e(temporaryPassword: string, baseU
   if (!email) throw new Error('BOOTSTRAP_EMAIL missing');
   const id = findE2eUserIdByEmail(email);
   if (!id) throw new Error('Run bootstrap before browser tests.');
-  const adminCtx = await signInAsBootstrapAdmin(baseURL);
+  const sessionId = randomUUID();
+  const rawToken = randomBytes(32).toString('base64url');
+  const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+  psqlExec(
+    'plant_auth',
+    `UPDATE users SET must_change_password = false, active = true, portal_admin = true WHERE id = ${sqlLiteral(id)};
+     INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at)
+     VALUES (${sqlLiteral(sessionId)}, ${sqlLiteral(tokenHash)}, ${sqlLiteral(id)}, now() + interval '10 minutes', now(), now());`,
+  );
+  const url = new URL(baseURL);
+  const selfCtx = await request.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+    storageState: {
+      cookies: [
+        {
+          name: 'plant_session',
+          value: rawToken,
+          domain: url.hostname,
+          path: '/',
+          expires: Math.floor(Date.now() / 1000) + 600,
+          httpOnly: true,
+          secure: url.protocol === 'https:',
+          sameSite: 'Lax',
+        },
+      ],
+      origins: [],
+    },
+  });
   try {
-    await resetE2eUserPassword(adminCtx, id, temporaryPassword, baseURL);
+    await resetE2eUserPassword(selfCtx, id, temporaryPassword, baseURL);
   } finally {
-    await adminCtx.dispose();
+    try {
+      await selfCtx.dispose();
+    } finally {
+      try {
+        psqlExec('plant_auth', `DELETE FROM sessions WHERE id = ${sqlLiteral(sessionId)};`);
+      } catch {
+        // resetE2eUserPassword already revokes all sessions on success.
+      }
+    }
   }
   return id;
 }
