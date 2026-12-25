@@ -95,6 +95,7 @@ function PortalColumns({
             className="portal-column-bars"
             role="group"
             aria-label={quarterly ? 'Released Drawing per kuartal' : 'Jumlah area yang diinspeksi per hari'}
+            onMouseLeave={() => setSelected(null)}
           >
             {labels.map((label, i) => {
               const hasData = series.some((s) => s.values[i] !== null);
@@ -159,6 +160,7 @@ function TrendVisualization({
   data,
   appId,
   unit,
+  range,
   showLegacy,
   stockFilter,
   compressedAirHealth,
@@ -166,6 +168,7 @@ function TrendVisualization({
   data: PortalTrend;
   appId: string;
   unit: string;
+  range: string;
   showLegacy: boolean;
   stockFilter: 'all' | 'picklist' | 'consume';
   compressedAirHealth?: PortalHealth;
@@ -202,14 +205,15 @@ function TrendVisualization({
         color: 'var(--warningText)',
       }
     : undefined;
+  const chartKey = `${appId}:${unit}:${range}:${stockFilter}:${showLegacy}:${data.dates[0] ?? ''}:${data.dates[last] ?? ''}`;
   return (
     <div className="portal-trend-body">
       <div className="portal-trend-chart">
         {isDrawing || isCas ? (
-          <PortalColumns key={appId} data={data} series={series} quarterly={isDrawing} />
+          <PortalColumns key={chartKey} data={data} series={series} quarterly={isDrawing} />
         ) : (
           <LineChart
-            key={appId}
+            key={chartKey}
             dates={data.dates}
             series={series.map((s) => ({
               ...s,
@@ -506,6 +510,7 @@ export function PortalTrends({
               data={data}
               appId={active.id}
               unit={unit}
+              range={range}
               showLegacy={showLegacy}
               stockFilter={stockFilter}
               compressedAirHealth={compressedAirHealth}

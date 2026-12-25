@@ -509,6 +509,23 @@ pub struct PortalSummaryComputationInput<'a> {
     pub weekly_times: &'a [DateTime<Utc>],
 }
 
+fn format_int_id(value: i64) -> String {
+    let negative = value < 0;
+    let digits = value.unsigned_abs().to_string();
+    let len = digits.len();
+    let mut out = String::with_capacity(len + len / 3 + usize::from(negative));
+    if negative {
+        out.push('-');
+    }
+    for (idx, ch) in digits.chars().enumerate() {
+        if idx > 0 && (len - idx) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 pub fn compute_portal_summary_from_data(
     input: PortalSummaryComputationInput<'_>,
 ) -> BagPortalSummaryDto {
@@ -695,8 +712,8 @@ pub fn compute_portal_summary_from_data(
         },
         health: serde_json::json!({
             "label": "Bag di bawah batas umur", "value": installed - older1260, "total": installed, "format": "percent",
-            "caption": format!("{installed} bag tercatat dari {total} posisi"),
-            "warning": (total > installed).then(|| format!("{} posisi belum tercatat", total - installed)),
+            "caption": format!("{} bag tercatat dari {} posisi", format_int_id(installed), format_int_id(total)),
+            "warning": (total > installed).then(|| format!("{} posisi belum tercatat", format_int_id(total - installed))),
             "segments": [
                 {"label": "Aman", "value": safe, "tone": "accent"},
                 {"label": "Mendekati batas", "value": warning, "tone": "warning"},
@@ -1116,6 +1133,11 @@ mod tests {
         assert_eq!(summary_ro.headline.value, 3);
         assert_eq!(summary_ro.health["value"], 2);
         assert_eq!(summary_ro.health["total"], 3);
+        assert_eq!(
+            summary_ro.health["caption"],
+            "3 bag tercatat dari 5.312 posisi"
+        );
+        assert_eq!(summary_ro.health["warning"], "5.309 posisi belum tercatat");
         assert_eq!(summary_ro.health["segments"][0]["value"], 1);
         assert_eq!(summary_ro.health["segments"][1]["value"], 1);
         assert_eq!(summary_ro.health["segments"][2]["value"], 1);

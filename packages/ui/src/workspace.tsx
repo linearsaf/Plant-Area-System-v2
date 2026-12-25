@@ -22,6 +22,7 @@ import {
   type Identity,
 } from '@plant/contracts';
 import { Icon, type IconName } from './icon';
+import { FooterCredit } from './footer-credit';
 import { Overlay } from './overlay';
 import { NotificationCenter } from './notification-center';
 import type { NotificationSource } from './notification-activity';
@@ -1258,13 +1259,7 @@ function WorkspaceInner({
             </main>
             <footer className="footer">
               <span>TQ-CMMS</span>
-              <span>
-                Developed by{' '}
-                <a href="https://linearsaf.com/" target="_blank" rel="noopener noreferrer">
-                  LinearSAF
-                </a>{' '}
-                • © 2026
-              </span>
+              <FooterCredit />
             </footer>
           </div>
           <Overlay open={command} onClose={closeCommand} title="Pencarian cepat" kind="command" hideTitle>
