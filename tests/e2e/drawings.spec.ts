@@ -522,7 +522,7 @@ test('UI 1440px light: viewer library, detail and in-page PDF viewer without CSP
   await expect(page.locator('[data-viewer-mode="tile"]')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Unduh PDF' })).toBeVisible();
   // Open in new tab sits in the main toolbar row, not behind an overflow menu.
-  await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Buka di tab baru', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Aksi file lain' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Jejak aktivitas' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
@@ -562,7 +562,7 @@ test.describe('mobile touch', () => {
     await expect
       .poll(() => preview.evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)))
       .toBeGreaterThan(0);
-    await expect(page.getByRole('link', { name: 'Buka di tab baru' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Buka di tab baru', exact: true })).toBeVisible();
     expect(await toolbarOverlaps(page)).toBe(false);
     // Page stepper stays hidden on mobile so all controls fit cleanly on a single 40 px row.
     await expect(frame.locator('.pdf-nav')).toBeHidden();
