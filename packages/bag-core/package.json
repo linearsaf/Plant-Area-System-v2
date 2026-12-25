@@ -8,6 +8,7 @@
     "./schema": "./src/postgres-schema.ts"
   },
   "dependencies": {
+    "@plant/pg-legacy": "workspace:*",
     "@plant/server": "workspace:*",
     "@plant/contracts": "workspace:*",
     "drizzle-orm": "0.45.4",

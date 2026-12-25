@@ -14,7 +14,7 @@ import {
   searchCircuitBreaker,
   type SearchSettingsConfig,
 } from '@plant/search-core';
-import { postgresResultRows } from '@plant/server/postgres';
+import { postgresResultRows } from '@plant/pg-legacy/postgres';
 import { getConsumablesDb, getConsumablesPool } from './database';
 import { documents, inventory, locations, materials, searchOutbox } from './postgres-schema';
 import { R22_ROOM_ID } from './room';

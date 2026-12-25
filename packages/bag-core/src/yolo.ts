@@ -16,7 +16,7 @@ import {
   type YoloUtilityMeta,
   type YoloUtilityResult,
 } from '@plant/contracts';
-import { postgresWorkbenchExecutor } from '@plant/server/postgres';
+import { postgresWorkbenchExecutor } from '@plant/pg-legacy/postgres';
 import { getBagDb } from './database';
 import { bagAudit, batchCancellations, batches, installations } from './postgres-schema';
 

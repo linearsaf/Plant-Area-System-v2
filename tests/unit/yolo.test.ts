@@ -1,5 +1,5 @@
 import { authWorkbenchTables } from '@plant/auth-core';
-import { postgresWorkbenchExecutor } from '@plant/server/postgres';
+import { postgresWorkbenchExecutor } from '../../packages/pg-legacy/src/postgres';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { test } from 'node:test';

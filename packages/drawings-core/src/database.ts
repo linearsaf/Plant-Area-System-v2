@@ -1,4 +1,4 @@
-import { postgresDatabase } from '@plant/server/postgres';
+import { postgresDatabase } from '@plant/pg-legacy/postgres';
 import * as schema from './postgres-schema';
 const drawings = postgresDatabase(
   'DRAWINGS_DATABASE_URL',

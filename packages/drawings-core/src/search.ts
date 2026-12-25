@@ -12,7 +12,7 @@ import {
   searchCircuitBreaker,
   type SearchSettingsConfig,
 } from '@plant/search-core';
-import { postgresResultRows } from '@plant/server/postgres';
+import { postgresResultRows } from '@plant/pg-legacy/postgres';
 import { getDrawingsDb, getDrawingsPool } from './database';
 import { drawingHacs, requests, searchOutbox } from './postgres-schema';
 

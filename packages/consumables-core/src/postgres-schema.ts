@@ -12,7 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { movementTypes, stockDocumentChannels, stockDocumentLabels } from '@plant/contracts';
 import { searchOutboxColumns } from '@plant/search-core/outbox';
-import { key, oneOf, text, textC, varchar } from '@plant/server/postgres-schema';
+import { key, oneOf, text, textC, varchar } from '@plant/pg-legacy/postgres-schema';
 import { sql } from 'drizzle-orm';
 export const materials = pgTable(
   'materials',

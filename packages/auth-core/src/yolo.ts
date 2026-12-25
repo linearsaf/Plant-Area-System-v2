@@ -14,7 +14,7 @@ import {
   type YoloUtilityMeta,
   type YoloUtilityResult,
 } from '@plant/contracts';
-import { postgresWorkbenchExecutor } from '@plant/server/postgres';
+import { postgresWorkbenchExecutor } from '@plant/pg-legacy/postgres';
 import { getAuthDb } from './database';
 import { account, audit, grants, loginAttempts, session, user, verification } from './postgres-schema';
 

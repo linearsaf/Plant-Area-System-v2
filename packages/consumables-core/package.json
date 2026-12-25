@@ -10,6 +10,7 @@
     "./r22-manual-import": "./src/r22-manual-import.ts"
   },
   "dependencies": {
+    "@plant/pg-legacy": "workspace:*",
     "@plant/server": "workspace:*",
     "@plant/contracts": "workspace:*",
     "@plant/search-core": "workspace:*",
