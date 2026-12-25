@@ -75,8 +75,12 @@ services:
     environment:
       MEILI_MAX_INDEXING_MEMORY: 192Mb
       MEILI_MAX_INDEXING_THREADS: '1'
+  drawings-ops:
+    mem_limit: 256m
+    cpus: 0.5
+    logging: *bounded-logging
   search-ops:
-    mem_limit: 512m
+    mem_limit: 256m
     cpus: 0.5
     logging: *bounded-logging
   nginx:

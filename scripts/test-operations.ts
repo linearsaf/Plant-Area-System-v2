@@ -29,7 +29,9 @@ async function reconcile(project: string[]) {
     '--rm',
     '--no-deps',
     'drawings-ops',
-    'drawings:reconcile',
+    'ops',
+    'drawings',
+    'reconcile',
     '--hash',
   ]).catch((error: { stdout?: string }) => {
     if (!error.stdout?.includes('"drawings.reconcile"')) throw error;

@@ -1,5 +1,6 @@
 pub mod files;
 pub mod models;
+pub mod ops;
 pub mod reads;
 pub mod renderer_client;
 pub mod storage;

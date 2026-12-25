@@ -266,11 +266,11 @@ services:
       timeout: 8s
       retries: 3
       start_period: 10s
-  # Operator tools for Drawing Database files (pnpm drawings:reconcile / drawings:storage-copy).
+  # Operator tools for Drawing Control files (plant-worker ops drawings reconcile / storage-copy).
   # Read-only access to the fs volume; never started by `up`.
   drawings-ops:
-    build: { context: ., dockerfile: infra/Dockerfile, target: tools }
-    image: plant-tools:${RELEASE_TAG:-local}
+    build: { context: ./services, dockerfile: plant-worker/Dockerfile }
+    image: plant-worker:${RELEASE_TAG:-local}
     profiles: [ops]
     environment:
       DRAWINGS_DATABASE_URL: *drawings-url
@@ -311,8 +311,8 @@ services:
       retries: 5
       start_period: 15s
   search-ops:
-    build: { context: ., dockerfile: infra/Dockerfile, target: tools }
-    image: plant-tools:${RELEASE_TAG:-local}
+    build: { context: ./services, dockerfile: plant-worker/Dockerfile }
+    image: plant-worker:${RELEASE_TAG:-local}
     profiles: [ops]
     environment:
       AUTH_DATABASE_URL: *auth-url

@@ -26,17 +26,9 @@
     "format": "prettier --write apps packages scripts tests docs README.md package.json tsconfig.json playwright.config.ts compose.yaml pnpm-workspace.yaml .github/workflows/ci.yml",
     "format:check": "prettier --check apps packages scripts tests docs README.md package.json tsconfig.json playwright.config.ts compose.yaml pnpm-workspace.yaml .github/workflows/ci.yml",
     "db:generate:consumables": "drizzle-kit generate --config packages/consumables-core/drizzle.config.ts",
-    "consumables:import": "tsx scripts/import-consumables.ts",
-    "consumables:reconcile": "tsx scripts/reconcile-consumables.ts",
     "db:generate:drawings": "drizzle-kit generate --config packages/drawings-core/drizzle.config.ts",
-    "drawings:reconcile": "tsx scripts/drawings-reconcile.ts",
-    "drawings:storage-copy": "tsx scripts/drawings-storage-copy.ts",
-    "drawings:import-legacy": "tsx scripts/drawings-import-legacy.ts",
     "drawings:test-workflow-dev": "node --env-file=.deploy/dev/host.env --import tsx scripts/test-drawings-workflow-dev.ts",
-    "db:generate:compressed-air": "drizzle-kit generate --config packages/compressed-air-core/drizzle.config.ts",
-    "compressed-air:seed-dev": "node --env-file=.deploy/dev/host.env --import tsx scripts/seed-compressed-air-dev.ts",
-    "search:reindex": "tsx scripts/search-reindex.ts",
-    "search:status": "tsx scripts/search-reindex.ts --status"
+    "db:generate:compressed-air": "drizzle-kit generate --config packages/compressed-air-core/drizzle.config.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "3.1160.0",
