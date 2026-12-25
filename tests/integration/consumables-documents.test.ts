@@ -5,9 +5,6 @@ import pg from 'pg';
 import { eq, sql } from 'drizzle-orm';
 import {
   saveMaterial,
-  yoloDeleteMovements,
-  yoloDeleteDocuments,
-  yoloDeleteMaterials,
   saveInventory,
   postMovement,
   createDocument,
@@ -588,65 +585,3 @@ test('picklist can set initial R22 retail unit before first movement and locks i
   assert.equal((await materialDetail(actor, matId)).material.version, 2);
 });
 after(closeConsumablesDb);
-
-test('R22 counts one picklist and forced deletions keep document lines and ledger in sync', async (t) => {
-  const previous = process.env.YOLO_ADMIN_EMAILS;
-  process.env.YOLO_ADMIN_EMAILS = actor.email;
-  t.after(() => {
-    if (previous === undefined) delete process.env.YOLO_ADMIN_EMAILS;
-    else process.env.YOLO_ADMIN_EMAILS = previous;
-  });
-  const admin = { ...actor, portalAdmin: true, yoloAdmin: true };
-  const ids = [];
-  for (let i = 0; i < 2; i++)
-    ids.push(
-      (
-        await saveMaterial(actor, {
-          mmid: 'CLAMP-' + key(),
-          description: 'Fixture',
-          unit: 'PCS',
-          decimalAllowed: false,
-        })
-      ).id,
-    );
-  const totals = async () =>
-    (await stockDashboard(actor)).series.reduce((a, x) => [a[0] + x.picklist, a[1] + x.opening], [0, 0]);
-  const [before, openings] = await totals();
-  const receipt = await createDocument(
-    actor,
-    'picklist',
-    {
-      wo: 'CLAMP',
-      costCenter: '40420',
-      lines: ids.map((materialId) => ({ materialId, quantity: '10', materialVersion: 1 })),
-    },
-    key(),
-  );
-  assert.deepEqual(await totals(), [before + 1, openings]);
-  await yoloDeleteMaterials(admin, [ids[0]]);
-  const trimmed = await documentDetail(actor, receipt.document.id);
-  assert.equal(trimmed.document.lineCount, 1);
-  assert.equal(trimmed.lines.length, 1);
-  const materialId = ids[1];
-  await createDocument(actor, 'consume', { hec: '452-BU1', lines: [{ materialId, quantity: '4' }] }, key());
-  const remove = [trimmed.lines[0].id];
-  const negative = (e: unknown) => e instanceof AppError && e.code === 'NEGATIVE_BALANCE';
-  await assert.rejects(yoloDeleteDocuments(admin, [receipt.document.id]), negative);
-  await assert.rejects(yoloDeleteMovements(admin, remove), negative);
-  assert.equal((await materialDetail(actor, materialId)).stock?.quantity, '6.000000');
-  const result = await yoloDeleteMovements(admin, remove, { forceClampZero: true });
-  assert.equal(result.deletedDocuments, 1);
-  await assert.rejects(documentDetail(actor, receipt.document.id), status(404));
-  const stock = (await materialDetail(actor, materialId)).stock!;
-  assert.equal(stock.quantity, '0.000000');
-  const ledger = await getConsumablesDb()
-    .select()
-    .from(s.movements)
-    .where(eq(s.movements.materialId, materialId));
-  const correction = ledger.find((m) => m.type === 'adjustment')!;
-  assert.equal(correction.quantity, '4.000000');
-  assert.equal(correction.actorId, admin.id);
-  const logs = await getConsumablesDb().select().from(s.audit).where(eq(s.audit.targetId, correction.id));
-  assert.ok(logs.some((row) => row.action === 'stock.adjustment'));
-  assert.ok(!(await reconcile(actor)).items.some((row) => row.id === stock.id));
-});

@@ -29,7 +29,6 @@ import { dateConditions, listDocuments } from './documents';
 import { materials, locations, inventory, movements, idempotency, audit } from './postgres-schema';
 export { getConsumablesDb, getConsumablesPool, closeConsumablesDb } from './database';
 export * as consumablesSchema from './postgres-schema';
-export * from './yolo';
 import { enqueueConsumablesSearch, pageByRankedIds, searchMaterialIdsViaMeili } from './search';
 export {
   enqueueConsumablesSearch,
@@ -45,18 +44,6 @@ export {
   hecSuggestions,
   DocumentConflict,
 } from './documents';
-export {
-  consumablesWorkerBaseUrl,
-  consumablesRustPdfEnabled,
-  sanitizeConsumablesRecord,
-  safePdfFilename,
-  buildConsumablesPdfPayload,
-  requestConsumablesDocumentPdf,
-  consumablesDocumentPdf,
-  type ConsumablesPdfEnv,
-  type ConsumablesPdfPayload,
-  type ConsumablesPdfLinePayload,
-} from './pdf';
 import {
   rows,
   requireStock,

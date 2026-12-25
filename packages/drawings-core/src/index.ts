@@ -3,7 +3,6 @@ import { getDrawingsDb } from './database';
 import { disciplines } from './postgres-schema';
 export { getDrawingsDb, getDrawingsPool, closeDrawingsDb } from './database';
 export * as drawingsSchema from './postgres-schema';
-export * from './yolo';
 export {
   enqueueDrawingsSearch,
   flushDrawingsSearchOutbox,

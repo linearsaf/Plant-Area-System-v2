@@ -43,7 +43,6 @@ export {
   fetchBagPortalSummaryViaWorker,
   type BagWorkerEnv,
 } from './worker';
-export * from './yolo';
 
 export function canonicalReplacement(input: unknown) {
   const parsed = replacementSchema.safeParse(input);
