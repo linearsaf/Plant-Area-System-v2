@@ -1,5 +1,8 @@
 # Audit Dashboard Compressed Air Supply dari sisi Utility Area Manager
 
+> [!NOTE]
+> **[HISTORICAL — IMPLEMENTED]** Dokumen audit 9 Desember 2026 ini telah diimplementasikan. Backend Compressed Air Supply yang sebelumnya berada di `packages/compressed-air-core` kini telah dipindahkan ke crate Rust `services/crates/plant-cas/` (dilayani oleh `plant-worker`).
+
 | Item          | Isi                                                                                                                                                                                                         |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tanggal audit | 9 Desember 2026                                                                                                                                                                                             |

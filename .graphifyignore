@@ -1,2 +1,6 @@
-# Keep the main graph focused on implementation and design.
+# Keep the main graph focused on active implementation and design.
 docs/testing/
+services/target/
+services/drawings-renderer/target/
+tmp/
+anti-slop/

@@ -1,13 +1,26 @@
 {
   "exclude": [
-    "docs/testing/"
+    "docs/testing/",
+    "services/target/",
+    "services/drawings-renderer/target/",
+    "tmp/",
+    "anti-slop/"
   ],
   "approved_css_sources": [
     "packages/ui/src/styles.css",
     "packages/ui/src/tokens.css"
   ],
-  "css_extraction": "Explicit semantic supplement, CSS AST parsing is unsupported in graphifyy 0.9.103.",
+  "css_extraction": "Explicit semantic supplement; CSS AST parsing is unsupported in graphify 0.9.129.",
   "css_fragment": ".graphify_css_tokens.json",
-  "excluded_testing_nodes": 529,
-  "retained_shared_contract": "AppError"
+  "retained_shared_contract": "AppError (packages/contracts/src/index.ts, packages/server/src/index.ts, services/crates/plant-common)",
+  "rust_workspace_roots": [
+    "services/plant-worker",
+    "services/drawings-renderer",
+    "services/crates/plant-common",
+    "services/crates/plant-auth",
+    "services/crates/plant-bag",
+    "services/crates/plant-cas",
+    "services/crates/plant-consumables",
+    "services/crates/plant-drawings"
+  ]
 }

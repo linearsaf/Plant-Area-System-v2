@@ -9,15 +9,15 @@
         "confidence": "INFERRED",
         "confidence_score": 0.85,
         "source_file": "scripts/dev.ts",
-        "source_location": "L42",
+        "source_location": "L75",
         "weight": 1.0,
         "_origin": "ast"
       },
       "reviewed_confidence": "AMBIGUOUS",
       "reviewed_confidence_score": 0.1,
       "evidence": [
-        "scripts/dev.ts L12 defines project as the string plant-v2-dev",
-        "scripts/smoke-dev.ts L20 defines project as the same string",
+        "scripts/dev.ts L13 defines project as the string plant-v2-dev",
+        "scripts/smoke-dev.ts L19 defines project as the same string",
         "packages/ui/src/gesture.ts L14 defines a velocity-projection function"
       ],
       "reason": "Same-name identifier matching produced an unsupported cross-file callable binding."
@@ -31,15 +31,15 @@
         "confidence": "INFERRED",
         "confidence_score": 0.85,
         "source_file": "scripts/dev.ts",
-        "source_location": "L172",
+        "source_location": "L256",
         "weight": 1.0,
         "_origin": "ast"
       },
       "reviewed_confidence": "AMBIGUOUS",
       "reviewed_confidence_score": 0.1,
       "evidence": [
-        "scripts/dev.ts L12 defines project as the string plant-v2-dev",
-        "scripts/smoke-dev.ts L20 defines project as the same string",
+        "scripts/dev.ts L13 defines project as the string plant-v2-dev",
+        "scripts/smoke-dev.ts L19 defines project as the same string",
         "packages/ui/src/gesture.ts L14 defines a velocity-projection function"
       ],
       "reason": "Same-name identifier matching produced an unsupported cross-file callable binding."
@@ -53,15 +53,15 @@
         "confidence": "INFERRED",
         "confidence_score": 0.85,
         "source_file": "scripts/smoke-dev.ts",
-        "source_location": "L67",
+        "source_location": "L96",
         "weight": 1.0,
         "_origin": "ast"
       },
       "reviewed_confidence": "AMBIGUOUS",
       "reviewed_confidence_score": 0.1,
       "evidence": [
-        "scripts/dev.ts L12 defines project as the string plant-v2-dev",
-        "scripts/smoke-dev.ts L20 defines project as the same string",
+        "scripts/dev.ts L13 defines project as the string plant-v2-dev",
+        "scripts/smoke-dev.ts L19 defines project as the same string",
         "packages/ui/src/gesture.ts L14 defines a velocity-projection function"
       ],
       "reason": "Same-name identifier matching produced an unsupported cross-file callable binding."

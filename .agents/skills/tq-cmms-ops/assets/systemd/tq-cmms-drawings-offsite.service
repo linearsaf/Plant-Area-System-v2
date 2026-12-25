@@ -1,5 +1,5 @@
-# Salin file Drawing Database R2 -> OneDrive (copy, tidak pernah menghapus). Root: rclone config root.
-# Pasang: .agents/skills/tq-cmms-ops/references/backup-restore.md "File drawing di OneDrive".
+# Salin file Drawing Control R2 -> OneDrive (copy, tidak pernah menghapus). Root: rclone config root.
+# Pasang: .agents/skills/tq-cmms-ops/references/setup-monitoring.md §2.
 [Unit]
 Description=tq-cmms drawing files R2 to OneDrive copy
 Wants=network-online.target

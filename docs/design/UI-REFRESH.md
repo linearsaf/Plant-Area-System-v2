@@ -1,6 +1,6 @@
-# UI Refresh Brief v2 — Plant Area System (Portal · Auth · Bag Filter)
+# UI Refresh Brief v2 — Plant Area System (Beranda · Bag Filter · Consumable Room · Drawing Control · Compressed Air Supply)
 
-Give the existing app a fresh, premium visual design. Keep every feature, flow, permission rule, label and data source as they are. Only the presentation and interaction feel change. Earlier theme rules for the app no longer apply; this brief replaces them. Use the token sheet (ui-brief.jsonc) as the single source of truth for values. You may build the controls on shadcn/ui components, but restyle them completely to these tokens so nothing looks like the library default.
+Give the five active apps (`portal`, `bag-filter`, `consumables`, `drawings`, `compressed-air` — with login and password-change forms hosted in `portal`) a cohesive, calm, data-first visual design. Keep every feature, flow, permission rule, label and data source as they are. Only the presentation and interaction feel change. Earlier theme rules for the app no longer apply; this brief replaces them. Use the token sheet (`ui-brief.jsonc`) and `packages/ui/src/tokens.css` as the single source of truth for values. All UI controls are built in `@plant/ui` using native React and browser `<dialog>` primitives styled directly with semantic tokens — do not introduce `shadcn/ui` or third-party UI component libraries.
 
 ## Active implementation update — 4 November 2026
 
@@ -64,8 +64,8 @@ The app should feel calm, airy, data-first and expensive. Pages sit on a light-g
 Motion is quick, soft and physical. Things appear from where they came from and leave faster than they arrived. Nothing bounces visibly, and most transitions take 140–280ms.
 
 - **Page load:** cards fade up with a light stagger.
-- **Data:** KPI numbers count up and changed values roll. Chart bars grow from the zero line, and gauges and progress bars sweep in.
-- **Hover:** clickable cards lift slightly.
+- **Data:** KPI numbers render immediately at their final value on mount (no count-up); subsequent value updates transition within `--duration-data` (280ms). Chart bars grow from the zero line on first data arrival, and gauges/progress bars sweep in.
+- **Hover:** interactive rows and controls highlight via surface tone; cards stay grounded without lifting on hover.
 - **Theme switch:** a circular reveal spreads from the switcher. It never resets a form draft or the selected bag positions.
 - **Reduced motion:** honor the user's reduced-motion setting by replacing all movement with short fades.
 
@@ -80,7 +80,7 @@ Motion is quick, soft and physical. Things appear from where they came from and 
 - **Semi-circle gauge.** Four segments filled with a yellow-to-lime gradient with hatch.
 - **Progress list rows.** Thumbnail, name, fraction with the second part gray, a 14px bar (lime when on track, orange when behind) and a helper line.
 - **Activity list rows.** Logo tile, name with date below, and on the right a value with a status word below. Rows highlight on hover.
-- **Hero card.** Lime gradient with wavy contour lines and black text. It tilts slightly toward the pointer.
+- **Hero card.** Lime gradient with static wavy contour lines and black text (no 3D pointer tilt).
 - **Tip card.** Text with a "Read more ›" link. A hatched mosaic of small tiles fades toward the left.
 
 ## Bag age colors and the bag map
@@ -148,19 +148,19 @@ Both themes use the same layout, the same lime, orange and age fills, and the sa
    - **Dark mode:** captions use gray-400.
 10. **Elevation by tone.**
     - **Light-mode cards:** no border and no shadow.
-    - **Shadows:** only on overlays, chart tooltips, the hero split panel, the hero card, a floating sidebar and hovered clickable cards.
+    - **Shadows:** only on overlays, chart tooltips, the hero split panel, and a floating sidebar. Cards stay flat without hover lift.
     - **Dark mode:** hairline borders replace card shadows.
 11. **Fixed geometry.**
-    - **Radius:** card 16, dialog 20, overlay 14, tile and input 12, control 10, menu item 8, bar 6, progress 4, bag cell 3.
-    - **Spacing:** 4px base, card padding 24 (20 on mobile), grid gap 16 (12 on mobile).
-12. **Type scale only.**
-    - **Sizes:** 40, 32, 28, 20, 18, 15, 14, 13, 12, 11, 10.
-    - **Weights:** 400 and 500.
-    - **Figures:** tabular figures for every number, date and coordinate.
+    - **Radius:** card 16, dialog/panel 20, overlay 14, tile and input 12, control 10, menu item 8, bar 6, progress 4, bag cell 3 (with Apple-calibrated continuous corners via `@supports (corner-shape: superellipse(1.6))` in `tokens.css`).
+    - **Spacing:** 4px base (`--space-*` in `rem`), card padding 24 (20 on mobile), grid gap 16 (12 on mobile).
+12. **Type scale only (`rem`, no 10–11px UI text).**
+    - **7 shared `rem` tokens:** `--type-display` (`2.5rem` / 40px), `--type-large` (`1.75rem` / 28px), `--type-title` (`1.25rem` / 20px), `--type-headline` (`1rem` / 16px), `--type-body` (`0.875rem` / 14px), `--type-footnote` (`0.8125rem` / 13px), `--type-caption` (`0.75rem` / 12px), plus `--type-input-touch` (`1rem` / 16px) for touch inputs so Safari iOS does not auto-zoom on focus. Bag Filter map coordinate geometry is the only exception that keeps compact pixel map labels.
+    - **Weights:** `--weight-regular` (400), `--weight-medium` (500), and `--weight-semibold` (600).
+    - **Figures:** tabular figures for every number, date and coordinate (`.code-text` adds `'ss02', 'tnum'`).
 13. **Motion tokens only.**
-    - **Durations:** 80 / 140 / 200 / 280 / 400 / 600ms.
-    - **Curves:** standard, enter, exit, drawer and spring, as defined in the token sheet.
-    - **What moves:** animate opacity and position/scale only. The sidebar width is the one exception.
+    - **Durations:** 80 / 140 / 200 / 280 (`--duration-moderate` & `--duration-data`) / 400ms (plus `--duration-feedback` 600ms).
+    - **Curves:** standard, enter, exit, and drawer, as defined in `packages/ui/src/tokens.css`.
+    - **What moves:** animate opacity and position/scale only. The sidebar collapse runs as a single layout change (no per-frame width interpolation).
 14. **Accessibility.**
     - **Focus:** lime focus border with halo on inputs, and a visible ring on everything else.
     - **Non-color cues:** trends carry arrows, statuses carry words, selection uses a double ring and check, and the oldest bags carry a notch.
@@ -169,10 +169,10 @@ Both themes use the same layout, the same lime, orange and age fills, and the sa
 
 ## Done when
 
-- Every screen in Portal, Auth and Bag Filter uses only these tokens and component specs.
+- Every screen across the five active apps (`portal`, `bag-filter`, `consumables`, `drawings`, `compressed-air`) uses only `@plant/ui` components and these tokens.
 - The sidebar collapses and expands smoothly and remembers its state.
-- All dropdowns, inputs, overlays and transitions match the premium specs.
-- The bag map uses the new age scale with the double-ring selection.
+- All dropdowns, inputs, overlays and transitions match the `@plant/ui` specs.
+- The bag map uses the age scale with the double-ring selection.
 - Both themes pass AA for text, and all five breakpoints behave as described.
 - Empty, loading and error states exist for every card.
 - No feature or permission behavior has changed.

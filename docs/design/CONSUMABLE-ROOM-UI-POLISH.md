@@ -1,5 +1,8 @@
 # Rencana perbaikan sidebar dan dashboard Consumable Room
 
+> [!NOTE]
+> **[HISTORICAL — IMPLEMENTED]** Rencana polish UI 23 Oktober 2026 ini telah diimplementasikan. Model Consumable Room v1 multi-lokasi yang disebut di bawah sudah digantikan model **R22 single-room** tanpa scope lokasi; lihat [PRD Consumable Room](../CONSUMABLE-ROOM-PRD.md) dan [UI-THEME.md](../UI-THEME.md) untuk acuan aktif.
+
 Catatan 4 November 2026: tampilan sesi ringkas/countdown dan logout sidebar pada rancangan awal di bawah telah dihapus dari shell bersama. Logout tetap tersedia melalui Menu akun dan Profil; aturan sesi server tidak berubah. Acuan implementasi terbaru: [UI-THEME.md](../UI-THEME.md).
 
 Tanggal: 23 Oktober 2026. Status: **diimplementasikan; hasil pemeriksaan dicatat pada VALIDATION.md**.

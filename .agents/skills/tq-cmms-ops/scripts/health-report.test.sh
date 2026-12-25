@@ -27,7 +27,7 @@ snapshot = {
                            "destinations": {"r2": healthy, "onedrive": dict(healthy)}},
     },
     "certificates": {"public": {"days_left": 45.7}, "backend": {"days_left": 320.7}},
-    "services": [{"service": "auth", "state": "running", "health": "healthy"}],
+    "services": [{"service": "plant-worker", "state": "running", "health": "healthy"}],
     "backend_http": {"/gateway-health": "204", "/auth/login": "200"},
     "listeners_flagged": [], "disk_used_pct": {"/": 34}, "memory_mib": {"MemAvailable": 6621},
 }

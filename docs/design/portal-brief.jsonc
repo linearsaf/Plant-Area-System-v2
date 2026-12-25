@@ -1,21 +1,29 @@
-// Portal brief v3 — TQ-CMMS
-// Sumber kebenaran untuk tata letak, komponen, data, dan state halaman Portal (apps/portal, "/").
+// Beranda (Portal) brief v3 — TQ-CMMS
+// Sumber kebenaran untuk tata letak, komponen, data, dan state halaman Beranda (apps/portal, "/").
 // Acuan visual: halaman Ringkasan Bag Filter (/bag-filter), gold standard yang disetujui pengguna 9 Nov 2026.
-// Prinsip: Portal memakai KOMPONEN dan CLASS yang sama dengan dashboard Bag Filter, bukan meniru-niru gayanya.
+// Prinsip: Beranda memakai KOMPONEN dan CLASS yang sama dengan dashboard Bag Filter, bukan meniru-niru gayanya.
 // Nilai token mengacu ke packages/ui/src/tokens.css. Jangan menulis literal warna/ukuran baru.
 {
   "meta": {
-    "version": "3.0",
-    "date": "2026-11-09",
+    "version": "3.1",
+    "date": "2026-12-25",
+    "activeModules": ["bag-filter", "consumables", "drawings", "compressed-air"],
+    "plannedModules": ["rca", "part-cost"],
     "replaces": "Bagian Portal di UI-AUDIT-PORTAL-CONSUMABLES.md (D1, E2) dan UI-FOLLOWUP-FONT-PORTAL-MENU.md §3",
     "keeps": [
-      "Kontrak PortalSummary per aplikasi + endpoint /<app>/api/portal-summary (diperluas, lihat dataContract)",
-      "Katalog aplikasi sebagai sumber daftar kartu (appCatalog)",
+      "Kontrak PortalSummary & PortalTrend per aplikasi + endpoint /<app>/api/portal-summary & /<app>/api/portal-trend yang dilayani Rust plant-worker (lihat dataContract)",
+      "Katalog aplikasi sebagai sumber daftar kartu (appCatalog: 4 modul aktif + 2 planned)",
       "Satu request ringkasan per aplikasi, timeout 5 detik, error terisolasi per aplikasi",
       "Inter self-host, token tipe/spacing, reduced motion/transparency/contrast",
-      "Tidak ada count-up saat mount, tidak ada tilt di Portal, tidak ada tagline",
+      "Tidak ada count-up saat mount, tidak ada tilt di Beranda, tidak ada tagline",
     ],
-    "doNotChange": ["/bag-filter (semua halaman)", "/consumables (semua halaman)", "kontrak /api/dashboard"],
+    "doNotChange": [
+      "/bag-filter (semua halaman)",
+      "/consumables (semua halaman)",
+      "/drawings (semua halaman)",
+      "/compressed-air (semua halaman)",
+      "kontrak /api/dashboard",
+    ],
   },
 
   // ───────────────────────── KARAKTER VISUAL ─────────────────────────
@@ -37,7 +45,7 @@
         "gradien selain widget Aksi cepat",
       ],
     },
-    "density": "1280×800 dengan 2 aplikasi aktif: heading + hero (chart + perhatian) + aksi cepat terlihat penuh di atas lipatan (≤ 800 px tanpa scroll); kartu aplikasi dan 'Segera hadir' di bawah lipatan dan diakses dengan scroll, konsisten dengan Bag Filter",
+    "density": "1280×800 dengan 4 aplikasi aktif (Bag Filter, Consumable Room, Drawing Control, Compressed Air Supply): heading + hero (chart + perhatian) + aksi cepat terlihat penuh di atas lipatan (≤ 800 px tanpa scroll); kartu aplikasi, panel PortalTrends, dan 'Segera hadir' di bawah lipatan dan diakses dengan scroll, konsisten dengan Bag Filter",
   },
 
   // ───────────────────────── TATA LETAK ─────────────────────────
@@ -45,7 +53,7 @@
     "reuse": "Bungkus dengan .dashboard-grid > .dashboard-main + .dashboard-rail. Geometri, gap, dan breakpoint WAJIB sama dengan Bag Filter.",
     "pageOrder": [
       "heading",
-      "dashboard-grid[ main: hero, appCards, planned | rail: quickActions, activity ]",
+      "dashboard-grid[ main: hero, appCards (4 modul aktif), portalTrends, planned (rca, part-cost) | rail: quickActions, activity ]",
     ],
     "breakpoints": {
       "≥1536": {
@@ -104,7 +112,7 @@
       "eyebrow": "Catatan pekerjaan",
       "display": { "class": "display-xl", "value": "total catatan 12 minggu", "unitSmall": "catatan" },
       "subtitle": "12 minggu terakhir · Senin–Minggu (WIB)",
-      "definitionTooltip": "Satu catatan = satu batch penggantian Bag Filter atau satu dokumen Consumable Room yang final. Batch yang dibatalkan tidak dihitung.",
+      "definitionTooltip": "Satu catatan = satu batch penggantian Bag Filter, satu dokumen Consumable Room yang final, satu Released Drawing di Drawing Control, atau satu sesi inspeksi Compressed Air Supply yang terkirim. Batch yang dibatalkan tidak dihitung.",
       "legend": "Satu entri per aplikasi aktif: swatch + nama aplikasi (class .chart-legend). Tampil hanya bila ≥2 aplikasi.",
       "chart": {
         "markup": "Pakai struktur Bag Filter: .bar-chart > .chart-grid-lines + .bar-slots > button.bar-slot > .bar-stack > i",
@@ -121,8 +129,8 @@
       },
       "detailStrip": {
         "component": ".chart-tooltip (aria-live=polite)",
-        "content": "Minggu 3–9 Nov 2026 · <b>12 catatan</b> · Bag Filter <b>9 batch</b> · Consumable Room <b>3 dokumen</b>",
-        "failedApp": "Aplikasi yang ringkasannya gagal ditulis 'Consumable Room belum termuat' di strip ini; total diberi keterangan 'sebagian'",
+        "content": "Minggu 3–9 Nov 2026 · <b>18 catatan</b> · Bag Filter <b>9 batch</b> · Consumable Room <b>3 dokumen</b> · Drawing Control <b>2 drawing</b> · Compressed Air Supply <b>4 inspeksi</b>",
+        "failedApp": "Aplikasi yang ringkasannya gagal ditulis '{Nama Aplikasi} belum termuat' di strip ini; total diberi keterangan 'sebagian'",
       },
       "trendRow": {
         "component": ".trend-row",
@@ -201,13 +209,47 @@
           { "key": "uncounted", "label": "Belum dihitung", "tone": "neutral" },
         ],
       },
+      "drawings": {
+        "headline": {
+          "label": "Released Drawing",
+          "value": "finalCount",
+          "total": "finalCount + inProgress (atau finalCount untuk viewer)",
+          "unit": "drawing",
+          "caption": "{wip} drawing sedang diproses dalam cakupan Anda / {finalCount} Released Drawing berlaku",
+        },
+        "metrics": [
+          { "key": "wip", "label": "Dalam proses", "tone": "neutral (untuk non-viewer)" },
+          {
+            "key": "tasks",
+            "label": "Menunggu tindakan",
+            "tone": "warning bila > 0 (atau 'Request aktif' untuk viewer)",
+          },
+        ],
+      },
+      "compressed-air": {
+        "headline": {
+          "label": "Availability kompresor hari ini",
+          "value": "available",
+          "total": "total",
+          "unit": "unit",
+          "caption": "{pct}% · {done}/{areaCount} area sudah diinspeksi",
+        },
+        "metrics": [
+          { "key": "breakdowns", "label": "Breakdown aktif", "tone": "danger bila > 0" },
+          { "key": "lowPressure", "label": "PV di bawah minimum", "tone": "danger bila > 0" },
+        ],
+      },
     },
   },
 
   // ───────────────────────── SEGERA HADIR ─────────────────────────
   "planned": {
-    "position": "di dalam .dashboard-main, di bawah kartu aplikasi; kolom grid SAMA dengan kartu aplikasi sehingga tepi kiri/kanan sejajar",
+    "position": "di dalam .dashboard-main, di bawah kartu aplikasi & tren operasional; kolom grid SAMA dengan kartu aplikasi sehingga tepi kiri/kanan sejajar",
     "title": "Segera hadir (--type-headline) + .fine 'Dalam pengembangan'",
+    "modules": [
+      { "id": "rca", "name": "Root Cause Analysis", "icon": "rca" },
+      { "id": "part-cost", "name": "Part Cost", "icon": "cost" },
+    ],
     "tile": {
       "height": "≥ 64px",
       "background": "transparent",
@@ -216,7 +258,7 @@
       "text": "nama --type-footnote --weight-medium --textSecondary; deskripsi --type-caption --textMuted (satu baris, ellipsis)",
       "interaction": "tidak bisa diklik, tidak ada hover, tidak ada badge",
     },
-    "whenActivated": "Aplikasi berpindah otomatis dari tile ini ke kartu aplikasi + seri chart + grup perhatian + feed + aksi cepat, tanpa mengubah kode Portal",
+    "whenActivated": "Aplikasi berpindah otomatis dari tile ini ke kartu aplikasi + seri chart + grup perhatian + feed + aksi cepat + PortalTrends, tanpa mengubah kode Beranda",
   },
 
   // ───────────────────────── RAIL ─────────────────────────
@@ -247,16 +289,29 @@
 
   // ───────────────────────── KONTRAK DATA ─────────────────────────
   "dataContract": {
-    "type": "PortalSummary v2 di packages/contracts/src/index.ts",
+    "backend": "Rust plant-worker (services/crates/plant-{bag,consumables,drawings,cas}) melalui Nginx gateway",
+    "summaryType": "PortalSummary di packages/contracts/src/index.ts (endpoint GET /<app>/api/portal-summary)",
+    "trendsType": "PortalTrend di packages/contracts/src/index.ts & DTO generated ts-rs di packages/contracts/src/generated/ (BagPortalTrendDto, ConsumablesPortalTrendDto, DrawingsPortalTrendDto, CasPortalTrendDto; endpoint GET /<app>/api/portal-trend)",
     "shape": {
-      "appId": "AppId",
+      "appId": "AppId ('bag-filter' | 'consumables' | 'drawings' | 'compressed-air')",
       "updatedAt": "ISO string",
       "headline": "{ label: string; value: number; total: number; unit: string; caption: string; href?: string }",
+      "health": "{ label: string; value: number | null; total?: number; format?: 'percent' | 'ratio'; caption: string; warning?: string; segments?: { label: string; value: number; tone: PortalTone }[]; metrics: { label: string; value: number | string | null; tone?: PortalMetricTone }[] }",
       "metrics": "{ key: string; label: string; value: number; unit?: string; href?: string; tone?: 'neutral' | 'warning' | 'danger' }[]  // maks 2",
-      "attention": "{ key: string; group: { key: string; label: string; unit: string }; label: string; value: number; severity: 'warning' | 'danger'; href: string }[]",
+      "attention": "{ key: string; group: { key: string; label: string; unit: string }; label: string; value: number; severity: 'warning' | 'danger' | 'personal'; href: string; context?: string; actionLabel?: string }[]",
       "activity": "{ unitSingular: string; weeks: { start: string /* YYYY-MM-DD, Senin WIB */; count: number }[] }  // tepat 12, lama → baru",
-      "recent": "{ id: string; title: string; meta: string; at: string; href: string; value?: number; unit?: string }[]  // maks 5",
-      "action": "{ label: string; href: string; icon: PortalIconName } | undefined  // sudah difilter role di server",
+      "recent": "{ id: string; title: string; meta: string; at: string; href: string; value?: number; unit?: string; anomaly?: string }[]  // maks 5",
+      "action": "{ label: string; href: string; icon: PortalIconName; context?: string } | undefined  // sudah difilter role di server",
+    },
+    "trendsShape": {
+      "component": "PortalTrends (packages/ui/src/portal-trends.tsx)",
+      "endpoints": {
+        "bag-filter": "GET /bag-filter/api/portal-trend?metric=age&unit=...&range=12 → BagPortalTrendDto",
+        "consumables": "GET /consumables/api/portal-trend → ConsumablesPortalTrendDto",
+        "drawings": "GET /drawings/api/portal-trend → DrawingsPortalTrendDto",
+        "compressed-air": "GET /compressed-air/api/portal-trend → CasPortalTrendDto",
+      },
+      "commonFields": "{ dates: string[]; unit: string; series: { key: string; label: string; values: (number | null)[] }[]; capacity?: number; bagAge?: { recorded: number; critical: number } }",
     },
     "removed": ["signal (bar komposisi bersegmen)"],
     "titleRules": {
@@ -267,21 +322,35 @@
         "unit": "bag",
       },
       "consumables": {
-        "title": "{Consume Order|Return Order|Penerimaan Picklist} · {hec || 'R22'}",
+        "title": "{Consume Order|Return Order|Penerimaan Picklist} · {hac || 'R22'}",
         "meta": "{number} · {actorName}",
         "value": "lineCount",
         "unit": "item",
       },
+      "drawings": {
+        "title": "{title || number || 'Drawing'}",
+        "meta": "{number} · Rev {revisionNo}",
+        "href": "/drawings/library/{id}",
+      },
+      "compressed-air": {
+        "title": "{areaLabel}",
+        "meta": "Inspeksi {businessDate} · {ownerName}",
+        "href": "/compressed-air/inspection/{areaId}?date={businessDate}",
+      },
     },
     "activityRules": {
       "bag-filter": "COUNT batch per minggu WIB dalam scope equipment grant, kecuali batch yang ada di batch_cancellations; unitSingular 'batch'",
-      "consumables": "COUNT dokumen final per minggu WIB dalam scope lokasi grant; unitSingular 'dokumen'",
+      "consumables": "COUNT dokumen final per minggu WIB; unitSingular 'dokumen'",
+      "drawings": "COUNT Released Drawing (released_at) per minggu WIB; unitSingular 'drawing'",
+      "compressed-air": "COUNT sesi inspeksi berstatus submitted per minggu WIB dalam scope area grant; unitSingular 'inspeksi'",
     },
     "attentionGroups": {
       "bag-filter": "group { key: 'bag-age', label: 'Bag ≥ 1.260 hari', unit: 'bag' }; satu item per equipment",
       "consumables": "group 'r22-critical' (label 'Kritis, stok nol', unit 'material', danger) dan 'r22-uncounted' (label 'Belum dihitung', unit 'material', warning)",
+      "drawings": "group 'drawing-tasks' (label 'Tugas saya', unit 'tugas', personal) dan group 'drawings' (label 'Drawing perlu tindakan', unit 'drawing', warning untuk revisi ditolak & danger untuk Engineer (Checker) / Approver tidak aktif)",
+      "compressed-air": "group 'compressed-air' (label 'Compressed Air perlu perhatian', unit 'item'; danger untuk PV di bawah minimum & breakdown aktif, warning untuk area belum diinspeksi & kompresor Unknown)",
     },
-    "performance": "Endpoint tetap ringan: satu query agregat per bagian; tidak ada seri kuartal; respons < 300 ms pada data uji 18.784 posisi",
+    "performance": "Endpoint tetap ringan di Rust plant-worker: satu query agregat per bagian; respons < 300 ms pada data uji 18.784 posisi",
   },
 
   // ───────────────────────── MOTION ─────────────────────────
@@ -307,17 +376,17 @@
   "scalability": {
     "addApp": [
       "1. appCatalog: status 'active', path, icon, portalSummary",
-      "2. Endpoint /<app>/api/portal-summary yang memenuhi PortalSummary v2",
+      "2. Endpoint /<app>/api/portal-summary (PortalSummary) dan /<app>/api/portal-trend (PortalTrend / ts-rs DTO) di Rust plant-worker",
       "3. Grant pengguna",
     ],
     "noPortalCodeChange": true,
     "limits": {
-      "chartSeries": "4 aplikasi pertama mendapat warna; aplikasi ke-5+ digabung sebagai 'Lainnya' dengan --gray-700",
+      "chartSeries": "4 aplikasi pertama mendapat warna (bag-filter, consumables, drawings, compressed-air); aplikasi ke-5+ digabung sebagai 'Lainnya' dengan --gray-700",
       "kpiRail": "3 grup; sisanya lewat 'Lihat semua'",
       "quickActions": "3 baris",
-      "feedFilters": "muncul pada ≥3 aplikasi",
+      "feedFilters": "muncul pada ≥3 aplikasi (aktif secara default dengan 4 modul aktif)",
     },
     "headlineTotalRequired": "headline.total wajib. Aplikasi tanpa pembanding alami mengirim total = value (track penuh) dan caption yang menjelaskan angka tersebut.",
-    "fixtures": "Playwright route mock untuk 0, 1, 2, 3, dan 5 aplikasi, termasuk aplikasi fiktif 'drawings' dengan 1 metrik sekunder, tanpa aksi, dan satu aplikasi yang endpoint-nya gagal",
+    "fixtures": "Playwright route mock untuk 0, 1, 2, 3, dan 5 aplikasi (termasuk bag-filter, consumables, drawings, compressed-air, dan satu endpoint gagal untuk isolasi error)",
   },
 }

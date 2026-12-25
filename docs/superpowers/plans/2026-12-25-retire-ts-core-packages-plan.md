@@ -1,5 +1,8 @@
 # Retire TypeScript Core Packages, Node Ops, & Legacy Dependencies (Wave A–C) — Implementation Plan
 
+> [!NOTE]
+> **[COMPLETED — MERGED IN PR #68–#70 (`ea360e3`)]** Rencana implementasi Wave A–C ini telah selesai dieksekusi dan di-merge ke `main`. Seluruh `packages/*-core` dan dependency backend Node/ORM telah dipensiunkan; lihat [ADR 0005](../../adr/0005-retire-ts-core-packages-and-unify-rust-ops.md) untuk acuan arsitektur aktif.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended) or `superpowers:executing-plans` to implement this plan wave-by-wave and task-by-task. Execute strictly as **3 sequential PRs** (PR 1: Wave A, PR 2: Wave B, PR 3: Wave C) after PR #67 merges into `main`. Every PR must leave CI 100% green on its own. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Menghapus seluruh sisa kode backend TypeScript (~22.094 baris di 6 `packages/*-core`, `packages/server/src/postgres*.ts`, 39 file SQL duplikat/MySQL, skrip mati, serta dependency `drizzle-orm`, `drizzle-kit`, `pg`, `mysql2`, `@aws-sdk/client-s3`, `meilisearch`, `sharp`, `@cantoo/pdf-lib`) dan menyatukan seluruh Ops CLI produksi serta integration test kritis ke dalam Rust `plant-worker`.

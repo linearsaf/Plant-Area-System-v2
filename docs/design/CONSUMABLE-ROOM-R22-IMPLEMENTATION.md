@@ -1,9 +1,12 @@
 # Rencana implementasi Consumable Room v1.1 — R22
 
+> [!NOTE]
+> **[HISTORICAL — SUPERSEDED BY POSTGRESQL & RUST MIGRATION]** Dokumen rencana implementasi 2 November 2026 ini merekam migrasi R22 pada fase MySQL + Drizzle (`packages/consumables-core`). Arsitektur aktif saat ini telah berpindah ke PostgreSQL 18.7 (`services/migrations/consumables/`) dan backend Rust `services/crates/plant-consumables/` (`plant-worker`); lihat [PRD Consumable Room](../CONSUMABLE-ROOM-PRD.md) dan [ADR 0001](../adr/0001-two-rust-binaries-modular-workspace.md)–[0005](../adr/0005-retire-ts-core-packages-and-unify-rust-ops.md).
+
 Tanggal: 2 November 2026. Baseline: `30df358`.
 Status: **Disetujui 2 November 2026. Fase 1–5 selesai dan teruji lokal/terisolasi; deployment VPS mengikuti checkpoint rilis**.
 
-Acuan kebutuhan: [brief revisi R22](../CONSUMABLE-ROOM-R22-REVISION-PROMPT.md), PRD Consumable Room, kontrak API, dan design system aktif. Keputusan K1–K4 pada brief tetap berlaku. R22 memakai aplikasi `/consumables` yang sudah ada.
+Acuan kebutuhan: brief revisi R22 (`docs/CONSUMABLE-ROOM-R22-REVISION-PROMPT.md`, sudah diarsipkan/dihapus), PRD Consumable Room, kontrak API, dan design system aktif. Keputusan K1–K4 pada brief tetap berlaku. R22 memakai aplikasi `/consumables` yang sudah ada.
 
 ## Revisi 5 November 2026: istilah HAC/SAC
 
@@ -17,7 +20,7 @@ Penerimaan Picklist mewajibkan Cost Center di formulir dan API, 1–40 karakter 
 
 Keputusan terbaru menggantikan persyaratan scope lokasi di rencana awal ini: grant Consumables hanya appId/role; semua pengguna membaca stok dan dokumen R22 yang sama. Rak opsional; HEC pekerjaan tetap wajib. UI/API tidak menerima locationId; material detail mempunyai satu stock nullable. Draft disimpan per user/jenis, draft lokasi lama diabaikan. Kelola akses tidak membaca metadata lokasi.
 
-Migrasi baru `0003_r22_single_room.sql` membuat ruang internal R22 tanpa mengubah migrasi 0000–0002. Preflight menolak inventory/ledger/dokumen noncanonical atau konflik ruang, tanpa menggabungkan atau menghapus data. Master-only sesuai konfirmasi produksi. Scope legacy dibersihkan satu kali dengan role/grant lain dipertahankan. Panduan lengkap: [upgrade R22](../deployment/R22-UPGRADE.md).
+Migrasi baru `0003_r22_single_room.sql` membuat ruang internal R22 tanpa mengubah migrasi 0000–0002. Preflight menolak inventory/ledger/dokumen noncanonical atau konflik ruang, tanpa menggabungkan atau menghapus data. Master-only sesuai konfirmasi produksi. Scope legacy dibersihkan satu kali dengan role/grant lain dipertahankan. Panduan historis: `docs/deployment/R22-UPGRADE.md` (sudah diarsipkan/dihapus).
 
 Bagian audit berikut mencatat keadaan sebelum implementasi. Ketentuan lokasi pada urutan awal di bawah digantikan revisi ini dan [PRD v1.1](../CONSUMABLE-ROOM-PRD.md).
 
@@ -130,4 +133,4 @@ Rujukan teknis diperiksa melalui Context7: [Drizzle MySQL migrations](https://or
 
 CLI naming dry-run/apply/replay tersedia, termasuk validasi UTF-8/CSV, field kosong tidak mengubah nilai, unit terkunci dan peninjauan konversi legacy. Stok tunggal memakai 0003 dan preflight read-only; grant hanya role. Seluruh UI/API/riwayat/cetak memakai satu saldo dan rak opsional. Endpoint lama 410, metadata grant dihapus, dan draft per lokasi diabaikan.
 
-Hasil aktual: typecheck root + empat aplikasi, 16 unit, 33 integrasi MySQL, build empat aplikasi, 17 browser HTTPS, 3 pemeriksaan ulang UI akhir, restore tiga database dengan 27 fingerprint tabel, serta smoke development lokal lulus. Detail dan bukti privat tercantum di [VALIDATION](../VALIDATION.md). VPS belum diperbarui oleh pekerjaan ini; ikuti [R22-UPGRADE](../deployment/R22-UPGRADE.md). Barcode/QR tetap di luar Fase 1–5.
+Hasil aktual: typecheck root + empat aplikasi, 16 unit, 33 integrasi MySQL, build empat aplikasi, 17 browser HTTPS, 3 pemeriksaan ulang UI akhir, restore tiga database dengan 27 fingerprint tabel, serta smoke development lokal lulus. Detail dan bukti privat tercantum di [VALIDATION](../VALIDATION.md). VPS belum diperbarui oleh pekerjaan ini; referensi historis `docs/deployment/R22-UPGRADE.md` (sudah diarsipkan/dihapus). Barcode/QR tetap di luar Fase 1–5.

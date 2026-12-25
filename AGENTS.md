@@ -6,11 +6,11 @@ Jika workspace adalah `/opt/tq-cmms` (VPS produksi tq-cmms.com), kamu adalah ope
 
 ## Konteks proyek
 
-Repositori ini berisi Portal SSO, Auth, Bag Filter, Consumable Room R22, Drawing Control, dan Compressed Air Supply. Source aktif berada di `apps/`, `packages/`, `infra/`, dan `scripts/`.
+Repositori ini berisi **Beranda** (Portal SSO), autentikasi & backend terpadu Rust (`plant-worker` + `drawings-renderer`), serta empat modul kerja operasional: **Bag Filter**, **Consumable Room R22**, **Drawing Control**, dan **Compressed Air Supply**. Source aktif berada di `apps/` (5 stateless Next.js UI shell), `packages/` (`contracts`, `server`, `ui`), `services/` (workspace Rust `1.100.1`: `plant-worker`, `drawings-renderer`, 6 crate domain `plant-*`, dan migrasi SQL `services/migrations/`), `infra/`, dan `scripts/`.
 
-- Mulai dari [README.md](README.md) untuk setup dan perintah proyek.
-- Gunakan [PRD v2](docs/PRD-v2.md), [PRD Consumable Room](docs/CONSUMABLE-ROOM-PRD.md), [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md), [PRD Compressed Air Supply](docs/COMPRESSED-AIR-PRD.md), [kontrak API](docs/API.md), dan [tema UI](docs/UI-THEME.md) sesuai bagian yang dikerjakan.
-- Edit package bersama melalui source `packages/*`. Gunakan versi Node dan pnpm yang ditetapkan dalam `package.json` dan README.
+- Mulai dari [README.md](README.md) untuk setup, arsitektur, dan perintah proyek.
+- Gunakan [PRD v2](docs/PRD-v2.md), [PRD Consumable Room](docs/CONSUMABLE-ROOM-PRD.md), [PRD Drawing Control](docs/DRAWING-DATABASE-PRD.md), [PRD Compressed Air Supply](docs/COMPRESSED-AIR-PRD.md), [kontrak API](docs/API.md), [tema UI](docs/UI-THEME.md), dan [ADR arsitektur](docs/adr/0001-two-rust-binaries-modular-workspace.md) sesuai bagian yang dikerjakan.
+- Edit package bersama melalui source `packages/*` dan domain backend melalui `services/crates/plant-*` / `services/plant-worker/`. Gunakan versi Node/pnpm yang ditetapkan di `package.json` dan Rust `1.100.1` di `services/Cargo.toml` (tanpa `openssl-sys`; kontrak DTO TS di `packages/contracts/src/generated/` di-generate via `ts-rs`).
 
 ## Standarisasi istilah baku Drawing Control
 
@@ -48,9 +48,9 @@ Seluruh teks UI, notifikasi, pesan galat pengguna, dan dokumentasi aktif Drawing
 
 - `docs/testing/` dikecualikan dari korpus graph melalui `.graphifyignore`.
 - Sertakan `packages/ui/src/tokens.css` dan `packages/ui/src/styles.css`, beserta jalur impor layout aplikasi melalui `styles.css` ke `tokens.css`.
-- Pada Graphify 0.9.103, CSS memerlukan ekstraksi semantik khusus. Periksa perubahan kedua file CSS tersebut secara eksplisit saat memperbarui graph. Kelompokkan token berdasarkan fungsinya, seperti warna, tema, tipografi, spacing, motion, dan aksesibilitas.
+- Pada Graphify 0.9.129, CSS memerlukan ekstraksi semantik khusus. Periksa perubahan kedua file CSS tersebut secara eksplisit saat memperbarui graph. Kelompokkan token berdasarkan fungsinya, seperti warna, tema, tipografi, spacing, motion, dan aksesibilitas.
 - Fragmen `.graphify_css_tokens.json` merupakan artefak lokal. Jika fragmen belum tersedia atau sumber CSS berubah, ekstrak ulang CSS sesuai panduan skill dan gabungkan hasilnya dengan graph. Gunakan path relatif terhadap repositori pada keluaran bersama.
-- Pertahankan `AppError` sebagai kontrak error lintas Auth, Bag Filter, Consumables, dan server API. Gunakan source dan relasinya untuk memahami peran kelas tersebut.
+- Pertahankan `AppError` sebagai kontrak error lintas `@plant/contracts`, `@plant/server`, dan crate Rust `services/crates/plant-common` untuk seluruh lima domain. Gunakan source dan relasinya untuk memahami peran kontrak tersebut.
 - Pertahankan confidence dan catatan review dalam `graphify-out/EXTRACTION_AUDIT.json` saat memperbarui relasi yang sudah diaudit.
 
 ## Artefak Graphify bersama
@@ -61,8 +61,10 @@ Seluruh teks UI, notifikasi, pesan galat pengguna, dan dokumentasi aktif Drawing
 
 ## Validasi perubahan
 
-- Pilih pemeriksaan yang sesuai dengan perubahan dari script `package.json`, seperti `pnpm typecheck`, `pnpm test`, dan build aplikasi terkait.
-- Ikuti bagian lingkungan uji dalam README sebelum menjalankan integration, E2E, atau tes operasi. Suite tersebut memakai `plant-v2-test` dan memerlukan Docker Engine uji disposable yang sudah diverifikasi. Runtime development memakai `plant-v2-dev`.
+- Pilih pemeriksaan yang sesuai dengan perubahan dari script `package.json`, seperti `pnpm typecheck`, `pnpm test`, `pnpm format:check`, dan build aplikasi terkait.
+- Untuk perubahan Rust (`services/`) atau kontrak bersama, verifikasi `cargo test --locked`, nol `openssl-sys` di `services/Cargo.lock`, dan nol drift `ts-rs` di `packages/contracts/src/generated/`.
+- Untuk perubahan skill operasional VPS (`.agents/skills/tq-cmms-ops/`), jalankan self-test `health-check.test.py`, `health-report.test.sh`, `notify.py --self-test`, dan `postgres-backup.test.py`.
+- Ikuti bagian lingkungan uji dalam README sebelum menjalankan integration (`pnpm test:integration`), E2E (`pnpm test:e2e`), atau tes operasi. Suite tersebut memakai `plant-v2-test` dan memerlukan Docker Engine uji disposable yang sudah diverifikasi. Runtime development memakai `plant-v2-dev`.
 - Lindungi kredensial, sertifikat privat, dump, backup, dan data perusahaan sesuai aturan README serta `.gitignore`.
 - Ringkas perubahan, hasil pemeriksaan, dan keterbatasan yang relevan dalam jawaban akhir.
 

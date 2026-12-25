@@ -1,5 +1,8 @@
 # Desain: integrasi Meilisearch dan halaman pengaturan Admin
 
+> [!NOTE]
+> **[HISTORICAL — BACKEND CONSOLIDATED TO RUST `plant-worker`]** Desain indeks, kebijakan typo, kamus sinonim, dan filter keamanan RBAC tetap berlaku, namun runtime `@plant/search-core` serta route API Node telah dikonsolidasikan sepenuhnya ke Rust `plant-worker` dan subcommand `plant-worker ops search` (lihat [ADR 0001](../../adr/0001-two-rust-binaries-modular-workspace.md) & [ADR 0005](../../adr/0005-retire-ts-core-packages-and-unify-rust-ops.md)).
+
 Tanggal: 2026-12-15 · Cakupan: Consumable Room R22, Drawing Control, Global `Ctrl/Cmd+K` Portal, dan halaman pengaturan Admin (`/admin?tab=search`).
 
 ## Maksud dan tujuan
@@ -34,11 +37,11 @@ Perubahan ini memiliki lima tujuan:
 ## Kondisi saat ini
 
 - **Global `Ctrl/Cmd+K`:** [`packages/ui/src/workspace.tsx`](../../../packages/ui/src/workspace.tsx) melakukan fan-out paralel ke `/consumables/api/discovery`, `/drawings/api/discovery`, `/bag-filter/api/discovery`, dan `/compressed-air/api/discovery`.
-- **Consumables:** [`packages/consumables-core/postgres-migrations/0001_material_search.sql`](../../../packages/consumables-core/postgres-migrations/0001_material_search.sql) memakai kolom `search_text` (`plant_fold`) dengan indeks `pg_trgm`; [`packages/consumables-core/src/index.ts`](../../../packages/consumables-core/src/index.ts) dan [`documents.ts`](../../../packages/consumables-core/src/documents.ts) melayani `listMaterials`, `listInventory`, `searchMaterials`, `listDocuments`, dan `discovery`.
-- **Drawings:** [`packages/drawings-core/src/postgres-schema.ts`](../../../packages/drawings-core/src/postgres-schema.ts) memakai `search_text` dan `drawing_hacs.hac_search` dengan indeks `pg_trgm`; [`packages/drawings-core/src/drawings.ts`](../../../packages/drawings-core/src/drawings.ts), [`requests.ts`](../../../packages/drawings-core/src/requests.ts), dan [`summary.ts`](../../../packages/drawings-core/src/summary.ts) melayani `listDrawings`, `listRequests`, dan `drawingsDiscovery`.
+- **Consumables:** `packages/consumables-core/postgres-migrations/0001_material_search.sql` (kini di `services/migrations/consumables/`) memakai kolom `search_text` (`plant_fold`) dengan indeks `pg_trgm`; `packages/consumables-core/src/index.ts` dan `packages/consumables-core/src/documents.ts` (kini di `services/crates/plant-consumables/`) melayani `listMaterials`, `listInventory`, `searchMaterials`, `listDocuments`, dan `discovery`.
+- **Drawings:** `packages/drawings-core/src/postgres-schema.ts` memakai `search_text` dan `drawing_hacs.hac_search` dengan indeks `pg_trgm`; `packages/drawings-core/src/drawings.ts`, `packages/drawings-core/src/requests.ts`, dan `packages/drawings-core/src/summary.ts` (kini di `services/crates/plant-drawings/`) melayani `listDrawings`, `listRequests`, dan `drawingsDiscovery`.
 - **Gateway & Keamanan:** [`infra/nginx/default.conf.template`](../../../infra/nginx/default.conf.template) merutekan `/api/` ke `portal_upstream` dengan `auth_request /_verify_portal` serta memblokir akses eksternal ke `/consumables/internal` dan `/drawings/internal` dengan `404`.
 - **Portal Admin:** [`apps/portal/app/admin/admin-console.tsx`](../../../apps/portal/app/admin/admin-console.tsx) mengelola tab `users`, `applications`, `audit`, dan `yolo`, dengan proxy `/api/admin/*` ke Auth melalui [`apps/portal/app/api/admin/[...path]/route.ts`](../../../apps/portal/app/api/admin/%5B...path%5D/route.ts).
-- **Transfer & Monitoring:** [`scripts/postgres-transfer.ts`](../../../scripts/postgres-transfer.ts) memeriksa kesesuaian ketat daftar tabel MySQL legacy dengan PostgreSQL; [`.agents/skills/tq-cmms-ops/scripts/health-check.sh`](../../../.agents/skills/tq-cmms-ops/scripts/health-check.sh) memeriksa daftar container dan OOM pada VPS [`infra/deploy/compose.vps.yaml`](../../../infra/deploy/compose.vps.yaml).
+- **Transfer & Monitoring:** `scripts/postgres-transfer.ts` (historis, sudah dihapus saat pensiun MySQL) memeriksa kesesuaian ketat daftar tabel MySQL legacy dengan PostgreSQL; [`.agents/skills/tq-cmms-ops/scripts/health-check.sh`](../../../.agents/skills/tq-cmms-ops/scripts/health-check.sh) memeriksa daftar container dan OOM pada VPS [`infra/deploy/compose.vps.yaml`](../../../infra/deploy/compose.vps.yaml).
 
 ## Pendekatan yang dipertimbangkan
 

@@ -1,5 +1,8 @@
 # Drawing Database — Server-Side Adaptive Tiling PDF Viewer (Rust Sidecar MVP PRD)
 
+> [!NOTE]
+> **[HISTORICAL — EARLY MVP SPEC (3 DES 2026)]** Dokumen ini adalah spesifikasi desain MVP fase awal (3 Desember 2026, mobile-only dengan Next.js sebagai gatekeeper). Pada arsitektur aktif pasca-Phase 6D, `plant-worker` berperan sebagai gatekeeper otorisasi & penulis storage, sedangkan `drawings-renderer` beroperasi dengan akses baca-saja ke storage plus kompresi PDF/gambar pada Rust `1.100.1` dalam workspace `services/`. Lihat acuan aktif di [PRD Drawing Control §7.1](DRAWING-DATABASE-PRD.md#71-tile-viewer-sidecar-drawings-renderer), [ADR 0001](adr/0001-two-rust-binaries-modular-workspace.md), dan [ADR 0004](adr/0004-ts-rs-contracts-and-storage-write-ownership.md).
+
 > Dokumen spesifikasi MVP & arsitektur implementasi. Disusun 3 Desember 2026 untuk diserahkan ke engineering / coding agent (**Claude Code**) pada repo **Plant Area System v2** (`TQ-CMMS`).
 > Referensi riwayat: fase awal mitigasi klien PDF.js di-merge melalui PR #22 (`fix/drawings-mobile-pdf-crash`, commit `6be0676`). Dokumen ini mendefinisikan langkah berikutnya: memindahkan rasterisasi PDF untuk perangkat mobile ke sidecar Rust (`axum` + `pdfium-render`).
 >

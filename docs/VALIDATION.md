@@ -1,5 +1,8 @@
 # Hasil validasi implementasi v2
 
+> [!NOTE]
+> **[HISTORICAL — MYSQL PHASE VALIDATION LOG (OCT–21 NOV 2026)]** Dokumen ini adalah log validasi historis fase awal (MySQL 8.4 + Drizzle + `packages/*-core`, Oktober–21 November 2026). Pipeline validasi dan suite pengujian aktif saat ini berada di [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) serta `services/plant-worker/tests/`.
+
 ## Polish Ringkasan Bag Filter — 21 November 2026
 
 Empat widget kelengkapan data di Ringkasan Bag Filter diganti dengan metrik umur dan WO sesuai [rencana polish](design/BAG-FILTER-DASHBOARD-POLISH.md). Respons `GET /bag-filter/api/dashboard` mendapat field aditif `perEquipment[].distribution`, `compartments`, `woCompliance`, dan `priority`. Peta equipment kini menerima `?age=<hari>` dan `?compartment=<label>`.
@@ -352,7 +355,7 @@ Bukti lokal privat: `.deploy/ci-check-6dcc64682c/result.json`, `.deploy/r22-qa-9
 
 Script smoke disesuaikan dengan nama menu/grant R22, kredensial development `PASSWORD` maupun `DEV_PASSWORD`, dan selector heading mobile yang tidak memilih label sidebar tersembunyi. Pengujian browser awal yang masih mengharapkan tiga tab Pengelolaan diperbarui menjadi dua; hasil pada tabel adalah run sesudah koreksi, bukan hasil gagal awal.
 
-Perintah typecheck/unit/Prettier host dijalankan lewat binary Node yang dipin (ekuivalen script pnpm); build memakai pnpm terkunci di Docker. Tidak dilakukan uji semua file perusahaan atau pemulihan VPS pada fase ini. CI GitHub dan penerimaan pemilik pada produksi menunggu rilis/push dan checkpoint [upgrade R22](deployment/R22-UPGRADE.md); hasil lokal tidak menyatakan produksi telah diperbarui.
+Perintah typecheck/unit/Prettier host dijalankan lewat binary Node yang dipin (ekuivalen script pnpm); build memakai pnpm terkunci di Docker. Tidak dilakukan uji semua file perusahaan atau pemulihan VPS pada fase ini. CI GitHub dan penerimaan pemilik pada produksi menunggu rilis/push dan checkpoint upgrade R22 (`docs/deployment/R22-UPGRADE.md`, sudah diarsipkan/dihapus); hasil lokal tidak menyatakan produksi telah diperbarui.
 
 ## Runtime development terisolasi MacBook Apple Silicon — 2 November 2026
 
@@ -630,7 +633,7 @@ Verifikasi lokal aktual: typecheck root dan format file perubahan lulus; prepare
 
 ## Runbook VPS dan handover OpenClaw — 24 Oktober 2026
 
-[Runbook tq-cmms.com](deployment/VPS-TQ-CMMS.md) dan [handover OpenClaw](deployment/OPENCLAW-HANDOVER.md) disiapkan untuk Nginx existing di host. Override VPS divalidasi dengan Compose: hanya 127.0.0.1:18080/18443 dipublikasikan, aplikasi/MySQL tetap tanpa host port, private network tetap internal, serta environment/resource/logging merge benar. Dua puluh empat blok Bash diperiksa dengan `bash -n`; dua blok Python dikompilasi dan generator environment dijalankan pada fixture tanpa mencetak rahasia.
+[Runbook tq-cmms.com](deployment/VPS-TQ-CMMS.md) dan handover OpenClaw (`docs/deployment/OPENCLAW-HANDOVER.md`, sudah diarsipkan/dihapus) disiapkan untuk Nginx existing di host. Override VPS divalidasi dengan Compose: hanya 127.0.0.1:18080/18443 dipublikasikan, aplikasi/MySQL tetap tanpa host port, private network tetap internal, serta environment/resource/logging merge benar. Dua puluh empat blok Bash diperiksa dengan `bash -n`; dua blok Python dikompilasi dan generator environment dijalankan pada fixture tanpa mencetak rahasia.
 
 Fixture Nginx lokal memverifikasi kedua template, HTTP ACME webroot, redirect HTTPS, preservasi path/query/Host, overwrite forwarded/identity headers, maintenance khusus domain, dan TLS upstream dengan verifikasi aktif. Certificate backend yang tidak dipercaya menghasilkan502; trust valid kembali menghasilkan200. Alamat upstream fixture disesuaikan ke backend container terpisah. Container/network fixture dibersihkan. Dokumentasi sumber Docker/Nginx/Certbot diperiksa melalui Context7 dan sumber primer.
 

@@ -1,10 +1,13 @@
 # Rencana polish Ringkasan Bag Filter
 
+> [!NOTE]
+> **[HISTORICAL — IMPLEMENTED]** Rencana polish 21 November 2026 ini telah diimplementasikan. Backend Bag Filter yang sebelumnya berada di `packages/bag-core` kini telah dipindahkan ke crate Rust `services/crates/plant-bag/` (dilayani oleh `plant-worker`).
+
 Tanggal: 21 November 2026. Status: **diimplementasikan; hasil pemeriksaan dicatat pada [VALIDATION.md](../VALIDATION.md)**. Branch: `feat/bag-dashboard-polish`.
 
 Ringkasan Bag Filter saat ini lebih banyak menjawab "seberapa lengkap data kita" daripada "bag mana yang harus diganti". Rencana ini mengganti empat widget kelengkapan data dengan metrik operasional. Info kelengkapan dipindah ke banner sementara. Hierarki rail kanan, aktivitas, dan kartu Equipment juga dirapikan. Grafik kuartal di hero dan kartu Distribusi umur **tidak diubah**.
 
-Acuan: [PRD v2](../PRD-v2.md), [API](../API.md), [tema UI](../UI-THEME.md), source [dashboard.tsx](../../packages/ui/src/dashboard.tsx), [insights.ts](../../packages/bag-core/src/insights.ts), [page.tsx](../../apps/bag-filter/app/page.tsx), dan [monitor.tsx](../../apps/bag-filter/app/equipment/[code]/monitor.tsx).
+Acuan: [PRD v2](../PRD-v2.md), [API](../API.md), [tema UI](../UI-THEME.md), source [dashboard.tsx](../../packages/ui/src/dashboard.tsx), `packages/bag-core/src/insights.ts` (kini di `services/crates/plant-bag/`), [page.tsx](../../apps/bag-filter/app/page.tsx), dan [monitor.tsx](../../apps/bag-filter/app/equipment/[code]/monitor.tsx).
 
 ## 1. Temuan dari screenshot dan source
 

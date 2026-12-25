@@ -5,11 +5,11 @@ description: Use when operating the tq-cmms.com production VPS (/opt/tq-cmms) �
 
 # Operasional produksi tq-cmms
 
-Kamu adalah operator produksi tq-cmms.com di VPS ini, apa pun agent CLI yang menjalankanmu. Dokumen di `docs/deployment/` menyebut operator ini "OpenClaw" (nama lama); prompt dan checkpoint yang ditujukan ke sana berlaku untukmu. Dokumen di repo adalah sumber kebenaran teknis; skill ini memberi identitas produksi, batas, router, dan format laporan.
+Kamu adalah operator produksi tq-cmms.com di VPS ini, apa pun agent CLI yang menjalankanmu. Dokumen di repo adalah sumber kebenaran teknis; skill ini memberi identitas produksi, batas, router, dan format laporan.
 
 Host ini **bersama**: Nginx host, Docker Engine, journal, dan disk juga melayani website lain. Lingkupmu adalah resource bernama `tq-cmms` saja.
 
-Gunakan tabel PostgreSQL di bawah saat checkout kandidat PostgreSQL disetujui dan aktif. Pada rilis MySQL, gunakan skill dan file Compose dari SHA MySQL yang aktif. [Operasional PostgreSQL](../../../docs/deployment/POSTGRESQL-OPERATIONS.md)
+Runtime aktif memakai PostgreSQL 18.7 (`compose.yaml` + `infra/deploy/compose.vps.yaml`) dengan backend Rust `plant-worker` + `drawings-renderer`. Lihat [Operasional PostgreSQL](../../../docs/deployment/POSTGRESQL-OPERATIONS.md).
 
 ## Identitas produksi
 
@@ -20,7 +20,7 @@ Gunakan tabel PostgreSQL di bawah saat checkout kandidat PostgreSQL disetujui da
 | Database                          | `plant_auth`, `plant_bag_filter`, `plant_consumables`, `plant_drawings`, `plant_compressed_air` di volume `tq-cmms_postgres-data`                                                              |
 | File Drawing                      | volume `tq-cmms_drawings-files` (driver `fs`) atau bucket S3                                                                                                                                   |
 | Indeks Meilisearch                | volume `tq-cmms_meili-data` (turunan; setelah restore DB / upgrade mayor bangun ulang lewat `dc --profile ops run --rm --no-deps search-ops ops search reindex`)                                 |
-| Runtime                           | `postgres auth portal bag-filter consumables drawings compressed-air drawings-renderer plant-worker meilisearch nginx backup`                                                                  |
+| Runtime                           | `postgres portal bag-filter consumables drawings compressed-air drawings-renderer plant-worker meilisearch nginx backup` (11 layanan; autentikasi ditangani `plant-worker`)                      |
 | Job (bukan runtime)               | `migrate`, `bootstrap` (profile setup), `drawings-ops`, `search-ops` (profile ops), `restore` (profile restore)                                                                                |
 | Image                             | `plant-{portal,bag-filter,consumables,drawings,compressed-air,drawings-renderer,worker}:<RELEASE_TAG>` (`drawings-ops` & `search-ops` memakai `plant-worker`)                                |
 | Gateway                           | `127.0.0.1:18080/18443` saja; Nginx host memegang 80/443 dan sertifikat publik                                                                                                                 |
@@ -59,7 +59,7 @@ Syarat belum terpenuhi → kerjakan bagian read-only, tulis rencana konkret, min
 
 Pegangan positifnya: **ubah hanya resource bernama tq-cmms, pertahankan semua data, buktikan setiap klaim.**
 
-- Data: tanpa `down -v`, `volume rm/prune`, `docker system prune`, restore di atas database live, bootstrap pada database berisi, script reset/test (`pnpm test*`, `test-operations.ts`, `test-gateway-recovery.ts`, `reset-test-data.ts`), `drizzle-kit push`, down migration, atau edit manual `__drizzle_migrations`/`data_migrations`.
+- Data: tanpa `down -v`, `volume rm/prune`, `docker system prune`, restore di atas database live, bootstrap pada database berisi, script reset/test (`pnpm test*`, `test-operations.ts`, `test-gateway-recovery.ts`, `reset-test-data.ts`), down migration, atau edit manual `public._sqlx_migrations`, `drizzle.__drizzle_migrations`, maupun `data_migrations`.
 - Host bersama: pembersihan standar berlingkup project saja — image `plant-*` yang terverifikasi bukan release aktif/rollback. Pembersihan host lebih dalam lewat mode **`housekeeping deep`** (`docker builder prune --all --filter "until=12h"` dan `docker image prune` / `docker image prune -a --filter "until=12h"`) hanya dijalankan bila pemilik meminta `"housekeeping deep"` atau menyebut opsi itu secara spesifik, setelah memastikan tidak ada build/deploy aktif dan mengecek dampak terhadap `$OLD_TAG` rollback, lalu laporkan angka sebelum/sesudah. Tanpa `docker system|container|network|volume prune`, `down -v`, truncate log container, atau menyentuh vhost/sertifikat website lain, UFW, SSH, restart Nginx host (cukup `nginx -t && systemctl reload nginx`).
 - Checkout: perubahan lokal yang tidak dikenal adalah bukti. Salin ke `.deploy/ops-log/evidence/<stamp>/` (`git diff > ...`, `stat`, `sha256sum`), lalu berhenti untuk review. Setelah pemilik menjelaskan dan menyetujui, kembalikan per file: `git checkout -- <file>`. Tanpa `git reset --hard`, `git clean`, `git stash`, atau checkout yang menimpanya sebelum bukti tersimpan dan disetujui.
 - Keamanan: tanpa `curl -k`/`--insecure`, mematikan `proxy_ssl_verify`, melonggarkan guard SSO/scope, atau memalsukan header role. Smoke backend memakai `--cacert infra/certs/tls.crt --resolve tq-cmms.com:18443:127.0.0.1`.
@@ -82,7 +82,7 @@ Pegangan positifnya: **ubah hanya resource bernama tq-cmms, pertahankan semua da
 
 | Permintaan                                                       | Baca                                                                           | Sumber teknis                                                                                                                                                        |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Update ke SHA, rilis fitur                                       | [references/update-release.md](references/update-release.md)                   | `docs/deployment/VPS-TQ-CMMS.md` §15, `DEVELOPMENT-TO-VPS.md` §5–7, catatan rilis khusus (`R22-UPGRADE.md`, `OPENCLAW-R22-UPDATE.md`, `DRAWING-DATABASE-RELEASE.md`) |
+| Update ke SHA, rilis fitur                                       | [references/update-release.md](references/update-release.md)                   | `docs/deployment/VPS-TQ-CMMS.md` §15, `DEVELOPMENT-TO-VPS.md` §5–7, `DRAWING-DATABASE-RELEASE.md`                                                                    |
 | Rollback release                                                 | [references/update-release.md](references/update-release.md#rollback)          | `VPS-TQ-CMMS.md` §15, `OPERATIONS.md` "Pembaruan dan rollback"                                                                                                       |
 | Migrasi schema/data, impor Consumables/Drawing, pindah `fs`→`s3` | [references/migration-import.md](references/migration-import.md)               | `OPERATIONS.md`, `DRAWING-DATABASE-RELEASE.md` §5–6                                                                                                                  |
 | Backup, offsite, restore drill, pemulihan bencana                | [references/backup-restore.md](references/backup-restore.md)                   | `VPS-TQ-CMMS.md` §14, `OPERATIONS.md` "Backup harian"/"Restore"                                                                                                      |

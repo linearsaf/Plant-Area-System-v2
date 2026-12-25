@@ -1,6 +1,6 @@
 # Consumable Room v1.1 — R22
 
-Revisi 2 November 2026. R22 memakai satu ruang stok bersama, terhubung ke Portal dan SSO pada `/consumables`. Revisi ini menggantikan pengelolaan stok per lokasi pada v1. Rujukan proses: brief R22 dan empat slide privat `ref-client/R22 Business Process.pptx`; berkas perusahaan tidak diterbitkan.
+Revisi 2 November 2026. R22 memakai satu ruang stok bersama, terhubung ke Beranda dan SSO pada `/consumables`. Revisi ini menggantikan pengelolaan stok per lokasi pada v1. Rujukan proses: brief R22 dan empat slide privat `ref-client/R22 Business Process.pptx`; berkas perusahaan tidak diterbitkan.
 
 ## Peran dan akses
 
@@ -11,7 +11,7 @@ Revisi 2 November 2026. R22 memakai satu ruang stok bersama, terhubung ke Portal
 | R22 Cashier | `storekeeper` | Hak Client + Picklist dan input atas nama client         |
 | Admin       | `admin`       | Seluruh hak, master, stok, saldo awal, koreksi dan audit |
 
-Grant Consumables hanya `{appId:"consumables",role}`. Seluruh pemegang grant membaca ruang stok serta dokumen yang sama, termasuk dokumen pengguna lain. Admin portal mengatur grant; status admin portal dan jabatan tidak otomatis memberi hak operasional. Grant Bag Filter tetap memakai equipment. Tidak ada checkbox, selector, filter, atau pengelolaan lokasi stok.
+Grant Consumables hanya `{appId:"consumables",role}`. Seluruh pemegang grant membaca ruang stok serta dokumen yang sama, termasuk dokumen pengguna lain. Admin sistem mengatur grant; status Admin sistem dan jabatan tidak otomatis memberi hak operasional. Grant Bag Filter tetap memakai equipment. Tidak ada checkbox, selector, filter, atau pengelolaan lokasi stok.
 
 ## Master, stok dan penghitungan awal
 
@@ -49,15 +49,15 @@ Menu: Ringkasan, Cari material, Consume Order, Return Order, Penerimaan Picklist
 
 Pencarian adaptif MMID/nama/alias/SAP (`MaterialSearch`), modal jumlah, keranjang persisten per pengguna dan jenis order, lalu dialog konfirmasi finalisasi terstruktur yang menampilkan detail dokumen beserta daftar seluruh item, jumlah, dan proyeksi stok. Pada **Consume Order**, item berstatus `Stok nol` atau `Belum dihitung` tetap tampil dengan badge status namun dinonaktifkan dari klik dan auto-select (pada **Return Order**, item `Stok nol` terkonfirmasi tetap dapat dipilih). Validasi dilakukan secara inline pada field dokumen (`HAC/SAC`, `Nama peminta`) maupun setiap baris keranjang (termasuk batas stok tersedia, aturan bilangan bulat, desimal koma, pratinjau sisa stok, serta pemulihan scroll & fokus otomatis ke field bermasalah pertama tanpa membuka dialog konfirmasi). Draft per lokasi versi lama diabaikan; tidak digabung otomatis. Logout membersihkan draft. Tema, keyboard, klik luar, focus dan desain mengikuti `@plant/ui` serta Bag Filter. Mobile memakai form satu kolom dan kartu stok.
 
-KPI **Material dikelola** menghitung inventory, bukan seluruh katalog. Stok nol dibedakan dari belum dihitung. Grafik Q1–Q4 menghitung dokumen per jenis serta opening/koreksi mandiri, dengan tahun WIB. Ledger receipt/issue lama tidak dihitung kembali sebagai dokumen. Riwayat mempunyai tab Dokumen dan Pergerakan stok, pagination server default 50. Bukti bernomor dapat dicetak A4 tanpa shell aplikasi.
+KPI **Material dikelola** menghitung inventory, bukan seluruh katalog. Stok nol dibedakan dari belum dihitung. Grafik Q1–Q4 menghitung dokumen per jenis serta opening/koreksi mandiri, dengan tahun WIB. Ledger receipt/issue lama tidak dihitung kembali sebagai dokumen. Riwayat mempunyai tab Dokumen dan Pergerakan stok, pagination server default 50. Bukti bernomor dapat dicetak A4 tanpa shell aplikasi dan tersedia sebagai dokumen PDF Typst yang dirender sisi server melalui `GET /consumables/api/documents/:id/pdf`.
 
 ## Database dan upgrade
 
-Database `plant_consumables`: materials, locations (internal), inventory (unik per `(material_id, location_id)`), stock_movements, stock_documents, stock_document_sequences, stock_idempotency, consumables_audit dan catalog_imports. Tidak ada FK lintas database. Satu ruang internal `R22` ber-ID tetap dibuat migrasi; pengguna tidak mengelolanya.
+Database `plant_consumables` berjalan di PostgreSQL 18.7 dan dikelola penuh oleh `plant-worker` (`services/crates/plant-consumables`) melalui `sqlx::migrate!` dari `services/migrations/consumables/` (`0000_baseline.sql`, `0001_material_search.sql`, `0002_perf_audit.sql`, `0003_search_outbox.sql`). Tabel inti mencakup `materials`, `locations` (internal), `inventory` (unik per `(material_id, location_id)`), `stock_movements`, `stock_documents`, `stock_document_sequences`, `stock_idempotency`, `consumables_audit`, `catalog_imports`, dan `search_outbox`. Tidak ada FK lintas database. Satu ruang internal `R22` ber-ID tetap dibuat oleh migrasi baseline; pengguna tidak mengelolanya.
 
-`0002_*` menambahkan dokumen dan metadata secara aditif. Faktor pack legacy tetap ada, tetapi ditandai belum ditinjau agar makna pack lama tidak otomatis dianggap konversi SAP. `0003_r22_single_room.sql` menambahkan ruang internal tanpa menghapus master/ledger/audit/idempotensi. Preflight read-only memeriksa inventory/ledger/dokumen noncanonical dan konflik ruang tujuan. Jika ada data yang perlu digabungkan, upgrade berhenti; tidak menjumlahkan, memindahkan, atau menghapus otomatis. Instalasi kosong, master-only dan rerun didukung. Scope Consumables lama dibersihkan sekali, mempertahankan role, status aplikasi dan grant Bag Filter.
+Pencarian material cepat dan penemuan global di Beranda disinkronkan secara asinkron ke Meilisearch melalui `search_outbox` oleh worker latar belakang `plant-worker` (dengan fallback kueri PostgreSQL apabila layanan pencarian tidak tersedia). Bukti cetak dokumen bernomor (`R22-CO/RO/PL-YYYY-NNNNNN`) dirender sisi server oleh `plant-worker` memakai Typst melalui `GET /consumables/api/documents/:id/pdf`.
 
-Panduan rilis, CLI penamaan, backup dan rollback: [operasi R22](deployment/R22-UPGRADE.md). Pengujian aktual: [VALIDATION](VALIDATION.md). Audit ekspor v1 tetap catatan historis.
+CLI operasional Consumables (`plant-worker ops consumables reconcile`, `plant-worker ops consumables import <json-file> [--dry-run|--apply]`, serta `plant-worker ops search status|reindex --target consumables`), panduan rilis, backup PostgreSQL, dan rollback merujuk ke [OPERATIONS.md](OPERATIONS.md). Pengujian aktual: [VALIDATION.md](VALIDATION.md). Audit ekspor v1 tetap catatan historis.
 
 ## Batas rilis dan asumsi
 

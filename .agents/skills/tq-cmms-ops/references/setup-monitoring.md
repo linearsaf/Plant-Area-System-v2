@@ -18,7 +18,7 @@ sudo systemctl daemon-reload
 sudo systemctl start tq-cmms-health-record.service      # uji sekali
 sudo systemctl status --no-pager tq-cmms-health-record.service tq-cmms-health-report.service
 sudo python3 -m json.tool /var/lib/tq-cmms/health/latest.json >/dev/null && echo JSON_OK
-tail -n 20 .deploy/ops-log/health-$(date -u +%Y-%m).md
+tail -n 20 ".deploy/ops-log/health-$(TZ=Asia/Jakarta date +%Y-%m).md"
 sudo systemctl enable --now tq-cmms-health-record.timer
 systemctl list-timers --no-pager | grep tq-cmms
 ```
@@ -73,7 +73,7 @@ Keputusan pemilik (Desember 2026): ringkasan health 07:00 dan alert perubahan st
    sudo systemctl start tq-cmms-health-record.service      # pesan harian harus tiba di Telegram
    ```
 5. **Aktifkan**: `sudo systemctl enable --now tq-cmms-drawings-offsite.timer tq-cmms-offsite-prune.timer`, lalu `systemctl list-timers --no-pager | grep tq-cmms`.
-6. **Container `backup`** perlu dibuat ulang agar `backup.sh` baru (dump 01:00 WIB, tanpa tar saat driver `s3`) dan env `DRAWINGS_STORAGE_DRIVER` terpakai: `dc up -d --no-deps --force-recreate backup`. Ini memicu satu dump langsung saat start.
+6. **Container `backup`** perlu dibuat ulang agar `backup.sh` baru (dump 01:00 WIB, tanpa tar saat driver `s3`) serta env `DRAWINGS_STORAGE_DRIVER` / `BACKUP_DRAWINGS_STORAGE_DRIVER` terpakai: `dc up -d --no-deps --force-recreate backup`. Ini memicu satu dump langsung saat start.
 
 Alert hanya dikirim saat status unit berubah (OK→GAGAL dan pulih). State tersimpan di `/var/lib/tq-cmms/alerts/`. Bila Telegram gagal, state tidak diperbarui sehingga percobaan berikutnya mengirim lagi.
 
