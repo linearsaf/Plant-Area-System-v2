@@ -38,6 +38,26 @@ where
     Ok(next.run(request).await)
 }
 
+/// Same constant-time service-token check, returning 403 Forbidden to match `@plant/server:verifyInternal`.
+pub async fn require_token_forbidden<S>(
+    State(state): State<S>,
+    request: Request,
+    next: Next,
+) -> Result<Response, AppError>
+where
+    S: HasServiceToken + Clone + Send + Sync + 'static,
+{
+    let actual = request
+        .headers()
+        .get(TOKEN_HEADER)
+        .map(|v| v.as_bytes())
+        .unwrap_or_default();
+    if !token_matches(state.service_token().as_bytes(), actual) {
+        return Err(AppError::forbidden("Akses internal ditolak.", "FORBIDDEN"));
+    }
+    Ok(next.run(request).await)
+}
+
 /// Exactly 64 lowercase hex characters; checked before any path is built from the value.
 pub fn valid_sha256(value: &str) -> bool {
     value.len() == 64

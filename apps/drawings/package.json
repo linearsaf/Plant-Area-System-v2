@@ -11,8 +11,6 @@
   },
   "dependencies": {
     "@plant/contracts": "workspace:*",
-    "@plant/drawings-core": "workspace:*",
-    "@plant/search-core": "workspace:*",
     "@plant/server": "workspace:*",
     "@plant/ui": "workspace:*",
     "next": "16.4.6",

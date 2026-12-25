@@ -11,19 +11,10 @@ export type Area = 'bag-filter' | 'consumables' | 'drawings' | 'compressed-air';
 
 /** Code owned by a single app. A change here only needs that app's specs. */
 const areaPaths: Record<Area, RegExp[]> = {
-  'bag-filter': [/^apps\/bag-filter\//, /^packages\/bag-core\//, /^services\/plant-worker\//],
-  consumables: [/^apps\/consumables\//, /^packages\/consumables-core\//, /^services\/plant-worker\//],
-  drawings: [
-    /^apps\/drawings\//,
-    /^packages\/drawings-core\//,
-    /^services\/drawings-renderer\//,
-    /^services\/plant-worker\//,
-  ],
-  'compressed-air': [
-    /^apps\/compressed-air\//,
-    /^packages\/compressed-air-core\//,
-    /^services\/plant-worker\//,
-  ],
+  'bag-filter': [/^apps\/bag-filter\//, /^packages\/bag-core\//],
+  consumables: [/^apps\/consumables\//, /^packages\/consumables-core\//],
+  drawings: [/^apps\/drawings\//, /^packages\/drawings-core\//, /^services\/drawings-renderer\//],
+  'compressed-air': [/^apps\/compressed-air\//, /^packages\/compressed-air-core\//],
 };
 
 /** Paths that cannot change what a browser sees. Unit and integration tests still run for them. */
@@ -42,8 +33,8 @@ const noBrowserImpact: RegExp[] = [
 
 /**
  * App areas each spec exercises, from the routes it opens. Shared code (packages/ui, contracts,
- * server, auth-core, the auth and portal apps, infra, build and test config) is not listed: any
- * change there falls through to the full suite.
+ * server, auth-core, portal, plant-worker, plant-auth, infra, build and test config) is not
+ * listed: any change there falls through to the full suite.
  */
 export const specAreas: Record<string, Area[]> = {
   'tests/e2e/bag-bulk-selection.spec.ts': ['bag-filter'],

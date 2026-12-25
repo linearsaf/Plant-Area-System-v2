@@ -14,7 +14,7 @@ x-runtime: &runtime
   networks: [private]
   environment: &app-env
     PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
-    AUTH_INTERNAL_URL: http://auth:3000
+    AUTH_INTERNAL_URL: http://plant-worker:8080
     SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
     YOLO_ADMIN_EMAILS: ${YOLO_ADMIN_EMAILS:-}
     ALLOW_PORTAL_ADMIN_APP_STATUS: ${ALLOW_PORTAL_ADMIN_APP_STATUS:-no}
@@ -62,15 +62,15 @@ services:
       retries: 30
       start_period: 20s
   migrate:
-    build: { context: ., dockerfile: infra/Dockerfile, target: tools }
-    image: plant-tools:${RELEASE_TAG:-local}
-    command: [db:migrate]
+    build: { context: ./services, dockerfile: plant-worker/Dockerfile }
+    image: plant-worker:${RELEASE_TAG:-local}
+    command: [migrate, --seed]
     environment:
       PLANT_POSTGRES_TARGET_URL: *migration-url
     networks: [private]
     depends_on: { postgres: { condition: service_healthy } }
   bootstrap:
-    image: plant-tools:${RELEASE_TAG:-local}
+    image: plant-worker:${RELEASE_TAG:-local}
     profiles: [setup]
     command: [bootstrap]
     environment:
@@ -80,50 +80,22 @@ services:
       BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:-}
     networks: [private]
     depends_on: { migrate: { condition: service_completed_successfully } }
-  auth:
-    <<: *runtime
-    build: { context: ., dockerfile: infra/Dockerfile, args: { APP: auth } }
-    image: plant-auth:${RELEASE_TAG:-local}
-    environment:
-      <<: *app-env
-      AUTH_DATABASE_URL: *auth-url
-      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET}
-    depends_on: { migrate: { condition: service_completed_successfully } }
-    healthcheck:
-      test:
-        [
-          CMD,
-          node,
-          -e,
-          "fetch('http://127.0.0.1:3000/auth/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-        ]
-      interval: 30s
-      timeout: 8s
-      retries: 3
-      start_period: 30s
   portal:
     <<: *runtime
     build: { context: ., dockerfile: infra/Dockerfile, args: { APP: portal } }
     image: plant-portal:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      CONSUMABLES_INTERNAL_URL: http://consumables:3000
-      DRAWINGS_INTERNAL_URL: http://drawings:3000
-      MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
-      MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-}
-      MEILISEARCH_TIMEOUT_MS: ${MEILISEARCH_TIMEOUT_MS:-800}
-    depends_on: { auth: { condition: service_healthy } }
+      PLANT_WORKER_URL: http://plant-worker:8080
+    depends_on: { plant-worker: { condition: service_healthy } }
   bag-filter:
     <<: *runtime
     build: { context: ., dockerfile: infra/Dockerfile, args: { APP: bag-filter } }
     image: plant-bag-filter:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      BAG_DATABASE_URL: *bag-url
-      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
+      PLANT_WORKER_URL: http://plant-worker:8080
     depends_on:
-      auth: { condition: service_healthy }
-      migrate: { condition: service_completed_successfully }
       plant-worker: { condition: service_healthy }
     healthcheck:
       test:
@@ -143,15 +115,8 @@ services:
     image: plant-consumables:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      CONSUMABLES_DATABASE_URL: *consumables-url
-      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
-      CONSUMABLES_RUST_PDF: ${CONSUMABLES_RUST_PDF:-on}
-      MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
-      MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-}
-      MEILISEARCH_TIMEOUT_MS: ${MEILISEARCH_TIMEOUT_MS:-800}
+      PLANT_WORKER_URL: http://plant-worker:8080
     depends_on:
-      auth: { condition: service_healthy }
-      migrate: { condition: service_completed_successfully }
       plant-worker: { condition: service_healthy }
     healthcheck:
       test:
@@ -171,31 +136,10 @@ services:
     image: plant-drawings:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      DRAWINGS_DATABASE_URL: *drawings-url
-      DRAWINGS_STORAGE_DRIVER: ${DRAWINGS_STORAGE_DRIVER:-fs}
-      DRAWINGS_STORAGE_PATH: /data/drawings
-      DRAWINGS_S3_ENDPOINT: ${DRAWINGS_S3_ENDPOINT:-}
-      DRAWINGS_S3_REGION: ${DRAWINGS_S3_REGION:-}
-      DRAWINGS_S3_BUCKET: ${DRAWINGS_S3_BUCKET:-}
-      DRAWINGS_S3_ACCESS_KEY_ID: ${DRAWINGS_S3_ACCESS_KEY_ID:-}
-      DRAWINGS_S3_SECRET_ACCESS_KEY: ${DRAWINGS_S3_SECRET_ACCESS_KEY:-}
-      DRAWINGS_S3_FORCE_PATH_STYLE: ${DRAWINGS_S3_FORCE_PATH_STYLE:-true}
       DRAWINGS_MAX_PDF_MB: ${DRAWINGS_MAX_PDF_MB:-25}
-      DRAWINGS_PDF_COMPRESSION: ${DRAWINGS_PDF_COMPRESSION:-on}
-      DRAWINGS_RUST_DIRECT_STORAGE: ${DRAWINGS_RUST_DIRECT_STORAGE:-on}
-      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
-      # Mobile tile viewer sidecar; empty disables it and phones fall back to PDF.js.
-      DRAWINGS_RENDERER_URL: ${DRAWINGS_RENDERER_URL-http://drawings-renderer:8080}
-      MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
-      MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-}
-      MEILISEARCH_TIMEOUT_MS: ${MEILISEARCH_TIMEOUT_MS:-800}
-    volumes:
-      # Driver fs: append-only file storage outside public/. Never removed by `down`.
-      - drawings-files:/data/drawings
+      PLANT_WORKER_URL: http://plant-worker:8080
     depends_on:
-      auth: { condition: service_healthy }
-      migrate: { condition: service_completed_successfully }
-      drawings-renderer: { condition: service_healthy }
+      plant-worker: { condition: service_healthy }
     healthcheck:
       test:
         [
@@ -214,11 +158,8 @@ services:
     image: plant-compressed-air:${RELEASE_TAG:-local}
     environment:
       <<: *app-env
-      COMPRESSED_AIR_DATABASE_URL: *compressed-air-url
-      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
+      PLANT_WORKER_URL: http://plant-worker:8080
     depends_on:
-      auth: { condition: service_healthy }
-      migrate: { condition: service_completed_successfully }
       plant-worker: { condition: service_healthy }
     healthcheck:
       test:
@@ -232,8 +173,9 @@ services:
       timeout: 8s
       retries: 3
       start_period: 30s
-  # Background jobs (Meilisearch outbox, preview warmer, housekeeping), Excel export/parse, and Typst PDF receipt worker (services/plant-worker).
-  # Private network only: uses bounded lazy pools (max 2 per DB) with no host ports or write storage mounts.
+  # Native Rust auth, sqlx migrator, background jobs (Meilisearch outbox, preview warmer, housekeeping),
+  # Excel export/parse, Typst PDF receipts, and domain analytics (services/plant-worker).
+  # Private network only: bounded lazy pools (auth<=4, domains<=2 each) with no host ports.
   plant-worker:
     build: { context: ./services, dockerfile: plant-worker/Dockerfile }
     image: plant-worker:${RELEASE_TAG:-local}
@@ -242,24 +184,42 @@ services:
     networks: [private]
     environment:
       PORT: 8080
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
       SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
+      YOLO_ADMIN_EMAILS: ${YOLO_ADMIN_EMAILS:-}
+      ALLOW_PORTAL_ADMIN_APP_STATUS: ${ALLOW_PORTAL_ADMIN_APP_STATUS:-no}
+      AUTH_HASH_CONCURRENCY: ${AUTH_HASH_CONCURRENCY:-2}
       EXCEL_CONCURRENCY: ${EXCEL_CONCURRENCY:-2}
       PDF_REPORT_CONCURRENCY: ${PDF_REPORT_CONCURRENCY:-2}
+      AUTH_DATABASE_URL: *auth-url
       DRAWINGS_DATABASE_URL: *drawings-url
       CONSUMABLES_DATABASE_URL: *consumables-url
       COMPRESSED_AIR_DATABASE_URL: *compressed-air-url
       BAG_FILTER_DATABASE_URL: *bag-url
+      PG_AUTH_POOL_MAX_CONNECTIONS: ${PG_AUTH_POOL_MAX_CONNECTIONS:-4}
       PG_POOL_MAX_CONNECTIONS: ${PG_POOL_MAX_CONNECTIONS:-2}
-      AUTH_INTERNAL_URL: http://auth:3000
       MEILISEARCH_URL: ${MEILISEARCH_URL-http://meilisearch:7700}
       MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-}
       MEILISEARCH_TIMEOUT_MS: ${MEILISEARCH_TIMEOUT_MS:-800}
-      DRAWINGS_RENDERER_URL: ${DRAWINGS_RENDERER_URL-http://drawings-renderer:8080}
-      DRAWINGS_INTERNAL_URL: http://drawings:3000
+      DRAWINGS_RENDERER_URL: http://drawings-renderer:8080
+      DRAWINGS_STORAGE_DRIVER: ${DRAWINGS_STORAGE_DRIVER:-fs}
+      DRAWINGS_STORAGE_PATH: /data/drawings
+      DRAWINGS_S3_ENDPOINT: ${DRAWINGS_S3_ENDPOINT:-}
+      DRAWINGS_S3_REGION: ${DRAWINGS_S3_REGION:-}
+      DRAWINGS_S3_BUCKET: ${DRAWINGS_S3_BUCKET:-}
+      DRAWINGS_S3_ACCESS_KEY_ID: ${DRAWINGS_S3_ACCESS_KEY_ID:-}
+      DRAWINGS_S3_SECRET_ACCESS_KEY: ${DRAWINGS_S3_SECRET_ACCESS_KEY:-}
+      DRAWINGS_S3_FORCE_PATH_STYLE: ${DRAWINGS_S3_FORCE_PATH_STYLE:-true}
+      DRAWINGS_MAX_PDF_MB: ${DRAWINGS_MAX_PDF_MB:-25}
+      DRAWINGS_PDF_COMPRESSION: ${DRAWINGS_PDF_COMPRESSION:-on}
+      DRAWINGS_RUST_DIRECT_STORAGE: ${DRAWINGS_RUST_DIRECT_STORAGE:-on}
       WORKER_SEARCH_OUTBOX_ENABLED: ${WORKER_SEARCH_OUTBOX_ENABLED:-on}
       WORKER_PREVIEW_WARMER_ENABLED: ${WORKER_PREVIEW_WARMER_ENABLED:-on}
       WORKER_HOUSEKEEPING_ENABLED: ${WORKER_HOUSEKEEPING_ENABLED:-on}
       HOUSEKEEPING_INTERVAL_SECS: ${HOUSEKEEPING_INTERVAL_SECS:-3600}
+    volumes:
+      # Driver fs: read-write Drawing Control storage (UID 1000 matches apps/drawings node user).
+      - drawings-files:/data/drawings
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:
@@ -309,6 +269,7 @@ services:
   # Operator tools for Drawing Database files (pnpm drawings:reconcile / drawings:storage-copy).
   # Read-only access to the fs volume; never started by `up`.
   drawings-ops:
+    build: { context: ., dockerfile: infra/Dockerfile, target: tools }
     image: plant-tools:${RELEASE_TAG:-local}
     profiles: [ops]
     environment:
@@ -322,8 +283,8 @@ services:
       DRAWINGS_S3_SECRET_ACCESS_KEY: ${DRAWINGS_S3_SECRET_ACCESS_KEY:-}
       DRAWINGS_S3_FORCE_PATH_STYLE: ${DRAWINGS_S3_FORCE_PATH_STYLE:-true}
       DRAWINGS_PDF_COMPRESSION: ${DRAWINGS_PDF_COMPRESSION:-on}
-      DRAWINGS_RENDERER_URL: ${DRAWINGS_RENDERER_URL-http://drawings-renderer:8080}
-      PLANT_WORKER_URL: ${PLANT_WORKER_URL-http://plant-worker:8080}
+      DRAWINGS_RENDERER_URL: http://drawings-renderer:8080
+      PLANT_WORKER_URL: http://plant-worker:8080
       SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN}
     volumes:
       - drawings-files:/data/drawings:ro
@@ -350,6 +311,7 @@ services:
       retries: 5
       start_period: 15s
   search-ops:
+    build: { context: ., dockerfile: infra/Dockerfile, target: tools }
     image: plant-tools:${RELEASE_TAG:-local}
     profiles: [ops]
     environment:
@@ -378,7 +340,6 @@ services:
     networks: [private, gateway]
     depends_on:
       {
-        auth: { condition: service_healthy },
         portal: { condition: service_healthy },
         bag-filter: { condition: service_healthy },
         consumables: { condition: service_healthy },

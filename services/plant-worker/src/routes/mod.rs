@@ -1,3 +1,5 @@
+pub mod admin_search;
+pub mod auth;
 pub mod bag_filter;
 pub mod compressed_air;
 pub mod direct;
@@ -16,12 +18,18 @@ use crate::state::AppState;
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(health::router())
+        .merge(auth::router(state.clone()))
+        .merge(admin_search::router())
         .merge(direct::router())
+        .merge(direct::internal_drawings_router(state.clone()))
         .merge(bag_filter::router(state.clone()))
         .merge(compressed_air::router(state.clone()))
         .merge(excel::router(state.clone()))
         .merge(jobs::router(state.clone()))
         .merge(pdf::router(state.clone()))
+        .fallback(|| async {
+            plant_common::errors::AppError::not_found("Endpoint tidak ditemukan.")
+        })
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(request_id_middleware))
@@ -60,9 +68,19 @@ mod tests {
         }
         let config = Config::from_lookup(|k| pairs.get(k).cloned()).unwrap();
         let db = Arc::new(DbPools::from_config(&config).unwrap());
+        let http = reqwest::Client::new();
+        let drawings_renderer = plant_drawings::renderer_client::RendererClient::new(
+            http.clone(),
+            config.drawings_renderer_url.clone(),
+            config.service_token.clone(),
+            config.drawings_rust_direct_storage,
+        );
         let state = AppState {
             db,
-            http: reqwest::Client::new(),
+            http,
+            drawings_storage: None,
+            drawings_renderer,
+            auth_hash_slots: Arc::new(Semaphore::new(config.auth_hash_concurrency)),
             excel_slots: Arc::new(Semaphore::new(config.excel_concurrency)),
             pdf_slots: Arc::new(Semaphore::new(config.pdf_report_concurrency)),
             search_breaker: Arc::new(Mutex::new(SearchCircuitBreaker::new(
@@ -78,20 +96,18 @@ mod tests {
     async fn health_and_service_token_guards_work() {
         let (app, _) = test_app(&[]);
 
-        let res = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .uri("/health/ready")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        let body: HealthResponse =
-            serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
-        assert!(body.ok);
+        for uri in ["/health/ready", "/auth/health/ready"] {
+            let res = app
+                .clone()
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{uri}");
+            let body: HealthResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert!(body.ok, "{uri}");
+        }
 
         let res = app
             .oneshot(
@@ -640,7 +656,48 @@ mod tests {
                     .get(header::COOKIE)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
-                if cookie.contains("sid=valid") {
+                if cookie.contains("sid=yolo") {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "identity": {
+                                "id": "u-yolo-1",
+                                "name": "Yolo Dev",
+                                "email": "yolo@example.test",
+                                "position": "Developer",
+                                "portalAdmin": true,
+                                "mustChangePassword": false,
+                                "yoloAdmin": true,
+                                "grants": [
+                                    { "appId": "bag-filter", "role": "admin", "equipment": ["561-BF1"] },
+                                    { "appId": "compressed-air", "role": "admin", "areas": "all" },
+                                    { "appId": "consumables", "role": "admin" },
+                                    { "appId": "drawings", "role": "admin" }
+                                ]
+                            }
+                        })),
+                    )
+                } else if cookie.contains("sid=admin") {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "identity": {
+                                "id": "u-admin-1",
+                                "name": "Admin User",
+                                "email": "admin@example.test",
+                                "position": "Admin",
+                                "portalAdmin": true,
+                                "mustChangePassword": false,
+                                "grants": [
+                                    { "appId": "bag-filter", "role": "admin", "equipment": ["561-BF1"] },
+                                    { "appId": "compressed-air", "role": "admin", "areas": "all" },
+                                    { "appId": "consumables", "role": "admin" },
+                                    { "appId": "drawings", "role": "admin" }
+                                ]
+                            }
+                        })),
+                    )
+                } else if cookie.contains("sid=valid") {
                     (
                         StatusCode::OK,
                         Json(json!({
@@ -899,6 +956,1020 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(export_no_db.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn phase4_auth_routes_enforce_service_token_origin_and_stateless_503() {
+        let (app, _) = test_app(&[("PUBLIC_ORIGIN", "https://tq-cmms.com")]);
+
+        // Internal auth without token -> 403 FORBIDDEN (matches @plant/server:verifyInternal)
+        let bad_internal = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/auth/internal/session")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_internal.status(), StatusCode::FORBIDDEN);
+
+        // Internal auth with valid token in stateless mode -> 503 AUTH_UNAVAILABLE
+        let stateless_internal = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/auth/internal/verify")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stateless_internal.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // Sign-in with wrong Origin -> 403 FORBIDDEN
+        let bad_origin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/api/sign-in/email")
+                    .header(header::ORIGIN, "https://evil.test")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({ "email": "a@b.test", "password": "secret-password-123" })
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_origin.status(), StatusCode::FORBIDDEN);
+
+        // Unknown /auth/api/* route (e.g. sign-up) -> 404
+        let sign_up = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/api/sign-up/email")
+                    .header(header::ORIGIN, "https://tq-cmms.com")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sign_up.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn phase5_read_and_admin_search_routes_enforce_contracts_and_headers() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+        ]);
+
+        // Bag Filter /equipment -> 200 with X-Plant-Served-By
+        let bag_eq = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/bag-filter/api/equipment")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bag_eq.status(), StatusCode::OK);
+        assert_eq!(
+            bag_eq.headers().get("x-plant-served-by").unwrap(),
+            "plant-worker"
+        );
+        let bag_body: serde_json::Value =
+            serde_json::from_slice(&bag_eq.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(bag_body["equipment"].as_array().unwrap().len(), 1);
+        assert_eq!(bag_body["equipment"][0]["code"], "561-BF1");
+
+        // Compressed Air /me -> 200 with areas + navigation
+        let cas_me = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/compressed-air/api/me")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cas_me.status(), StatusCode::OK);
+        assert_eq!(
+            cas_me.headers().get("x-plant-served-by").unwrap(),
+            "plant-worker"
+        );
+        let cas_body: serde_json::Value =
+            serde_json::from_slice(&cas_me.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(cas_body["role"], "viewer");
+        assert_eq!(cas_body["areas"], json!(["rmk1-process"]));
+
+        // Drawings /me -> 200 with role + navigation
+        let drw_me = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/drawings/api/me")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(drw_me.status(), StatusCode::OK);
+        assert_eq!(
+            drw_me.headers().get("x-plant-served-by").unwrap(),
+            "plant-worker"
+        );
+        let drw_body: serde_json::Value =
+            serde_json::from_slice(&drw_me.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(drw_body["role"], "viewer");
+
+        // Consumables /locations -> 410 GONE; ?locationId=x -> 400 BAD_REQUEST
+        let loc_gone = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/consumables/api/locations")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(loc_gone.status(), StatusCode::GONE);
+        assert_eq!(
+            loc_gone.headers().get("x-plant-served-by").unwrap(),
+            "plant-worker"
+        );
+
+        let loc_sub = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/consumables/api/locations/legacy-room")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(loc_sub.status(), StatusCode::GONE);
+
+        let loc_param = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/consumables/api/materials?locationId=r22")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(loc_param.status(), StatusCode::BAD_REQUEST);
+
+        let loc_encoded = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/consumables/api/materials?%6cocationId=r22")
+                    .header(header::COOKIE, "sid=valid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(loc_encoded.status(), StatusCode::BAD_REQUEST);
+
+        // Unknown route returns JSON AppError 404
+        let not_found = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/bag-filter/api/does-not-exist")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(not_found.status(), StatusCode::NOT_FOUND);
+        let nf_body: ErrorResponse =
+            serde_json::from_slice(&not_found.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(nf_body.code, "NOT_FOUND");
+
+        // Admin search in stateless mode -> 503 AUTH_UNAVAILABLE; cross-origin writes -> 403 CSRF
+        let admin_search = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/admin/search/status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_search.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        for (method, path, body) in [
+            ("PUT", "/api/admin/search/settings", r#"{"config":{}}"#),
+            ("POST", "/api/admin/search/settings/reset", "{}"),
+            ("POST", "/api/admin/search/flush", ""),
+            ("POST", "/api/admin/search/reindex", "{}"),
+            (
+                "POST",
+                "/api/admin/search/test",
+                r#"{"index":"drawings","q":"a"}"#,
+            ),
+        ] {
+            let cross_origin = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "https://evil.example")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                cross_origin.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 on cross-origin {method} {path}"
+            );
+
+            let same_origin_stateless = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                same_origin_stateless.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "expected 503 AUTH_UNAVAILABLE on stateless {method} {path}"
+            );
+        }
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn phase6a_consumables_write_routes_enforce_origin_410_and_stateless_503() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+        ]);
+
+        // Cross-origin POST/PATCH -> 403 CSRF
+        for (method, path) in [
+            ("POST", "/consumables/api/consume-orders"),
+            ("POST", "/consumables/api/return-orders"),
+            ("POST", "/consumables/api/picklist-receipts"),
+            ("POST", "/consumables/api/opening-balances"),
+            ("POST", "/consumables/api/adjustments"),
+            ("POST", "/consumables/api/materials"),
+            ("PATCH", "/consumables/api/materials/mat-1"),
+            ("POST", "/consumables/api/inventory"),
+            ("PATCH", "/consumables/api/inventory/inv-1"),
+            ("POST", "/consumables/api/issues"),
+            ("POST", "/consumables/api/receipts"),
+            ("POST", "/consumables/api/locations"),
+            ("PATCH", "/consumables/api/locations/r22"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "https://evil.example")
+                        .header(header::COOKIE, "sid=valid")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 on cross-origin {method} {path}"
+            );
+        }
+
+        // Legacy /issues, /receipts, and /locations writes -> 410 GONE with X-Plant-Served-By
+        for (method, path, expected_snippet) in [
+            ("POST", "/consumables/api/issues", "/consume-orders"),
+            ("POST", "/consumables/api/receipts", "/picklist-receipts"),
+            ("POST", "/consumables/api/locations", "satu stok"),
+            ("PATCH", "/consumables/api/locations", "satu stok"),
+            ("PATCH", "/consumables/api/locations/legacy", "satu stok"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::COOKIE, "sid=valid")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::GONE, "{method} {path}");
+            assert_eq!(
+                res.headers().get("x-plant-served-by").unwrap(),
+                "plant-worker"
+            );
+            let body: serde_json::Value =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert!(
+                body["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains(expected_snippet),
+                "{method} {path}: {body}"
+            );
+        }
+
+        // Same-origin write routes without CONSUMABLES_DATABASE_URL -> 503 CONSUMABLES_DB_UNAVAILABLE
+        for (method, path) in [
+            ("POST", "/consumables/api/consume-orders"),
+            ("POST", "/consumables/api/return-orders"),
+            ("POST", "/consumables/api/picklist-receipts"),
+            ("POST", "/consumables/api/opening-balances"),
+            ("POST", "/consumables/api/adjustments"),
+            ("POST", "/consumables/api/materials"),
+            ("PATCH", "/consumables/api/materials/mat-1"),
+            ("POST", "/consumables/api/inventory"),
+            ("PATCH", "/consumables/api/inventory/inv-1"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::COOKIE, "sid=valid")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "expected 503 on stateless {method} {path}"
+            );
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, "CONSUMABLES_DB_UNAVAILABLE");
+        }
+
+        // Oversized write body (> 256 KiB) -> 413 PAYLOAD_TOO_LARGE
+        let big = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/consumables/api/consume-orders")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=valid")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(big.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn phase6b_drawings_routes_enforce_origin_service_token_and_stateless_503() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+        ]);
+
+        // 1. Internal QR verify requires x-plant-service-token -> 401 without, 503 stateless with token
+        let verify_unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/drawings/internal/verify/abcdefghijklmnopqrstuvwx")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(verify_unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let verify_stateless = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/drawings/internal/verify/abcdefghijklmnopqrstuvwx")
+                    .header(TOKEN_HEADER, TOKEN)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(verify_stateless.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // 2. Cross-origin POST/PATCH on Drawing Control writes & uploads -> 403 CSRF
+        for (method, path) in [
+            ("POST", "/drawings/api/uploads?kind=pdf"),
+            ("POST", "/drawings/api/drawings"),
+            ("POST", "/drawings/api/drawings/legacy"),
+            (
+                "PATCH",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001",
+            ),
+            (
+                "POST",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001/void",
+            ),
+            (
+                "POST",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001/owner",
+            ),
+            (
+                "POST",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001/revisions",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/submit",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/check",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/approve-l1",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/approve-l2",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/cancel",
+            ),
+            (
+                "PATCH",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/approval-plan",
+            ),
+            ("POST", "/drawings/api/requests"),
+            (
+                "POST",
+                "/drawings/api/requests/00000000-0000-0000-0000-000000000001/review",
+            ),
+            (
+                "POST",
+                "/drawings/api/requests/00000000-0000-0000-0000-000000000001/drafter-decision",
+            ),
+            (
+                "POST",
+                "/drawings/api/requests/00000000-0000-0000-0000-000000000001/cancel",
+            ),
+            ("POST", "/drawings/api/notifications/read"),
+            ("POST", "/drawings/api/masters/disciplines"),
+            (
+                "PATCH",
+                "/drawings/api/masters/disciplines/00000000-0000-0000-0000-000000000001",
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "https://evil.example")
+                        .header(header::COOKIE, "sid=valid")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 on cross-origin {method} {path}"
+            );
+        }
+
+        // 3. Same-origin stateless Drawing write routes -> 503 DRAWINGS_DB_UNAVAILABLE
+        for (method, path) in [
+            ("POST", "/drawings/api/drawings"),
+            (
+                "PATCH",
+                "/drawings/api/drawings/00000000-0000-0000-0000-000000000001",
+            ),
+            (
+                "POST",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/approve-l2",
+            ),
+            ("POST", "/drawings/api/requests"),
+            ("POST", "/drawings/api/notifications/read"),
+            ("POST", "/drawings/api/masters/disciplines"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::COOKIE, "sid=valid")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "expected 503 on stateless {method} {path}"
+            );
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, "DRAWINGS_DB_UNAVAILABLE");
+        }
+
+        // 4. Oversized JSON write (> 256 KiB) -> 413 PAYLOAD_TOO_LARGE
+        let big_json = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drawings/api/drawings")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=valid")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(big_json.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // 5. Upload route allows > 256 KiB (not blocked by JSON 256 KiB limit); viewer role cannot upload -> 403
+        let upload_viewer = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drawings/api/uploads?kind=pdf")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=valid")
+                    .header(header::CONTENT_TYPE, "application/pdf")
+                    .body(Body::from(vec![b'x'; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(upload_viewer.status(), StatusCode::FORBIDDEN);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn phase6c_bag_and_cas_write_routes_enforce_csrf_rbac_limits_and_stateless_503() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+        ]);
+
+        // 1. Cross-origin POST/PATCH on Bag Filter & CAS write/import routes -> 403 CSRF
+        for (method, path) in [
+            ("POST", "/bag-filter/api/equipment/561-BF1/batches"),
+            (
+                "POST",
+                "/bag-filter/api/equipment/561-BF1/batches/00000000-0000-0000-0000-000000000001/cancel",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/inspections/rmk1-process/2026-12-23/draft",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/inspections/rmk1-process/2026-12-23/discard",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/inspections/rmk1-process/2026-12-23/submit",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/sessions/00000000-0000-0000-0000-000000000001/corrections",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/breakdowns/00000000-0000-0000-0000-000000000001/updates",
+            ),
+            ("POST", "/compressed-air/api/equipment"),
+            (
+                "PATCH",
+                "/compressed-air/api/equipment/00000000-0000-0000-0000-000000000001",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/equipment/00000000-0000-0000-0000-000000000001/retire",
+            ),
+            ("POST", "/compressed-air/api/watchlist"),
+            (
+                "POST",
+                "/compressed-air/api/watchlist/00000000-0000-0000-0000-000000000001/updates",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/watchlist/00000000-0000-0000-0000-000000000001/close",
+            ),
+            ("POST", "/compressed-air/api/thresholds"),
+            (
+                "POST",
+                "/compressed-air/api/equipment/00000000-0000-0000-0000-000000000001/relationships",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/relationships/00000000-0000-0000-0000-000000000001/end",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/equipment/00000000-0000-0000-0000-000000000001/meter-events",
+            ),
+            ("POST", "/compressed-air/api/imports"),
+            (
+                "POST",
+                "/compressed-air/api/imports/00000000-0000-0000-0000-000000000001/commit",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/imports/00000000-0000-0000-0000-000000000001/rollback",
+            ),
+            (
+                "POST",
+                "/compressed-air/api/imports/00000000-0000-0000-0000-000000000001/discard",
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::ORIGIN, "https://evil.example")
+                        .header(header::COOKIE, "sid=admin")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 CSRF on {method} {path}"
+            );
+        }
+
+        // 2. Bag Filter RBAC: viewer denied (403); admin hits stateless 503 BAG_DB_UNAVAILABLE; cancel > 8KB -> 413
+        let viewer_bag = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bag-filter/api/equipment/561-BF1/batches")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=valid")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(viewer_bag.status(), StatusCode::FORBIDDEN);
+
+        let admin_bag = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bag-filter/api/equipment/561-BF1/batches")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=admin")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_bag.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let err: ErrorResponse =
+            serde_json::from_slice(&admin_bag.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(err.code, "BAG_DB_UNAVAILABLE");
+
+        let big_cancel = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bag-filter/api/equipment/561-BF1/batches/00000000-0000-0000-0000-000000000001/cancel")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=admin")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 9_000]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(big_cancel.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // 3. CAS stateless 503 on GET import detail & POST/PATCH writes, plus 8 MiB import route accepts > 256 KiB
+        let cas_import_detail = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/compressed-air/api/imports/00000000-0000-0000-0000-000000000001")
+                    .header(header::COOKIE, "sid=admin")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cas_import_detail.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let cas_import_big = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/compressed-air/api/imports")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=admin")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        // Not blocked by the 256 KiB JSON layer -> reaches handler -> 503 CAS_DB_UNAVAILABLE
+        assert_eq!(cas_import_big.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let err: ErrorResponse = serde_json::from_slice(
+            &cas_import_big
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes(),
+        )
+        .unwrap();
+        assert_eq!(err.code, "CAS_DB_UNAVAILABLE");
+
+        // Regular CAS JSON write > 256 KiB -> 413 PAYLOAD_TOO_LARGE
+        let cas_json_big = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/compressed-air/api/equipment")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=admin")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 300 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cas_json_big.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn phase_6d_yolo_and_portal_api_routes_enforce_fail_closed_guards() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("PUBLIC_ORIGIN", "http://localhost:3000"),
+            ("YOLO_ADMIN_EMAILS", "yolo@example.test"),
+        ]);
+
+        // 1. Non-YOLO portal admin is denied (403 FORBIDDEN) on all 3 domain YOLO workbenches.
+        for uri in [
+            "/bag-filter/api/yolo/utilities",
+            "/consumables/api/yolo/utilities",
+            "/drawings/api/yolo/utilities",
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri(uri)
+                        .header(header::COOKIE, "sid=admin")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{uri}");
+        }
+
+        // 2. Authorized YOLO admin gets 200 OK + X-Plant-Served-By: plant-worker on utilities.
+        for uri in [
+            "/bag-filter/api/yolo/utilities",
+            "/consumables/api/yolo/utilities",
+            "/drawings/api/yolo/utilities",
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri(uri)
+                        .header(header::COOKIE, "sid=yolo")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{uri}");
+            assert_eq!(
+                res.headers().get("x-plant-served-by").unwrap(),
+                "plant-worker"
+            );
+        }
+
+        // 3. Mutating YOLO request without x-plant-yolo: 1 is rejected with 403 YOLO_MODE_REQUIRED.
+        let missing_hdr = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bag-filter/api/yolo/batches/preview-delete")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=yolo")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "ids": ["b-1"] }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing_hdr.status(), StatusCode::FORBIDDEN);
+        let err: ErrorResponse =
+            serde_json::from_slice(&missing_hdr.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(err.code, "YOLO_MODE_REQUIRED");
+
+        // 4. Mutating YOLO request with bad Origin is rejected (403).
+        let bad_origin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/consumables/api/yolo/materials/preview-delete")
+                    .header(header::ORIGIN, "https://evil.example")
+                    .header(header::COOKIE, "sid=yolo")
+                    .header("x-plant-yolo", "1")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "ids": ["m-1"] }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_origin.status(), StatusCode::FORBIDDEN);
+
+        // 5. Valid YOLO mutation reaches domain DB check -> 503 *_DB_UNAVAILABLE in stateless mode.
+        for (uri, expected_code) in [
+            (
+                "/bag-filter/api/yolo/batches/preview-delete",
+                "BAG_DB_UNAVAILABLE",
+            ),
+            (
+                "/consumables/api/yolo/materials/preview-delete",
+                "CONSUMABLES_DB_UNAVAILABLE",
+            ),
+            (
+                "/drawings/api/yolo/drawings/preview-delete",
+                "DRAWINGS_DB_UNAVAILABLE",
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(uri)
+                        .header(header::ORIGIN, "http://localhost:3000")
+                        .header(header::COOKIE, "sid=yolo")
+                        .header("x-plant-yolo", "1")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(json!({ "ids": ["x"] }).to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, expected_code, "{uri}");
+        }
+
+        // 6. YOLO body > 64 KiB -> 413 PAYLOAD_TOO_LARGE.
+        let big_yolo = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drawings/api/yolo/files/purge")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::COOKIE, "sid=yolo")
+                    .header("x-plant-yolo", "1")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b' '; 70 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(big_yolo.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // 7. Portal /api/profile, /api/admin/users, /api/admin/yolo/tables, and /drawings/api/revisions/{id}/context
+        // are directly mounted on plant-worker (503 AUTH_UNAVAILABLE / DRAWINGS_DB_UNAVAILABLE in stateless mode).
+        for (method, uri, expected_code) in [
+            ("GET", "/api/admin/users", "AUTH_UNAVAILABLE"),
+            ("GET", "/api/admin/yolo/tables", "AUTH_UNAVAILABLE"),
+            (
+                "GET",
+                "/drawings/api/revisions/00000000-0000-0000-0000-000000000001/context",
+                "DRAWINGS_DB_UNAVAILABLE",
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .header(header::COOKIE, "sid=yolo")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            let err: ErrorResponse =
+                serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(err.code, expected_code, "{uri}");
+        }
 
         handle.abort();
     }

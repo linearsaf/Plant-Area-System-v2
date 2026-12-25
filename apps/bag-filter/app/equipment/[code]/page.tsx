@@ -1,9 +1,9 @@
 import { notFound } from 'next/navigation';
 import { WorkspaceLink } from '@plant/ui';
 import { getEquipment, hasPermission } from '@plant/contracts';
-import { snapshot } from '@plant/bag-core';
+import { fetchWorkerJson } from '@plant/server';
 import { bagPageIdentity } from '../../identity';
-import BagMonitor from './monitor';
+import BagMonitor, { type Snapshot } from './monitor';
 export const dynamic = 'force-dynamic';
 export default async function EquipmentPage({
   params,
@@ -22,7 +22,7 @@ export default async function EquipmentPage({
     <BagMonitor
       key={JSON.stringify([code, initialBatch, age, compartment])}
       initialBatch={initialBatch}
-      initial={await snapshot(code)}
+      initial={await fetchWorkerJson<Snapshot>(`/bag-filter/api/equipment/${code}/state`)}
       writable={hasPermission(identity, 'write', code)}
       cancellable={hasPermission(identity, 'cancel', code)}
     />

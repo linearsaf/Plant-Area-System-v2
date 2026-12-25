@@ -48,7 +48,7 @@ import {
   yoloFetch,
 } from '@plant/ui';
 type Installed = Position & { id: string; batchId: string; installedAt: string; brand: string | null };
-type Snapshot = {
+export type Snapshot = {
   equipment: Equipment;
   positions: Installed[];
   recorded: number;

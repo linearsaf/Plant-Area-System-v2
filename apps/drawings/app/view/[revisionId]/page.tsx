@@ -1,21 +1,32 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { pageIdentity } from '@plant/server';
-import { AppError, canDraw } from '@plant/contracts';
+import { fetchWorkerJson, pageIdentity } from '@plant/server';
+import { AppError, canDraw, type RevisionStatus } from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
-import { revisionContext } from '@plant/drawings-core';
 import { PdfViewer } from '../../pdf-viewer';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'Viewer Drawing',
 };
 
+interface RevisionContext {
+  drawingId: string;
+  number: string | null;
+  title: string | null;
+  revisionNo: string;
+  status: RevisionStatus;
+  voided: boolean;
+  hasFile: boolean;
+}
+
 /** Viewer penuh satu revisi. Izin sama dengan endpoint file; watermark untuk revisi belum final. */
 export default async function Page({ params }: { params: Promise<{ revisionId: string }> }) {
   const { revisionId } = await params;
   const identity = await pageIdentity(`/drawings/view/${revisionId}`);
   if (!canDraw(identity, 'read')) notFound();
-  const context = await revisionContext(identity, revisionId).catch((e) => {
+  const context = await fetchWorkerJson<RevisionContext>(
+    `/drawings/api/revisions/${encodeURIComponent(revisionId)}/context`,
+  ).catch((e) => {
     if (e instanceof AppError && e.status === 404) notFound();
     throw e;
   });

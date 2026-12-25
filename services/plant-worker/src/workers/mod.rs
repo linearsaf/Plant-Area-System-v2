@@ -115,18 +115,16 @@ pub fn spawn_background_workers(
     }
 
     if cfg.worker_housekeeping_enabled
-        && let Some(drawings_url) = cfg.drawings_internal_url.clone()
+        && let (Some(pool), Some(storage)) =
+            (state.db.drawings.clone(), state.drawings_storage.clone())
     {
-        let http = state.http.clone();
-        let service_token = cfg.service_token.clone();
         let interval = std::time::Duration::from_secs(cfg.housekeeping_interval_secs);
         let jitter_secs = cfg.housekeeping_jitter_secs;
         let limit = cfg.housekeeping_batch_limit;
         handles.push(tokio::spawn(async move {
-            housekeeping::run_housekeeping_loop(
-                http,
-                drawings_url,
-                service_token,
+            housekeeping::run_direct_housekeeping_loop(
+                pool,
+                storage,
                 interval,
                 jitter_secs,
                 limit,

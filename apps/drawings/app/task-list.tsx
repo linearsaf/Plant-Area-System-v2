@@ -1,12 +1,25 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Button, DRAWING_TASKS_REFRESHED_EVENT, EmptyState, Icon } from '@plant/ui';
-import type { drawingsTaskOverview } from '@plant/drawings-core';
+import type { RevisionStatus, TaskItem } from '@plant/contracts';
 import { formatWib, getJson } from './client-api';
 import { StatusBadge, ToneBadge } from './status-badge';
 import { resolveCardTone, taskGroups, taskPageCopy, taskRoleView, type TaskRole } from './task-config';
 
-type Overview = Awaited<ReturnType<typeof drawingsTaskOverview>>;
+type Overview = {
+  items: TaskItem[];
+  completed: { week: number; month: number };
+  waiting: Array<{
+    id: string;
+    number: string | null;
+    title: string | null;
+    revisionNo: string;
+    status: RevisionStatus;
+  }>;
+  waitingTotal: number;
+  directoryUnavailable: boolean;
+  requestsTruncated: boolean;
+};
 const number = new Intl.NumberFormat('id-ID');
 
 const taskDate = new Intl.DateTimeFormat('id-ID', {

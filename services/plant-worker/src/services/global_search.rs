@@ -1,9 +1,10 @@
 // Global Search aggregator querying Meilisearch multi-search with exact RBAC visibility parity.
 // Parity target: apps/portal/app/api/search/{route,helpers}.ts & packages/search-core/src/{filters,config}.ts.
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use plant_common::errors::AppError;
+pub use plant_common::search::{SearchCircuitBreaker, quote_meili_string};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -20,61 +21,6 @@ const IDX_MATERIALS: &str = "consumables_materials";
 const IDX_STOCK_DOCUMENTS: &str = "consumables_documents";
 const IDX_DRAWINGS: &str = "drawings";
 const IDX_DRAWING_REQUESTS: &str = "drawings_requests";
-
-#[derive(Debug)]
-pub struct SearchCircuitBreaker {
-    threshold: u32,
-    open_window: Duration,
-    failures: u32,
-    open_until: Option<Instant>,
-}
-
-impl SearchCircuitBreaker {
-    pub fn new(threshold: u32, open_window: Duration) -> Self {
-        Self {
-            threshold,
-            open_window,
-            failures: 0,
-            open_until: None,
-        }
-    }
-
-    pub fn can_request(&mut self) -> bool {
-        self.can_request_at(Instant::now())
-    }
-
-    pub fn can_request_at(&mut self, now: Instant) -> bool {
-        if let Some(until) = self.open_until {
-            if until > now {
-                return false;
-            }
-            // Half-open probe allowed once window expires.
-            self.open_until = None;
-        }
-        true
-    }
-
-    pub fn record_success(&mut self) {
-        self.failures = 0;
-        self.open_until = None;
-    }
-
-    pub fn record_failure(&mut self) {
-        self.record_failure_at(Instant::now());
-    }
-
-    pub fn record_failure_at(&mut self, now: Instant) {
-        self.failures = self.failures.saturating_add(1);
-        if self.failures >= self.threshold {
-            self.open_until = Some(now + self.open_window);
-        }
-    }
-}
-
-pub fn quote_meili_string(value: &str) -> String {
-    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{escaped}\"")
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchScope {
@@ -137,10 +83,7 @@ fn build_global_search_plan(
     if term.encode_utf16().count() < 2 {
         return Vec::new();
     }
-    let scoped_limit = clamp_search_limit(
-        limit,
-        if scope == SearchScope::All { 8 } else { 15 },
-    );
+    let scoped_limit = clamp_search_limit(limit, if scope == SearchScope::All { 8 } else { 15 });
     let mut plan = Vec::new();
 
     if can_consume_read(actor) && matches!(scope, SearchScope::All | SearchScope::Material) {
@@ -325,6 +268,7 @@ struct MeiliMultiSearchResponse {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MeiliIndexResult {
+    #[allow(dead_code)]
     index_uid: String,
     #[serde(default)]
     hits: Vec<Value>,
@@ -574,10 +518,14 @@ mod tests {
             ],
         );
 
-        let mat = build_global_search_queries_with_options(&full, "bearing", SearchScope::Material, None);
+        let mat =
+            build_global_search_queries_with_options(&full, "bearing", SearchScope::Material, None);
         assert_eq!(mat.len(), 1);
         assert_eq!(mat[0]["indexUid"], IDX_MATERIALS);
-        assert_eq!(mat[0]["filter"], "inStock = true AND inventoryActive = true");
+        assert_eq!(
+            mat[0]["filter"],
+            "inStock = true AND inventoryActive = true"
+        );
         assert_eq!(mat[0]["limit"], 15);
 
         let r22_admin = actor_with(
@@ -586,8 +534,12 @@ mod tests {
                 role: "admin".into(),
             }],
         );
-        let mat_admin =
-            build_global_search_queries_with_options(&r22_admin, "bearing", SearchScope::Material, None);
+        let mat_admin = build_global_search_queries_with_options(
+            &r22_admin,
+            "bearing",
+            SearchScope::Material,
+            None,
+        );
         assert_eq!(mat_admin.len(), 2);
         assert_eq!(mat_admin[0]["indexUid"], IDX_MATERIALS);
         assert_eq!(
@@ -599,12 +551,18 @@ mod tests {
         assert_eq!(mat_admin[1]["filter"], "inStock = false AND active = true");
         assert_eq!(mat_admin[1]["limit"], 10);
 
-        let dwg = build_global_search_queries_with_options(&full, "561-BF1", SearchScope::Drawing, Some(99));
+        let dwg = build_global_search_queries_with_options(
+            &full,
+            "561-BF1",
+            SearchScope::Drawing,
+            Some(99),
+        );
         assert_eq!(dwg.len(), 1);
         assert_eq!(dwg[0]["indexUid"], IDX_DRAWINGS);
         assert_eq!(dwg[0]["limit"], 15);
 
-        let req = build_global_search_queries_with_options(&full, "DRQ", SearchScope::Request, Some(10));
+        let req =
+            build_global_search_queries_with_options(&full, "DRQ", SearchScope::Request, Some(10));
         assert_eq!(req.len(), 1);
         assert_eq!(req[0]["indexUid"], IDX_DRAWING_REQUESTS);
         assert_eq!(req[0]["limit"], 10);
@@ -636,9 +594,18 @@ mod tests {
 
         assert_eq!(parse_search_scope(None).unwrap(), SearchScope::All);
         assert_eq!(parse_search_scope(Some("  ")).unwrap(), SearchScope::All);
-        assert_eq!(parse_search_scope(Some("Drawing")).unwrap(), SearchScope::Drawing);
-        assert_eq!(parse_search_scope(Some("request")).unwrap(), SearchScope::Request);
-        assert_eq!(parse_search_scope(Some("material")).unwrap(), SearchScope::Material);
+        assert_eq!(
+            parse_search_scope(Some("Drawing")).unwrap(),
+            SearchScope::Drawing
+        );
+        assert_eq!(
+            parse_search_scope(Some("request")).unwrap(),
+            SearchScope::Request
+        );
+        assert_eq!(
+            parse_search_scope(Some("material")).unwrap(),
+            SearchScope::Material
+        );
         assert!(parse_search_scope(Some("admin")).is_err());
     }
 
@@ -655,7 +622,7 @@ mod tests {
         assert_eq!(normalized["otherHacs"], json!([]));
 
         let mut breaker = SearchCircuitBreaker::new(3, Duration::from_secs(15));
-        let t0 = Instant::now();
+        let t0 = std::time::Instant::now();
         assert!(breaker.can_request_at(t0));
         breaker.record_failure_at(t0);
         breaker.record_failure_at(t0);

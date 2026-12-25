@@ -31,10 +31,9 @@ function drivers(env: Record<string, string>) {
       ),
     );
     return Object.fromEntries(
-      ['drawings', 'drawings-ops', 'backup', 'restore'].map((service) => [
-        service,
-        config.services[service].environment.DRAWINGS_STORAGE_DRIVER,
-      ]),
+      ['drawings', 'plant-worker', 'drawings-renderer', 'drawings-ops', 'backup', 'restore'].map(
+        (service) => [service, config.services[service].environment.DRAWINGS_STORAGE_DRIVER],
+      ),
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -43,22 +42,28 @@ function drivers(env: Record<string, string>) {
 
 test('backup and restore inherit the Drawing driver by default', () => {
   assert.deepEqual(drivers({ DRAWINGS_STORAGE_DRIVER: 'fs' }), {
-    drawings: 'fs',
+    drawings: undefined,
+    'plant-worker': 'fs',
+    'drawings-renderer': 'fs',
     'drawings-ops': 'fs',
     backup: 'fs',
     restore: 'fs',
   });
   assert.deepEqual(drivers({ DRAWINGS_STORAGE_DRIVER: 's3', BACKUP_DRAWINGS_STORAGE_DRIVER: '' }), {
-    drawings: 's3',
+    drawings: undefined,
+    'plant-worker': 's3',
+    'drawings-renderer': 's3',
     'drawings-ops': 's3',
     backup: 's3',
     restore: 's3',
   });
 });
 
-test('a database-only backup leaves the Drawing app on fs', () => {
+test('a database-only backup leaves plant-worker and drawings-renderer on fs', () => {
   assert.deepEqual(drivers({ DRAWINGS_STORAGE_DRIVER: 'fs', BACKUP_DRAWINGS_STORAGE_DRIVER: 's3' }), {
-    drawings: 'fs',
+    drawings: undefined,
+    'plant-worker': 'fs',
+    'drawings-renderer': 'fs',
     'drawings-ops': 'fs',
     backup: 's3',
     restore: 's3',

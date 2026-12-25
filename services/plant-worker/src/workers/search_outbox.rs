@@ -3,9 +3,13 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use plant_auth::search_settings::{SearchSettingsConfig, build_meili_index_settings};
+use plant_common::errors::AppError;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use crate::services::R22_ROOM_ID;
 use crate::workers::backoff_secs;
@@ -274,6 +278,269 @@ impl MeiliSyncClient {
         self.wait_task(enqueued.task_uid, shutdown).await
     }
 
+    pub async fn index_exists(&self, index: &str) -> Result<bool, String> {
+        let url = format!("{}/indexes/{index}", self.base_url);
+        let resp = self
+            .apply_auth(self.http.get(url))
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .map_err(|e| format!("Meilisearch get_index error: {e}"))?;
+        if resp.status().is_success() {
+            Ok(true)
+        } else if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            Ok(false)
+        } else {
+            Err(format!("Meilisearch get_index HTTP {}", resp.status()))
+        }
+    }
+
+    pub async fn create_index(
+        &self,
+        index: &str,
+        shutdown: &CancellationToken,
+    ) -> Result<(), String> {
+        let url = format!("{}/indexes", self.base_url);
+        let resp = self
+            .apply_auth(self.http.post(url))
+            .timeout(Duration::from_secs(10))
+            .json(&json!({ "uid": index, "primaryKey": "id" }))
+            .send()
+            .await
+            .map_err(|e| format!("Meilisearch create_index error: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Meilisearch create_index HTTP {}", resp.status()));
+        }
+        let enqueued: MeiliEnqueuedTask = resp
+            .json()
+            .await
+            .map_err(|e| format!("Meilisearch create_index response invalid: {e}"))?;
+        self.wait_task(enqueued.task_uid, shutdown).await
+    }
+
+    pub async fn delete_index_if_exists(
+        &self,
+        index: &str,
+        shutdown: &CancellationToken,
+    ) -> Result<(), String> {
+        let url = format!("{}/indexes/{index}", self.base_url);
+        let resp = self
+            .apply_auth(self.http.delete(url))
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(|e| format!("Meilisearch delete_index error: {e}"))?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        if !resp.status().is_success() {
+            return Err(format!("Meilisearch delete_index HTTP {}", resp.status()));
+        }
+        let enqueued: MeiliEnqueuedTask = resp
+            .json()
+            .await
+            .map_err(|e| format!("Meilisearch delete_index response invalid: {e}"))?;
+        self.wait_task(enqueued.task_uid, shutdown).await
+    }
+
+    pub async fn update_settings(
+        &self,
+        index: &str,
+        settings: &Value,
+        shutdown: &CancellationToken,
+    ) -> Result<(), String> {
+        let url = format!("{}/indexes/{index}/settings", self.base_url);
+        let resp = self
+            .apply_auth(self.http.patch(url))
+            .timeout(Duration::from_secs(10))
+            .json(settings)
+            .send()
+            .await
+            .map_err(|e| format!("Meilisearch update_settings error: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Meilisearch update_settings HTTP {}",
+                resp.status()
+            ));
+        }
+        let enqueued: MeiliEnqueuedTask = resp
+            .json()
+            .await
+            .map_err(|e| format!("Meilisearch update_settings response invalid: {e}"))?;
+        self.wait_task(enqueued.task_uid, shutdown).await
+    }
+
+    pub async fn apply_settings_to_indexes(
+        &self,
+        config: &SearchSettingsConfig,
+        indexes: &[&str],
+        shutdown: &CancellationToken,
+    ) -> Result<(), String> {
+        for &name in indexes {
+            if !self.index_exists(name).await? {
+                self.create_index(name, shutdown).await?;
+            }
+            let settings = build_meili_index_settings(name, config);
+            self.update_settings(name, &settings, shutdown).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn swap_indexes(
+        &self,
+        from: &str,
+        to: &str,
+        rename: bool,
+        shutdown: &CancellationToken,
+    ) -> Result<(), String> {
+        let url = format!("{}/swap-indexes", self.base_url);
+        let resp = self
+            .apply_auth(self.http.post(url))
+            .timeout(Duration::from_secs(15))
+            .json(&json!([{ "indexes": [from, to], "rename": rename }]))
+            .send()
+            .await
+            .map_err(|e| format!("Meilisearch swap_indexes error: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Meilisearch swap_indexes HTTP {}", resp.status()));
+        }
+        let enqueued: MeiliEnqueuedTask = resp
+            .json()
+            .await
+            .map_err(|e| format!("Meilisearch swap_indexes response invalid: {e}"))?;
+        self.wait_task(enqueued.task_uid, shutdown).await
+    }
+
+    pub async fn reindex_atomic_streamed<F, Fut>(
+        &self,
+        index_name: &str,
+        config: &SearchSettingsConfig,
+        shutdown: &CancellationToken,
+        push_chunks: F,
+    ) -> Result<usize, AppError>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: std::future::Future<Output = Result<usize, AppError>>,
+    {
+        let suffix = Uuid::new_v4().simple().to_string();
+        let staging = format!("{index_name}__staging_{}", &suffix[..12]);
+        let search_err =
+            || AppError::unavailable("Gagal mereindeks indeks pencarian.", "SEARCH_UNAVAILABLE");
+        let run = async {
+            self.create_index(&staging, shutdown)
+                .await
+                .map_err(|_| search_err())?;
+            let settings = build_meili_index_settings(index_name, config);
+            self.update_settings(&staging, &settings, shutdown)
+                .await
+                .map_err(|_| search_err())?;
+            let total = push_chunks(staging.clone()).await?;
+            let exists = self
+                .index_exists(index_name)
+                .await
+                .map_err(|_| search_err())?;
+            if exists {
+                self.swap_indexes(index_name, &staging, false, shutdown)
+                    .await
+                    .map_err(|_| search_err())?;
+                let _ = self.delete_index_if_exists(&staging, shutdown).await;
+            } else {
+                self.swap_indexes(&staging, index_name, true, shutdown)
+                    .await
+                    .map_err(|_| search_err())?;
+            }
+            Ok(total)
+        }
+        .await;
+        if run.is_err() {
+            let _ = self.delete_index_if_exists(&staging, shutdown).await;
+        }
+        run
+    }
+
+    pub async fn get_version(&self, timeout: Duration) -> Result<String, String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct VersionRes {
+            pkg_version: String,
+        }
+        let url = format!("{}/version", self.base_url);
+        let resp = self
+            .apply_auth(self.http.get(url))
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|e| format!("Meilisearch version error: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Meilisearch version HTTP {}", resp.status()));
+        }
+        resp.json::<VersionRes>()
+            .await
+            .map(|v| v.pkg_version)
+            .map_err(|e| format!("Meilisearch version JSON invalid: {e}"))
+    }
+
+    pub async fn get_stats(&self, timeout: Duration) -> Result<MeiliStats, String> {
+        let url = format!("{}/stats", self.base_url);
+        let resp = self
+            .apply_auth(self.http.get(url))
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|e| format!("Meilisearch stats error: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Meilisearch stats HTTP {}", resp.status()));
+        }
+        resp.json::<MeiliStats>()
+            .await
+            .map_err(|e| format!("Meilisearch stats JSON invalid: {e}"))
+    }
+
+    pub async fn get_task_total(&self, statuses: &str, timeout: Duration) -> Result<u64, String> {
+        #[derive(Deserialize)]
+        struct TaskListRes {
+            #[serde(default)]
+            total: Option<u64>,
+        }
+        let url = format!("{}/tasks?statuses={statuses}&limit=1", self.base_url);
+        let resp = self
+            .apply_auth(self.http.get(url))
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|e| format!("Meilisearch tasks error: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Meilisearch tasks HTTP {}", resp.status()));
+        }
+        resp.json::<TaskListRes>()
+            .await
+            .map(|r| r.total.unwrap_or(0))
+            .map_err(|e| format!("Meilisearch tasks JSON invalid: {e}"))
+    }
+
+    pub async fn search_index(
+        &self,
+        index: &str,
+        q: &str,
+        limit: usize,
+        timeout: Duration,
+    ) -> Result<MeiliTestSearchRes, String> {
+        let url = format!("{}/indexes/{index}/search", self.base_url);
+        let resp = self
+            .apply_auth(self.http.post(url))
+            .timeout(timeout)
+            .json(&json!({ "q": q, "limit": limit }))
+            .send()
+            .await
+            .map_err(|e| format!("Meilisearch search error: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Meilisearch search HTTP {}", resp.status()));
+        }
+        resp.json::<MeiliTestSearchRes>()
+            .await
+            .map_err(|e| format!("Meilisearch search JSON invalid: {e}"))
+    }
+
     async fn wait_task(&self, task_uid: u64, shutdown: &CancellationToken) -> Result<(), String> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         let url = format!("{}/tasks/{task_uid}", self.base_url);
@@ -387,7 +654,7 @@ async fn mark_failed(
 }
 
 async fn fetch_drawing_docs(
-    pool: &PgPool,
+    conn: &mut sqlx::PgConnection,
     ids: &[String],
 ) -> Result<Vec<DrawingSearchDoc>, sqlx::Error> {
     if ids.is_empty() {
@@ -422,7 +689,7 @@ async fn fetch_drawing_docs(
         "#,
     )
     .bind(ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     if rows.is_empty() {
@@ -443,7 +710,7 @@ async fn fetch_drawing_docs(
         "#,
     )
     .bind(&drawing_ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let mut hac_map: HashMap<String, Vec<String>> = HashMap::new();
@@ -483,7 +750,7 @@ async fn fetch_drawing_docs(
 }
 
 async fn fetch_drawing_request_docs(
-    pool: &PgPool,
+    conn: &mut sqlx::PgConnection,
     ids: &[String],
 ) -> Result<Vec<DrawingRequestSearchDoc>, sqlx::Error> {
     if ids.is_empty() {
@@ -508,7 +775,7 @@ async fn fetch_drawing_request_docs(
         "#,
     )
     .bind(ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let mut docs = Vec::with_capacity(rows.len());
@@ -532,7 +799,7 @@ async fn fetch_drawing_request_docs(
 }
 
 async fn fetch_material_docs(
-    pool: &PgPool,
+    conn: &mut sqlx::PgConnection,
     ids: &[String],
 ) -> Result<Vec<MaterialSearchDoc>, sqlx::Error> {
     if ids.is_empty() {
@@ -560,7 +827,7 @@ async fn fetch_material_docs(
     )
     .bind(ids)
     .bind(R22_ROOM_ID)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let mut docs = Vec::with_capacity(rows.len());
@@ -583,7 +850,7 @@ async fn fetch_material_docs(
 }
 
 async fn fetch_stock_document_docs(
-    pool: &PgPool,
+    conn: &mut sqlx::PgConnection,
     ids: &[String],
 ) -> Result<Vec<StockDocumentSearchDoc>, sqlx::Error> {
     if ids.is_empty() {
@@ -610,7 +877,7 @@ async fn fetch_stock_document_docs(
         "#,
     )
     .bind(ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let mut docs = Vec::with_capacity(rows.len());
@@ -643,9 +910,14 @@ async fn process_drawings_batch(
 ) -> Result<(), String> {
     let (drawing_upserts, mut drawing_deletes) = fold_outbox_ops(batch, "drawing");
     if !drawing_upserts.is_empty() {
-        let docs = fetch_drawing_docs(pool, &drawing_upserts)
+        let mut conn = pool
+            .acquire()
+            .await
+            .map_err(|e| format!("acquire drawings db failed: {e}"))?;
+        let docs = fetch_drawing_docs(&mut conn, &drawing_upserts)
             .await
             .map_err(|e| format!("fetch drawing docs failed: {e}"))?;
+        drop(conn);
         for id in &drawing_upserts {
             if !docs.iter().any(|d| &d.id == id) {
                 drawing_deletes.push(id.clone());
@@ -659,9 +931,14 @@ async fn process_drawings_batch(
 
     let (req_upserts, mut req_deletes) = fold_outbox_ops(batch, "request");
     if !req_upserts.is_empty() {
-        let docs = fetch_drawing_request_docs(pool, &req_upserts)
+        let mut conn = pool
+            .acquire()
+            .await
+            .map_err(|e| format!("acquire drawings db failed: {e}"))?;
+        let docs = fetch_drawing_request_docs(&mut conn, &req_upserts)
             .await
             .map_err(|e| format!("fetch drawing request docs failed: {e}"))?;
+        drop(conn);
         for id in &req_upserts {
             if !docs.iter().any(|d| &d.id == id) {
                 req_deletes.push(id.clone());
@@ -684,9 +961,14 @@ async fn process_consumables_batch(
 ) -> Result<(), String> {
     let (mat_upserts, mut mat_deletes) = fold_outbox_ops(batch, "material");
     if !mat_upserts.is_empty() {
-        let docs = fetch_material_docs(pool, &mat_upserts)
+        let mut conn = pool
+            .acquire()
+            .await
+            .map_err(|e| format!("acquire consumables db failed: {e}"))?;
+        let docs = fetch_material_docs(&mut conn, &mat_upserts)
             .await
             .map_err(|e| format!("fetch material docs failed: {e}"))?;
+        drop(conn);
         for id in &mat_upserts {
             if !docs.iter().any(|d| &d.id == id) {
                 mat_deletes.push(id.clone());
@@ -702,9 +984,14 @@ async fn process_consumables_batch(
 
     let (doc_upserts, mut doc_deletes) = fold_outbox_ops(batch, "document");
     if !doc_upserts.is_empty() {
-        let docs = fetch_stock_document_docs(pool, &doc_upserts)
+        let mut conn = pool
+            .acquire()
+            .await
+            .map_err(|e| format!("acquire consumables db failed: {e}"))?;
+        let docs = fetch_stock_document_docs(&mut conn, &doc_upserts)
             .await
             .map_err(|e| format!("fetch stock document docs failed: {e}"))?;
+        drop(conn);
         for id in &doc_upserts {
             if !docs.iter().any(|d| &d.id == id) {
                 doc_deletes.push(id.clone());
@@ -778,6 +1065,466 @@ async fn drain_domain_loop<F, Fut>(
         }
     }
     tracing::info!(domain, "search outbox worker stopped");
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxStats {
+    pub pending: i64,
+    pub failed: i64,
+    pub oldest_created_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeiliStats {
+    #[serde(default)]
+    pub database_size: u64,
+    #[serde(default)]
+    pub indexes: HashMap<String, MeiliIndexStat>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeiliIndexStat {
+    #[serde(default)]
+    pub number_of_documents: u64,
+    #[serde(default)]
+    pub is_indexing: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeiliTestSearchRes {
+    #[serde(default)]
+    pub processing_time_ms: u64,
+    #[serde(default)]
+    pub estimated_total_hits: Option<usize>,
+    #[serde(default)]
+    pub hits: Vec<Value>,
+}
+
+pub async fn outbox_stats(pool: &PgPool) -> Result<OutboxStats, sqlx::Error> {
+    let row = sqlx::query(
+        r#"
+        SELECT
+          COUNT(*)::bigint AS pending,
+          COUNT(*) FILTER (WHERE attempts > 0)::bigint AS failed,
+          MIN(created_at) AS oldest_created_at
+        FROM search_outbox
+        "#,
+    )
+    .fetch_one(pool)
+    .await?;
+    let oldest: Option<DateTime<Utc>> = row.try_get("oldest_created_at")?;
+    Ok(OutboxStats {
+        pending: row.try_get("pending")?,
+        failed: row.try_get("failed")?,
+        oldest_created_at: oldest.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+    })
+}
+
+pub async fn flush_consumables_outbox_now(
+    pool: &PgPool,
+    meili: &MeiliSyncClient,
+) -> Result<usize, AppError> {
+    let shutdown = CancellationToken::new();
+    let mut total = 0usize;
+    loop {
+        let batch = claim_batch(pool, 100)
+            .await
+            .map_err(|_| AppError::unavailable("Gagal membaca outbox Consumables.", "DB_ERROR"))?;
+        if batch.is_empty() {
+            break;
+        }
+        let ids: Vec<i64> = batch.iter().map(|b| b.id).collect();
+        let count = batch.len();
+        let max_attempts = batch
+            .iter()
+            .map(|b| b.attempts.saturating_add(1))
+            .max()
+            .unwrap_or(1);
+        match process_consumables_batch(pool, meili, &batch, &shutdown).await {
+            Ok(()) => {
+                delete_processed(pool, &ids)
+                    .await
+                    .map_err(|_| AppError::internal("Gagal menghapus outbox Consumables."))?;
+                total += count;
+                if count < 100 {
+                    break;
+                }
+            }
+            Err(err) => {
+                let _ = mark_failed(pool, &ids, outbox_backoff_seconds(max_attempts), &err).await;
+                return Err(AppError::unavailable(
+                    "Gagal menyinkronkan outbox Consumables ke Meilisearch.",
+                    "SEARCH_UNAVAILABLE",
+                ));
+            }
+        }
+    }
+    Ok(total)
+}
+
+pub async fn flush_drawings_outbox_now(
+    pool: &PgPool,
+    meili: &MeiliSyncClient,
+) -> Result<usize, AppError> {
+    let shutdown = CancellationToken::new();
+    let mut total = 0usize;
+    loop {
+        let batch = claim_batch(pool, 100)
+            .await
+            .map_err(|_| AppError::unavailable("Gagal membaca outbox Drawings.", "DB_ERROR"))?;
+        if batch.is_empty() {
+            break;
+        }
+        let ids: Vec<i64> = batch.iter().map(|b| b.id).collect();
+        let count = batch.len();
+        let max_attempts = batch
+            .iter()
+            .map(|b| b.attempts.saturating_add(1))
+            .max()
+            .unwrap_or(1);
+        match process_drawings_batch(pool, meili, &batch, &shutdown).await {
+            Ok(()) => {
+                delete_processed(pool, &ids)
+                    .await
+                    .map_err(|_| AppError::internal("Gagal menghapus outbox Drawings."))?;
+                total += count;
+                if count < 100 {
+                    break;
+                }
+            }
+            Err(err) => {
+                let _ = mark_failed(pool, &ids, outbox_backoff_seconds(max_attempts), &err).await;
+                return Err(AppError::unavailable(
+                    "Gagal menyinkronkan outbox Drawings ke Meilisearch.",
+                    "SEARCH_UNAVAILABLE",
+                ));
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// RAII guard for a PostgreSQL session advisory lock on a pooled connection.
+/// If dropped early (for example, when an HTTP request is cancelled or times out),
+/// the connection is detached and closed so PostgreSQL releases the lock instead
+/// of returning a still-locked session back to `PgPool`.
+struct PgAdvisoryLockGuard {
+    conn: Option<sqlx::pool::PoolConnection<sqlx::Postgres>>,
+    lock_id: i64,
+}
+
+impl PgAdvisoryLockGuard {
+    async fn acquire(
+        pool: &PgPool,
+        lock_id: i64,
+        db_err_msg: &'static str,
+        lock_err_msg: &'static str,
+        conflict_msg: &'static str,
+    ) -> Result<Self, AppError> {
+        let mut conn = pool
+            .acquire()
+            .await
+            .map_err(|_| AppError::unavailable(db_err_msg, "DB_ERROR"))?;
+        let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+            .bind(lock_id)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|_| AppError::internal(lock_err_msg))?;
+        if !locked {
+            return Err(AppError::conflict(conflict_msg));
+        }
+        Ok(Self {
+            conn: Some(conn),
+            lock_id,
+        })
+    }
+
+    fn conn_mut(&mut self) -> &mut sqlx::PgConnection {
+        self.conn.as_deref_mut().expect("advisory lock connection")
+    }
+
+    async fn release(mut self) {
+        if let Some(mut conn) = self.conn.take()
+            && sqlx::query("SELECT pg_advisory_unlock($1)")
+                .bind(self.lock_id)
+                .execute(&mut *conn)
+                .await
+                .is_err()
+        {
+            drop(conn.detach());
+        }
+    }
+}
+
+impl Drop for PgAdvisoryLockGuard {
+    fn drop(&mut self) {
+        if let Some(conn) = self.conn.take() {
+            drop(conn.detach());
+        }
+    }
+}
+
+const REINDEX_CHUNK_SIZE: i64 = 500;
+
+async fn next_id_batch(
+    conn: &mut sqlx::PgConnection,
+    table: &str,
+    after_id: Option<&str>,
+) -> Result<Vec<String>, sqlx::Error> {
+    if let Some(cursor) = after_id {
+        let q = format!(
+            "SELECT id FROM {table} WHERE id > $1 ORDER BY id ASC LIMIT {REINDEX_CHUNK_SIZE}"
+        );
+        sqlx::query_scalar(&q).bind(cursor).fetch_all(conn).await
+    } else {
+        let q = format!("SELECT id FROM {table} ORDER BY id ASC LIMIT {REINDEX_CHUNK_SIZE}");
+        sqlx::query_scalar(&q).fetch_all(conn).await
+    }
+}
+
+pub async fn reindex_consumables(
+    pool: &PgPool,
+    meili: &MeiliSyncClient,
+    target: &str,
+    config: &SearchSettingsConfig,
+) -> Result<HashMap<String, usize>, AppError> {
+    const LOCK_ID: i64 = 71_845_401;
+    let mut guard = PgAdvisoryLockGuard::acquire(
+        pool,
+        LOCK_ID,
+        "Database Consumables tidak tersedia.",
+        "Gagal mengambil lock reindex Consumables.",
+        "Reindex Consumables sedang berjalan. Tunggu hingga selesai.",
+    )
+    .await?;
+
+    let shutdown = CancellationToken::new();
+    let snapshot_at = Utc::now();
+    let res: Result<HashMap<String, usize>, AppError> = async {
+        let mut counts = HashMap::new();
+        let mut pruned: Vec<&str> = Vec::new();
+        if target == "all" || target == "materials" {
+            let conn = guard.conn_mut();
+            let tok = shutdown.clone();
+            let n = meili
+                .reindex_atomic_streamed(INDEX_MATERIALS, config, &shutdown, |staging| async move {
+                    let mut after: Option<String> = None;
+                    let mut indexed = 0usize;
+                    loop {
+                        let ids = next_id_batch(conn, "materials", after.as_deref())
+                            .await
+                            .map_err(|_| AppError::internal("Gagal membaca katalog material."))?;
+                        if ids.is_empty() {
+                            break;
+                        }
+                        after = ids.last().cloned();
+                        let docs = fetch_material_docs(conn, &ids)
+                            .await
+                            .map_err(|_| AppError::internal("Gagal membaca katalog material."))?;
+                        meili
+                            .add_documents(&staging, &docs, &tok)
+                            .await
+                            .map_err(|_| {
+                                AppError::unavailable(
+                                    "Gagal mereindeks consumables_materials.",
+                                    "SEARCH_UNAVAILABLE",
+                                )
+                            })?;
+                        indexed += docs.len();
+                        if (ids.len() as i64) < REINDEX_CHUNK_SIZE {
+                            break;
+                        }
+                    }
+                    Ok(indexed)
+                })
+                .await?;
+            counts.insert(INDEX_MATERIALS.to_string(), n);
+            pruned.push("material");
+        }
+        if target == "all" || target == "documents" {
+            let conn = guard.conn_mut();
+            let tok = shutdown.clone();
+            let n = meili
+                .reindex_atomic_streamed(
+                    INDEX_STOCK_DOCUMENTS,
+                    config,
+                    &shutdown,
+                    |staging| async move {
+                        let mut after: Option<String> = None;
+                        let mut indexed = 0usize;
+                        loop {
+                            let ids = next_id_batch(conn, "stock_documents", after.as_deref())
+                                .await
+                                .map_err(|_| AppError::internal("Gagal membaca dokumen stok."))?;
+                            if ids.is_empty() {
+                                break;
+                            }
+                            after = ids.last().cloned();
+                            let docs = fetch_stock_document_docs(conn, &ids)
+                                .await
+                                .map_err(|_| AppError::internal("Gagal membaca dokumen stok."))?;
+                            meili
+                                .add_documents(&staging, &docs, &tok)
+                                .await
+                                .map_err(|_| {
+                                    AppError::unavailable(
+                                        "Gagal mereindeks consumables_documents.",
+                                        "SEARCH_UNAVAILABLE",
+                                    )
+                                })?;
+                            indexed += docs.len();
+                            if (ids.len() as i64) < REINDEX_CHUNK_SIZE {
+                                break;
+                            }
+                        }
+                        Ok(indexed)
+                    },
+                )
+                .await?;
+            counts.insert(INDEX_STOCK_DOCUMENTS.to_string(), n);
+            pruned.push("document");
+        }
+        if !pruned.is_empty() {
+            let _ = sqlx::query(
+                "DELETE FROM search_outbox WHERE entity_type = ANY($1) AND created_at <= $2",
+            )
+            .bind(&pruned)
+            .bind(snapshot_at)
+            .execute(guard.conn_mut())
+            .await;
+        }
+        Ok(counts)
+    }
+    .await;
+
+    guard.release().await;
+    res
+}
+
+pub async fn reindex_drawings(
+    pool: &PgPool,
+    meili: &MeiliSyncClient,
+    target: &str,
+    config: &SearchSettingsConfig,
+) -> Result<HashMap<String, usize>, AppError> {
+    const LOCK_ID: i64 = 71_845_402;
+    let mut guard = PgAdvisoryLockGuard::acquire(
+        pool,
+        LOCK_ID,
+        "Database Drawings tidak tersedia.",
+        "Gagal mengambil lock reindex Drawings.",
+        "Reindex Drawings sedang berjalan. Tunggu hingga selesai.",
+    )
+    .await?;
+
+    let shutdown = CancellationToken::new();
+    let snapshot_at = Utc::now();
+    let res: Result<HashMap<String, usize>, AppError> = async {
+        let mut counts = HashMap::new();
+        let mut pruned: Vec<&str> = Vec::new();
+        if target == "all" || target == "drawings" {
+            let conn = guard.conn_mut();
+            let tok = shutdown.clone();
+            let n = meili
+                .reindex_atomic_streamed(INDEX_DRAWINGS, config, &shutdown, |staging| async move {
+                    let mut after: Option<String> = None;
+                    let mut indexed = 0usize;
+                    loop {
+                        let ids = next_id_batch(conn, "drawings", after.as_deref())
+                            .await
+                            .map_err(|_| AppError::internal("Gagal membaca data drawing."))?;
+                        if ids.is_empty() {
+                            break;
+                        }
+                        after = ids.last().cloned();
+                        let docs = fetch_drawing_docs(conn, &ids)
+                            .await
+                            .map_err(|_| AppError::internal("Gagal membaca data drawing."))?;
+                        meili
+                            .add_documents(&staging, &docs, &tok)
+                            .await
+                            .map_err(|_| {
+                                AppError::unavailable(
+                                    "Gagal mereindeks drawings.",
+                                    "SEARCH_UNAVAILABLE",
+                                )
+                            })?;
+                        indexed += docs.len();
+                        if (ids.len() as i64) < REINDEX_CHUNK_SIZE {
+                            break;
+                        }
+                    }
+                    Ok(indexed)
+                })
+                .await?;
+            counts.insert(INDEX_DRAWINGS.to_string(), n);
+            pruned.push("drawing");
+        }
+        if target == "all" || target == "requests" {
+            let conn = guard.conn_mut();
+            let tok = shutdown.clone();
+            let n = meili
+                .reindex_atomic_streamed(
+                    INDEX_DRAWING_REQUESTS,
+                    config,
+                    &shutdown,
+                    |staging| async move {
+                        let mut after: Option<String> = None;
+                        let mut indexed = 0usize;
+                        loop {
+                            let ids = next_id_batch(conn, "drawing_requests", after.as_deref())
+                                .await
+                                .map_err(|_| {
+                                    AppError::internal("Gagal membaca data request drawing.")
+                                })?;
+                            if ids.is_empty() {
+                                break;
+                            }
+                            after = ids.last().cloned();
+                            let docs =
+                                fetch_drawing_request_docs(conn, &ids).await.map_err(|_| {
+                                    AppError::internal("Gagal membaca data request drawing.")
+                                })?;
+                            meili
+                                .add_documents(&staging, &docs, &tok)
+                                .await
+                                .map_err(|_| {
+                                    AppError::unavailable(
+                                        "Gagal mereindeks drawings_requests.",
+                                        "SEARCH_UNAVAILABLE",
+                                    )
+                                })?;
+                            indexed += docs.len();
+                            if (ids.len() as i64) < REINDEX_CHUNK_SIZE {
+                                break;
+                            }
+                        }
+                        Ok(indexed)
+                    },
+                )
+                .await?;
+            counts.insert(INDEX_DRAWING_REQUESTS.to_string(), n);
+            pruned.push("request");
+        }
+        if !pruned.is_empty() {
+            let _ = sqlx::query(
+                "DELETE FROM search_outbox WHERE entity_type = ANY($1) AND created_at <= $2",
+            )
+            .bind(&pruned)
+            .bind(snapshot_at)
+            .execute(guard.conn_mut())
+            .await;
+        }
+        Ok(counts)
+    }
+    .await;
+
+    guard.release().await;
+    res
 }
 
 pub async fn run_drawings_outbox_loop(

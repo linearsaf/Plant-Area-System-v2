@@ -44,7 +44,8 @@ test('shared packages, auth, portal, infra and config run the full suite', () =>
     'packages/server/src/index.ts',
     'packages/search-core/src/index.ts',
     'packages/auth-core/src/index.ts',
-    'apps/auth/app/page.tsx',
+    'services/plant-worker/src/handlers/auth.rs',
+    'services/crates/plant-auth/src/db.rs',
     'apps/portal/app/page.tsx',
     'infra/nginx/nginx.conf',
     'compose.yaml',
@@ -103,11 +104,8 @@ test('a Compressed Air Supply change runs its own spec and the workspace home sp
   assert.deepEqual(s.specs, ['tests/e2e/compressed-air.spec.ts', 'tests/e2e/workspace-home.spec.ts']);
 
   const workerChange = selectE2e(['services/plant-worker/src/services/pdf_report.rs'], specs);
-  assert.equal(workerChange.mode, 'partial');
-  assert.ok(workerChange.specs.includes('tests/e2e/compressed-air.spec.ts'));
-  assert.ok(workerChange.specs.includes('tests/e2e/consumables.spec.ts'));
-  assert.ok(workerChange.specs.includes('tests/e2e/drawings.spec.ts'));
-  assert.ok(workerChange.specs.includes('tests/e2e/bag-map.spec.ts'));
+  assert.equal(workerChange.mode, 'full');
+  assert.deepEqual(workerChange.specs, specs);
 });
 
 test('shared Rust workspace files trigger the full suite', () => {

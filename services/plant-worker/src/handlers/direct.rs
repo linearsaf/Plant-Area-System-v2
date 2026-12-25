@@ -16,7 +16,9 @@ use serde_json::json;
 use crate::db::compressed_air::insert_export_audit;
 use crate::models::bag_filter::{BagDashboardRequest, BagPortalSummaryRequest, BagSnapshotRequest};
 use crate::models::compressed_air::{DirectExportRequest, PressureMarginsRequest, TrendsRequest};
-use crate::services::auth::{bag_read_scope, cas_area_scope, fetch_identity};
+use crate::services::auth::{
+    CAS_AREA_IDS, bag_audit_scope, bag_read_scope, cas_access, cas_area_scope, fetch_identity,
+};
 use crate::services::bag_filter_analytics::{
     build_equipment_config, query_dashboard, query_portal_summary, query_snapshot, wib_year,
 };
@@ -197,6 +199,181 @@ pub async fn bag_portal_summary(
         now_ms,
     )
     .await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn bag_equipment_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (codes, _) = bag_read_scope(&actor, None)?;
+    let equipment = plant_bag::models::catalog_for_codes(&codes);
+    Ok(with_direct_headers(json!({ "equipment": equipment })))
+}
+
+#[derive(Deserialize)]
+pub struct BagBatchesQuery {
+    pub q: Option<String>,
+    pub cursor: Option<String>,
+}
+
+pub async fn bag_equipment_batches(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+    Query(query): Query<BagBatchesQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    if plant_bag::models::build_equipment_config(&code).is_none() {
+        return Err(AppError::not_found("Equipment tidak ditemukan."));
+    }
+    bag_read_scope(&actor, Some(&code))?;
+    let pool = require_bag_pool(&state)?;
+    let res = plant_bag::reads::batch_history(
+        pool,
+        &code,
+        query.q.as_deref().unwrap_or(""),
+        query.cursor.as_deref(),
+    )
+    .await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+pub struct BagPositionsQuery {
+    pub side: Option<String>,
+    pub compartment: Option<String>,
+    pub column: Option<String>,
+    pub row: Option<String>,
+    pub cursor: Option<String>,
+}
+
+pub async fn bag_equipment_positions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+    Query(query): Query<BagPositionsQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    if plant_bag::models::build_equipment_config(&code).is_none() {
+        return Err(AppError::not_found("Equipment tidak ditemukan."));
+    }
+    bag_read_scope(&actor, Some(&code))?;
+    let side = query
+        .side
+        .as_deref()
+        .ok_or_else(|| AppError::bad_request("Koordinat tidak valid."))?;
+    let compartment: i32 = query
+        .compartment
+        .as_deref()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| AppError::bad_request("Koordinat tidak valid."))?;
+    let column: i32 = query
+        .column
+        .as_deref()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| AppError::bad_request("Koordinat tidak valid."))?;
+    let row: i32 = query
+        .row
+        .as_deref()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| AppError::bad_request("Koordinat tidak valid."))?;
+    let pool = require_bag_pool(&state)?;
+    let res = plant_bag::reads::position_history(
+        pool,
+        &code,
+        side,
+        compartment,
+        column,
+        row,
+        query.cursor.as_deref(),
+    )
+    .await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+pub struct BagTrendQuery {
+    pub metric: Option<String>,
+    pub unit: Option<String>,
+    pub range: Option<String>,
+}
+
+pub async fn bag_portal_trend(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<BagTrendQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (codes, _) = bag_read_scope(&actor, None)?;
+    let pool = require_bag_pool(&state)?;
+    let now = Utc::now();
+    let res = if query.metric.as_deref() == Some("age") {
+        plant_bag::reads::portal_age_trend(
+            pool,
+            &codes,
+            query.unit.as_deref(),
+            query.range.as_deref(),
+            now,
+        )
+        .await?
+    } else {
+        plant_bag::reads::portal_trend(
+            pool,
+            &codes,
+            query.unit.as_deref(),
+            query.range.as_deref(),
+            now,
+        )
+        .await?
+    };
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+pub struct CursorOnlyQuery {
+    pub cursor: Option<String>,
+}
+
+pub async fn bag_activity(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CursorOnlyQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (codes, _) = bag_read_scope(&actor, None)?;
+    let pool = require_bag_pool(&state)?;
+    let res = plant_bag::reads::activity_page(pool, &codes, query.cursor.as_deref()).await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+pub struct QueryTextOnly {
+    pub q: Option<String>,
+}
+
+pub async fn bag_discovery(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<QueryTextOnly>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (codes, _) = bag_read_scope(&actor, None)?;
+    let pool = require_bag_pool(&state)?;
+    let res = plant_bag::reads::discovery(pool, &codes, query.q.as_deref().unwrap_or("")).await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn bag_audit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CursorOnlyQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let codes = bag_audit_scope(&actor)?;
+    let pool = require_bag_pool(&state)?;
+    let res = plant_bag::reads::audit_history(pool, &codes, query.cursor.as_deref()).await?;
     Ok(with_direct_headers(res))
 }
 
@@ -420,4 +597,399 @@ pub async fn cas_export(
     res_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     res_headers.insert(SERVED_BY_HEADER, SERVED_BY_VALUE);
     Ok(response)
+}
+
+pub async fn cas_me(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (role, areas) = cas_access(&actor)?;
+    Ok(with_direct_headers(plant_cas::reads::me_payload(
+        &actor.id,
+        &actor.name,
+        &role,
+        areas,
+    )))
+}
+
+#[derive(Deserialize)]
+pub struct CasBriefingQuery {
+    pub briefing: Option<String>,
+}
+
+pub async fn cas_portal_summary(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasBriefingQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (role, scope) = cas_access(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::portal_summary(
+        pool,
+        &role,
+        &scope,
+        query.briefing.as_deref() == Some("1"),
+        Utc::now(),
+    )
+    .await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_portal_trend(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::portal_trend(pool, &scope, Utc::now()).await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_activity(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CursorOnlyQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::activity(pool, &scope, query.cursor.as_deref()).await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+pub struct CasDiscoveryQuery {
+    pub q: Option<String>,
+    pub limit: Option<String>,
+}
+
+pub async fn cas_discovery(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasDiscoveryQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let limit = query
+        .limit
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map(|v| v.floor() as i64);
+    let pool = require_cas_pool(&state)?;
+    let res =
+        plant_cas::reads::discovery(pool, &scope, query.q.as_deref().unwrap_or(""), limit).await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CasAuditQuery {
+    pub cursor: Option<String>,
+    pub area_id: Option<String>,
+    pub group: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+pub async fn cas_audit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasAuditQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (role, scope) = cas_access(&actor)?;
+    if !plant_cas::catalog::can_cas(&role, "audit") {
+        return Err(AppError::forbidden(
+            "Role Anda tidak mengizinkan tindakan ini.",
+            "FORBIDDEN",
+        ));
+    }
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::audit_history(
+        pool,
+        &scope,
+        plant_cas::reads::AuditFilter {
+            cursor: query.cursor.as_deref(),
+            area_id: query.area_id.as_deref(),
+            group: query.group.as_deref(),
+            from: query.from.as_deref(),
+            to: query.to.as_deref(),
+        },
+    )
+    .await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+pub struct CasDateQuery {
+    pub date: Option<String>,
+}
+
+pub async fn cas_areas(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasDateQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res =
+        plant_cas::reads::areas_overview(pool, &scope, query.date.as_deref(), Utc::now()).await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_inspection_context(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((area, date)): Path<(String, String)>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (role, scope) = cas_access(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::inspection_context(
+        pool,
+        &actor.id,
+        &role,
+        &scope,
+        &area,
+        &date,
+        Utc::now(),
+    )
+    .await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_session_revisions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::session_revisions(pool, &scope, &id).await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+pub struct CasBreakdownsQuery {
+    pub area: Option<String>,
+    pub status: Option<String>,
+    pub kind: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub cursor: Option<String>,
+}
+
+pub async fn cas_breakdowns_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasBreakdownsQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::list_breakdowns(
+        pool,
+        &scope,
+        plant_cas::reads::BreakdownFilter {
+            area: query.area.as_deref(),
+            status: query.status.as_deref(),
+            kind: query.kind.as_deref(),
+            from: query.from.as_deref(),
+            to: query.to.as_deref(),
+            cursor: query.cursor.as_deref(),
+        },
+    )
+    .await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_breakdown_detail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (role, scope) = cas_access(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::breakdown_detail(pool, &role, &scope, &id).await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+pub struct CasAreaOptQuery {
+    pub area: Option<String>,
+}
+
+pub async fn cas_equipment_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasAreaOptQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::list_equipment(pool, &scope, query.area.as_deref()).await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_dashboard(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasDateQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res =
+        plant_cas::reads::plant_dashboard(pool, &scope, query.date.as_deref(), Utc::now()).await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_area_detail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<CasDateQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res =
+        plant_cas::reads::area_detail(pool, &scope, &id, query.date.as_deref(), Utc::now()).await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_equipment_detail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<CasDateQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (role, scope) = cas_access(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::equipment_detail(
+        pool,
+        &role,
+        &scope,
+        &id,
+        query.date.as_deref(),
+        Utc::now(),
+    )
+    .await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CasWatchlistQuery {
+    pub date: Option<String>,
+    pub area_id: Option<String>,
+    pub status: Option<String>,
+}
+
+pub async fn cas_watchlist(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasWatchlistQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (role, scope) = cas_access(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::watchlist_view(
+        pool,
+        &role,
+        &scope,
+        query.date.as_deref(),
+        query.area_id.as_deref(),
+        query.status.as_deref(),
+        Utc::now(),
+    )
+    .await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_watch_detail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (role, scope) = cas_access(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::watch_detail(pool, &role, &scope, &id).await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_thresholds(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasAreaOptQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res =
+        plant_cas::reads::list_thresholds(pool, &scope, query.area.as_deref(), Utc::now()).await?;
+    Ok(with_direct_headers(res))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CasHistoryQuery {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub area_id: Option<String>,
+    pub kind: Option<String>,
+    pub status: Option<String>,
+    pub equipment_id: Option<String>,
+}
+
+pub async fn cas_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CasHistoryQuery>,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let scope = cas_area_scope(&actor)?;
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::history_readings(
+        pool,
+        &scope,
+        plant_cas::reads::HistoryFilter {
+            from: query.from.as_deref(),
+            to: query.to.as_deref(),
+            area_id: query.area_id.as_deref(),
+            kind: query.kind.as_deref(),
+            status: query.status.as_deref(),
+            equipment_id: query.equipment_id.as_deref(),
+        },
+        Utc::now(),
+    )
+    .await?;
+    Ok(with_direct_headers(res))
+}
+
+pub async fn cas_imports_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let actor = fetch_identity(&state, &headers).await?;
+    let (role, scope) = cas_access(&actor)?;
+    if !plant_cas::catalog::can_cas(&role, "manage") || scope.len() != CAS_AREA_IDS.len() {
+        return Err(AppError::forbidden(
+            "Impor data lama memerlukan akses Admin untuk semua area.",
+            "FORBIDDEN",
+        ));
+    }
+    let pool = require_cas_pool(&state)?;
+    let res = plant_cas::reads::list_imports(pool).await?;
+    Ok(with_direct_headers(res))
 }

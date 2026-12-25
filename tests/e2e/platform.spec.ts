@@ -109,7 +109,7 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
   await expect(page.getByRole('heading', { name: 'Ringkasan operasional' })).toBeVisible();
   await page.screenshot({ path: 'test-results/portal-desktop.png', fullPage: true });
   const cookies = await page.context().cookies();
-  const cookie = cookies.find((c) => c.name.includes('session_token'));
+  const cookie = cookies.find((c) => c.name === 'plant_session');
   expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Lax', path: '/' });
   const catalogue = await (await page.request.get('/bag-filter/api/equipment')).json();
   expect(catalogue.equipment.map((e: { code: string }) => e.code)).toEqual([
@@ -353,6 +353,7 @@ test('SSO, first password change, gateway isolation, map, batch, mobile, permiss
   await resetInput.fill(firstPassword);
   await resetButton.click();
   await confirmReset.click();
+  await expect(page.getByRole('dialog', { name: 'Reset password pengguna?', exact: true })).toHaveCount(0);
   await expect(displayedCredential).toHaveText(firstPassword);
   await expect(resetButton).toBeEnabled();
   expect((await viewer.request.get('/auth/manage/me')).status()).toBe(401);

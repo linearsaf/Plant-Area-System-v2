@@ -17,17 +17,33 @@ pub struct Config {
     pub pdf_report_timeout_ms: u64,
     pub max_pdf_report_json_bytes: usize,
     pub typst_bin: String,
+    pub auth_database_url: Option<String>,
     pub drawings_database_url: Option<String>,
     pub consumables_database_url: Option<String>,
     pub compressed_air_database_url: Option<String>,
     pub bag_filter_database_url: Option<String>,
     pub pg_pool_max_connections: u32,
+    pub pg_auth_pool_max_connections: u32,
+    pub auth_hash_concurrency: usize,
+    pub public_origin: Option<String>,
+    pub yolo_admin_emails: String,
+    pub allow_portal_admin_app_status: bool,
     pub auth_internal_url: Option<String>,
     pub meilisearch_url: Option<String>,
     pub meilisearch_master_key: Option<String>,
     pub meilisearch_query_timeout_ms: u64,
     pub drawings_renderer_url: Option<String>,
-    pub drawings_internal_url: Option<String>,
+    pub drawings_storage_driver: Option<String>,
+    pub drawings_storage_path: Option<String>,
+    pub drawings_s3_endpoint: Option<String>,
+    pub drawings_s3_region: Option<String>,
+    pub drawings_s3_bucket: Option<String>,
+    pub drawings_s3_access_key_id: Option<String>,
+    pub drawings_s3_secret_access_key: Option<String>,
+    pub drawings_s3_force_path_style: bool,
+    pub drawings_max_pdf_mb: u64,
+    pub drawings_pdf_compression: bool,
+    pub drawings_rust_direct_storage: bool,
     pub worker_search_outbox_enabled: bool,
     pub worker_preview_warmer_enabled: bool,
     pub worker_housekeeping_enabled: bool,
@@ -113,6 +129,7 @@ impl Config {
                 16 * 1024 * 1024,
             )? as usize,
             typst_bin,
+            auth_database_url: optional_pg_url(&lookup, "AUTH_DATABASE_URL")?,
             drawings_database_url: optional_pg_url(&lookup, "DRAWINGS_DATABASE_URL")?,
             consumables_database_url: optional_pg_url(&lookup, "CONSUMABLES_DATABASE_URL")?,
             compressed_air_database_url: optional_pg_url(&lookup, "COMPRESSED_AIR_DATABASE_URL")?,
@@ -121,6 +138,12 @@ impl Config {
                 None => optional_pg_url(&lookup, "BAG_DATABASE_URL")?,
             },
             pg_pool_max_connections: number(&lookup, "PG_POOL_MAX_CONNECTIONS", 2, 1, 5)? as u32,
+            pg_auth_pool_max_connections: number(&lookup, "PG_AUTH_POOL_MAX_CONNECTIONS", 4, 1, 10)?
+                as u32,
+            auth_hash_concurrency: number(&lookup, "AUTH_HASH_CONCURRENCY", 2, 1, 8)? as usize,
+            public_origin: optional_http_url(&lookup, "PUBLIC_ORIGIN")?,
+            yolo_admin_emails: non_empty(&lookup, "YOLO_ADMIN_EMAILS").unwrap_or_default(),
+            allow_portal_admin_app_status: yes_no(&lookup, "ALLOW_PORTAL_ADMIN_APP_STATUS"),
             auth_internal_url: optional_http_url(&lookup, "AUTH_INTERNAL_URL")?,
             meilisearch_url: optional_http_url(&lookup, "MEILISEARCH_URL")?,
             meilisearch_master_key,
@@ -132,7 +155,21 @@ impl Config {
                 10_000,
             )?,
             drawings_renderer_url: optional_http_url(&lookup, "DRAWINGS_RENDERER_URL")?,
-            drawings_internal_url: optional_http_url(&lookup, "DRAWINGS_INTERNAL_URL")?,
+            drawings_storage_driver: optional_storage_driver(&lookup, "DRAWINGS_STORAGE_DRIVER")?,
+            drawings_storage_path: non_empty(&lookup, "DRAWINGS_STORAGE_PATH"),
+            drawings_s3_endpoint: optional_http_url(&lookup, "DRAWINGS_S3_ENDPOINT")?,
+            drawings_s3_region: non_empty(&lookup, "DRAWINGS_S3_REGION"),
+            drawings_s3_bucket: non_empty(&lookup, "DRAWINGS_S3_BUCKET"),
+            drawings_s3_access_key_id: non_empty(&lookup, "DRAWINGS_S3_ACCESS_KEY_ID"),
+            drawings_s3_secret_access_key: non_empty(&lookup, "DRAWINGS_S3_SECRET_ACCESS_KEY"),
+            drawings_s3_force_path_style: true_false(
+                &lookup,
+                "DRAWINGS_S3_FORCE_PATH_STYLE",
+                true,
+            )?,
+            drawings_max_pdf_mb: number(&lookup, "DRAWINGS_MAX_PDF_MB", 25, 1, 200)?,
+            drawings_pdf_compression: on_off(&lookup, "DRAWINGS_PDF_COMPRESSION", true)?,
+            drawings_rust_direct_storage: on_off(&lookup, "DRAWINGS_RUST_DIRECT_STORAGE", true)?,
             worker_search_outbox_enabled: on_off(&lookup, "WORKER_SEARCH_OUTBOX_ENABLED", true)?,
             worker_preview_warmer_enabled: on_off(&lookup, "WORKER_PREVIEW_WARMER_ENABLED", true)?,
             worker_housekeeping_enabled: on_off(&lookup, "WORKER_HOUSEKEEPING_ENABLED", true)?,
@@ -153,6 +190,110 @@ impl Config {
                 as u32,
         })
     }
+
+    pub fn auth_config(&self) -> plant_auth::config::AuthConfig {
+        plant_auth::config::AuthConfig::from_values(
+            self.public_origin.clone(),
+            self.yolo_admin_emails.clone(),
+            self.allow_portal_admin_app_status,
+        )
+    }
+
+    pub fn drawings_max_pdf_bytes(&self) -> u64 {
+        self.drawings_max_pdf_mb * 1024 * 1024
+    }
+
+    pub fn drawings_storage_config(
+        &self,
+    ) -> Result<Option<plant_drawings::storage::DrawingsStorageConfig>, String> {
+        let driver = match self.drawings_storage_driver.as_deref() {
+            Some(d) => d,
+            None => {
+                if self.drawings_storage_path.is_some() {
+                    "fs"
+                } else if self.drawings_s3_bucket.is_some() {
+                    "s3"
+                } else {
+                    return Ok(None);
+                }
+            }
+        };
+        match driver {
+            "fs" => {
+                let root = self.drawings_storage_path.as_ref().ok_or_else(|| {
+                    "DRAWINGS_STORAGE_PATH wajib diisi untuk driver fs.".to_string()
+                })?;
+                Ok(Some(plant_drawings::storage::DrawingsStorageConfig::Fs {
+                    root: std::path::PathBuf::from(root),
+                }))
+            }
+            "s3" => {
+                let endpoint = self.drawings_s3_endpoint.clone().ok_or_else(|| {
+                    "DRAWINGS_S3_ENDPOINT wajib diisi untuk driver s3.".to_string()
+                })?;
+                let bucket = self
+                    .drawings_s3_bucket
+                    .clone()
+                    .ok_or_else(|| "DRAWINGS_S3_BUCKET wajib diisi untuk driver s3.".to_string())?;
+                let region = self
+                    .drawings_s3_region
+                    .clone()
+                    .ok_or_else(|| "DRAWINGS_S3_REGION wajib diisi untuk driver s3.".to_string())?;
+                let access_key_id = self.drawings_s3_access_key_id.clone().ok_or_else(|| {
+                    "DRAWINGS_S3_ACCESS_KEY_ID wajib diisi untuk driver s3.".to_string()
+                })?;
+                let secret_access_key =
+                    self.drawings_s3_secret_access_key.clone().ok_or_else(|| {
+                        "DRAWINGS_S3_SECRET_ACCESS_KEY wajib diisi untuk driver s3.".to_string()
+                    })?;
+                Ok(Some(plant_drawings::storage::DrawingsStorageConfig::S3 {
+                    endpoint,
+                    region,
+                    bucket,
+                    access_key_id,
+                    secret_access_key,
+                    force_path_style: self.drawings_s3_force_path_style,
+                }))
+            }
+            _ => Err("DRAWINGS_STORAGE_DRIVER harus fs atau s3.".to_string()),
+        }
+    }
+}
+
+fn optional_storage_driver<F>(lookup: &F, name: &str) -> Result<Option<String>, String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let Some(val) = non_empty(lookup, name) else {
+        return Ok(None);
+    };
+    let lower = val.to_ascii_lowercase();
+    if matches!(lower.as_str(), "fs" | "s3") {
+        Ok(Some(lower))
+    } else {
+        Err(format!("{name} harus fs atau s3."))
+    }
+}
+
+fn true_false<F>(lookup: &F, name: &str, default: bool) -> Result<bool, String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let Some(val) = non_empty(lookup, name) else {
+        return Ok(default);
+    };
+    match val.to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" => Ok(true),
+        "false" | "0" | "no" => Ok(false),
+        _ => Err(format!("{name} harus true atau false.")),
+    }
+}
+
+fn yes_no<F>(lookup: &F, name: &str) -> bool
+where
+    F: Fn(&str) -> Option<String>,
+{
+    non_empty(lookup, name).is_some_and(|v| v.eq_ignore_ascii_case("yes"))
 }
 
 fn non_empty<F>(lookup: &F, name: &str) -> Option<String>
@@ -253,7 +394,6 @@ mod tests {
         assert_eq!(c.meilisearch_url, None);
         assert_eq!(c.meilisearch_query_timeout_ms, 800);
         assert_eq!(c.drawings_renderer_url, None);
-        assert_eq!(c.drawings_internal_url, None);
         assert!(c.worker_search_outbox_enabled);
         assert!(c.worker_preview_warmer_enabled);
         assert!(c.worker_housekeeping_enabled);
@@ -292,7 +432,6 @@ mod tests {
             ("MEILISEARCH_API_KEY", "meili-key"),
             ("MEILISEARCH_TIMEOUT_MS", "1500"),
             ("DRAWINGS_RENDERER_URL", "http://drawings-renderer:8080/"),
-            ("DRAWINGS_INTERNAL_URL", "http://drawings:3000/"),
             ("WORKER_SEARCH_OUTBOX_ENABLED", "OFF"),
             ("WORKER_PREVIEW_WARMER_ENABLED", "on"),
             ("WORKER_HOUSEKEEPING_ENABLED", "off"),
@@ -312,10 +451,6 @@ mod tests {
         assert_eq!(
             c.drawings_renderer_url.as_deref(),
             Some("http://drawings-renderer:8080")
-        );
-        assert_eq!(
-            c.drawings_internal_url.as_deref(),
-            Some("http://drawings:3000")
         );
         assert!(!c.worker_search_outbox_enabled);
         assert!(c.worker_preview_warmer_enabled);

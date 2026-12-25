@@ -35,30 +35,55 @@ WORKDIR /src
 # Workspace dependencies first so source edits reuse the compiled crate cache.
 COPY Cargo.toml Cargo.lock ./
 COPY crates/plant-common/Cargo.toml crates/plant-common/Cargo.toml
+COPY crates/plant-auth/Cargo.toml crates/plant-auth/Cargo.toml
+COPY crates/plant-bag/Cargo.toml crates/plant-bag/Cargo.toml
+COPY crates/plant-cas/Cargo.toml crates/plant-cas/Cargo.toml
+COPY crates/plant-consumables/Cargo.toml crates/plant-consumables/Cargo.toml
+COPY crates/plant-drawings/Cargo.toml crates/plant-drawings/Cargo.toml
 COPY drawings-renderer/Cargo.toml drawings-renderer/Cargo.toml
 COPY plant-worker/Cargo.toml plant-worker/Cargo.toml
-RUN mkdir -p crates/plant-common/src drawings-renderer/src plant-worker/src \
+RUN mkdir -p crates/plant-common/src crates/plant-auth/src crates/plant-bag/src \
+      crates/plant-cas/src crates/plant-consumables/src crates/plant-drawings/src \
+      drawings-renderer/src plant-worker/src \
     && echo '' > crates/plant-common/src/lib.rs \
+    && echo '' > crates/plant-auth/src/lib.rs \
+    && echo '' > crates/plant-bag/src/lib.rs \
+    && echo '' > crates/plant-cas/src/lib.rs \
+    && echo '' > crates/plant-consumables/src/lib.rs \
+    && echo '' > crates/plant-drawings/src/lib.rs \
     && echo 'fn main() {}' > drawings-renderer/src/main.rs \
     && echo 'fn main() {}' > plant-worker/src/main.rs \
     && cargo build --release --locked -p plant-worker \
-    && rm -rf crates/plant-common/src plant-worker/src
+    && rm -rf crates/plant-common/src crates/plant-auth/src crates/plant-bag/src \
+      crates/plant-cas/src crates/plant-consumables/src crates/plant-drawings/src plant-worker/src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=typst /opt/typst/typst /usr/local/bin/typst
+COPY migrations migrations
 COPY crates/plant-common/src crates/plant-common/src
+COPY crates/plant-auth/src crates/plant-auth/src
+COPY crates/plant-bag/src crates/plant-bag/src
+COPY crates/plant-cas/src crates/plant-cas/src
+COPY crates/plant-consumables/src crates/plant-consumables/src
+COPY crates/plant-drawings/src crates/plant-drawings/src
 COPY plant-worker/templates plant-worker/templates
 COPY plant-worker/src plant-worker/src
-RUN touch crates/plant-common/src/lib.rs plant-worker/src/main.rs \
-    && REQUIRE_TYPST_TEST=1 cargo test --release --locked -p plant-common -p plant-worker \
+RUN touch crates/plant-common/src/lib.rs crates/plant-auth/src/lib.rs crates/plant-bag/src/lib.rs \
+      crates/plant-cas/src/lib.rs crates/plant-consumables/src/lib.rs crates/plant-drawings/src/lib.rs \
+      plant-worker/src/main.rs \
+    && REQUIRE_TYPST_TEST=1 cargo test --release --locked \
+      -p plant-common -p plant-auth -p plant-bag -p plant-cas \
+      -p plant-consumables -p plant-drawings -p plant-worker \
     && cargo build --release --locked -p plant-worker
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin worker
+    && groupadd --gid 1000 worker \
+    && useradd --system --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin worker \
+    && install -d -o worker -g worker -m 755 /data/drawings
 COPY --from=typst /opt/typst/typst /usr/local/bin/typst
 COPY --from=builder /src/target/release/plant-worker /usr/local/bin/plant-worker
 USER worker

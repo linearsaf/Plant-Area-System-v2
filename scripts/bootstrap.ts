@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { hashPassword } from 'better-auth/crypto';
-import { getAuthDb, closeAuthDb, authSchema } from '@plant/auth-core';
+import { getAuthDb, closeAuthDb, authSchema, hashPassword } from '@plant/auth-core';
 import { equipmentCodes } from '@plant/contracts';
 const { user, account, grants, audit } = authSchema;
 try {

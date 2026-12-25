@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { pageIdentity } from '@plant/server';
+import { drawingsMaxPdfMb, fetchWorkerJson, pageIdentity } from '@plant/server';
 import {
   canDraw,
   canOpenDrawingsSection,
@@ -8,9 +8,9 @@ import {
   drawingsRole,
   drawingsSections,
   requestScopes,
+  type DrawingsMasters,
 } from '@plant/contracts';
 import { Shell, Heading, EmptyState, Icon } from '@plant/ui';
-import { listMasters, maxPdfBytes } from '@plant/drawings-core';
 import { Library, type LibraryParams } from '../library';
 import { DrawingForm } from '../drawing-form';
 import { MastersManager } from '../masters-manager';
@@ -77,8 +77,10 @@ export default async function Page({
         ? taskPageCopy(role).description
         : page.description;
   const masters =
-    allowed && ['library', 'new', 'legacy', 'manage'].includes(section) ? await listMasters() : null;
-  const maxMb = maxPdfBytes() / 1024 / 1024;
+    allowed && ['library', 'new', 'legacy', 'manage'].includes(section)
+      ? await fetchWorkerJson<DrawingsMasters>('/drawings/api/masters')
+      : null;
+  const maxMb = drawingsMaxPdfMb();
   const actor = { id: identity.id, name: identity.name };
   return (
     <Shell identity={identity} active="drawings" activePath={`/drawings/${section}`}>

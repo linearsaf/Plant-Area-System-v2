@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { fetchDirectory, pageIdentity } from '@plant/server';
-import { AppError, canDraw } from '@plant/contracts';
+import { fetchWorkerJson, pageIdentity } from '@plant/server';
+import { AppError, canDraw, type DrawingDetail } from '@plant/contracts';
 import { Shell, Heading } from '@plant/ui';
-import { drawingDetail } from '@plant/drawings-core';
 import { ReviewPanel } from '../../../review-panel';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -14,7 +13,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const { id } = await params;
   const identity = await pageIdentity(`/drawings/library/${id}/review`);
   const drawing = canDraw(identity, 'read')
-    ? await drawingDetail(identity, id, await fetchDirectory('drawings').catch(() => null)).catch((e) => {
+    ? await fetchWorkerJson<DrawingDetail>(`/drawings/api/drawings/${encodeURIComponent(id)}`).catch((e) => {
         if (e instanceof AppError && e.status === 404) notFound();
         throw e;
       })

@@ -29,7 +29,6 @@ try {
   const shared = {
     PUBLIC_ORIGIN: 'https://localhost:8443',
     SERVICE_TOKEN: randomBytes(32).toString('hex'),
-    AUTH_SECRET: randomBytes(32).toString('hex'),
     BOOTSTRAP_EMAIL: 'pilot@example.test',
     BOOTSTRAP_NAME: 'Pilot Admin',
     BOOTSTRAP_PASSWORD: randomBytes(18).toString('hex'),
@@ -53,7 +52,7 @@ try {
     render({
       ...shared,
       TEST_DATABASE: '1',
-      AUTH_INTERNAL_URL: 'http://localhost:3001',
+      AUTH_INTERNAL_URL: 'http://127.0.0.1:18082',
       AUTH_DATABASE_URL: `postgresql://plant_auth:${auth}@127.0.0.1:13306/plant_auth`,
       BAG_DATABASE_URL: `postgresql://plant_bag:${bag}@127.0.0.1:13306/plant_bag_filter`,
       AUTH_MIGRATION_DATABASE_URL: `postgresql://plant_migrate:${shared.PLANT_POSTGRES_MIGRATION_PASSWORD}@127.0.0.1:13306/plant_auth`,

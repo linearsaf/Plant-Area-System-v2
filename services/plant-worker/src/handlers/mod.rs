@@ -1,6 +1,12 @@
+pub mod admin_search;
+pub mod auth;
 pub mod bag_filter;
 pub mod compressed_air;
 pub mod direct;
+pub mod direct_bag_cas_writes;
+pub mod direct_consumables;
+pub mod direct_drawings;
+pub mod direct_yolo;
 pub mod excel;
 pub mod health;
 pub mod jobs;

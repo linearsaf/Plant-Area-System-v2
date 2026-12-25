@@ -11,18 +11,7 @@ use crate::state::AppState;
 
 const AUTH_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub const CAS_AREA_IDS: [&str; 10] = [
-    "rmk1-process",
-    "rmk1-non-process",
-    "rmk2-process",
-    "rmk2-non-process",
-    "fmd1-process",
-    "fmd2-process",
-    "rmp-process",
-    "jetty-process",
-    "raw-silo-talavera",
-    "cement-silo-talavera",
-];
+pub use plant_auth::models::CAS_AREA_IDS;
 
 #[derive(Deserialize)]
 struct AuthErrorBody {
@@ -30,19 +19,68 @@ struct AuthErrorBody {
     code: Option<String>,
 }
 
-/// Fetches the caller's live Identity from `apps/auth` so session revocation,
-/// `mustChangePassword`, and RBAC grants always match the authoritative source.
+/// Resolves the caller's live Identity.
+/// Delegates to `fetch_full_identity` (in-process DB when configured, or `AUTH_INTERNAL_URL`)
+/// and projects the lightweight domain fields.
 pub async fn fetch_identity(state: &AppState, headers: &HeaderMap) -> Result<Identity, AppError> {
+    let full = fetch_full_identity(state, headers).await?;
+    Ok(Identity {
+        id: full.id,
+        name: full.name,
+        must_change_password: full.must_change_password,
+        grants: full
+            .grants
+            .into_iter()
+            .map(|g| match g {
+                plant_auth::models::Grant::BagFilter { role, equipment } => {
+                    Grant::BagFilter { role, equipment }
+                }
+                plant_auth::models::Grant::Consumables { role } => Grant::Consumables { role },
+                plant_auth::models::Grant::Drawings { role } => Grant::Drawings { role },
+                plant_auth::models::Grant::CompressedAir { role, areas } => Grant::CompressedAir {
+                    role,
+                    areas: match areas {
+                        plant_auth::models::CasGrantAreas::All(v) => CasGrantAreas::All(v),
+                        plant_auth::models::CasGrantAreas::List(l) => CasGrantAreas::List(l),
+                    },
+                },
+            })
+            .collect(),
+    })
+}
+
+#[derive(Deserialize)]
+struct FullSessionEnvelope {
+    identity: plant_auth::models::Identity,
+}
+
+/// Resolves the caller's full `plant_auth::models::Identity` (including `email`, `portal_admin`,
+/// and `yolo_admin`) for fail-closed YOLO-MODE authorization.
+pub async fn fetch_full_identity(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<plant_auth::models::Identity, AppError> {
+    let cookie = headers
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    if let Some(auth_pool) = state.db.auth.as_ref() {
+        return plant_auth::db::identity_for_cookie(
+            auth_pool,
+            &state.config.auth_config(),
+            cookie,
+            false,
+        )
+        .await;
+    }
+
     let base = state.config.auth_internal_url.as_deref().ok_or_else(|| {
         AppError::unavailable(
             "Konfigurasi autentikasi belum tersedia.",
             "AUTH_UNAVAILABLE",
         )
     })?;
-    let cookie = headers
-        .get(header::COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
 
     let url = format!("{base}/auth/internal/session");
     let response = state
@@ -90,7 +128,7 @@ pub async fn fetch_identity(state: &AppState, headers: &HeaderMap) -> Result<Ide
     }
 
     let envelope = response
-        .json::<crate::models::auth::SessionEnvelope>()
+        .json::<FullSessionEnvelope>()
         .await
         .map_err(|_| AppError::unavailable("Autentikasi tidak tersedia.", "AUTH_UNAVAILABLE"))?;
     Ok(envelope.identity)
@@ -135,19 +173,89 @@ pub fn bag_read_scope(
     Ok((equipment.clone(), role == "viewer"))
 }
 
-pub fn can_consume_read(identity: &Identity) -> bool {
+/// Validates Bag Filter write (`operator` | `admin`) or cancel (`admin`) access on an equipment code.
+pub fn bag_mutation_scope(identity: &Identity, action: &str, code: &str) -> Result<(), AppError> {
     if identity.must_change_password {
-        return false;
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
     }
-    identity.grants.iter().any(|g| match g {
-        Grant::Consumables { role } => {
-            matches!(
-                role.as_str(),
-                "viewer" | "operator" | "storekeeper" | "admin"
-            )
-        }
+    let Some((role, equipment)) = identity.grants.iter().find_map(|g| match g {
+        Grant::BagFilter { role, equipment } => Some((role.as_str(), equipment)),
+        _ => None,
+    }) else {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    };
+    let allowed = match action {
+        "write" => matches!(role, "operator" | "admin"),
+        "cancel" => role == "admin",
         _ => false,
-    })
+    };
+    if !allowed || !equipment.iter().any(|c| c == code) {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    }
+    Ok(())
+}
+
+/// Validates Bag Filter audit access (`hasPermission(identity, 'audit')` -> admin only).
+pub fn bag_audit_scope(identity: &Identity) -> Result<Vec<String>, AppError> {
+    if identity.must_change_password {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    }
+    let Some((role, equipment)) = identity.grants.iter().find_map(|g| match g {
+        Grant::BagFilter { role, equipment } => Some((role.as_str(), equipment)),
+        _ => None,
+    }) else {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    };
+    if role != "admin" || equipment.is_empty() {
+        return Err(AppError::forbidden(
+            "Akses aplikasi atau equipment belum diberikan.",
+            "FORBIDDEN",
+        ));
+    }
+    Ok(equipment.clone())
+}
+
+pub fn consumables_role(identity: &Identity) -> Result<String, AppError> {
+    if identity.must_change_password {
+        return Err(AppError::forbidden(
+            "Akses Consumable Room belum diberikan.",
+            "FORBIDDEN",
+        ));
+    }
+    identity
+        .grants
+        .iter()
+        .find_map(|g| match g {
+            Grant::Consumables { role }
+                if matches!(
+                    role.as_str(),
+                    "viewer" | "operator" | "storekeeper" | "admin"
+                ) =>
+            {
+                Some(role.clone())
+            }
+            _ => None,
+        })
+        .ok_or_else(|| AppError::forbidden("Akses Consumable Room belum diberikan.", "FORBIDDEN"))
+}
+
+pub fn can_consume_read(identity: &Identity) -> bool {
+    consumables_role(identity).is_ok()
 }
 
 pub fn can_consume_manage(identity: &Identity) -> bool {
@@ -209,7 +317,7 @@ pub fn request_scopes(identity: &Identity) -> Vec<&'static str> {
     scopes
 }
 
-pub fn cas_area_scope(identity: &Identity) -> Result<Vec<String>, AppError> {
+pub fn cas_access(identity: &Identity) -> Result<(String, Vec<String>), AppError> {
     if identity.must_change_password {
         return Err(AppError::forbidden(
             "Akses Compressed Air Supply belum diberikan.",
@@ -244,7 +352,11 @@ pub fn cas_area_scope(identity: &Identity) -> Result<Vec<String>, AppError> {
             .map(|id| (*id).to_string())
             .collect::<Vec<_>>(),
     };
-    Ok(scoped)
+    Ok((role.to_string(), scoped))
+}
+
+pub fn cas_area_scope(identity: &Identity) -> Result<Vec<String>, AppError> {
+    Ok(cas_access(identity)?.1)
 }
 
 #[cfg(test)]
