@@ -1,9 +1,10 @@
 # Use only with DRAWINGS_STORAGE_DRIVER=s3, in addition to compose.yaml (and compose.vps.yaml).
 # The `private` network is internal (no outbound access). This adds an egress-capable network
-# to the drawings services only, without published ports. Restrict its outbound traffic to the
-# storage provider's addresses with the host firewall.
+# only to the services that talk to Drawing Control S3 storage (plant-worker RW, drawings-renderer RO,
+# drawings-ops CLI), without published ports. Restrict outbound traffic to the storage provider's
+# addresses with the host firewall.
 services:
-  drawings:
+  plant-worker:
     networks: [private, egress]
   drawings-renderer:
     networks: [private, egress]

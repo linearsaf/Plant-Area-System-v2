@@ -9,7 +9,7 @@ Sumber: `docs/deployment/VPS-TQ-CMMS.md` §11 (renewal, rotasi sertifikat backen
 - Snapshot baru: `sudo systemctl start tq-cmms-health-record.service`, lalu baca `latest.json`. Bila unit belum terpasang: `sudo TQ_DOCKER=docker bash .agents/skills/tq-cmms-ops/scripts/health-check.sh`.
 - Isi JSON: `status` (OK/WARN/CRIT), `issues`, `warnings`, release/SHA/dirty, layanan (state/health/restart/OOM), disk/inode, memori, umur backup, `offsite` (umur dan status offsite DB, status salinan file Drawing, prune 90 hari), sisa hari sertifikat, kode HTTP backend loopback, binding port yang menyimpang.
 - Drawing pada `fs`: jika sidecar backup dikonfigurasi untuk dump SQL saja, health memeriksa hasil replikasi serta umur verifikasi tiap tujuan Cloudflare R2 dan OneDrive. Batas umur 26 jam. Sidecar yang masih membuat arsip lokal diperiksa lewat arsipnya.
-- `/gateway-health` 204 saja tidak membuktikan Auth/database sehat. Lihat health container dan `/auth/login` 200.
+- `/gateway-health` 204 maupun `/auth/login` 200 saja tidak membuktikan Auth/PostgreSQL sehat (halaman `/auth/login` disajikan oleh container stateless `portal`). Pastikan status `healthy` pada `plant-worker` (`/usr/local/bin/plant-worker --healthcheck` memeriksa seluruh 5 pool PostgreSQL) dan `postgres`.
 
 Ringkasan health untuk pemilik: status, lalu setiap `issues` dengan tindakan yang diusulkan, lalu `warnings`. Sertakan angka dari JSON.
 
@@ -78,18 +78,11 @@ Log container memakai driver `local` dengan batas 3 × 10 MB (`compose.vps.yaml`
 - `/etc/logrotate.d/nginx` existing mencakup log domain ini.
 - Working tree VPS bersih (`dirty_files` = 0).
 
-## Pemantauan Soak Test & Pencatatan Log Fallback Rust
+## Pemantauan Sidecar Rust (`plant-worker` & `drawings-renderer`)
 
-Sumber aturan lengkap & kriteria penghapusan kode TS lama: `docs/deployment/RUST-LEGACY-CLEANUP-RUNBOOK.md`.
-Semua perintah berikut bersifat **read-only** terhadap layanan & database; hasil audit dicatat di `.deploy/ops-log/YYYY-MM.md` dan tabel pelacak privat `.deploy/ops-log/rust-soak-tracker.md` (`umask 077`, tanpa menyalin payload/token/email/nama file sensitif).
+Semua perintah berikut bersifat **read-only** terhadap layanan & database; hasil audit dicatat di `.deploy/ops-log/YYYY-MM.md` (`umask 077`, tanpa menyalin payload/token/email/nama file sensitif).
 
-1. **Cek 10 event fallback eksplisit + event sekunder di container Next.js** (ganti `--since 24h` sesuai rentang sejak audit terakhir):
-   ```bash
-   dc logs --since 24h --no-color drawings compressed-air bag-filter consumables \
-     | grep -E 'drawings\.(rust_image_fallback|pdf_rust_fallback|stamp_rust_fallback|pdf_reimg_failed|pdf_compress_fallback|pdf_qpdf_unavailable|pdf_qpdf_failed)|cas\.(direct_export|export|trends|pressure_margins)\.worker_fallback|bag\.(snapshot|dashboard|portal_summary)\.worker_fallback|search\.outbox\.flush_failed|PDF_DISABLED' \
-     || echo "ZERO_EXPLICIT_FALLBACK"
-   ```
-2. **Cek *silent fallback* & error sidecar Rust (`drawings-renderer` & `plant-worker`):**
+1. **Cek error sidecar Rust (`drawings-renderer` & `plant-worker`):**
    ```bash
    dc logs --since 24h --no-color drawings-renderer \
      | grep -E 'origin storage read failed|origin storage stream aborted|request failed|/ensure.*request rejected|qpdf.*failed|qpdf timed out|cache io failed|STORAGE_UNAVAILABLE|DIRECT_STORAGE_DISABLED|PDF_PIPELINE_FALLBACK|IMAGE_MEMORY_LIMIT|PDF_PIPELINE_BUSY' \
@@ -99,16 +92,16 @@ Semua perintah berikut bersifat **read-only** terhadap layanan & database; hasil
      | grep -E 'request failed|readiness check failed|enqueue_preview_warm failed|SQL query failed|typst.*not found|failed to spawn typst|cleanup failed|preview warm dropped permanently|preview warm retry scheduled|outbox flush failed|outbox claim_batch failed|WORKER_BUSY' \
      || echo "WORKER_CLEAN"
    ```
-3. **Cek antrean PostgreSQL & anggaran koneksi `plant-worker` (read-only):**
+2. **Cek antrean PostgreSQL & anggaran koneksi `plant-worker` (read-only; target `plant_auth <= 4`, tiap DB domain `<= 2`, total `<= 12` dari `max_connections=80`):**
    ```bash
    dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_auth -c "BEGIN READ ONLY; SELECT datname, state, count(*) FROM pg_stat_activity WHERE application_name = 'plant-worker' GROUP BY datname, state ORDER BY datname, state; SELECT count(*) AS total_cluster_conns FROM pg_stat_activity; COMMIT;"
    dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_drawings -c "BEGIN READ ONLY; SELECT 'search_outbox' AS q, count(*) AS pending, count(*) FILTER (WHERE attempts > 0) AS retrying, min(created_at) AS oldest FROM search_outbox UNION ALL SELECT 'preview_warm_jobs', count(*), count(*) FILTER (WHERE attempts > 0), min(created_at) FROM preview_warm_jobs; COMMIT;"
    dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_consumables -c "BEGIN READ ONLY; SELECT 'search_outbox' AS q, count(*) AS pending, count(*) FILTER (WHERE attempts > 0) AS retrying, min(created_at) AS oldest FROM search_outbox; COMMIT;"
    ```
-4. **Cek RSS, restart, dan OOM sidecar (`drawings-renderer` limit `384m`, `plant-worker` limit `256m`, `drawings` limit `1536m`):**
+3. **Cek RSS, restart, dan OOM sidecar (`drawings-renderer` limit `384m`, `plant-worker` limit `384m`, 5 app UI termasuk `drawings` limit `512m`):**
    ```bash
    sudo docker stats --no-stream tq-cmms-drawings-renderer-1 tq-cmms-plant-worker-1 tq-cmms-drawings-1
    sudo docker inspect --format '{{.Name}} restarts={{.RestartCount}} oom={{.State.OOMKilled}} status={{.State.Health.Status}}' \
-     tq-cmms-drawings-renderer-1 tq-cmms-plant-worker-1 tq-cmms-drawings-1 tq-cmms-compressed-air-1 tq-cmms-bag-filter-1 tq-cmms-consumables-1
+     tq-cmms-drawings-renderer-1 tq-cmms-plant-worker-1 tq-cmms-portal-1 tq-cmms-drawings-1 tq-cmms-compressed-air-1 tq-cmms-bag-filter-1 tq-cmms-consumables-1
    ```
-5. **Bila ditemukan fallback > 0:** ambil konteks log `drawings-renderer` / `plant-worker` pada menit/`requestId` kejadian, catat kode error & akar masalah di `.deploy/ops-log/`, dan **tunggu keputusan pemilik** sebelum mematikan *kill-switch* env (`=off`) kecuali terjadi degradasi luas.
+4. **Bila ditemukan error berulang atau antrean menumpuk:** ambil konteks log `drawings-renderer` / `plant-worker` pada menit/`requestId` kejadian, catat kode error & akar masalah di `.deploy/ops-log/`, dan **tunggu keputusan pemilik** sebelum mematikan worker/switch operasional yang tersedia (`WORKER_SEARCH_OUTBOX_ENABLED`, `WORKER_PREVIEW_WARMER_ENABLED`, `WORKER_HOUSEKEEPING_ENABLED`, `DRAWINGS_RUST_DIRECT_STORAGE` di `plant-worker`, atau `CONSUMABLES_RUST_PDF` di UI `consumables`).

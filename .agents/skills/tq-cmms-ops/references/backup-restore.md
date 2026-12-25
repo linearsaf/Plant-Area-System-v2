@@ -1,8 +1,8 @@
 # Backup, offsite, restore
 
-Untuk rilis PostgreSQL, ikuti panduan paket backup, restore pada project privat, dan adaptasi timer offsite. Langkah MySQL di halaman ini berlaku pada checkout rilis MySQL. [Operasional PostgreSQL](../../../../docs/deployment/POSTGRESQL-OPERATIONS.md)
+Ikuti [Operasional PostgreSQL](../../../../docs/deployment/POSTGRESQL-OPERATIONS.md) untuk paket backup, restore pada project privat, dan timer offsite.
 
-Sumber: `docs/deployment/VPS-TQ-CMMS.md` §14, `docs/OPERATIONS.md` "Backup harian", "Restore", dan "Drawing Database: Backup/Restore". Target pilot: RPO harian, RTO 4 jam.
+Sumber: `docs/deployment/VPS-TQ-CMMS.md` §14, `docs/OPERATIONS.md` ("Backup harian", "Restore", dan "Drawing Control"). Target pilot: RPO harian, RTO 4 jam.
 
 ## Yang dibuat sidecar `backup`
 
@@ -34,7 +34,7 @@ Tujuan yang disepakati: OneDrive `backup-vps`, terenkripsi (`age` dengan recipie
 Ikuti `VPS-TQ-CMMS.md` §14 "Restore drill" persis: container `tq-cmms-restore-check` pada network `--internal` sendiri, `--memory 1280m`, tanpa port. Ada nama yang sudah dipakai → tinjau sisa drill lama, jangan timpa.
 
 - RAM tersedia < ~1,5 GiB → jalankan saat maintenance dengan aplikasi project berhenti, atau minta host lain.
-- Bandingkan jumlah: users, app_grants, coordinates, replacement_batches, installations, batch_cancellations, materials, inventory, stock_movements, stock_documents, drawings, drawing_files. Query `differences` (saldo vs ledger) harus 0.
+- Bandingkan jumlah: `users`, `app_grants`, `coordinates`, `replacement_batches`, `installations`, `batch_cancellations`, `materials`, `inventory`, `stock_movements`, `stock_documents`, `drawings`, `drawing_files`, serta `cas_areas`, `cas_observations`, `cas_breakdowns` (`plant_compressed_air`). Query `differences` (saldo vs ledger) harus 0.
 - Bersihkan hanya resource drill: `sudo docker stop tq-cmms-restore-check; sudo docker network rm tq-cmms-restore-check; rm .deploy/restore.env`.
 - Catat: file backup + checksum, durasi, jumlah per tabel, hasil `differences`.
 
@@ -46,11 +46,11 @@ Keputusan pemilik. Urutan (`OPERATIONS.md` "Restore" langkah 1–7):
 2. Backup keadaan sekarang dulu bila PostgreSQL masih hidup.
 3. Restore ke instance PostgreSQL kosong atau terpisah (ikuti `POSTGRESQL-OPERATIONS.md`).
 4. Verifikasi jumlah dan rekonsiliasi.
-5. `DELETE FROM plant_auth.sessions` pada target.
+5. Cabut sesi lama pada target `plant_auth`: `dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d plant_auth -c "DELETE FROM public.sessions;"` (atau pada container PostgreSQL target).
 6. Role runtime PostgreSQL sudah dibuat `infra/postgres/init.sh` pada volume baru; tidak ada langkah provisioning.
-7. File drawing: driver `fs` → ekstrak `drawings-files-*.tar.gz` dengan `chown 1000:1000`; driver `s3` → bila bucket kehilangan objek, `rclone copy onedrive:backup-vps/drawings-files <remote token Read & Write sementara>:<bucket>/files --immutable --size-only`, cabut token itu, lalu `ops drawings reconcile --hash` (`OPERATIONS.md` "Drawing Database: Restore").
-8. Migrasi bila image memerlukannya.
-9. Start Auth → aplikasi → gateway.
+7. File drawing: driver `fs` → ekstrak `drawings-files.tar.gz` dengan `chown 1000:1000`; driver `s3` → bila bucket kehilangan objek, `rclone copy onedrive:backup-vps/drawings-files <remote token Read & Write sementara>:<bucket>/files --immutable --size-only`, cabut token itu, lalu `dc --profile ops run --rm --no-deps drawings-ops ops drawings reconcile --hash` (`OPERATIONS.md` "Drawing Control").
+8. Migrasi bila image memerlukannya (`dc up --no-deps --force-recreate --exit-code-from migrate migrate`).
+9. Start `postgres` & `meilisearch` → `drawings-renderer` & `plant-worker` → 5 aplikasi UI (`portal`, `bag-filter`, `consumables`, `drawings`, `compressed-air`) → `nginx` & `backup`, lalu bangun ulang indeks Meilisearch (`dc --profile ops run --rm --no-deps search-ops ops search reindex`).
 10. Smoke test.
 
 Database live yang berisi transaksi lebih baru dari backup tidak ditimpa. Transaksi sesudah titik backup harus direkonsiliasi pemilik.

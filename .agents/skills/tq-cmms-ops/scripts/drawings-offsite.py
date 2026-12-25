@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Salin file Drawing Database dari Cloudflare R2 ke OneDrive (tq-cmms-drawings-offsite.service, root).
+"""Salin file Drawing Control dari Cloudflare R2 ke OneDrive (tq-cmms-drawings-offsite.service, root).
 
 R2 tidak punya versioning, jadi ini satu-satunya salinan file di luar Cloudflare. `rclone copy`
 (bukan sync) tidak pernah menghapus di tujuan; `--immutable` gagal keras bila file dengan nama sama
