@@ -1,4 +1,4 @@
-import { postgresDatabase } from '@plant/server/postgres';
+import { postgresDatabase } from '@plant/pg-legacy/postgres';
 import * as schema from './postgres-schema';
 const management = postgresDatabase('AUTH_DATABASE_URL', 'auth.pool.error', '__plantAuthPool', schema);
 export const getAuthDb = management.getDb;

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { casKindLabels, casStatusLabels, wibDate } from '@plant/contracts';
 import { EmptyState, Input, Select, TableSkeleton } from '@plant/ui';
-import type { HistoryPage } from '@plant/compressed-air-core';
+import type { HistoryPage } from '@plant/contracts';
 import { formatWib, getJson } from '../client-api';
 import {
   ErrorNotice,

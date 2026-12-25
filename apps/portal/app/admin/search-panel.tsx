@@ -1,17 +1,17 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, EmptyState, Input, Select, TableSkeleton, useConfirmation } from '@plant/ui';
-import { formatDate } from '@plant/contracts';
 import {
   ALL_SEARCH_INDEXES,
   INDEX_CODE_ATTRIBUTES,
   INDEX_LOCKED_FILTERABLE,
   INDEX_LOCKED_SORTABLE,
   SEARCH_INDEXES,
+  formatDate,
   type SearchIndexName,
   type SearchSettingsConfig,
   type SynonymEntry,
-} from '@plant/search-core';
+} from '@plant/contracts';
 import {
   adminGet,
   adminPost,

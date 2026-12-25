@@ -8,6 +8,7 @@
     "./schema": "./src/postgres-schema.ts"
   },
   "dependencies": {
+    "@plant/pg-legacy": "workspace:*",
     "@plant/server": "workspace:*",
     "@aws-sdk/client-s3": "3.1160.0",
     "@plant/contracts": "workspace:*",

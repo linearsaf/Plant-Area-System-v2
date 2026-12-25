@@ -1,1 +1,0 @@
-ALTER TABLE `app_grants` ADD `scope` text;

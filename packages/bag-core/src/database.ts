@@ -1,4 +1,4 @@
-import { postgresDatabase } from '@plant/server/postgres';
+import { postgresDatabase } from '@plant/pg-legacy/postgres';
 import * as schema from './postgres-schema';
 const bag = postgresDatabase('BAG_DATABASE_URL', 'bag.pool.error', '__plantBagPgPool', schema);
 export const getBagDb = bag.getDb;

@@ -23,7 +23,7 @@ import {
   Toast,
   useConfirmation,
 } from '@plant/ui';
-import type { EquipmentDetail } from '@plant/compressed-air-core';
+import type { EquipmentDetail } from '@plant/contracts';
 import { formatWib, fromWibInput, getJson, sendJson } from '../../client-api';
 import {
   ErrorNotice,

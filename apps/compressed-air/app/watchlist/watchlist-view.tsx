@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { casWatchParameters, wibDate, type CasWatchParameter } from '@plant/contracts';
 import { Button, EmptyState, Input, Overlay, Select, TableSkeleton, Textarea, Toast } from '@plant/ui';
-import type { WatchDetail, WatchlistView as View } from '@plant/compressed-air-core';
+import type { WatchDetail, WatchlistView as View } from '@plant/contracts';
 import { formatWib, getJson, sendJson } from '../client-api';
 import { ErrorNotice, FilterBar, fmt, formatDay, useApi, useUrlState } from '../cas-ui';
 import { CreateSheet, useKey, type Prefill } from '../watch-sheet';

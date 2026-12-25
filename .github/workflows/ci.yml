@@ -52,10 +52,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
         run: node --import tsx scripts/select-e2e.ts
-      - name: Prepare isolated PostgreSQL and legacy MySQL fixtures
+      - name: Prepare isolated PostgreSQL fixtures
         run: |
           node --import tsx scripts/prepare-test.ts
-          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --build --wait postgres mysql-legacy s3 meilisearch drawings-renderer
+          docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml up -d --build --wait postgres s3 meilisearch drawings-renderer
           docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml build plant-worker
           docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml run --rm --no-deps migrate
           docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml --profile setup run --rm --no-deps bootstrap
@@ -138,7 +138,7 @@ jobs:
         run: |
           if [ -f .test-runtime/stack.env ]; then
             docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml ps -a
-            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml logs --no-color --tail=160 postgres mysql-legacy portal bag-filter consumables drawings compressed-air drawings-renderer plant-worker meilisearch nginx
+            docker compose --env-file .test-runtime/stack.env -p plant-v2-test -f compose.yaml -f .test-runtime/compose.yaml logs --no-color --tail=160 postgres portal bag-filter consumables drawings compressed-air drawings-renderer plant-worker meilisearch nginx
           fi
       - name: Stop test stack
         if: always()

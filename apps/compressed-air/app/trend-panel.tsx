@@ -3,7 +3,7 @@
 import { Fragment, useState } from 'react';
 import { casMetricIds, casMetrics, wibDate, type CasEquipmentKind, type CasMetric } from '@plant/contracts';
 import { EmptyState, Input, LineChart, Select, TableSkeleton, type LineSeries } from '@plant/ui';
-import type { TrendResult } from '@plant/compressed-air-core';
+import type { TrendResult } from '@plant/contracts';
 import { ErrorNotice, ExportButton, fmt, formatDay, useApi } from './cas-ui';
 
 type View = 'plant' | 'area' | 'unit' | 'units';

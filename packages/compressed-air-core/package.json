@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@plant/contracts": "workspace:*",
+    "@plant/pg-legacy": "workspace:*",
     "@plant/server": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1",

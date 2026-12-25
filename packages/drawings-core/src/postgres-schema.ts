@@ -16,7 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { revisionStatuses } from '@plant/contracts';
 import { searchOutboxColumns } from '@plant/search-core/outbox';
-import { key, oneOf, text, textC, varchar } from '@plant/server/postgres-schema';
+import { key, oneOf, text, textC, varchar } from '@plant/pg-legacy/postgres-schema';
 
 const master = (name: string) =>
   pgTable(

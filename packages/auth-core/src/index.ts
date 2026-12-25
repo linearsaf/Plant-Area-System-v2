@@ -35,7 +35,6 @@ import { user, session, account, grants, applications, audit, loginAttempts } fr
 export { hashPassword, verifyPassword, publicOrigin } from './auth';
 export { getAuthDb, getAuthPool, closeAuthDb } from './database';
 export * as authSchema from './postgres-schema';
-export * from './yolo';
 export * from './search-settings';
 
 function stringField(value: unknown, label: string, min: number, max: number) {

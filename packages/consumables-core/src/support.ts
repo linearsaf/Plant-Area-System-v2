@@ -11,7 +11,7 @@ import {
   type Identity,
   type StockAction,
 } from '@plant/contracts';
-import { postgresResultRows } from '@plant/server/postgres';
+import { postgresResultRows } from '@plant/pg-legacy/postgres';
 import { getConsumablesDb } from './database';
 type Executor = Pick<ReturnType<typeof getConsumablesDb>, 'execute'>;
 export async function rows<T>(db: Executor, statement: SQL): Promise<T[]> {

@@ -10,7 +10,7 @@ import {
   primaryKey,
   foreignKey,
 } from 'drizzle-orm/pg-core';
-import { key, text, varchar } from '@plant/server/postgres-schema';
+import { key, text, varchar } from '@plant/pg-legacy/postgres-schema';
 export const dataMigrations = pgTable('data_migrations', {
   id: key('id', { length: 100 }).primaryKey(),
   completedAt: timestamp('completed_at', { withTimezone: true, precision: 3 }).notNull(),

@@ -9,7 +9,7 @@ import {
   type CasWatchParameter,
 } from '@plant/contracts';
 import { AnimatedNumber, EmptyState, Heading, Heatmap, Icon, Input } from '@plant/ui';
-import type { PlantDashboard, PressureMargins } from '@plant/compressed-air-core';
+import type { PlantDashboard, PressureMargins } from '@plant/contracts';
 import { formatWib } from './client-api';
 import {
   ErrorNotice,

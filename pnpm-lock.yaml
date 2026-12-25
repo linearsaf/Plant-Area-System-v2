@@ -193,9 +193,6 @@ importers:
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.7)(mysql2@3.24.6(@types/node@22.19.19))(pg@8.23.1)
-      mysql2:
-        specifier: 3.24.6
-        version: 3.24.6(@types/node@22.19.19)
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -260,9 +257,6 @@ importers:
 
   apps/compressed-air:
     dependencies:
-      '@plant/compressed-air-core':
-        specifier: workspace:*
-        version: link:../../packages/compressed-air-core
       '@plant/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -332,9 +326,6 @@ importers:
       '@plant/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@plant/search-core':
-        specifier: workspace:*
-        version: link:../../packages/search-core
       '@plant/server':
         specifier: workspace:*
         version: link:../../packages/server
@@ -356,6 +347,9 @@ importers:
       '@plant/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@plant/pg-legacy':
+        specifier: workspace:*
+        version: link:../pg-legacy
       '@plant/search-core':
         specifier: workspace:*
         version: link:../search-core
@@ -374,6 +368,9 @@ importers:
       '@plant/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@plant/pg-legacy':
+        specifier: workspace:*
+        version: link:../pg-legacy
       '@plant/server':
         specifier: workspace:*
         version: link:../server
@@ -389,6 +386,9 @@ importers:
       '@plant/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@plant/pg-legacy':
+        specifier: workspace:*
+        version: link:../pg-legacy
       '@plant/server':
         specifier: workspace:*
         version: link:../server
@@ -407,6 +407,9 @@ importers:
       '@plant/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@plant/pg-legacy':
+        specifier: workspace:*
+        version: link:../pg-legacy
       '@plant/search-core':
         specifier: workspace:*
         version: link:../search-core
@@ -437,6 +440,9 @@ importers:
       '@plant/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@plant/pg-legacy':
+        specifier: workspace:*
+        version: link:../pg-legacy
       '@plant/search-core':
         specifier: workspace:*
         version: link:../search-core
@@ -452,6 +458,18 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/pg-legacy:
+    dependencies:
+      '@plant/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.7)(mysql2@3.24.6(@types/node@22.19.19))(pg@8.23.1)
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
 
   packages/search-core:
     dependencies:
@@ -473,15 +491,9 @@ importers:
       '@plant/contracts':
         specifier: workspace:*
         version: link:../contracts
-      drizzle-orm:
-        specifier: 0.45.4
-        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.7)(mysql2@3.24.6(@types/node@22.19.19))(pg@8.23.1)
       next:
         specifier: 16.4.6
         version: 16.4.6(@playwright/test@1.64.1)(@types/node@22.19.19)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      pg:
-        specifier: 8.23.1
-        version: 8.23.1
 
   packages/ui:
     dependencies:
@@ -2410,7 +2422,8 @@ snapshots:
     dependencies:
       csstype: 3.2.3
 
-  aws-ssl-profiles@1.1.2: {}
+  aws-ssl-profiles@1.1.2:
+    optional: true
 
   baseline-browser-mapping@2.11.30: {}
 
@@ -2533,6 +2546,7 @@ snapshots:
   generate-function@2.3.1:
     dependencies:
       is-property: 1.0.2
+    optional: true
 
   get-tsconfig@4.14.3:
     dependencies:
@@ -2543,15 +2557,19 @@ snapshots:
   iconv-lite@0.7.3:
     dependencies:
       safer-buffer: 2.1.2
+    optional: true
 
-  is-property@1.0.2: {}
+  is-property@1.0.2:
+    optional: true
 
   kysely@0.29.7:
     optional: true
 
-  long@5.3.2: {}
+  long@5.3.2:
+    optional: true
 
-  lru.min@1.1.5: {}
+  lru.min@1.1.5:
+    optional: true
 
   meilisearch@0.64.0: {}
 
@@ -2565,10 +2583,12 @@ snapshots:
       lru.min: 1.1.5
       named-placeholders: 1.1.6
       sql-escaper: 1.5.2
+    optional: true
 
   named-placeholders@1.1.6:
     dependencies:
       lru.min: 1.1.5
+    optional: true
 
   nanoid@3.3.20: {}
 
@@ -2676,7 +2696,8 @@ snapshots:
 
   resolve-pkg-maps@1.0.0: {}
 
-  safer-buffer@2.1.2: {}
+  safer-buffer@2.1.2:
+    optional: true
 
   scheduler@0.28.0: {}
 
@@ -2726,7 +2747,8 @@ snapshots:
 
   split2@4.2.0: {}
 
-  sql-escaper@1.5.2: {}
+  sql-escaper@1.5.2:
+    optional: true
 
   styled-jsx@5.1.6(react@19.3.1):
     dependencies:

@@ -1,4 +1,4 @@
-import { postgresDatabase } from '@plant/server/postgres';
+import { postgresDatabase } from '@plant/pg-legacy/postgres';
 import * as schema from './schema';
 const cas = postgresDatabase(
   'COMPRESSED_AIR_DATABASE_URL',

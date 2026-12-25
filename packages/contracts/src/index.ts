@@ -21,6 +21,8 @@ export * from './consumables';
 export * from './csv';
 export * from './compressed-air';
 export * from './compressed-air-analytics';
+export * from './compressed-air-views';
+export * from './search';
 export * from './drawings';
 export * from './drawings-model';
 export * from './drawings-workflow';

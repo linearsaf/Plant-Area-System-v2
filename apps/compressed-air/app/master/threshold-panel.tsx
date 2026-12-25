@@ -8,7 +8,7 @@ import {
   type CasThresholdParameter,
 } from '@plant/contracts';
 import { Button, EmptyState, Input, Overlay, Select, TableSkeleton, Toast } from '@plant/ui';
-import type { ThresholdList } from '@plant/compressed-air-core';
+import type { ThresholdList } from '@plant/contracts';
 import { getJson, sendJson } from '../client-api';
 import { ErrorNotice, fmt, formatDay, useApi } from '../cas-ui';
 
