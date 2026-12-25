@@ -145,7 +145,7 @@ async fn bag_rolls_back_when_audit_constraint_fails() {
     assert!(res.is_err(), "replacement must fail when bag_audit fails");
 
     let leftover: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM replacement_batches WHERE request_key = $1")
+        sqlx::query_scalar("SELECT COUNT(*) FROM replacement_batches WHERE idempotency_key = $1")
             .bind(&key)
             .fetch_one(&pool)
             .await
