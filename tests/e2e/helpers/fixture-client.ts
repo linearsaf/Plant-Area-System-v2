@@ -99,8 +99,8 @@ export async function signInHttp(
  * password or `must_change_password` flag (safe regardless of Playwright spec execution order).
  */
 export async function signInAsBootstrapAdmin(baseURL = e2eBaseUrl()): Promise<APIRequestContext> {
-  const adminId = `e2e-adm-${randomUUID()}`;
-  const adminEmail = `${adminId}@example.test`;
+  const adminId = randomUUID();
+  const adminEmail = `e2e-adm-${adminId}@example.test`;
   const rawToken = randomBytes(32).toString('base64url');
   const tokenHash = createHash('sha256').update(rawToken).digest('hex');
   psqlExec(
@@ -108,7 +108,7 @@ export async function signInAsBootstrapAdmin(baseURL = e2eBaseUrl()): Promise<AP
     `INSERT INTO users (id, name, email, position, active, portal_admin, must_change_password, email_verified, created_at, updated_at)
      VALUES (${sqlLiteral(adminId)}, 'E2E Admin Helper', ${sqlLiteral(adminEmail)}, 'Test', true, true, false, true, now(), now());
      INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at)
-     VALUES (${sqlLiteral(`e2e-sess-${randomUUID()}`)}, ${sqlLiteral(tokenHash)}, ${sqlLiteral(adminId)}, now() + interval '1 hour', now(), now());`,
+     VALUES (${sqlLiteral(randomUUID())}, ${sqlLiteral(tokenHash)}, ${sqlLiteral(adminId)}, now() + interval '1 hour', now(), now());`,
   );
   const url = new URL(baseURL);
   const ctx = await request.newContext({
