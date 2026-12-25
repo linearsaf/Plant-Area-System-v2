@@ -16,8 +16,8 @@ async fn bag_concurrent_idempotent_replace_and_competing_cancel() {
     let payload = json!({
         "equipmentCode": "421-BF1",
         "installedAt": installed_at,
-        "workOrder": "WO-RUST-BAG",
-        "notes": "concurrency check",
+        "wo": "WO-RUST-BAG",
+        "reason": "concurrency check",
         "brand": "Filtras",
         "positions": [
             { "side": "A", "compartment": 1, "column": 1, "row": 1 },
@@ -111,6 +111,7 @@ async fn bag_concurrent_idempotent_replace_and_competing_cancel() {
 #[ignore = "requires isolated Docker PostgreSQL stack (TEST_DATABASE=1)"]
 async fn bag_rolls_back_when_audit_constraint_fails() {
     let pool = test_pool("BAG_DATABASE_URL");
+    let mig_pool = test_pool("BAG_MIGRATION_DATABASE_URL");
     let actor = BagActor {
         id: "rust-bag-rollback",
         name: "Rust Bag Rollback",
@@ -119,7 +120,7 @@ async fn bag_rolls_back_when_audit_constraint_fails() {
     sqlx::query(&format!(
         "ALTER TABLE bag_audit ADD CONSTRAINT {constraint} CHECK (actor_id <> 'rust-bag-rollback') NOT VALID"
     ))
-    .execute(&pool)
+    .execute(&mig_pool)
     .await
     .expect("add temporary constraint");
 
@@ -132,8 +133,8 @@ async fn bag_rolls_back_when_audit_constraint_fails() {
         json!({
             "equipmentCode": "421-BF1",
             "installedAt": (now - chrono::Duration::minutes(5)).to_rfc3339(),
-            "workOrder": "WO-RB",
-            "notes": "",
+            "wo": "WO-RB",
+            "reason": "Rollback test",
             "brand": "Filtras",
             "positions": [{ "side": "A", "compartment": 1, "column": 1, "row": 3 }]
         }),
@@ -154,8 +155,9 @@ async fn bag_rolls_back_when_audit_constraint_fails() {
     sqlx::query(&format!(
         "ALTER TABLE bag_audit DROP CONSTRAINT IF EXISTS {constraint}"
     ))
-    .execute(&pool)
+    .execute(&mig_pool)
     .await
     .ok();
+    mig_pool.close().await;
     pool.close().await;
 }

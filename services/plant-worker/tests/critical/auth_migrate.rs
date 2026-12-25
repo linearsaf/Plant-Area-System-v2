@@ -38,8 +38,9 @@ async fn auth_rate_limit_and_reset_revokes_active_session_immediately() {
     let email = format!("rust-auth-{tag}@example.test");
     let pass1 = "Initial-Pass!2026";
     let pass2 = "Rotated-Pass!2026";
+    let admin_id = Uuid::new_v4().to_string();
     let admin = plant_auth::models::Identity {
-        id: format!("admin-{tag}"),
+        id: admin_id.clone(),
         name: "Rust Test Admin".into(),
         email: format!("admin-{tag}@example.test"),
         position: "Admin".into(),
@@ -115,6 +116,12 @@ async fn auth_rate_limit_and_reset_revokes_active_session_immediately() {
     assert_eq!(locked.status_and_code().0.as_u16(), 429);
 
     // Cleanup.
+    sqlx::query("DELETE FROM auth_audit WHERE actor_id = $1 OR target_id = $2")
+        .bind(&admin_id)
+        .bind(&user_id)
+        .execute(&pool)
+        .await
+        .ok();
     sqlx::query("DELETE FROM login_attempts WHERE reset_at > $1")
         .bind(Utc::now() - chrono::Duration::hours(1))
         .execute(&pool)
