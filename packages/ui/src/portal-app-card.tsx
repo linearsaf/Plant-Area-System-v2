@@ -75,7 +75,7 @@ function HealthDetails({ health }: { health: PortalHealth }) {
       <div className="portal-health-primary">
         <span className="muted">{health.label}</span>
         <strong className="display-lg tabular-nums">{formatHealth(health)}</strong>
-        <span className="fine">{health.caption}</span>
+        <span className="fine tabular-nums">{health.caption}</span>
         {health.warning && (
           <span className="badge orange portal-health-warning">
             <Icon name="warning" />
@@ -102,7 +102,7 @@ function HealthDetails({ health }: { health: PortalHealth }) {
             {segments.map((item) => (
               <span key={item.label}>
                 <i data-tone={item.tone} />
-                {item.label} <b>{number(item.value)}</b>
+                {item.label} <b className="tabular-nums">{number(item.value)}</b>
               </span>
             ))}
           </div>
@@ -296,6 +296,11 @@ function Triage({ alerts, coverage }: { alerts: Alert[]; coverage: ReturnType<ty
               <span className="fine muted">Seluruh modul dalam kondisi normal</span>
             )}
           </div>
+          {alerts.length > 4 && (
+            <span className="badge neutral portal-triage-overflow tabular-nums">
+              +{number(alerts.length - 4)} lainnya
+            </span>
+          )}
         </div>
         <button
           className="portal-triage-toggle"
@@ -434,6 +439,7 @@ function QuickActions({
   }
   return (
     <section className="feature-widget portal-quick-actions" aria-label="Quick Access">
+      <div className="feature-contours" aria-hidden="true" />
       <h2>Quick Access</h2>
       <div className="portal-action-list">
         {actions.map((item) =>
@@ -519,31 +525,48 @@ function ActivityFeed({ apps, states }: { apps: ActiveApp[]; states: SummaryStat
             ))}
           </div>
         ) : recent.length ? (
-          recent.map((item) => (
-            <a
-              key={`${item.app.id}:${item.id}`}
-              className="activity-row"
-              href={item.href}
-              title={formatDate(item.at)}
-            >
-              <span className="app-icon">
-                <Icon name={item.app.icon} />
-              </span>
-              <span className="portal-activity-copy">
-                <strong>{item.title}</strong>
-                <small>
-                  {item.meta} · {formatRelativeWib(item.at)}
-                </small>
-                {item.anomaly && <span className="badge orange">{item.anomaly}</span>}
-              </span>
-              {item.value !== undefined && (
-                <strong className="tabular-nums">
-                  {number(item.value)}
-                  {item.unit && <small>{item.unit}</small>}
-                </strong>
-              )}
-            </a>
-          ))
+          recent.map((item) => {
+            const metaParts = item.meta
+              .split(/\s*·\s*/)
+              .map((part) => part.trim())
+              .filter(Boolean);
+            return (
+              <a
+                key={`${item.app.id}:${item.id}`}
+                className="activity-row"
+                href={item.href}
+                title={formatDate(item.at)}
+              >
+                <span className="app-icon">
+                  <Icon name={item.app.icon} />
+                </span>
+                <span className="portal-activity-copy">
+                  <strong>{item.title}</strong>
+                  {metaParts.length > 0 && (
+                    <span className="portal-activity-meta">
+                      {metaParts.map((part, idx) => (
+                        <span key={`${idx}:${part}`} className="portal-activity-meta-part">
+                          {part}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                  {item.anomaly && <span className="badge orange">{item.anomaly}</span>}
+                </span>
+                <span className="portal-activity-aside">
+                  {item.value !== undefined && (
+                    <strong className="portal-activity-value tabular-nums">
+                      {number(item.value)}
+                      {item.unit && <span className="portal-activity-unit">{item.unit}</span>}
+                    </strong>
+                  )}
+                  <time className="portal-activity-time tabular-nums" dateTime={item.at}>
+                    {formatRelativeWib(item.at)}
+                  </time>
+                </span>
+              </a>
+            );
+          })
         ) : (
           <div className="empty">
             <Icon name="clock" />

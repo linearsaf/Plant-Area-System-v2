@@ -68,12 +68,24 @@ pub struct MaterialPageDto {
     pub next_cursor: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "consumables/")]
+pub struct InventoryCountsDto {
+    pub all: usize,
+    pub available: usize,
+    pub empty: usize,
+    pub uncounted: usize,
+    pub critical: usize,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "consumables/")]
 pub struct InventoryPageDto {
     pub items: Vec<InventoryItemDto>,
     pub next_cursor: Option<String>,
+    pub counts: InventoryCountsDto,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]

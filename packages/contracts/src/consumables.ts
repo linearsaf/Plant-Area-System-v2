@@ -75,6 +75,57 @@ export type InventoryItem = Material & {
   inventoryActive: boolean;
   inventoryVersion: number;
 };
+export type InventoryCounts = {
+  all: number;
+  available: number;
+  empty: number;
+  uncounted: number;
+  critical: number;
+};
+export const inventorySorts = ['mmid_asc', 'name_asc', 'qty_asc', 'qty_desc'] as const;
+export type InventorySort = (typeof inventorySorts)[number];
+export function cleanMaterialText(value: string | null | undefined): string {
+  return (
+    value
+      ?.trim()
+      .replace(/^komponen\s*\/\s*material\s*:\s*/i, '')
+      .trim() || ''
+  );
+}
+export function formatMaterialDisplay(material: {
+  commonName?: string | null;
+  description?: string | null;
+}): { title: string; spec: string } {
+  const common = cleanMaterialText(material.commonName);
+  const desc = cleanMaterialText(material.description);
+  const title = common || desc;
+  const normalize = (s: string) => s.replace(/\s+/g, ' ').toLowerCase();
+  if (!common || !desc || normalize(common) === normalize(desc)) {
+    return { title, spec: '' };
+  }
+  return { title, spec: desc };
+}
+export type StockAvailabilityStatus = {
+  code: 'inactive' | 'uncounted' | 'critical' | 'empty' | 'available';
+  label: 'Nonaktif' | 'Belum dihitung' | 'Kritis stok nol' | 'Stok nol' | 'Tersedia';
+  tone: 'neutral' | 'orange' | 'danger' | 'success';
+};
+export function resolveStockStatus(
+  item: Pick<InventoryItem, 'active' | 'inventoryActive' | 'initialized' | 'quantity' | 'critical'>,
+): StockAvailabilityStatus {
+  if (!item.active || !item.inventoryActive) {
+    return { code: 'inactive', label: 'Nonaktif', tone: 'neutral' };
+  }
+  if (!item.initialized) {
+    return { code: 'uncounted', label: 'Belum dihitung', tone: 'orange' };
+  }
+  if (decimalUnits(item.quantity) === 0n) {
+    return item.critical
+      ? { code: 'critical', label: 'Kritis stok nol', tone: 'danger' }
+      : { code: 'empty', label: 'Stok nol', tone: 'orange' };
+  }
+  return { code: 'available', label: 'Tersedia', tone: 'success' };
+}
 export const movementTypes = ['opening', 'receipt', 'issue', 'return', 'adjustment'] as const;
 export type Movement = {
   id: string;

@@ -19,7 +19,7 @@ export { Icon } from './icon';
 export { BrandLogo, brandIcon } from './brand';
 export { Button } from './button';
 export { Select, Input, Textarea, DateField, DateTimeField } from './fields';
-export { FilterChipRow } from './filter-chip-row';
+export { FilterChipRow, type FilterChipOption } from './filter-chip-row';
 export { Overlay, Toast } from './overlay';
 export { Breadcrumbs } from './breadcrumbs';
 export { resolveBreadcrumbs, type BreadcrumbItem } from './breadcrumbs-model';

@@ -29,7 +29,7 @@ export const emptyCart = (type?: 'consume' | 'return' | 'picklist'): CartDraft =
   wo: '',
   note: '',
   sourceRef: '',
-  onbehalf: type === 'consume',
+  onbehalf: type === 'consume' || type === 'return',
   requesterName: '',
   requesterNik: '',
   reservationNo: '',
@@ -43,7 +43,7 @@ export const cartLineKey = (line: Pick<CartLine, 'material'>) => line.material.i
 export const cartKey = (userId: string, type: string) => `r22-cart:${userId}:${type}`;
 const memory = new Map<string, CartDraft>();
 export function readCart(key: string): CartDraft {
-  const defaultType = key.endsWith(':consume') ? 'consume' : undefined;
+  const defaultType = key.endsWith(':consume') ? 'consume' : key.endsWith(':return') ? 'return' : undefined;
   try {
     const value = JSON.parse(sessionStorage.getItem(key) || 'null');
     if (

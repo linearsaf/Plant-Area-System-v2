@@ -1,10 +1,11 @@
 'use client';
 import { useState } from 'react';
-import { Button, cartKey, cartLineKey, readCart, writeCart } from '@plant/ui';
+import { Button, Icon, cartKey, cartLineKey, readCart, writeCart } from '@plant/ui';
 import {
   canConsume,
   decimalUnits,
   decimalString,
+  formatMaterialDisplay,
   localDecimal,
   type Identity,
   type InventoryItem,
@@ -40,7 +41,9 @@ export function AddToOrder({
   } else if (!item.initialized) {
     disabledReason = 'Saldo awal belum dikonfirmasi. Hubungi admin.';
   } else if (zeroStock && canIssue) {
-    disabledReason = 'Stok R22 nol. Pilih material lain untuk Consume Order.';
+    disabledReason = canReturn
+      ? 'Stok R22 nol. Consume Order tidak tersedia; Return Order tetap dapat digunakan.'
+      : 'Stok R22 nol. Pilih material lain untuk Consume Order.';
   }
 
   const targetKey = item.id;
@@ -72,7 +75,12 @@ export function AddToOrder({
           </Button>
         )}
       </div>
-      {disabledReason && <p className="r22-disabled-hint">{disabledReason}</p>}
+      {disabledReason && (
+        <p className="r22-disabled-hint">
+          <Icon name="info" />
+          <span>{disabledReason}</span>
+        </p>
+      )}
       {!onAdded && link && (
         <p className="notice">
           {notice} <a href={link}>Buka keranjang</a>
@@ -98,7 +106,8 @@ export function AddToOrder({
               ? draft.lines.map((l) => (cartLineKey(l) === lineKey ? { material: m, quantity: sum } : l))
               : [...draft.lines, { material: m, quantity: sum }],
           });
-          const msg = `${m.commonName || m.description} ditambahkan ke ${type === 'consume' ? 'Consume Order' : 'Return Order'}.`;
+          const display = formatMaterialDisplay(m);
+          const msg = `${display.title} ditambahkan ke ${type === 'consume' ? 'Consume Order' : 'Return Order'}.`;
           const href = `/consumables/${type}`;
           onCartChanged?.();
           if (onAdded) onAdded(msg, href);

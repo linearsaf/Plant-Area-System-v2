@@ -301,6 +301,7 @@ export function LineChart({
             aria-valuetext={summary}
             onPointerMove={onPointer}
             onPointerDown={onPointer}
+            onMouseLeave={() => setPicked(null)}
             onKeyDown={onKey}
           />
         ) : (

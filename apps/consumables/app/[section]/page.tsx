@@ -8,6 +8,7 @@ import { ManageWorkspace } from '../manage-workspace';
 import { OrderCart } from '../order-cart';
 import { Picklist } from '../picklist';
 import { StockHistory } from '../stock-history';
+import { HistoryTransactionMenu } from '../history-transaction-menu';
 export const dynamic = 'force-dynamic';
 const titles: Record<string, string> = {
   stock: 'Cari material',
@@ -51,11 +52,7 @@ export default async function Page({ params }: { params: Promise<{ section: stri
         title={titles[section]}
         description={descriptions[section]}
       >
-        {section === 'history' && canConsume(identity, 'receive') && (
-          <a className="button primary" href="/consumables/picklist">
-            Penerimaan baru
-          </a>
-        )}
+        {section === 'history' && <HistoryTransactionMenu identity={identity} />}
       </Heading>
       {canConsume(identity, action) ? (
         section === 'consume' || section === 'return' ? (

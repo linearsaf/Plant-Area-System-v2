@@ -134,7 +134,7 @@ test('single R22 stock: opening, persistent Consume/Return carts, print, correct
     { userId },
   );
   await page.goto('/consumables/consume');
-  await expect(page.getByRole('switch', { name: 'Catat untuk pengguna lain', exact: true })).toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Catat untuk diri sendiri', exact: true })).not.toBeChecked();
   await page.getByLabel('Nama peminta', { exact: true }).fill('Operator Lapangan');
   await page.getByLabel('HAC/SAC / Lokasi fungsional').fill('tq.452-bu1');
   await page.getByRole('combobox', { name: /Cari material/ }).fill(mmid);
@@ -194,6 +194,7 @@ test('single R22 stock: opening, persistent Consume/Return carts, print, correct
   await modal.getByRole('button', { name: 'Tambah ke keranjang' }).click();
   await expect(modal).toBeHidden();
   await page.getByLabel('HAC/SAC / Lokasi fungsional').fill('452-BU1');
+  await page.getByRole('switch', { name: 'Catat untuk diri sendiri', exact: true }).check();
   await page.getByRole('button', { name: /Simpan order/ }).click();
   await page.getByRole('button', { name: 'Finalisasi Pengembalian', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Return Order tersimpan');
@@ -348,9 +349,13 @@ test('gateway, four roles, role-only grant, rejected location fields, revocation
     await save(`/api/admin/users/${id}/grants/consumables`, { grant: { appId: 'consumables', role } });
     const c = await requests.newContext({ baseURL: process.env.PUBLIC_ORIGIN, ignoreHTTPSErrors: true });
     try {
-      expect((await post(c, '/auth/api/sign-in/email', { email: userEmail, password: temporary })).status()).toBe(200);
       expect(
-        (await post(c, '/auth/manage/password', { currentPassword: temporary, newPassword: password })).status(),
+        (await post(c, '/auth/api/sign-in/email', { email: userEmail, password: temporary })).status(),
+      ).toBe(200);
+      expect(
+        (
+          await post(c, '/auth/manage/password', { currentPassword: temporary, newPassword: password })
+        ).status(),
       ).toBe(200);
       expect((await post(c, '/auth/api/sign-in/email', { email: userEmail, password })).status()).toBe(200);
       expect((await c.get('/consumables/api/inventory?locationId=' + randomUUID())).status()).toBe(400);

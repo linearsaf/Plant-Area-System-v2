@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Button,
   Icon,
@@ -105,6 +105,7 @@ export function ConsumablesWorkspace({
     busy = loading || !current;
 
   const debouncedQuery = useDebouncedValue(query);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -161,16 +162,39 @@ export function ConsumablesWorkspace({
   }, [view]);
 
   const filters = (
-    <div className="stock-filters">
-      <label>
-        Cari transaksi
-        <Input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="MMID, nama material, WO, referensi…"
-        />
-      </label>
+    <div className="stock-filters r22-history-filters">
+      <div className="r22-history-search-wrap">
+        <span className="r22-filter-field-label" aria-hidden="true">
+          Cari transaksi
+        </span>
+        <div className="r22-stock-search-field">
+          <Icon name="search" className="r22-stock-search-icon" />
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Cari transaksi"
+            placeholder="MMID, nama material, WO, referensi…"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {query && (
+            <button
+              type="button"
+              className="r22-search-clear"
+              aria-label="Hapus pencarian transaksi"
+              title="Hapus pencarian transaksi"
+              onClick={() => {
+                setQuery('');
+                searchInputRef.current?.focus();
+              }}
+            >
+              <Icon name="x" />
+            </button>
+          )}
+        </div>
+      </div>
       <label>
         Jenis
         <Select value={type} onChange={(e) => setType(e.target.value)}>

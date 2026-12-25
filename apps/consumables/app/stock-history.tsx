@@ -18,16 +18,26 @@ import {
 import {
   costCenterLabel,
   formatDate,
+  formatMaterialDisplay,
   formatQuantity,
+  hasWorkOrder,
   requiresTypedYoloConfirmation,
   stockDocumentLabels,
   type Identity,
   type StockDocument,
+  type StockDocumentType,
   type DocumentResult,
   type YoloImpactPreview,
 } from '@plant/contracts';
 import { stockApi } from './r22-api';
 import { ConsumablesWorkspace } from './workspace';
+
+const DOC_BADGE: Record<StockDocumentType, { label: string; tone: 'orange' | 'success' | 'neutral' }> = {
+  consume: { label: 'Consume', tone: 'orange' },
+  return: { label: 'Return', tone: 'success' },
+  picklist: { label: 'Picklist', tone: 'neutral' },
+};
+const HISTORY_PAGE_SIZE = 50;
 
 export function StockHistory({ identity }: { identity: Identity }) {
   const yolo = useYoloMode();
@@ -53,6 +63,7 @@ export function StockHistory({ identity }: { identity: Identity }) {
   const [toast, setToast] = useState('');
   const debouncedQuery = useDebouncedValue(query);
   const detailRequest = useRef<AbortController | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => () => detailRequest.current?.abort(), []);
   useEffect(() => {
     setSelectedIds(new Set());
@@ -169,17 +180,40 @@ export function StockHistory({ identity }: { identity: Identity }) {
               <Icon name="rotate" />
             </Button>
           </div>
-          <div className="stock-filters">
-            <label>
-              Cari dokumen
-              <Input
-                type="search"
-                value={query}
-                maxLength={200}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Nomor, HAC/SAC, WO, Cost Center, peminta…"
-              />
-            </label>
+          <div className="stock-filters r22-history-filters">
+            <div className="r22-history-search-wrap">
+              <span className="r22-filter-field-label" aria-hidden="true">
+                Cari dokumen
+              </span>
+              <div className="r22-stock-search-field">
+                <Icon name="search" className="r22-stock-search-icon" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={query}
+                  maxLength={200}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Cari dokumen"
+                  placeholder="Nomor, HAC/SAC, WO, Cost Center, peminta…"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                {query && (
+                  <button
+                    type="button"
+                    className="r22-search-clear"
+                    aria-label="Hapus pencarian dokumen"
+                    title="Hapus pencarian dokumen"
+                    onClick={() => {
+                      setQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    <Icon name="x" />
+                  </button>
+                )}
+              </div>
+            </div>
             <label>
               Jenis
               <Select
@@ -230,40 +264,85 @@ export function StockHistory({ identity }: { identity: Identity }) {
               onDelete={() => void startDeleteDocs(Array.from(selectedIds))}
             />
           )}
+          <div className="r22-list-status">
+            <span role="status" aria-live="polite">
+              {busy && !items.length
+                ? 'Memuat daftar dokumen…'
+                : !items.length
+                  ? '0 dokumen cocok'
+                  : back.length === 0 && !next
+                    ? `${items.length.toLocaleString('id-ID')} dokumen`
+                    : `Menampilkan ${(back.length * HISTORY_PAGE_SIZE + 1).toLocaleString('id-ID')}–${(back.length * HISTORY_PAGE_SIZE + items.length).toLocaleString('id-ID')} dokumen${next ? '' : ' · halaman terakhir'}`}
+            </span>
+            {(query.trim() || type || from || to) && (
+              <div className="r22-list-status-meta">
+                <button
+                  type="button"
+                  className="r22-reset-filter-btn"
+                  onClick={() => {
+                    setQuery('');
+                    setType('');
+                    setFrom('');
+                    setTo('');
+                  }}
+                >
+                  Reset filter
+                </button>
+              </div>
+            )}
+          </div>
           <div className="stock-table r22-documents-list" aria-busy={busy}>
             <div className="stock-table-head">
               <span>Dokumen / peminta</span>
               <span>Konteks pekerjaan</span>
               <span>Item / waktu</span>
+              <span aria-hidden="true" />
             </div>
             {items.map((d) => {
+              const docBadge = DOC_BADGE[d.type];
+              const trimmedWo = d.wo.trim();
+              const hasWo = hasWorkOrder(trimmedWo);
+              const formattedWo = hasWo
+                ? /^wo[\s\-:#]/i.test(trimmedWo)
+                  ? trimmedWo
+                  : `WO ${trimmedWo}`
+                : '';
               const rowBtn = (
                 <button
                   type="button"
                   key={d.id}
                   className={`stock-table-row${detail?.document.id === d.id ? ' selected' : ''}`}
+                  aria-current={detail?.document.id === d.id ? 'true' : undefined}
                   onClick={() => open(d.id)}
                 >
-                  <span>
-                    <strong className="code-text">{d.number}</strong>
-                    <small>
-                      {stockDocumentLabels[d.type]} · {d.requesterName}
-                    </small>
+                  <span className="r22-doc-col-main">
+                    <span className="r22-doc-title-row">
+                      <strong className="code-text">{d.number}</strong>
+                      <span className={`badge ${docBadge.tone}`}>{docBadge.label}</span>
+                    </span>
+                    <small>{d.requesterName}</small>
                   </span>
-                  <span>
+                  <span className="r22-doc-col-context">
                     <span className="code-text">
                       {d.hec || (d.type === 'picklist' && d.costCenter ? d.costCenter : 'R22')}
                     </span>
                     <small>
-                      WO <span className="code-text">{d.wo || 'Tanpa WO'}</span>
-                      {d.reservationNo ? ' · Reservasi ' + d.reservationNo : ''}
+                      {hasWo ? (
+                        <span className="code-text">{formattedWo}</span>
+                      ) : (
+                        <span className="r22-muted-tag">Tanpa WO</span>
+                      )}
+                      {d.reservationNo ? ` · Reservasi ${d.reservationNo}` : ''}
                     </small>
                   </span>
-                  <span>
+                  <span className="r22-doc-col-meta">
                     <strong>{d.lineCount} item</strong>
                     <small>
                       {formatDate(d.createdAt)} · {d.actorName}
                     </small>
+                  </span>
+                  <span className="r22-col-chevron" aria-hidden="true">
+                    <Icon name="chevron" />
                   </span>
                 </button>
               );
@@ -364,28 +443,32 @@ export function StockHistory({ identity }: { identity: Identity }) {
               ))}
             </dl>
             <h3>{detail.lines.length} item</h3>
-            {detail.lines.map((l) => (
-              <article key={l.id} className="stock-detail-location">
-                <strong>
-                  {l.lineNo}. {l.commonName || l.description}
-                </strong>
-                <small>
-                  <span className="code-text">{l.mmid}</span> · {l.description}
-                </small>
-                <span>
-                  {formatQuantity(l.quantity.replace('-', ''))} {l.unit}
-                </span>
-                {l.sapQuantity && l.sapUnit && (
+            {detail.lines.map((l) => {
+              const display = formatMaterialDisplay(l);
+              return (
+                <article key={l.id} className="stock-detail-location">
+                  <strong>
+                    {l.lineNo}. {display.title}
+                  </strong>
                   <small>
-                    Dari SAP: {formatQuantity(l.sapQuantity)} {l.sapUnit}
-                    {l.packSize ? ` (1 ${l.sapUnit} = ${formatQuantity(l.packSize)} ${l.unit})` : ''}
+                    <span className="code-text">{l.mmid}</span>
+                    {display.spec ? ` · ${display.spec}` : ''}
                   </small>
-                )}
-                <small>
-                  Saldo setelah pencatatan: {formatQuantity(l.balanceAfter)} {l.unit}
-                </small>
-              </article>
-            ))}
+                  <span>
+                    {formatQuantity(l.quantity.replace('-', ''))} {l.unit}
+                  </span>
+                  {l.sapQuantity && l.sapUnit && (
+                    <small>
+                      Dari SAP: {formatQuantity(l.sapQuantity)} {l.sapUnit}
+                      {l.packSize ? ` (1 ${l.sapUnit} = ${formatQuantity(l.packSize)} ${l.unit})` : ''}
+                    </small>
+                  )}
+                  <small>
+                    Saldo setelah pencatatan: {formatQuantity(l.balanceAfter)} {l.unit}
+                  </small>
+                </article>
+              );
+            })}
             <div className="form-actions">
               <a className="button primary" href={`/consumables/documents/${detail.document.id}`}>
                 Buka bukti transaksi

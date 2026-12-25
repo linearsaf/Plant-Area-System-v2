@@ -5,6 +5,7 @@ import {
   AppError,
   costCenterLabel,
   formatDate,
+  formatMaterialDisplay,
   formatQuantity,
   type DocumentResult,
   type StockDocumentType,
@@ -117,35 +118,38 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               </tr>
             </thead>
             <tbody>
-              {lines.map((l) => (
-                <tr key={l.id}>
-                  <td>{l.lineNo}</td>
-                  <td>
-                    <strong>
-                      <span className="code-text">{l.mmid}</span> · {l.commonName || l.description}
-                    </strong>
-                    <small>{l.description}</small>
-                  </td>
-                  {d.type === 'picklist' && (
+              {lines.map((l) => {
+                const display = formatMaterialDisplay(l);
+                return (
+                  <tr key={l.id}>
+                    <td>{l.lineNo}</td>
                     <td>
-                      {l.sapQuantity && l.sapUnit ? (
-                        <>
-                          {formatQuantity(l.sapQuantity)} {l.sapUnit}
-                          {l.packSize && (
-                            <small>
-                              1 {l.sapUnit} = {formatQuantity(l.packSize)} {l.unit}
-                            </small>
-                          )}
-                        </>
-                      ) : (
-                        'Input R22'
-                      )}
+                      <strong>
+                        <span className="code-text">{l.mmid}</span> · {display.title}
+                      </strong>
+                      {display.spec && <small>{display.spec}</small>}
                     </td>
-                  )}
-                  <td>{formatQuantity(l.quantity.replace('-', ''))}</td>
-                  <td>{l.unit}</td>
-                </tr>
-              ))}
+                    {d.type === 'picklist' && (
+                      <td>
+                        {l.sapQuantity && l.sapUnit ? (
+                          <>
+                            {formatQuantity(l.sapQuantity)} {l.sapUnit}
+                            {l.packSize && (
+                              <small>
+                                1 {l.sapUnit} = {formatQuantity(l.packSize)} {l.unit}
+                              </small>
+                            )}
+                          </>
+                        ) : (
+                          'Input R22'
+                        )}
+                      </td>
+                    )}
+                    <td>{formatQuantity(l.quantity.replace('-', ''))}</td>
+                    <td>{l.unit}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

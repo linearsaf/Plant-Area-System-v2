@@ -14,6 +14,9 @@ import {
   validateStockQuantity,
   canonicalDocumentPayload,
   allowsDecimals,
+  cleanMaterialText,
+  formatMaterialDisplay,
+  resolveStockStatus,
   costCenterLabel,
   formatNextLocalMmid,
   standardUnitFactor,
@@ -163,11 +166,78 @@ test('formatNextLocalMmid picks highest existing R22-LOC sequence and pads four 
   assert.equal(formatNextLocalMmid(['R22-LOC-9999']), 'R22-LOC-10000');
 });
 
-test('R22 consume cart defaults onbehalf to active while return and picklist stay false', () => {
+test('R22 consume and return carts default onbehalf to active while picklist stays false', () => {
   assert.equal(emptyCart('consume').onbehalf, true);
-  assert.equal(emptyCart('return').onbehalf, false);
+  assert.equal(emptyCart('return').onbehalf, true);
   assert.equal(emptyCart('picklist').onbehalf, false);
   assert.equal(emptyCart().onbehalf, false);
   assert.equal(readCart(cartKey('u1', 'consume')).onbehalf, true);
-  assert.equal(readCart(cartKey('u1', 'return')).onbehalf, false);
+  assert.equal(readCart(cartKey('u1', 'return')).onbehalf, true);
+});
+
+test('cleanMaterialText and formatMaterialDisplay strip raw prefix and avoid duplicate specs', () => {
+  assert.equal(cleanMaterialText('Komponen/material: THINNER;A SPECIAL;5L'), 'THINNER;A SPECIAL;5L');
+  assert.equal(cleanMaterialText('  komponen / material :  BUSH;P/N: 361  '), 'BUSH;P/N: 361');
+  assert.deepEqual(
+    formatMaterialDisplay({
+      commonName: 'Baut kepala segi enam',
+      description: 'BOLT;HEX;M10;30MM',
+    }),
+    { title: 'Baut kepala segi enam', spec: 'BOLT;HEX;M10;30MM' },
+  );
+  assert.deepEqual(
+    formatMaterialDisplay({
+      commonName: 'Komponen/material: THINNER;A SPECIAL;5L',
+      description: 'thinner;a special;5l',
+    }),
+    { title: 'THINNER;A SPECIAL;5L', spec: '' },
+  );
+  assert.deepEqual(
+    formatMaterialDisplay({
+      commonName: '',
+      description: 'Komponen/material: SEAL;OIL;45X62X8',
+    }),
+    { title: 'SEAL;OIL;45X62X8', spec: '' },
+  );
+});
+
+test('resolveStockStatus maps availability states distinctly from master status', () => {
+  const base = {
+    active: true,
+    inventoryActive: true,
+    initialized: true,
+    quantity: '12.000000',
+    critical: false,
+  };
+  assert.deepEqual(resolveStockStatus(base), { code: 'available', label: 'Tersedia', tone: 'success' });
+  assert.deepEqual(resolveStockStatus({ ...base, critical: true }), {
+    code: 'available',
+    label: 'Tersedia',
+    tone: 'success',
+  });
+  assert.deepEqual(resolveStockStatus({ ...base, quantity: '0.000000' }), {
+    code: 'empty',
+    label: 'Stok nol',
+    tone: 'orange',
+  });
+  assert.deepEqual(resolveStockStatus({ ...base, quantity: '0.000000', critical: true }), {
+    code: 'critical',
+    label: 'Kritis stok nol',
+    tone: 'danger',
+  });
+  assert.deepEqual(resolveStockStatus({ ...base, initialized: false, quantity: '0.000000' }), {
+    code: 'uncounted',
+    label: 'Belum dihitung',
+    tone: 'orange',
+  });
+  assert.deepEqual(resolveStockStatus({ ...base, inventoryActive: false }), {
+    code: 'inactive',
+    label: 'Nonaktif',
+    tone: 'neutral',
+  });
+  assert.deepEqual(resolveStockStatus({ ...base, active: false }), {
+    code: 'inactive',
+    label: 'Nonaktif',
+    tone: 'neutral',
+  });
 });
