@@ -710,18 +710,19 @@ test('request images: 10 photos are compressed to webp with thumbnails; the 11th
   const violations = watchCsp(page);
   await login(page, viewer);
   await page.goto('/drawings/requests/new');
-  await page.getByLabel('HAC/SAC').fill('L61-BF1');
-  await page.getByLabel('Deskripsi').fill('Foto dari 11 sudut');
-  await page.getByLabel('Keperluan').fill('Referensi drafter');
-  const input = page.locator('input[type=file]');
+  const form = page.getByRole('main').locator('form.drawing-form:visible');
+  const input = form.locator('input[type=file]');
+  await expect(input).toBeEnabled();
+  await form.getByLabel('HAC/SAC').fill('L61-BF1');
+  await form.getByLabel('Deskripsi').fill('Foto dari 11 sudut');
+  await form.getByLabel('Keperluan').fill('Referensi drafter');
   await input.setInputFiles(photos);
-  await expect(page.getByRole('main').locator('.notice[role="alert"]')).toContainText('Maksimal 10 gambar.');
-  await expect(page.locator('.attachment-list img')).toHaveCount(10, { timeout: 60000 });
-  for (const src of await page
-    .locator('.attachment-list img')
-    .evaluateAll((els) => els.map((e) => e.getAttribute('src'))))
+  await expect(form.locator('.notice[role="alert"]')).toContainText('Maksimal 10 gambar.');
+  const previews = form.locator('.attachment-list img');
+  await expect(previews).toHaveCount(10, { timeout: 60000 });
+  for (const src of await previews.evaluateAll((els) => els.map((e) => e.getAttribute('src'))))
     expect(src).toMatch(/\?variant=thumb$/);
-  await page.getByRole('button', { name: 'Kirim request' }).click();
+  await form.getByRole('button', { name: 'Kirim request' }).click();
   await page.waitForURL(/\/drawings\/requests\/[0-9a-f-]{36}$/);
   const thumbs = page.locator('.attachment-list img');
   await expect(thumbs).toHaveCount(10);
