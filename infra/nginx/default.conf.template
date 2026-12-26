@@ -114,6 +114,11 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://consumables_upstream;
     }
+    # This read checks the live session and Consumable Room grant in plant-worker.
+    location = /consumables/api/inventory {
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
     location ^~ /consumables/api/ {
         auth_request /_verify_consumables;
         error_page 401 = @api_unauthorized;
@@ -337,6 +342,11 @@ server {
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://portal_upstream;
     }
+    # This read checks the live session and equipment grants in plant-worker.
+    location = /bag-filter/api/dashboard {
+        include /etc/nginx/plant-proxy.conf;
+        proxy_pass http://plant_worker_upstream;
+    }
     location ^~ /bag-filter/api/ {
         auth_request /_verify_bag;
         error_page 401 = @api_unauthorized;
@@ -346,10 +356,6 @@ server {
         proxy_pass http://plant_worker_upstream;
     }
     location = /api/search {
-        auth_request /_verify_portal;
-        error_page 401 = @api_unauthorized;
-        error_page 403 = @api_forbidden;
-        error_page 500 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://plant_worker_upstream;
     }

@@ -25,6 +25,9 @@ use crate::state::AppState;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("parse-spreadsheet") {
+        std::process::exit(services::excel_parse::run_spreadsheet_child(&args[2..]));
+    }
     if args.iter().any(|a| a == "--healthcheck") {
         std::process::exit(run_healthcheck());
     }

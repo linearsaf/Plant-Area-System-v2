@@ -57,7 +57,7 @@ RUN mkdir -p crates/plant-common/src crates/plant-auth/src crates/plant-bag/src 
     && rm -rf crates/plant-common/src crates/plant-auth/src crates/plant-bag/src \
       crates/plant-cas/src crates/plant-consumables/src crates/plant-drawings/src plant-worker/src
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core util-linux \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=typst /opt/typst/typst /usr/local/bin/typst
 COPY migrations migrations
@@ -69,6 +69,8 @@ COPY crates/plant-consumables/src crates/plant-consumables/src
 COPY crates/plant-drawings/src crates/plant-drawings/src
 COPY plant-worker/templates plant-worker/templates
 COPY plant-worker/src plant-worker/src
+COPY plant-worker/tests/spreadsheet_worker.rs plant-worker/tests/spreadsheet_worker.rs
+COPY plant-worker/tests/fixtures/legacy-inspection.xls plant-worker/tests/fixtures/legacy-inspection.xls
 RUN touch crates/plant-common/src/lib.rs crates/plant-auth/src/lib.rs crates/plant-bag/src/lib.rs \
       crates/plant-cas/src/lib.rs crates/plant-consumables/src/lib.rs crates/plant-drawings/src/lib.rs \
       plant-worker/src/main.rs \
@@ -79,7 +81,7 @@ RUN touch crates/plant-common/src/lib.rs crates/plant-auth/src/lib.rs crates/pla
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 worker \
     && useradd --system --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin worker \

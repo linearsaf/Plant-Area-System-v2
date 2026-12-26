@@ -23,7 +23,15 @@ struct AuthErrorBody {
 /// Delegates to `fetch_full_identity` (in-process DB when configured, or `AUTH_INTERNAL_URL`)
 /// and projects the lightweight domain fields.
 pub async fn fetch_identity(state: &AppState, headers: &HeaderMap) -> Result<Identity, AppError> {
-    let full = fetch_full_identity(state, headers).await?;
+    let full = fetch_full_identity(state, headers)
+        .await
+        .map_err(|err| match err {
+            AppError::Forbidden {
+                message,
+                code: "PASSWORD_CHANGE_REQUIRED",
+            } => AppError::unauthenticated(message, "PASSWORD_CHANGE_REQUIRED"),
+            other => other,
+        })?;
     Ok(Identity {
         id: full.id,
         name: full.name,
@@ -116,9 +124,13 @@ pub async fn fetch_full_identity(
             ));
         }
         if status.as_u16() == 403 {
+            let code = match remote_code {
+                Some("PASSWORD_CHANGE_REQUIRED") => "PASSWORD_CHANGE_REQUIRED",
+                _ => "FORBIDDEN",
+            };
             return Err(AppError::forbidden(
                 message.unwrap_or_else(|| "Akses aplikasi belum diberikan.".to_string()),
-                "FORBIDDEN",
+                code,
             ));
         }
         return Err(AppError::unavailable(

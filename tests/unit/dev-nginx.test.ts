@@ -40,10 +40,18 @@ test('production Nginx template routes 100% of APIs including YOLO and Portal AP
     'location ^~ /drawings/api/ {\n        auth_request /_verify_drawings;\n        error_page 401 = @api_unauthorized;\n        error_page 403 = @api_forbidden;\n        error_page 500 502 504 = @api_unavailable;\n        include /etc/nginx/plant-drawings-headers.conf;\n        include /etc/nginx/plant-proxy.conf;\n        proxy_pass http://plant_worker_upstream;\n    }',
     'location = /compressed-air/api/imports {',
     'location ^~ /compressed-air/api/ {\n        auth_request /_verify_compressed-air;\n        error_page 401 = @api_unauthorized;\n        error_page 403 = @api_forbidden;\n        error_page 500 502 504 = @api_unavailable;\n        include /etc/nginx/plant-proxy.conf;\n        proxy_pass http://plant_worker_upstream;\n    }',
-    'location = /api/search {',
     'location ^~ /api/admin/search/ {',
     'location ^~ /api/ {\n        auth_request /_verify_portal;\n        error_page 401 = @api_unauthorized;\n        error_page 403 = @api_forbidden;\n        error_page 500 502 504 = @api_unavailable;\n        include /etc/nginx/plant-proxy.conf;\n        proxy_pass http://plant_worker_upstream;\n    }',
   ]) {
     assert.ok(rendered.includes(required), `missing required Phase 6D route: ${required}`);
+  }
+
+  for (const path of ['/bag-filter/api/dashboard', '/consumables/api/inventory', '/api/search']) {
+    assert.ok(
+      rendered.includes(
+        `location = ${path} {\n        include /etc/nginx/plant-proxy.conf;\n        proxy_pass http://plant_worker_upstream;\n    }`,
+      ),
+      `${path} must authorize in plant-worker without a gateway auth subrequest`,
+    );
   }
 });

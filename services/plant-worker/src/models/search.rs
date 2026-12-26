@@ -23,6 +23,11 @@ pub enum GlobalSearchResponse {
         documents: Vec<Value>,
         drawings: Vec<Value>,
         requests: Vec<Value>,
+        #[serde(
+            rename = "drawingsUnavailable",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        drawings_unavailable: bool,
         totals: GlobalSearchTotals,
     },
     Fallback {
@@ -39,6 +44,7 @@ impl GlobalSearchResponse {
             documents: Vec::new(),
             drawings: Vec::new(),
             requests: Vec::new(),
+            drawings_unavailable: false,
             totals: GlobalSearchTotals::default(),
         }
     }

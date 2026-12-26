@@ -339,6 +339,40 @@ pub(crate) fn can_see_request(
     requester_id == actor_id || (role == "drafter" && drafter_id == Some(actor_id))
 }
 
+/// Confirm visibility against the current database state for hits from an asynchronous index.
+pub async fn global_search_visible_ids(
+    pool: &PgPool,
+    actor_id: &str,
+    role: &str,
+    drawing_ids: &[&str],
+    request_ids: &[&str],
+) -> Result<(HashSet<String>, HashSet<String>), AppError> {
+    let rows: Vec<(bool, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT false, id, owner_id, released_revision_id
+         FROM drawings WHERE id = ANY($1) AND voided_at IS NULL
+         UNION ALL
+         SELECT true, id, requester_id, drafter_id
+         FROM drawing_requests WHERE id = ANY($2)",
+    )
+    .bind(drawing_ids)
+    .bind(request_ids)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let mut drawings = HashSet::new();
+    let mut requests = HashSet::new();
+    for (is_request, id, owner_id, related_id) in rows {
+        if is_request {
+            if can_see_request(actor_id, role, &owner_id, related_id.as_deref()) {
+                requests.insert(id);
+            }
+        } else if can_see_drawing(actor_id, role, &owner_id, false, related_id.is_some()) {
+            drawings.insert(id);
+        }
+    }
+    Ok((drawings, requests))
+}
+
 pub(crate) fn is_editable_status(status: &str) -> bool {
     matches!(
         status,

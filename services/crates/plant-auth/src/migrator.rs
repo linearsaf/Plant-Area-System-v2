@@ -424,13 +424,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn embedded_migrators_contain_all_16_sql_migrations() {
+    fn embedded_migrators_contain_all_sql_migrations() {
         let counts = [
-            ("auth", MIGRATOR_AUTH.iter().count(), 3),
+            ("auth", MIGRATOR_AUTH.iter().count(), 4),
             ("bag_filter", MIGRATOR_BAG.iter().count(), 2),
             ("compressed_air", MIGRATOR_CAS.iter().count(), 2),
             ("consumables", MIGRATOR_CONSUMABLES.iter().count(), 4),
-            ("drawings", MIGRATOR_DRAWINGS.iter().count(), 5),
+            ("drawings", MIGRATOR_DRAWINGS.iter().count(), 6),
         ];
         for (name, actual, expected) in counts {
             assert_eq!(actual, expected, "{name} migration count mismatch");

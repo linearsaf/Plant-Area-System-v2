@@ -1,4 +1,4 @@
-// Scheduled staged-file cleanup running directly in-process via `plant_drawings::files::cleanup_staged_files`.
+// Scheduled cleanup of expired auth rows and staged drawing files.
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -16,6 +16,30 @@ fn jitter_duration(max_jitter_secs: u64) -> Duration {
         .map(|d| d.subsec_nanos() as u64)
         .unwrap_or(0);
     Duration::from_secs(nanos % (max_jitter_secs + 1))
+}
+
+pub async fn run_auth_housekeeping_loop(
+    pool: PgPool,
+    interval: Duration,
+    jitter_secs: u64,
+    shutdown: CancellationToken,
+) {
+    let mut delay = interval.min(Duration::from_secs(60)) + jitter_duration(jitter_secs);
+    loop {
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled() => break,
+            () = tokio::time::sleep(delay) => {}
+        }
+        match plant_auth::db::cleanup_expired_auth_rows(&pool, Utc::now(), 500).await {
+            Ok((sessions, login_attempts)) if sessions > 0 || login_attempts > 0 => {
+                tracing::info!(sessions, login_attempts, "expired auth rows removed");
+            }
+            Ok(_) => {}
+            Err(err) => tracing::warn!(error = %err, "auth housekeeping failed"),
+        }
+        delay = interval + jitter_duration(jitter_secs);
+    }
 }
 
 pub async fn run_direct_housekeeping_loop(

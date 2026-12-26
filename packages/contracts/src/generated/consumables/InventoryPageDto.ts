@@ -2,4 +2,4 @@
 import type { InventoryCountsDto } from "./InventoryCountsDto";
 import type { InventoryItemDto } from "./InventoryItemDto";
 
-export type InventoryPageDto = { items: Array<InventoryItemDto>, nextCursor: string | null, counts: InventoryCountsDto, };
+export type InventoryPageDto = { items: Array<InventoryItemDto>, nextCursor: string | null, counts?: InventoryCountsDto, };

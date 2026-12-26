@@ -300,6 +300,8 @@ dc exec -T nginx nginx -s reload
 
 Jika network Docker dibuat ulang, generate ulang `.deploy/real-ip.conf`. Bila file diganti lewat rename atomik, recreate container `nginx` agar bind mount membaca inode baru.
 
+Setelah recreate gateway, periksa konfigurasi efektif dengan `dc exec -T nginx nginx -T`. Cocokkan alamat `set_real_ip_from` dengan alamat gateway aktif di atas dan pastikan konfigurasi memuat `real_ip_header X-Forwarded-For`. Login memakai nilai `$remote_addr` yang sudah diproses gateway. Saat menguji rantai proxy dari dua jaringan klien yang berbeda, pastikan alamat yang tercatat berbeda dan header IP kiriman klien tidak mengubah hasil.
+
 Verifikasi backend loopback tanpa DNS publik dan tanpa `-k`:
 
 ```bash

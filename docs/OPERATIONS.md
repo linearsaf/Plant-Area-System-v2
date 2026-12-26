@@ -178,6 +178,10 @@ Untuk pemulihan objek S3 dari OneDrive: salin balik memakai remote rclone bertok
 
 **Pembersihan otomatis.** Worker housekeeping di `plant-worker` membersihkan file `staged` lebih dari 24 jam dan file draft yang tergantikan sebelum submit (status `orphaned`, objek dihapus). **Void** dan pembatalan revisi mempertahankan data untuk riwayat. Untuk penghapusan permanen darurat, tersedia YOLO-MODE (`POST /drawings/api/yolo/files/purge` dan Workbench).
 
+Housekeeping autentikasi menghapus paling banyak 500 sesi kedaluwarsa dan 500 penghitung login yang jendelanya sudah berakhir per siklus. Worker mengikuti `WORKER_HOUSEKEEPING_ENABLED` dan `HOUSEKEEPING_INTERVAL_SECS` dengan interval bawaan satu jam, serta berjalan selama database autentikasi dikonfigurasi.
+
+Kolom status file Drawing Control bersifat hanya-baca di Workbench. Untuk menggunakan kembali isi file yang sudah masuk antrean pembersihan, unggah salinan baru sebagai file baru.
+
 **Akses.** Grant memilih satu dari enam role UI (**Viewer**, **Drafter**, **Drafting SPV**, **Engineer (Checker)**, **Approver**, **Admin**; kode API `viewer`, `drafter`, `leader`, `approver`, `head`, `admin`) melalui **Kelola akses**. Menonaktifkan aplikasi di Katalog aplikasi menutup akses semua pengguna tanpa menghapus grant. **Engineer (Checker)** atau **Approver** yang dinonaktifkan atau kehilangan role muncul sebagai peringatan pada Tugas saya **Drafting SPV**/**Admin**.
 
 ## Compressed Air Supply: instalasi dan upgrade

@@ -1,11 +1,85 @@
 use chrono::Utc;
-use plant_auth::db::{create_user, identity_for_cookie, login, reset_password};
+use plant_auth::db::{
+    cleanup_expired_auth_rows, create_user, identity_for_cookie, login, reset_password,
+};
 use plant_auth::migrator::run_all_migrations;
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::{env_req, hash_slots, test_auth_config, test_pool};
+
+#[tokio::test]
+#[ignore = "requires isolated Docker PostgreSQL stack (TEST_DATABASE=1)"]
+async fn auth_housekeeping_removes_expired_rows_in_bounded_batches() {
+    let pool = test_pool("AUTH_DATABASE_URL");
+    let now = Utc::now();
+    let expired = now - chrono::Duration::days(365 * 50);
+    let active_until = now + chrono::Duration::days(1);
+    let user: String = sqlx::query_scalar("SELECT id FROM users ORDER BY id LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let ids = [
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+    ];
+    for (id, expiry) in ids.iter().zip([expired, expired, active_until]) {
+        sqlx::query(
+            "INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at)
+             VALUES ($1, $1, $2, $3, $4, $4)",
+        )
+        .bind(id)
+        .bind(&user)
+        .bind(expiry)
+        .bind(now)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO login_attempts (attempt_key, attempts, reset_at) VALUES ($1, 10, $2)",
+        )
+        .bind(id)
+        .bind(expiry)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    assert_eq!(
+        cleanup_expired_auth_rows(&pool, now, 1).await.unwrap(),
+        (1, 1)
+    );
+    let sessions_after_first: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE id = ANY($1)")
+            .bind(&ids[..])
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let attempts_after_first: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM login_attempts WHERE attempt_key = ANY($1)")
+            .bind(&ids[..])
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((sessions_after_first, attempts_after_first), (2, 2));
+    cleanup_expired_auth_rows(&pool, now, 500).await.unwrap();
+    let sessions: Vec<String> =
+        sqlx::query_scalar("DELETE FROM sessions WHERE id = ANY($1) RETURNING id")
+            .bind(&ids[..])
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let attempts: Vec<String> = sqlx::query_scalar(
+        "DELETE FROM login_attempts WHERE attempt_key = ANY($1) RETURNING attempt_key",
+    )
+    .bind(&ids[..])
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sessions, [ids[2].clone()]);
+    assert_eq!(attempts, [ids[2].clone()]);
+}
 
 #[tokio::test]
 #[ignore = "requires isolated Docker PostgreSQL stack (TEST_DATABASE=1)"]
@@ -62,6 +136,32 @@ async fn auth_rate_limit_and_reset_revokes_active_session_immediately() {
     let user_id = create_user(&pool, &slots, &cfg, &admin, body.as_object().unwrap())
         .await
         .expect("create user");
+
+    let missing = format!("unknown-{tag}@example.test");
+    let held = slots.clone().acquire_many_owned(2).await.unwrap();
+    let (known_busy, missing_busy) = tokio::join!(
+        login(
+            &pool,
+            &slots,
+            &email,
+            "wrong password",
+            Some("127.0.0.201"),
+            None
+        ),
+        login(
+            &pool,
+            &slots,
+            &missing,
+            "wrong password",
+            Some("127.0.0.201"),
+            None
+        ),
+    );
+    let known_busy = known_busy.unwrap_err();
+    let missing_busy = missing_busy.unwrap_err();
+    assert_eq!(known_busy.status_and_code().1, "AUTH_BUSY");
+    assert_eq!(known_busy.status_and_code(), missing_busy.status_and_code());
+    drop(held);
 
     // Force password change off so session resolves cleanly.
     sqlx::query("UPDATE users SET must_change_password = false WHERE id = $1")

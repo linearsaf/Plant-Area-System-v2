@@ -114,24 +114,31 @@ pub fn spawn_background_workers(
         }));
     }
 
-    if cfg.worker_housekeeping_enabled
-        && let (Some(pool), Some(storage)) =
-            (state.db.drawings.clone(), state.drawings_storage.clone())
-    {
+    if cfg.worker_housekeeping_enabled {
         let interval = std::time::Duration::from_secs(cfg.housekeeping_interval_secs);
         let jitter_secs = cfg.housekeeping_jitter_secs;
         let limit = cfg.housekeeping_batch_limit;
-        handles.push(tokio::spawn(async move {
-            housekeeping::run_direct_housekeeping_loop(
+        if let Some(pool) = state.db.auth.clone() {
+            let shutdown = shutdown.clone();
+            handles.push(tokio::spawn(housekeeping::run_auth_housekeeping_loop(
+                pool,
+                interval,
+                jitter_secs,
+                shutdown,
+            )));
+        }
+        if let (Some(pool), Some(storage)) =
+            (state.db.drawings.clone(), state.drawings_storage.clone())
+        {
+            handles.push(tokio::spawn(housekeeping::run_direct_housekeeping_loop(
                 pool,
                 storage,
                 interval,
                 jitter_secs,
                 limit,
                 shutdown,
-            )
-            .await;
-        }));
+            )));
+        }
     }
 
     handles
