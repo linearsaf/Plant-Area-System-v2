@@ -116,6 +116,7 @@ server {
     }
     # This read checks the live session and Consumable Room grant in plant-worker.
     location = /consumables/api/inventory {
+        error_page 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://plant_worker_upstream;
     }
@@ -344,6 +345,7 @@ server {
     }
     # This read checks the live session and equipment grants in plant-worker.
     location = /bag-filter/api/dashboard {
+        error_page 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://plant_worker_upstream;
     }
@@ -356,6 +358,7 @@ server {
         proxy_pass http://plant_worker_upstream;
     }
     location = /api/search {
+        error_page 502 504 = @api_unavailable;
         include /etc/nginx/plant-proxy.conf;
         proxy_pass http://plant_worker_upstream;
     }

@@ -49,7 +49,7 @@ test('production Nginx template routes 100% of APIs including YOLO and Portal AP
   for (const path of ['/bag-filter/api/dashboard', '/consumables/api/inventory', '/api/search']) {
     assert.ok(
       rendered.includes(
-        `location = ${path} {\n        include /etc/nginx/plant-proxy.conf;\n        proxy_pass http://plant_worker_upstream;\n    }`,
+        `location = ${path} {\n        error_page 502 504 = @api_unavailable;\n        include /etc/nginx/plant-proxy.conf;\n        proxy_pass http://plant_worker_upstream;\n    }`,
       ),
       `${path} must authorize in plant-worker without a gateway auth subrequest`,
     );
