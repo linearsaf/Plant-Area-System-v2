@@ -85,7 +85,9 @@ pub struct InventoryCountsDto {
 pub struct InventoryPageDto {
     pub items: Vec<InventoryItemDto>,
     pub next_cursor: Option<String>,
-    pub counts: InventoryCountsDto,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub counts: Option<InventoryCountsDto>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]

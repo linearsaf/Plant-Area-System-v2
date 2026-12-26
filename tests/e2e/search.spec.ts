@@ -51,7 +51,10 @@ test.beforeAll(async () => {
         email: viewerEmail,
         password,
         portalAdmin: false,
-        grants: [{ appId: 'consumables', role: 'viewer' }],
+        grants: [
+          { appId: 'consumables', role: 'viewer' },
+          { appId: 'drawings', role: 'viewer' },
+        ],
       },
       origin,
     );
@@ -232,4 +235,40 @@ test('Admin Search Settings tab, reindex, sandbox, RBAC 403, global Ctrl+K, and 
   await viewerCtx.dispose();
 
   expect(pageErrors).toEqual([]);
+});
+
+test('quick search keeps the full Drawing links when the API only counts returned hits', async ({ page }) => {
+  await login(page, viewerEmail);
+  await page.route('**/api/search?**', async (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scope');
+    await route.fulfill({
+      json: {
+        engine: 'meilisearch',
+        drawings: scope === 'drawing' ? [{ id: 'fixture-drawing', number: 'DWG-001' }] : [],
+        requests: scope === 'request' ? [{ id: 'fixture-request', number: 'DRQ-001', hac: '561-BF1' }] : [],
+        materials: scope ? [] : [{ id: 'fixture-stock', mmid: 'TEST-R22', description: 'Inspection stock' }],
+        drawingsUnavailable: !scope,
+        totals: { drawings: scope === 'drawing' ? 1 : 0, requests: scope === 'request' ? 1 : 0 },
+      },
+    });
+  });
+
+  const openSearch = page.getByRole('button', { name: 'Pencarian cepat' }).first();
+  const dialog = page.getByRole('dialog', { name: 'Pencarian cepat' });
+  const input = dialog.getByRole('textbox', { name: 'Cari di aplikasi Anda' });
+  for (const [prefix, label, href] of [
+    ['drawing:', 'Lihat semua hasil di Drawing Library', '/drawings/library?q=inspection'],
+    ['request:', 'Lihat semua hasil di Drawing Request', '/drawings/requests?q=inspection'],
+  ]) {
+    await openSearch.click();
+    await input.fill(prefix + ' ');
+    await input.fill('inspection');
+    await expect(dialog.getByRole('link', { name: label })).toHaveAttribute('href', href);
+    await page.keyboard.press('Escape');
+  }
+
+  await openSearch.click();
+  await input.fill('inspection stock');
+  await expect(dialog.getByRole('link', { name: /TEST-R22/ })).toBeVisible();
+  await expect(dialog.getByText('Sebagian hasil tidak dapat dimuat. Coba lagi.')).toBeVisible();
 });

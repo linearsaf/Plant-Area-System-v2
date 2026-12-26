@@ -91,8 +91,6 @@ type SearchTotals = {
   materials?: number;
   masterMaterials?: number;
   documents?: number;
-  drawings?: number;
-  requests?: number;
 };
 const MASTER_MATERIAL_GROUP = 'Master material (belum di R22)';
 const SCOPED_R22_GROUP = 'Stok R22';
@@ -597,7 +595,7 @@ function WorkspaceInner({
     const timer = setTimeout(() => {
       const displayLimit = activeScope ? scopedResultLimit : quickResultLimit;
 
-      const mapDrawingItems = (items: QuickSearchDrawingItem[], total?: number): LinkItem[] => {
+      const mapDrawingItems = (items: QuickSearchDrawingItem[]): LinkItem[] => {
         const out: LinkItem[] = items.slice(0, displayLimit).map((d) => {
           const summary = buildDrawingSummary(d, qTrim);
           return {
@@ -609,10 +607,7 @@ function WorkspaceInner({
             group: 'Drawing',
           };
         });
-        if (
-          (total ?? items.length) > Math.min(items.length, displayLimit) ||
-          (total === undefined && items.length >= displayLimit)
-        ) {
+        if (out.length > 0) {
           out.push({
             label: 'Lihat semua hasil di Drawing Library',
             href: `/drawings/library?q=${encodeURIComponent(qTrim)}`,
@@ -624,7 +619,7 @@ function WorkspaceInner({
         return out;
       };
 
-      const mapRequestItems = (items: QuickSearchDrawingRequestItem[], total?: number): LinkItem[] => {
+      const mapRequestItems = (items: QuickSearchDrawingRequestItem[]): LinkItem[] => {
         const out: LinkItem[] = items.slice(0, displayLimit).map((req) => {
           const summary = buildDrawingRequestSummary(req);
           return {
@@ -636,10 +631,7 @@ function WorkspaceInner({
             group: 'Drawing Request',
           };
         });
-        if (
-          (total ?? items.length) > Math.min(items.length, displayLimit) ||
-          (total === undefined && items.length >= displayLimit)
-        ) {
+        if (out.length > 0) {
           out.push({
             label: 'Lihat semua hasil di Drawing Request',
             href: `/drawings/requests?q=${encodeURIComponent(qTrim)}`,
@@ -780,12 +772,12 @@ function WorkspaceInner({
             const totals = data.totals ?? {};
             if (activeScope === 'drawing') {
               const items = data.drawings ?? [];
-              setMaterialResults(mapDrawingItems(items, totals.drawings));
-              setScopedTotal(totals.drawings ?? items.length);
+              setMaterialResults(mapDrawingItems(items));
+              setScopedTotal(null);
             } else if (activeScope === 'request') {
               const items = data.requests ?? [];
-              setMaterialResults(mapRequestItems(items, totals.requests));
-              setScopedTotal(totals.requests ?? items.length);
+              setMaterialResults(mapRequestItems(items));
+              setScopedTotal(null);
             } else {
               const r22Items = data.materials ?? [];
               const masterItems = canManageStock ? (data.masterMaterials ?? []) : [];
@@ -873,6 +865,7 @@ function WorkspaceInner({
                 documents?: QuickSearchStockDocumentItem[];
                 drawings?: QuickSearchDrawingItem[];
                 requests?: QuickSearchDrawingRequestItem[];
+                drawingsUnavailable?: boolean;
                 totals?: SearchTotals;
               };
               if (data.engine !== 'meilisearch') throw Error('fallback');
@@ -893,6 +886,7 @@ function WorkspaceInner({
                   data: {
                     drawings: data.drawings ?? [],
                     requests: data.requests ?? [],
+                    unavailable: data.drawingsUnavailable,
                     totals: data.totals,
                   },
                 });
@@ -942,11 +936,14 @@ function WorkspaceInner({
             else if (source === 'compressed-air') {
               materials.push(...mapCasItems(data.equipment));
             } else if (source === 'drawings') {
-              const totals = (data.totals ?? {}) as SearchTotals;
+              if (data.unavailable) {
+                errors.push('Pencarian Drawing Control sementara tidak tersedia.');
+                continue;
+              }
               const drawingItems = (data.drawings ?? []) as QuickSearchDrawingItem[];
               const reqItems = (data.requests ?? []) as QuickSearchDrawingRequestItem[];
-              materials.push(...mapDrawingItems(drawingItems, totals.drawings));
-              materials.push(...mapRequestItems(reqItems, totals.requests));
+              materials.push(...mapDrawingItems(drawingItems));
+              materials.push(...mapRequestItems(reqItems));
             } else {
               const totals = (data.totals ?? {}) as SearchTotals;
               const matItems = (data.materials ?? []) as QuickSearchMaterialItem[];
@@ -1528,7 +1525,9 @@ function WorkspaceInner({
                 <span className="command-footer-count">
                   {scopedTotal !== null && scopedTotal > dataMatchCount
                     ? `Menampilkan ${dataMatchCount} dari ${scopedTotal} hasil`
-                    : `${dataMatchCount} hasil`}
+                    : activeScope === 'drawing' || activeScope === 'request'
+                      ? `${dataMatchCount} hasil ditampilkan`
+                      : `${dataMatchCount} hasil`}
                 </span>
               )}
             </div>

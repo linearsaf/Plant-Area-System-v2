@@ -1,10 +1,138 @@
 use chrono::Utc;
+use plant_drawings::files::cleanup_staged_files;
 use plant_drawings::ops::reconcile;
+use plant_drawings::reads::global_search_visible_ids;
 use plant_drawings::storage::{DrawingsStorage, DrawingsStorageConfig, make_storage_key};
+use plant_drawings::workflow::DrawingActor;
+use plant_drawings::yolo::drawings_yolo_update_table_row;
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::common::{env_req, test_pool};
+
+#[tokio::test]
+#[ignore = "requires isolated Docker PostgreSQL stack (TEST_DATABASE=1)"]
+async fn global_search_drops_a_stale_hit_after_reassignment() {
+    let pool = test_pool("DRAWINGS_DATABASE_URL");
+    let request_id = Uuid::new_v4().to_string();
+    let original_drafter = Uuid::new_v4().to_string();
+    let new_drafter = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO drawing_requests
+         (id, number, requester_id, requester_name, hac, description, purpose, status,
+          drafter_id, created_at, updated_at)
+         VALUES ($1, $2, $3, 'Requester', 'TEST', 'Test request', 'Test', 'waiting_drafter_acceptance',
+                 $4, NOW(), NOW())",
+    )
+    .bind(&request_id)
+    .bind(&request_id[..20])
+    .bind(Uuid::new_v4().to_string())
+    .bind(&original_drafter)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let candidates = [request_id.as_str()];
+    let (_, original_hits) =
+        global_search_visible_ids(&pool, &original_drafter, "drafter", &[], &candidates)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE drawing_requests SET drafter_id = $2 WHERE id = $1")
+        .bind(&request_id)
+        .bind(&new_drafter)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, stale_hits) =
+        global_search_visible_ids(&pool, &original_drafter, "drafter", &[], &candidates)
+            .await
+            .unwrap();
+    let (_, new_hits) = global_search_visible_ids(&pool, &new_drafter, "drafter", &[], &candidates)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM drawing_requests WHERE id = $1")
+        .bind(&request_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(original_hits.contains(&request_id));
+    assert!(stale_hits.is_empty());
+    assert!(new_hits.contains(&request_id));
+}
+
+#[tokio::test]
+#[ignore = "requires isolated Docker PostgreSQL stack (TEST_DATABASE=1)"]
+async fn drawing_cleanup_retries_an_interrupted_claim() {
+    let pool = test_pool("DRAWINGS_DATABASE_URL");
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now();
+    let key = make_storage_key(&id, "pdf", now).unwrap();
+    let root = std::env::temp_dir().join(format!("rust-drw-cleanup-{id}"));
+    std::fs::create_dir_all(&root).unwrap();
+    let storage =
+        DrawingsStorage::from_config(&DrawingsStorageConfig::Fs { root: root.clone() }).unwrap();
+    let source = root.join("source.pdf");
+    let content = b"%PDF-1.4\n%%EOF\n";
+    let sha = hex::encode(Sha256::digest(content));
+    std::fs::write(&source, content).unwrap();
+    storage
+        .put_file(&key, &source, content.len() as u64, "application/pdf", &sha)
+        .await
+        .unwrap();
+
+    sqlx::query(
+        "INSERT INTO drawing_files
+         (id, kind, storage_key, original_name, mime, size, sha256, status, owner_id, owner_name,
+          created_at, orphaned_at, storage_cleanup_due_at)
+         VALUES ($1, 'pdf', $2, 'cleanup.pdf', 'application/pdf', $3, $4, 'orphaned', $1, 'Fixture',
+                 $5, $5, $6)",
+    )
+    .bind(&id)
+    .bind(&key)
+    .bind(content.len() as i64)
+    .bind(&sha)
+    .bind(now - chrono::Duration::days(2))
+    .bind(now + chrono::Duration::minutes(5))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let actor = DrawingActor {
+        id: &id,
+        name: "Fixture",
+        role: "admin",
+    };
+    let err = drawings_yolo_update_table_row(
+        &pool,
+        &actor,
+        "drawing_files",
+        &json!({ "id": id }),
+        &json!({ "status": "staged" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("Kolom status tidak dapat diedit"));
+
+    cleanup_staged_files(&pool, &storage, now, 200)
+        .await
+        .unwrap();
+    let size_before_retry = storage.head_size(&key).await.unwrap();
+    cleanup_staged_files(&pool, &storage, now + chrono::Duration::minutes(6), 200)
+        .await
+        .unwrap();
+    let size_after_retry = storage.head_size(&key).await.unwrap();
+    let due_at: Option<chrono::DateTime<Utc>> = sqlx::query_scalar(
+        "DELETE FROM drawing_files WHERE id = $1 RETURNING storage_cleanup_due_at",
+    )
+    .bind(&id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(size_before_retry, Some(content.len() as u64));
+    assert_eq!(size_after_retry, None);
+    assert_eq!(due_at, None);
+}
 
 fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     const BLOCK: usize = 64;

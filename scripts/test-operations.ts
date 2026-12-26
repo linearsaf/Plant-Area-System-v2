@@ -170,6 +170,7 @@ try {
     for (const path of [
       '/',
       '/bag-filter',
+      '/bag-filter/api/dashboard',
       '/bag-filter/api/equipment',
       '/consumables',
       '/consumables/api/inventory',
@@ -178,6 +179,7 @@ try {
       '/compressed-air',
       '/compressed-air/api/me',
       '/api/admin/users',
+      '/api/search',
     ]) {
       const response = await client.get(path, { maxRedirects: 0 });
       assert.equal(response.status(), 503, `${path} must fail closed`);

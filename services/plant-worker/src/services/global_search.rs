@@ -13,7 +13,7 @@ use crate::models::search::{GlobalSearchResponse, GlobalSearchTotals};
 use crate::services::R22_ROOM_ID;
 use crate::services::auth::{
     can_consume_manage, can_consume_read, can_draw_read, can_see_all_wip, can_see_own_wip,
-    request_scopes,
+    drawings_role, request_scopes,
 };
 use crate::state::AppState;
 
@@ -21,6 +21,7 @@ const IDX_MATERIALS: &str = "consumables_materials";
 const IDX_STOCK_DOCUMENTS: &str = "consumables_documents";
 const IDX_DRAWINGS: &str = "drawings";
 const IDX_DRAWING_REQUESTS: &str = "drawings_requests";
+const DRAWING_VISIBILITY_TIMEOUT: Duration = Duration::from_millis(350);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchScope {
@@ -299,6 +300,10 @@ fn normalize_drawing_hit(hit: Value) -> Value {
     Value::Object(obj)
 }
 
+fn hit_id(hit: &Value) -> Option<&str> {
+    hit.get("id").and_then(Value::as_str)
+}
+
 #[allow(dead_code)]
 pub async fn execute_global_search(
     state: &AppState,
@@ -396,15 +401,44 @@ pub async fn execute_global_search_scoped(
     let documents = by_kind
         .remove(&QueryKind::StockDocuments)
         .unwrap_or_default();
-    let drawings = by_kind
-        .remove(&QueryKind::Drawings)
-        .unwrap_or_default()
-        .into_iter()
-        .map(normalize_drawing_hit)
-        .collect::<Vec<_>>();
-    let requests = by_kind
+    let mut drawings = by_kind.remove(&QueryKind::Drawings).unwrap_or_default();
+    let mut requests = by_kind
         .remove(&QueryKind::DrawingRequests)
         .unwrap_or_default();
+    let mut drawings_unavailable = false;
+    if !drawings.is_empty() || !requests.is_empty() {
+        let visible = match (state.db.drawings.as_ref(), drawings_role(actor)) {
+            (Some(pool), Some(role)) => {
+                let drawing_ids: Vec<_> = drawings.iter().filter_map(hit_id).collect();
+                let request_ids: Vec<_> = requests.iter().filter_map(hit_id).collect();
+                tokio::time::timeout(
+                    DRAWING_VISIBILITY_TIMEOUT,
+                    plant_drawings::reads::global_search_visible_ids(
+                        pool,
+                        &actor.id,
+                        role,
+                        &drawing_ids,
+                        &request_ids,
+                    ),
+                )
+                .await
+                .ok()
+                .and_then(Result::ok)
+            }
+            _ => None,
+        };
+        if let Some((visible_drawings, visible_requests)) = visible {
+            drawings.retain(|hit| hit_id(hit).is_some_and(|id| visible_drawings.contains(id)));
+            requests.retain(|hit| hit_id(hit).is_some_and(|id| visible_requests.contains(id)));
+        } else if scope == SearchScope::All && can_consume_read(actor) {
+            // Keep the available stock results without waiting for another Drawings query.
+            drawings.clear();
+            requests.clear();
+            drawings_unavailable = true;
+        } else {
+            return Ok(GlobalSearchResponse::fallback());
+        }
+    }
 
     let totals = GlobalSearchTotals {
         materials: *totals_by_kind
@@ -416,12 +450,8 @@ pub async fn execute_global_search_scoped(
         documents: *totals_by_kind
             .get(&QueryKind::StockDocuments)
             .unwrap_or(&documents.len()),
-        drawings: *totals_by_kind
-            .get(&QueryKind::Drawings)
-            .unwrap_or(&drawings.len()),
-        requests: *totals_by_kind
-            .get(&QueryKind::DrawingRequests)
-            .unwrap_or(&requests.len()),
+        drawings: drawings.len(),
+        requests: requests.len(),
     };
 
     Ok(GlobalSearchResponse::Meilisearch {
@@ -429,8 +459,9 @@ pub async fn execute_global_search_scoped(
         materials,
         master_materials,
         documents,
-        drawings,
+        drawings: drawings.into_iter().map(normalize_drawing_hit).collect(),
         requests,
+        drawings_unavailable,
         totals,
     })
 }

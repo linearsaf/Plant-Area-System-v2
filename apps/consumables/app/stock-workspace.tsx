@@ -39,6 +39,7 @@ type ListPage = {
   counts: InventoryCounts | null;
   checked: string;
 };
+type Pagination = { filter: string; cursor: string | null; back: (string | null)[] };
 type ToastState = { message: string; action?: { label: string; onClick: () => void } } | null;
 type SortChoice = '' | InventorySort;
 type RecentMovesState = {
@@ -50,6 +51,7 @@ type RecentMovesState = {
 
 const api = '/consumables/api';
 const PAGE_SIZE = 50;
+const COUNT_REUSE_MS = 60_000;
 const ALL_AVAILABILITY_CHIPS = [
   ['', 'Semua'],
   ['available', 'Tersedia'],
@@ -100,8 +102,7 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
     [showInactive, setShowInactive] = useState(false),
     [urlReady, setUrlReady] = useState(false);
   const [result, setResult] = useState<ListPage | null>(null),
-    [cursor, setCursor] = useState<string | null>(null),
-    [back, setBack] = useState<(string | null)[]>([]),
+    [pagination, setPagination] = useState<Pagination | null>(null),
     [loading, setBusy] = useState(false),
     [error, setError] = useState(''),
     [toast, setToast] = useState<ToastState>(null),
@@ -130,6 +131,17 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
   const busy = loading || !result;
 
   const debouncedQuery = useDebouncedValue(query);
+  const includeInactive = canSeeInactive && showInactive;
+  const filterKey = JSON.stringify([identity.id, debouncedQuery, availability, sort, includeInactive]);
+  const currentPage = pagination?.filter === filterKey ? pagination : null;
+  const cursor = currentPage?.cursor ?? null;
+  const back = currentPage?.back ?? [];
+  const cachedCounts = useRef<{
+    filter: string;
+    refresh: number;
+    counts: InventoryCounts;
+    fetchedAt: number;
+  } | null>(null);
   const detailRequest = useRef<AbortController | null>(null);
   const movesRequest = useRef<AbortController | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -226,31 +238,44 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
   }, [urlReady, availability, sort, debouncedQuery]);
 
   const load = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal, includeCounts: boolean) => {
       const p = new URLSearchParams({ q: debouncedQuery });
       if (cursor) p.set('cursor', cursor);
       if (availability) p.set('availability', availability);
       if (sort) p.set('sort', sort);
-      if (canSeeInactive && showInactive) p.set('active', 'all');
+      if (includeInactive) p.set('active', 'all');
+      if (!includeCounts) p.set('includeCounts', 'false');
       return get<{ items: InventoryItem[]; nextCursor: string | null; counts?: InventoryCounts }>(
         '/inventory?' + p,
         signal,
       );
     },
-    [debouncedQuery, cursor, availability, sort, canSeeInactive, showInactive],
+    [debouncedQuery, cursor, availability, sort, includeInactive],
   );
 
   useEffect(() => {
+    if (!urlReady) return;
     const controller = new AbortController();
+    const snapshot = cachedCounts.current;
+    const reusableCounts =
+      snapshot?.filter === filterKey &&
+      snapshot.refresh === refresh &&
+      Date.now() - snapshot.fetchedAt < COUNT_REUSE_MS
+        ? snapshot.counts
+        : null;
     setBusy(true);
     setError('');
-    load(controller.signal)
+    load(controller.signal, reusableCounts === null)
       .then((d) => {
         if (controller.signal.aborted) return;
+        const counts = d.counts ?? reusableCounts;
+        if (d.counts) {
+          cachedCounts.current = { filter: filterKey, refresh, counts: d.counts, fetchedAt: Date.now() };
+        }
         setResult({
           items: d.items,
           nextCursor: d.nextCursor,
-          counts: d.counts ?? null,
+          counts,
           checked: new Date().toISOString(),
         });
       })
@@ -264,12 +289,11 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [load, refresh]);
+  }, [load, filterKey, refresh, urlReady]);
 
   useEffect(() => {
-    setCursor(null);
-    setBack([]);
-  }, [debouncedQuery, availability, sort, showInactive]);
+    setPagination(null);
+  }, [filterKey]);
 
   const hasSearch = debouncedQuery.trim().length > 0;
   const countForChip = (value: string): number | undefined => {
@@ -346,8 +370,8 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
         disabled={!back.length || busy}
         onClick={() => {
           const p = [...back];
-          setCursor(p.pop() ?? null);
-          setBack(p);
+          const previous = p.pop() ?? null;
+          setPagination({ filter: filterKey, cursor: previous, back: p });
         }}
       >
         Sebelumnya
@@ -360,8 +384,7 @@ export function StockWorkspace({ identity }: { identity: Identity }) {
         className="secondary small"
         disabled={!next || busy}
         onClick={() => {
-          setBack((v) => [...v, cursor]);
-          setCursor(next);
+          setPagination({ filter: filterKey, cursor: next, back: [...back, cursor] });
         }}
       >
         Berikutnya

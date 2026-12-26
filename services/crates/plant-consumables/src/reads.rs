@@ -765,6 +765,7 @@ pub struct InventoryListParams<'a> {
     pub sort: Option<&'a str>,
     pub cursor: Option<&'a str>,
     pub limit: Option<i64>,
+    pub include_counts: bool,
 }
 
 const INVENTORY_COUNTS_SELECT: &str = r#"
@@ -787,7 +788,9 @@ const INVENTORY_CLEAN_NAME_ORDER_EXPR: &str = r#"
     )))
 "#;
 
-fn inventory_counts_from_row(row: &sqlx::postgres::PgRow) -> Result<InventoryCountsDto, sqlx::Error> {
+fn inventory_counts_from_row(
+    row: &sqlx::postgres::PgRow,
+) -> Result<InventoryCountsDto, sqlx::Error> {
     Ok(InventoryCountsDto {
         all: row.try_get::<i64, _>("all_count")?.max(0) as usize,
         available: row.try_get::<i64, _>("available")?.max(0) as usize,
@@ -795,6 +798,17 @@ fn inventory_counts_from_row(row: &sqlx::postgres::PgRow) -> Result<InventoryCou
         uncounted: row.try_get::<i64, _>("uncounted")?.max(0) as usize,
         critical: row.try_get::<i64, _>("critical")?.max(0) as usize,
     })
+}
+
+async fn query_inventory_counts(
+    pool: &PgPool,
+    query: Option<QueryBuilder<'_, Postgres>>,
+) -> Result<Option<InventoryCountsDto>, AppError> {
+    let Some(mut query) = query else {
+        return Ok(None);
+    };
+    let row = query.build().fetch_one(pool).await.map_err(db_err)?;
+    inventory_counts_from_row(&row).map(Some).map_err(db_err)
 }
 
 fn push_inventory_order(qb: &mut QueryBuilder<'_, Postgres>, sort: Option<&str>) {
@@ -889,16 +903,19 @@ pub async fn list_inventory(
                 return Ok(InventoryPageDto {
                     items: Vec::new(),
                     next_cursor: None,
-                    counts: InventoryCountsDto::default(),
+                    counts: params.include_counts.then(InventoryCountsDto::default),
                 });
             }
             let offset = decode_search_cursor(params.cursor).unwrap_or(0);
 
-            let mut count_qb = QueryBuilder::<Postgres>::new(INVENTORY_COUNTS_SELECT);
-            push_base(&mut count_qb);
-            count_qb.push(" AND m.id = ANY(");
-            count_qb.push_bind(ids.clone());
-            count_qb.push(")");
+            let count_query = params.include_counts.then(|| {
+                let mut query = QueryBuilder::<Postgres>::new(INVENTORY_COUNTS_SELECT);
+                push_base(&mut query);
+                query.push(" AND m.id = ANY(");
+                query.push_bind(ids.clone());
+                query.push(")");
+                query
+            });
 
             let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
             qb.push(MAT_SELECT_COLS);
@@ -926,11 +943,10 @@ pub async fn list_inventory(
             qb.push(" OFFSET ");
             qb.push_bind(offset as i64);
 
-            let (count_row, rows) = tokio::try_join!(
-                async { count_qb.build().fetch_one(pool).await.map_err(db_err) },
-                async { qb.build().fetch_all(pool).await.map_err(db_err) }
-            )?;
-            let counts = inventory_counts_from_row(&count_row).map_err(db_err)?;
+            let (counts, rows) =
+                tokio::try_join!(query_inventory_counts(pool, count_query), async {
+                    qb.build().fetch_all(pool).await.map_err(db_err)
+                })?;
             let has_more = rows.len() > limit;
             let items = rows
                 .iter()
@@ -964,13 +980,16 @@ pub async fn list_inventory(
     };
     let terms = like_terms(q)?;
 
-    let mut count_qb = QueryBuilder::<Postgres>::new(INVENTORY_COUNTS_SELECT);
-    push_base(&mut count_qb);
-    for term in &terms {
-        count_qb.push(" AND m.search_text LIKE plant_fold(");
-        count_qb.push_bind(term.clone());
-        count_qb.push(")");
-    }
+    let count_query = params.include_counts.then(|| {
+        let mut query = QueryBuilder::<Postgres>::new(INVENTORY_COUNTS_SELECT);
+        push_base(&mut query);
+        for term in &terms {
+            query.push(" AND m.search_text LIKE plant_fold(");
+            query.push_bind(term.clone());
+            query.push(")");
+        }
+        query
+    });
 
     let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
     qb.push(MAT_SELECT_COLS);
@@ -1007,11 +1026,9 @@ pub async fn list_inventory(
         qb.push_bind(offset as i64);
     }
 
-    let (count_row, rows) = tokio::try_join!(
-        async { count_qb.build().fetch_one(pool).await.map_err(db_err) },
-        async { qb.build().fetch_all(pool).await.map_err(db_err) }
-    )?;
-    let counts = inventory_counts_from_row(&count_row).map_err(db_err)?;
+    let (counts, rows) = tokio::try_join!(query_inventory_counts(pool, count_query), async {
+        qb.build().fetch_all(pool).await.map_err(db_err)
+    })?;
     let has_more = rows.len() > limit;
     let items = rows
         .iter()
@@ -2014,6 +2031,7 @@ pub async fn discovery(
                 sort: None,
                 cursor: None,
                 limit: Some(limit),
+                include_counts: false,
             },
         )
         .await?;
@@ -2080,6 +2098,21 @@ pub async fn discovery(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn opting_out_of_inventory_counts_does_not_acquire_a_connection() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://test:test@127.0.0.1/test")
+            .unwrap();
+        pool.close().await;
+        let counts = query_inventory_counts(&pool, None).await.unwrap();
+        let page = InventoryPageDto {
+            items: vec![],
+            next_cursor: None,
+            counts,
+        };
+        assert!(serde_json::to_value(page).unwrap().get("counts").is_none());
+    }
 
     #[test]
     fn quantity_and_mmid_and_cost_center_match_contracts() {

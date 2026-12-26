@@ -903,7 +903,7 @@ pub const DRAWINGS_WORKBENCH_TABLES: &[YoloTableSpec] = &[
                 YoloColType::Str,
                 false,
                 false,
-                false,
+                true,
                 false,
                 Some(12),
             ),
@@ -2790,6 +2790,20 @@ pub async fn drawings_yolo_run_utility(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_status_is_read_only_in_the_workbench() {
+        let files = DRAWINGS_WORKBENCH_TABLES
+            .iter()
+            .find(|table| table.name == "drawing_files")
+            .unwrap();
+        let status = files
+            .columns
+            .iter()
+            .find(|column| column.name == "status")
+            .unwrap();
+        assert!(status.read_only);
+    }
 
     #[test]
     fn parse_drq_number_extracts_year_and_seq() {

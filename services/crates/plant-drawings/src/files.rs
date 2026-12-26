@@ -78,14 +78,6 @@ impl FileRecord {
             self.mime.clone(),
         )
     }
-
-    pub fn storage_keys(&self) -> Vec<String> {
-        let mut keys = vec![self.storage_key.clone()];
-        if let Some(ref tk) = self.thumb_storage_key {
-            keys.push(tk.clone());
-        }
-        keys
-    }
 }
 
 fn db_err(err: sqlx::Error) -> AppError {
@@ -905,8 +897,8 @@ pub async fn attachment_or_request_image(
     }
 }
 
-/// Direct in-process staged file cleanup replacing the Node HTTP housekeeping callback:
-/// atomically marks stale (>24h) `staged` rows as `orphaned`, then deletes their storage objects.
+/// Claims expired staged files and pending orphan cleanup. Failed or interrupted
+/// deletes remain eligible once the claim expires.
 pub async fn cleanup_staged_files(
     pool: &PgPool,
     storage: &DrawingsStorage,
@@ -914,35 +906,34 @@ pub async fn cleanup_staged_files(
     limit: i64,
 ) -> Result<u64, AppError> {
     let cutoff = now - Duration::seconds(STAGED_TTL_SECS);
-    let q = format!(
-        "SELECT {FILE_SELECT_COLS} FROM drawing_files WHERE status = 'staged' AND created_at < $1 LIMIT $2"
-    );
-    let rows = sqlx::query(&q)
-        .bind(cutoff)
-        .bind(limit.clamp(1, 200))
-        .fetch_all(pool)
-        .await
-        .map_err(db_err)?;
+    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "WITH picked AS (
+             SELECT id FROM drawing_files
+             WHERE (status = 'staged' AND created_at < $1)
+                OR (status = 'orphaned' AND storage_cleanup_due_at <= $2)
+             ORDER BY COALESCE(storage_cleanup_due_at, created_at), id
+             LIMIT $3 FOR UPDATE SKIP LOCKED
+         )
+         UPDATE drawing_files AS f
+         SET status = 'orphaned', orphaned_at = COALESCE(f.orphaned_at, $2),
+             storage_cleanup_due_at = $2 + INTERVAL '5 minutes'
+         FROM picked WHERE f.id = picked.id
+         RETURNING f.id, f.storage_key, f.thumb_storage_key",
+    )
+    .bind(cutoff)
+    .bind(now)
+    .bind(limit.clamp(1, 200))
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
 
     let mut removed = 0u64;
-    for r in rows {
-        let file = file_from_row(&r).map_err(db_err)?;
-        let res = sqlx::query(
-            "UPDATE drawing_files SET status = 'orphaned', orphaned_at = $2 WHERE id = $1 AND status = 'staged'",
-        )
-        .bind(&file.id)
-        .bind(now)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-        if res.rows_affected() == 0 {
-            continue;
-        }
+    for (id, storage_key, thumb_key) in rows {
         let mut all_deleted = true;
-        for key in file.storage_keys() {
+        for key in std::iter::once(storage_key).chain(thumb_key) {
             if let Err(err) = storage.delete(&key).await {
                 tracing::warn!(
-                    file_id = %file.id,
+                    file_id = %id,
                     key = %key,
                     error = %err,
                     "staged cleanup failed to delete storage object; continuing batch"
@@ -951,6 +942,14 @@ pub async fn cleanup_staged_files(
             }
         }
         if all_deleted {
+            sqlx::query(
+                "UPDATE drawing_files SET storage_cleanup_due_at = NULL
+                 WHERE id = $1 AND status = 'orphaned'",
+            )
+            .bind(&id)
+            .execute(pool)
+            .await
+            .map_err(db_err)?;
             removed += 1;
         }
     }

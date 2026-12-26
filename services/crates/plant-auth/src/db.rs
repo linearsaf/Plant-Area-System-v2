@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
@@ -23,6 +24,29 @@ use crate::session::{
 
 fn format_iso(dt: DateTime<Utc>) -> String {
     dt.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+fn normalize_login_ip(value: Option<&str>) -> Option<String> {
+    value?
+        .trim()
+        .parse::<IpAddr>()
+        .ok()
+        .map(|ip| ip.to_canonical().to_string())
+}
+
+#[cfg(test)]
+#[test]
+fn normalizes_single_client_addresses() {
+    assert_eq!(
+        normalize_login_ip(Some("::ffff:192.0.2.15")).as_deref(),
+        Some("192.0.2.15")
+    );
+    assert_eq!(
+        normalize_login_ip(Some("2001:0db8:0:0::1")).as_deref(),
+        Some("2001:db8::1")
+    );
+    assert_eq!(normalize_login_ip(Some("192.0.2.15, 192.0.2.16")), None);
+    assert_eq!(normalize_login_ip(Some("192.0.2.15:443")), None);
 }
 
 fn pg_error_code(err: &sqlx::Error) -> Option<String> {
@@ -281,7 +305,8 @@ pub async fn login(
     if email.is_empty() || email.chars().count() > 254 || password_raw.chars().count() > 128 {
         return Err(AppError::bad_request("Email atau password tidak valid."));
     }
-    let ip_key = real_ip.filter(|s| !s.is_empty()).unwrap_or("unknown");
+    let real_ip = normalize_login_ip(real_ip);
+    let ip_key = real_ip.as_deref().unwrap_or("unknown");
     let attempt_key = hex::encode(Sha256::digest(format!("{email}\0{ip_key}").as_bytes()));
     let pre_now = Utc::now();
 
@@ -323,17 +348,15 @@ pub async fn login(
         AppError::unavailable("Layanan autentikasi tidak tersedia.", "AUTH_UNAVAILABLE")
     })?;
 
-    let (mut verify_outcome, mut checked_hash): (VerifyOutcome, Option<String>) = match candidate {
+    let mut checked_hash = match candidate {
         Some(LoginCandidate {
             active: true,
             password: Some(stored_hash),
-        }) => {
-            let outcome =
-                verify_password(hash_slots, password_raw.to_string(), stored_hash.clone()).await?;
-            (outcome, Some(stored_hash))
-        }
-        _ => (VerifyOutcome::Invalid, None),
+        }) => Some(stored_hash),
+        _ => None,
     };
+    let mut verify_outcome =
+        verify_password(hash_slots, password_raw.to_string(), checked_hash.clone()).await?;
     let mut upgraded_hash = if verify_outcome == VerifyOutcome::ValidNeedsUpgrade {
         Some(hash_password(hash_slots, password_raw.to_string()).await?)
     } else {
@@ -348,23 +371,26 @@ pub async fn login(
             AppError::unavailable("Layanan autentikasi tidak tersedia.", "AUTH_UNAVAILABLE")
         })?;
 
-        sqlx::query(
-            "INSERT INTO login_attempts (attempt_key, attempts, reset_at) VALUES ($1, 0, $2) \
-             ON CONFLICT (attempt_key) DO NOTHING",
-        )
-        .bind(&attempt_key)
-        .bind(reset_at)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AppError::internal("Gagal memproses percobaan login."))?;
-
-        let (attempts, existing_reset_at): (i32, DateTime<Utc>) = sqlx::query_as(
+        let existing_attempt: Option<(i32, DateTime<Utc>)> = sqlx::query_as(
             "SELECT attempts, reset_at FROM login_attempts WHERE attempt_key = $1 FOR UPDATE",
         )
         .bind(&attempt_key)
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AppError::internal("Gagal membaca status percobaan login."))?;
+        let (attempts, existing_reset_at) = match existing_attempt {
+            Some(row) => row,
+            None => sqlx::query_as(
+                "INSERT INTO login_attempts (attempt_key, attempts, reset_at) VALUES ($1, 0, $2)
+                 ON CONFLICT (attempt_key) DO UPDATE SET attempts = login_attempts.attempts
+                 RETURNING attempts, reset_at",
+            )
+            .bind(&attempt_key)
+            .bind(reset_at)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| AppError::internal("Gagal memproses percobaan login."))?,
+        };
 
         let failures = if existing_reset_at > now { attempts } else { 0 };
         if failures >= 10 {
@@ -414,8 +440,12 @@ pub async fn login(
         {
             let next_hash = current_hash.clone();
             drop(tx);
-            verify_outcome =
-                verify_password(hash_slots, password_raw.to_string(), next_hash.clone()).await?;
+            verify_outcome = verify_password(
+                hash_slots,
+                password_raw.to_string(),
+                Some(next_hash.clone()),
+            )
+            .await?;
             checked_hash = Some(next_hash);
             upgraded_hash = None;
             continue;
@@ -467,7 +497,6 @@ pub async fn login(
         let raw_token = generate_session_token();
         let token_hash = hash_session_token(&raw_token);
         let expires_at = now + Duration::seconds(SESSION_TTL_SECS);
-        let ip_trimmed = real_ip.map(|s| s.chars().take(64).collect::<String>());
         let ua_trimmed = user_agent.map(|s| s.chars().take(512).collect::<String>());
 
         sqlx::query(
@@ -479,7 +508,7 @@ pub async fn login(
         .bind(&target.id)
         .bind(expires_at)
         .bind(now)
-        .bind(ip_trimmed)
+        .bind(real_ip.as_deref())
         .bind(ua_trimmed)
         .execute(&mut *tx)
         .await
@@ -525,6 +554,34 @@ pub async fn logout(pool: &PgPool, cookie_header: &str) -> Result<(), AppError> 
             .map_err(|_| AppError::internal("Gagal menghapus sesi."))?;
     }
     Ok(())
+}
+
+/// Deletes at most one batch of expired sessions and login windows per invocation.
+pub async fn cleanup_expired_auth_rows(
+    pool: &PgPool,
+    now: DateTime<Utc>,
+    limit: i64,
+) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "WITH expired_sessions AS (
+             SELECT id FROM sessions WHERE expires_at <= $1
+             ORDER BY expires_at, id LIMIT $2 FOR UPDATE SKIP LOCKED
+         ), removed_sessions AS (
+             DELETE FROM sessions USING expired_sessions
+             WHERE sessions.id = expired_sessions.id RETURNING 1
+         ), expired_attempts AS (
+             SELECT attempt_key FROM login_attempts WHERE reset_at <= $1
+             ORDER BY reset_at, attempt_key LIMIT $2 FOR UPDATE SKIP LOCKED
+         ), removed_attempts AS (
+             DELETE FROM login_attempts USING expired_attempts
+             WHERE login_attempts.attempt_key = expired_attempts.attempt_key RETURNING 1
+         )
+         SELECT (SELECT COUNT(*) FROM removed_sessions), (SELECT COUNT(*) FROM removed_attempts)",
+    )
+    .bind(now)
+    .bind(limit.clamp(1, 500))
+    .fetch_one(pool)
+    .await
 }
 
 pub async fn list_applications(
@@ -1204,7 +1261,7 @@ pub async fn change_password(
     };
 
     // Run both password verify and new Argon2id hash outside any DB transaction.
-    if verify_password(hash_slots, curr.to_string(), checked_hash.clone()).await?
+    if verify_password(hash_slots, curr.to_string(), Some(checked_hash.clone())).await?
         == VerifyOutcome::Invalid
     {
         return Err(AppError::bad_request("Password saat ini tidak sesuai."));

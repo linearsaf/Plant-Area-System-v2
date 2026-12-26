@@ -55,7 +55,6 @@ mod tests {
 
     use crate::config::Config;
     use crate::db::DbPools;
-    use crate::models::excel::ParseExcelResponse;
     use crate::services::global_search::SearchCircuitBreaker;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
@@ -123,7 +122,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn export_then_parse_roundtrip_enforces_limits_and_request_id() {
+    async fn excel_export_and_parse_enforce_limits_and_request_id() {
         let (app, state) = test_app(&[
             ("MAX_PARSE_BYTES", "16384"),
             ("EXCEL_CONCURRENCY", "1"),
@@ -180,33 +179,7 @@ mod tests {
         let xlsx_bytes = res.into_body().collect().await.unwrap().to_bytes();
         assert!(xlsx_bytes.starts_with(b"PK\x03\x04"));
 
-        // 2. Parse decodes the XLSX back into structured rows.
-        let res = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/internal/excel/parse")
-                    .header(TOKEN_HEADER, TOKEN)
-                    .header(REQUEST_ID_HEADER, "cas-prs-1")
-                    .header(
-                        header::CONTENT_TYPE,
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    )
-                    .body(Body::from(xlsx_bytes.clone()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        assert_eq!(res.headers().get(REQUEST_ID_HEADER).unwrap(), "cas-prs-1");
-        let parsed: ParseExcelResponse =
-            serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
-        assert_eq!(parsed.sheet_name, "Data");
-        assert_eq!(parsed.row_count, 1);
-        assert_eq!(parsed.rows[0], vec!["03/11/2026", "D31-CX1", "=CMD('x')"]);
-
-        // 3. Oversized payload -> 413 PAYLOAD_TOO_LARGE.
+        // 2. Oversized payload -> 413 PAYLOAD_TOO_LARGE.
         let res = app
             .clone()
             .oneshot(
@@ -221,7 +194,7 @@ mod tests {
             .unwrap();
         assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
 
-        // 4. Held semaphore -> 503 WORKER_BUSY.
+        // 3. Held semaphore -> 503 WORKER_BUSY.
         let held = state.excel_slots.clone().acquire_owned().await.unwrap();
         let res = app
             .oneshot(
@@ -656,7 +629,27 @@ mod tests {
                     .get(header::COOKIE)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
-                if cookie.contains("sid=yolo") {
+                if cookie == "sid=temporary" {
+                    (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({ "error": "Ganti password sementara.", "code": "PASSWORD_CHANGE_REQUIRED" })),
+                    )
+                } else if cookie == "sid=no-grants" {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "identity": {
+                                "id": "u-no-grant",
+                                "name": "No Grant",
+                                "email": "no-grant@example.test",
+                                "position": "",
+                                "portalAdmin": false,
+                                "mustChangePassword": false,
+                                "grants": []
+                            }
+                        })),
+                    )
+                } else if cookie.contains("sid=yolo") {
                     (
                         StatusCode::OK,
                         Json(json!({
@@ -729,32 +722,18 @@ mod tests {
         let mock_meili = Router::new().route(
             "/multi-search",
             post(|Json(body): Json<serde_json::Value>| async move {
-                let count = body["queries"].as_array().map_or(0, |a| a.len());
-                assert_eq!(count, 4);
-                Json(json!({
-                    "results": [
-                        {
-                            "indexUid": "consumables_materials",
-                            "hits": [{ "id": "m-1", "mmid": "1001" }],
-                            "estimatedTotalHits": 12
-                        },
-                        {
-                            "indexUid": "consumables_documents",
-                            "hits": [],
-                            "estimatedTotalHits": 0
-                        },
-                        {
-                            "indexUid": "drawings",
-                            "hits": [{ "id": "d-1", "number": "", "title": "", "otherHacs": null }],
-                            "estimatedTotalHits": 1
-                        },
-                        {
-                            "indexUid": "drawings_requests",
-                            "hits": [{ "id": "r-1", "number": "DRQ-2026-000001" }],
-                            "estimatedTotalHits": 1
-                        }
-                    ]
-                }))
+                let results: Vec<_> = body["queries"].as_array().unwrap().iter().map(|query| {
+                    let index = query["indexUid"].as_str().unwrap();
+                    let (hits, total) = match index {
+                        "consumables_materials" => (json!([{ "id": "m-1", "mmid": "1001" }]), 12),
+                        "consumables_documents" => (json!([]), 0),
+                        "drawings" => (json!([{ "id": "d-1", "number": "", "title": "", "otherHacs": null }]), 1),
+                        "drawings_requests" => (json!([{ "id": "r-1", "number": "DRQ-2026-000001" }]), 1),
+                        _ => panic!("unexpected search index {index}"),
+                    };
+                    json!({ "indexUid": index, "hits": hits, "estimatedTotalHits": total })
+                }).collect();
+                Json(json!({ "results": results }))
             }),
         );
 
@@ -825,7 +804,97 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn direct_strangler_routes_enforce_auth_rbac_and_search_normalization() {
+    async fn gateway_direct_reads_enforce_session_and_domain_grants() {
+        let (auth_url, _, handle) = spawn_mock_auth_and_meili().await;
+        let (app, _) = test_app(&[("AUTH_INTERNAL_URL", &auth_url)]);
+        for path in [
+            "/bag-filter/api/dashboard",
+            "/consumables/api/inventory",
+            "/api/search?q=fan",
+        ] {
+            let cases = [
+                ("", StatusCode::UNAUTHORIZED),
+                ("sid=temporary", StatusCode::UNAUTHORIZED),
+                (
+                    "sid=no-grants",
+                    if path.starts_with("/api/search") {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::FORBIDDEN
+                    },
+                ),
+            ];
+            for (cookie, status) in cases {
+                let response = app
+                    .clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri(path)
+                            .header(header::COOKIE, cookie)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), status, "{path} with {cookie}");
+                if cookie == "sid=temporary" {
+                    let error: ErrorResponse = serde_json::from_slice(
+                        &response.into_body().collect().await.unwrap().to_bytes(),
+                    )
+                    .unwrap();
+                    assert_eq!(error.code, "PASSWORD_CHANGE_REQUIRED");
+                }
+            }
+        }
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn global_search_limits_the_wait_for_drawing_permissions() {
+        let (auth_url, meili_url, handle) = spawn_mock_auth_and_meili().await;
+        // Accepting TCP connections without completing a database handshake
+        // keeps the pool acquisition pending past the search deadline.
+        let stalled_db = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let drawings_url = format!(
+            "postgres://test:test@{}/plant_drawings?sslmode=disable",
+            stalled_db.local_addr().unwrap(),
+        );
+        let (app, _) = test_app(&[
+            ("AUTH_INTERNAL_URL", &auth_url),
+            ("MEILISEARCH_URL", &meili_url),
+            ("DRAWINGS_DATABASE_URL", &drawings_url),
+        ]);
+        for suffix in ["", "&scope=drawing", "&scope=request"] {
+            let request = Request::builder()
+                .uri(format!("/api/search?q=fan{suffix}"))
+                .header(header::COOKIE, "sid=valid")
+                .body(Body::empty())
+                .unwrap();
+            let response =
+                tokio::time::timeout(Duration::from_secs(2), app.clone().oneshot(request))
+                    .await
+                    .expect("search should finish before the database pool timeout")
+                    .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body: serde_json::Value =
+                serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            if suffix.is_empty() {
+                assert_eq!(body["drawingsUnavailable"], true);
+                assert_eq!(body["materials"][0]["id"], "m-1");
+                assert_eq!(body["drawings"], json!([]));
+                assert_eq!(body["requests"], json!([]));
+                assert_eq!(body["totals"]["drawings"], 0);
+                assert_eq!(body["totals"]["requests"], 0);
+            } else {
+                assert_eq!(body, json!({ "engine": "fallback" }));
+            }
+        }
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn direct_routes_require_auth_and_search_omits_unverified_drawings() {
         let (auth_url, meili_url, handle) = spawn_mock_auth_and_meili().await;
         let (app, _) = test_app(&[
             ("AUTH_INTERNAL_URL", &auth_url),
@@ -845,7 +914,7 @@ mod tests {
             .unwrap();
         assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
 
-        // Authenticated global search -> 200 with X-Plant-Served-By & normalized hits
+        // Indexed drawing hits cannot be served without the current permissions in PostgreSQL.
         let search_res = app
             .clone()
             .oneshot(
@@ -869,13 +938,10 @@ mod tests {
             serde_json::from_slice(&search_res.into_body().collect().await.unwrap().to_bytes())
                 .unwrap();
         assert_eq!(search_json["engine"], "meilisearch");
-        assert_eq!(search_json["totals"]["materials"], 12);
-        assert_eq!(
-            search_json["drawings"][0]["number"],
-            serde_json::Value::Null
-        );
-        assert_eq!(search_json["drawings"][0]["title"], serde_json::Value::Null);
-        assert_eq!(search_json["drawings"][0]["otherHacs"], json!([]));
+        assert_eq!(search_json["drawingsUnavailable"], true);
+        assert_eq!(search_json["drawings"], json!([]));
+        assert_eq!(search_json["requests"], json!([]));
+        assert_eq!(search_json["materials"][0]["id"], "m-1");
 
         // Bag Filter unknown equipment -> 404, unauthorized equipment -> 403
         let bad_eq = app

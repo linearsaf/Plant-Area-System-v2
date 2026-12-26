@@ -1,9 +1,12 @@
-use std::io::Cursor;
+use std::io::{self, Cursor, Read, Write};
+use std::process::{Command, Stdio};
 
-use calamine::{Data, Range, Reader, Xls, Xlsx};
+use calamine::{Cell, Data, DataRef, Range, Reader, Xls, Xlsx, XlsxError};
 use chrono::{NaiveDate, NaiveDateTime, Timelike};
 
 use plant_common::errors::AppError;
+use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 
 use crate::models::excel::ParseExcelResponse;
 
@@ -11,6 +14,13 @@ const XLSX_MAGIC: [u8; 4] = *b"PK\x03\x04";
 const XLS_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const EOCD_SIG: [u8; 4] = *b"PK\x05\x06";
 const CD_HEADER_SIG: [u8; 4] = *b"PK\x01\x02";
+const MAX_XLSX_CELLS: usize = 1_000_000;
+const MAX_XLSX_CELL_TEXT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_SPREADSHEET_INPUT_BYTES: usize = 25 * 1024 * 1024;
+const MAX_SPREADSHEET_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+const SPREADSHEET_MEMORY_BYTES: usize = 128 * 1024 * 1024;
+const SPREADSHEET_CPU_SECS: u64 = 10;
+static SPREADSHEET_PARSE_SLOT: Semaphore = Semaphore::const_new(1);
 
 #[derive(Clone, Copy, Debug)]
 pub struct ParseLimits {
@@ -204,10 +214,9 @@ fn normalize_range(
     }
 
     let rows: Vec<Vec<String>> = iter
-        .map(|row| {
-            (0..active_cols)
-                .map(|i| row.get(i).cloned().unwrap_or_default())
-                .collect()
+        .map(|mut row| {
+            row.resize_with(active_cols, String::new);
+            row
         })
         .collect();
     if rows.is_empty() {
@@ -228,43 +237,102 @@ fn normalize_range(
     })
 }
 
-fn read_workbook<R: Reader<Cursor<Vec<u8>>>>(
-    mut workbook: R,
+enum SheetReadError {
+    Unreadable,
+    Limit(AppError),
+}
+
+fn read_xlsx_sheet(
+    workbook: &mut Xlsx<Cursor<Vec<u8>>>,
+    name: &str,
+    limits: &ParseLimits,
+) -> Result<Range<Data>, SheetReadError> {
+    let mut reader = match workbook.worksheet_cells_reader(name) {
+        Ok(reader) => reader,
+        Err(XlsxError::NotAWorksheet(_)) => return Ok(Range::empty()),
+        Err(_) => return Err(SheetReadError::Unreadable),
+    };
+    let mut cells = Vec::new();
+    let (mut min_row, mut min_col) = (u32::MAX, u32::MAX);
+    let (mut max_row, mut max_col) = (0, 0);
+    let mut text_bytes = 0usize;
+    while let Some(cell) = reader.next_cell().map_err(|_| SheetReadError::Unreadable)? {
+        let value = cell.get_value();
+        if matches!(value, DataRef::Empty) {
+            continue;
+        }
+        let (row, col) = cell.get_position();
+        min_row = min_row.min(row);
+        min_col = min_col.min(col);
+        max_row = max_row.max(row);
+        max_col = max_col.max(col);
+        let height = (max_row - min_row) as usize + 1;
+        let width = (max_col - min_col) as usize + 1;
+        text_bytes = text_bytes.saturating_add(match value {
+            DataRef::SharedString(s) => s.len(),
+            DataRef::String(s) | DataRef::DateTimeIso(s) | DataRef::DurationIso(s) => s.len(),
+            _ => 0,
+        });
+        if height > limits.max_rows.saturating_add(1)
+            || width > limits.max_cols
+            || width.saturating_mul(height) > MAX_XLSX_CELLS
+            || cells.len() == MAX_XLSX_CELLS
+            || text_bytes > MAX_XLSX_CELL_TEXT_BYTES
+        {
+            return Err(SheetReadError::Limit(AppError::payload_too_large(
+                "Area atau isi worksheet melebihi batas impor.",
+            )));
+        }
+        cells.push(Cell::new((row, col), Data::from(value.clone())));
+    }
+    Ok(Range::from_sparse(cells))
+}
+
+fn read_workbook(
+    names: Vec<String>,
     requested_sheet: Option<&str>,
     limits: &ParseLimits,
+    mut read_sheet: impl FnMut(&str) -> Result<Range<Data>, SheetReadError>,
 ) -> Result<ParseExcelResponse, AppError> {
-    let names = workbook.sheet_names();
-    let (first, rest) = names
-        .split_first()
-        .ok_or_else(|| invalid_file("Workbook tidak memiliki worksheet."))?;
-
+    if names.is_empty() {
+        return Err(invalid_file("Workbook tidak memiliki worksheet."));
+    }
+    let mut candidates = names.as_slice();
     if let Some(target) = requested_sheet.map(str::trim).filter(|s| !s.is_empty()) {
-        if !names.iter().any(|name| name == target) {
-            return Err(invalid_file(
-                "Nama worksheet tidak ditemukan di file Excel.",
-            ));
-        }
-        let range = workbook
-            .worksheet_range(target)
-            .map_err(|_| invalid_file("Worksheet Excel tidak dapat dibaca."))?;
-        return normalize_range(target.to_owned(), &range, limits);
+        let sheet = names
+            .iter()
+            .find(|name| *name == target)
+            .ok_or_else(|| invalid_file("Nama worksheet tidak ditemukan di file Excel."))?;
+        candidates = std::slice::from_ref(sheet);
     }
+    let mut first_error = invalid_file("Worksheet Excel tidak dapat dibaca.");
+    for (index, name) in candidates.iter().enumerate() {
+        match read_sheet(name) {
+            Ok(range) if !range.is_empty() => return normalize_range(name.clone(), &range, limits),
+            Ok(_) if index == 0 => {
+                first_error = invalid_file("Sheet spreadsheet tidak berisi data.")
+            }
+            Err(SheetReadError::Limit(err)) => return Err(err),
+            _ => {}
+        }
+    }
+    Err(first_error)
+}
 
-    let first_range = workbook.worksheet_range(first);
-    if let Ok(range) = &first_range
-        && !range.is_empty()
-    {
-        return normalize_range(first.clone(), range, limits);
-    }
-    for name in rest {
-        if let Ok(range) = workbook.worksheet_range(name)
-            && !range.is_empty()
-        {
-            return normalize_range(name.clone(), &range, limits);
-        }
-    }
-    let range = first_range.map_err(|_| invalid_file("Worksheet Excel tidak dapat dibaca."))?;
-    normalize_range(first.clone(), &range, limits)
+#[derive(Serialize, Deserialize)]
+enum SpreadsheetError {
+    Invalid(String),
+    TooLarge(String),
+}
+
+fn spreadsheet_too_large() -> AppError {
+    AppError::payload_too_large(
+        "File Excel melebihi batas pemrosesan. Perkecil workbook atau simpan sebagai CSV.",
+    )
+}
+
+fn spreadsheet_unavailable() -> AppError {
+    AppError::unavailable("Layanan impor Excel tidak tersedia.", "WORKER_UNAVAILABLE")
 }
 
 pub fn parse_spreadsheet(
@@ -275,18 +343,197 @@ pub fn parse_spreadsheet(
     if bytes.is_empty() {
         return Err(invalid_file("File spreadsheet kosong."));
     }
+    if !bytes.starts_with(&XLSX_MAGIC) && !bytes.starts_with(&XLS_MAGIC) {
+        return Err(invalid_file(
+            "File harus berformat Excel (.xlsx atau .xls).",
+        ));
+    }
+    if bytes.len() > MAX_SPREADSHEET_INPUT_BYTES {
+        return Err(spreadsheet_too_large());
+    }
+    let sheet = requested_sheet.unwrap_or("");
+    if sheet.contains('\0') {
+        return Err(invalid_file("Nama worksheet tidak valid."));
+    }
+    let _slot = SPREADSHEET_PARSE_SLOT
+        .try_acquire()
+        .map_err(|_| AppError::unavailable("Antrean impor Excel sedang penuh.", "WORKER_BUSY"))?;
+    let exe = std::env::current_exe().map_err(|_| spreadsheet_unavailable())?;
+    let mut command = if cfg!(target_os = "linux") {
+        let mut command = Command::new("/usr/bin/prlimit");
+        // Apply the limits before Calamine opens the workbook and reads its metadata.
+        command
+            .arg(format!("--as={SPREADSHEET_MEMORY_BYTES}"))
+            .arg(format!("--cpu={SPREADSHEET_CPU_SECS}"))
+            .args(["--core=0", "--"])
+            .arg(exe);
+        command
+    } else if cfg!(windows) {
+        // The child applies its Windows job limits before reading stdin.
+        Command::new(exe)
+    } else {
+        return Err(spreadsheet_unavailable());
+    };
+    let mut child = command
+        .arg("parse-spreadsheet")
+        .arg(limits.max_rows.to_string())
+        .arg(limits.max_cols.to_string())
+        .arg(limits.max_uncompressed_bytes.to_string())
+        .arg(sheet)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| spreadsheet_unavailable())?;
+
+    let written = child.stdin.take().expect("piped stdin").write_all(&bytes);
+    drop(bytes);
+    let mut output = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .expect("piped stdout")
+        .take((MAX_SPREADSHEET_OUTPUT_BYTES + 1) as u64)
+        .read_to_end(&mut output);
+    if read.is_err() || output.len() > MAX_SPREADSHEET_OUTPUT_BYTES {
+        let _ = child.kill();
+        let _ = child.wait();
+        return if read.is_err() {
+            Err(spreadsheet_unavailable())
+        } else {
+            Err(spreadsheet_too_large())
+        };
+    }
+    let status = child.wait().map_err(|_| spreadsheet_unavailable())?;
+    match status.code() {
+        Some(0) if written.is_ok() => {}
+        Some(0 | 1 | 2 | 126 | 127) => return Err(spreadsheet_unavailable()),
+        _ => return Err(spreadsheet_too_large()),
+    }
+
+    let parsed: Result<ParseExcelResponse, SpreadsheetError> =
+        serde_json::from_slice(&output).map_err(|_| spreadsheet_unavailable())?;
+    parsed.map_err(|err| match err {
+        SpreadsheetError::Invalid(message) => invalid_file(&message),
+        SpreadsheetError::TooLarge(message) => AppError::payload_too_large(message),
+    })
+}
+
+#[cfg(windows)]
+fn apply_windows_spreadsheet_limits() -> io::Result<()> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::ptr::null;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+        JOB_OBJECT_LIMIT_PROCESS_TIME, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    // SAFETY: null arguments create a new unnamed, non-inheritable job.
+    let handle = unsafe { CreateJobObjectW(null(), null()) };
+    if handle.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: CreateJobObjectW returned a newly owned handle.
+    let job = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_PROCESS_TIME;
+    limits.BasicLimitInformation.PerProcessUserTimeLimit =
+        (SPREADSHEET_CPU_SECS * 10_000_000) as i64;
+    limits.ProcessMemoryLimit = SPREADSHEET_MEMORY_BYTES;
+    // SAFETY: the handle and initialized structure stay valid throughout both calls.
+    let success = unsafe {
+        SetInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        ) != 0
+            && AssignProcessToJobObject(job.as_raw_handle(), GetCurrentProcess()) != 0
+    };
+    // The job remains active while this process is assigned to it.
+    if success {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+pub(crate) fn run_spreadsheet_child(args: &[String]) -> i32 {
+    let [max_rows, max_cols, max_uncompressed_bytes, sheet] = args else {
+        return 2;
+    };
+    let (Ok(max_rows), Ok(max_cols), Ok(max_uncompressed_bytes)) = (
+        max_rows.parse(),
+        max_cols.parse(),
+        max_uncompressed_bytes.parse(),
+    ) else {
+        return 2;
+    };
+    #[cfg(windows)]
+    if apply_windows_spreadsheet_limits().is_err() {
+        return 2;
+    }
+    let limits = ParseLimits {
+        max_rows,
+        max_cols,
+        max_uncompressed_bytes,
+    };
+    let mut bytes = Vec::new();
+    if io::stdin()
+        .take((MAX_SPREADSHEET_INPUT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return 1;
+    }
+    let result = (|| {
+        if bytes.len() > MAX_SPREADSHEET_INPUT_BYTES {
+            return Err(spreadsheet_too_large());
+        }
+        parse_workbook_bytes(bytes, Some(sheet), &limits)
+    })()
+    .map_err(|err| match err {
+        AppError::PayloadTooLarge { message } => SpreadsheetError::TooLarge(message),
+        err => SpreadsheetError::Invalid(err.to_string()),
+    });
+    if serde_json::to_writer(io::stdout().lock(), &result).is_ok() {
+        0
+    } else {
+        1
+    }
+}
+
+// Only called from the resource-limited helper in the runtime path.
+fn parse_workbook_bytes(
+    bytes: Vec<u8>,
+    requested_sheet: Option<&str>,
+    limits: &ParseLimits,
+) -> Result<ParseExcelResponse, AppError> {
+    if bytes.is_empty() {
+        return Err(invalid_file("File spreadsheet kosong."));
+    }
 
     if bytes.starts_with(&XLSX_MAGIC) {
         verify_zip_uncompressed_limit(&bytes, limits.max_uncompressed_bytes)?;
-        let workbook = Xlsx::new(Cursor::new(bytes))
+        let mut workbook = Xlsx::new(Cursor::new(bytes))
             .map_err(|_| invalid_file("File XLSX tidak dapat dibuka atau rusak."))?;
-        return read_workbook(workbook, requested_sheet, limits);
+        return read_workbook(workbook.sheet_names(), requested_sheet, limits, |name| {
+            read_xlsx_sheet(&mut workbook, name, limits)
+        });
     }
 
     if bytes.starts_with(&XLS_MAGIC) {
-        let workbook = Xls::new(Cursor::new(bytes))
+        let mut workbook = Xls::new(Cursor::new(bytes))
             .map_err(|_| invalid_file("File XLS tidak dapat dibuka atau rusak."))?;
-        return read_workbook(workbook, requested_sheet, limits);
+        return read_workbook(workbook.sheet_names(), requested_sheet, limits, |name| {
+            workbook
+                .worksheet_range(name)
+                .map_err(|_| SheetReadError::Unreadable)
+        });
     }
 
     Err(invalid_file(
@@ -306,6 +553,21 @@ mod tests {
             max_cols: 100,
             max_uncompressed_bytes: 64 * 1024 * 1024,
         }
+    }
+
+    #[test]
+    fn rejects_sparse_worksheet_over_the_total_cell_budget() {
+        let mut workbook = rust_xlsxwriter::Workbook::new();
+        let sheet = workbook.add_worksheet();
+        sheet.write_string(0, 0, "Date").unwrap();
+        sheet.write_string(20_000, 60, "Data").unwrap();
+
+        let bytes = workbook.save_to_buffer().unwrap();
+        let err = parse_workbook_bytes(bytes, None, &default_limits()).unwrap_err();
+        assert_eq!(
+            err.status_and_code().0,
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE
+        );
     }
 
     #[test]
@@ -355,7 +617,7 @@ mod tests {
             },
         );
         let xlsx = build_workbook(&req, 50_000).unwrap();
-        let parsed = parse_spreadsheet(xlsx, None, &default_limits()).unwrap();
+        let parsed = parse_workbook_bytes(xlsx, None, &default_limits()).unwrap();
         assert_eq!(parsed.sheet_name, "Form Responses");
         assert_eq!(parsed.row_count, 2);
         assert_eq!(
@@ -395,8 +657,8 @@ mod tests {
             (axum::http::StatusCode::UNPROCESSABLE_ENTITY, "FILE_INVALID")
         );
 
-        let err =
-            parse_spreadsheet(b"PK\x03\x04corrupt".to_vec(), None, &default_limits()).unwrap_err();
+        let err = parse_workbook_bytes(b"PK\x03\x04corrupt".to_vec(), None, &default_limits())
+            .unwrap_err();
         assert_eq!(
             err.status_and_code(),
             (axum::http::StatusCode::UNPROCESSABLE_ENTITY, "FILE_INVALID")
@@ -412,7 +674,7 @@ mod tests {
             }],
         };
         let xlsx = build_workbook(&req, 50_000).unwrap();
-        let err = parse_spreadsheet(
+        let err = parse_workbook_bytes(
             xlsx,
             None,
             &ParseLimits {

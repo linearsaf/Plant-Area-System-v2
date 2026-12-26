@@ -310,7 +310,7 @@ Revisi berfile memakai tile di perangkat mobile/touch. Di desktop, tile dipakai 
 
 ### 8.2 Database `plant_drawings`
 
-Berjalan di **PostgreSQL 18.7** dan dikelola penuh oleh `plant-worker` melalui `sqlx::migrate!` dari `services/migrations/drawings/` (`0000_baseline.sql`, `0001_perf_audit.sql`, `0002_qr_stamp.sql`, `0003_search_outbox.sql`, `0004_preview_warm_jobs.sql`). Next.js UI shell tidak terhubung langsung ke database.
+Berjalan di **PostgreSQL 18.7** dan dikelola penuh oleh `plant-worker` melalui `sqlx::migrate!` dari `services/migrations/drawings/` (`0000_baseline.sql` hingga `0005_storage_cleanup.sql`). Next.js UI shell tidak terhubung langsung ke database.
 
 | Tabel                     | Isi utama                                                                                                                                                         |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |

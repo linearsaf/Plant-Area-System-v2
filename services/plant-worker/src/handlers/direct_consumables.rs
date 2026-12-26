@@ -462,6 +462,7 @@ pub struct InventoryQuery {
     pub sort: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<String>,
+    pub include_counts: Option<bool>,
 }
 
 pub async fn list_inventory(
@@ -487,6 +488,7 @@ pub async fn list_inventory(
             sort: query.sort.as_deref(),
             cursor: query.cursor.as_deref(),
             limit,
+            include_counts: query.include_counts.unwrap_or(true),
         },
     )
     .await?;

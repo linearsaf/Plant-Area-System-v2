@@ -786,7 +786,8 @@ pub async fn update_drawing(
                         let old_id: String = orow.try_get("id").map_err(Err)?;
                         let old_key: String = orow.try_get("storage_key").map_err(Err)?;
                         sqlx::query(
-                            "UPDATE drawing_files SET status = 'orphaned', orphaned_at = $2 WHERE id = $1",
+                            "UPDATE drawing_files SET status = 'orphaned', orphaned_at = $2,
+                             storage_cleanup_due_at = $2 WHERE id = $1",
                         )
                         .bind(&old_id)
                         .bind(now)

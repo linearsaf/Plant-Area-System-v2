@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng;
@@ -8,6 +9,8 @@ use scrypt::{Params as ScryptParams, scrypt};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 use unicode_normalization::UnicodeNormalization;
+
+const AUTH_SLOT_WAIT: Duration = Duration::from_secs(2);
 
 /// Result of verifying a plaintext password against a stored `accounts.password` value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,37 +90,115 @@ pub fn verify_password_sync(password: &str, stored: &str) -> VerifyOutcome {
     }
 }
 
-/// Runs `hash_password_sync` inside `spawn_blocking`, bounded by `slots` to cap memory spikes.
+async fn run_password_job<T: Send + 'static>(
+    slots: &Arc<Semaphore>,
+    wait: Duration,
+    failure: &'static str,
+    job: impl FnOnce() -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    let busy = || AppError::unavailable("Layanan autentikasi sibuk.", "AUTH_BUSY");
+    let permit = tokio::time::timeout(wait, slots.clone().acquire_owned())
+        .await
+        .map_err(|_| busy())?
+        .map_err(|_| busy())?;
+    tokio::task::spawn_blocking(move || {
+        // Blocking work keeps its slot even if the request is cancelled.
+        let _permit = permit;
+        job()
+    })
+    .await
+    .map_err(|_| AppError::internal(failure))?
+}
+
+/// Runs `hash_password_sync` in the bounded blocking pool.
 pub async fn hash_password(slots: &Arc<Semaphore>, password: String) -> Result<String, AppError> {
-    let _permit = slots
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|_| AppError::unavailable("Layanan autentikasi sibuk.", "AUTH_BUSY"))?;
-    tokio::task::spawn_blocking(move || hash_password_sync(&password))
-        .await
-        .map_err(|_| AppError::internal("Gagal memproses password."))?
+    run_password_job(
+        slots,
+        AUTH_SLOT_WAIT,
+        "Gagal memproses password.",
+        move || hash_password_sync(&password),
+    )
+    .await
 }
 
 /// Runs `verify_password_sync` inside `spawn_blocking`, bounded by `slots` (default 2 -> max 64 MiB scrypt).
 pub async fn verify_password(
     slots: &Arc<Semaphore>,
     password: String,
-    stored: String,
+    stored: Option<String>,
 ) -> Result<VerifyOutcome, AppError> {
-    let _permit = slots
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|_| AppError::unavailable("Layanan autentikasi sibuk.", "AUTH_BUSY"))?;
-    tokio::task::spawn_blocking(move || verify_password_sync(&password, &stored))
-        .await
-        .map_err(|_| AppError::internal("Gagal memverifikasi password."))
+    run_password_job(
+        slots,
+        AUTH_SLOT_WAIT,
+        "Gagal memverifikasi password.",
+        move || match stored {
+            Some(stored) => Ok(verify_password_sync(&password, &stored)),
+            None => {
+                // Keep absent or disabled accounts on the same bounded password path.
+                hash_password_sync(&password)?;
+                Ok(VerifyOutcome::Invalid)
+            }
+        },
+    )
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn login_with_or_without_a_stored_password_gets_the_same_busy_error() {
+        let slots = Arc::new(Semaphore::new(1));
+        let stored = hash_password_sync("fixture password").unwrap();
+        let held = slots.clone().acquire_owned().await.unwrap();
+        let (known, unknown) = tokio::join!(
+            verify_password(&slots, "wrong password".into(), Some(stored)),
+            verify_password(&slots, "wrong password".into(), None),
+        );
+        let known = known.unwrap_err();
+        let unknown = unknown.unwrap_err();
+        assert_eq!(known.status_and_code().1, "AUTH_BUSY");
+        assert_eq!(known.status_and_code(), unknown.status_and_code());
+        assert_eq!(known.to_string(), unknown.to_string());
+        drop(held);
+        assert_eq!(
+            verify_password(&slots, "wrong password".into(), None)
+                .await
+                .unwrap(),
+            VerifyOutcome::Invalid
+        );
+    }
+
+    #[tokio::test]
+    async fn cancelled_request_keeps_its_slot_until_blocking_work_finishes() {
+        let slots = Arc::new(Semaphore::new(1));
+        let worker_slots = slots.clone();
+        let (started, running) = tokio::sync::oneshot::channel();
+        let (release, finish) = std::sync::mpsc::channel();
+        let request = tokio::spawn(async move {
+            run_password_job(&worker_slots, AUTH_SLOT_WAIT, "test", move || {
+                started.send(()).unwrap();
+                let _ = finish.recv();
+                Ok(())
+            })
+            .await
+        });
+        running.await.unwrap();
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+
+        let err = run_password_job(&slots, Duration::from_millis(10), "test", || Ok(()))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status_and_code().1, "AUTH_BUSY");
+        release.send(()).unwrap();
+        assert!(
+            run_password_job(&slots, AUTH_SLOT_WAIT, "test", || Ok(()))
+                .await
+                .is_ok()
+        );
+    }
 
     fn make_better_auth_scrypt_hash(password: &str, salt_hex: &str) -> String {
         let normalized: String = password.nfkc().collect();
